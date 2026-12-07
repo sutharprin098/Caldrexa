@@ -1,0 +1,6 @@
+1. Ingest Sentinel-2 Satellite Data  
+2. Cloud & Atmospheric QA Filter  
+3. NDVI Calculation  
+4. Stress Anomaly Detection  
+5. Email Alert Dispatcher  
+6. Real-Time Metrics Dashboard Display

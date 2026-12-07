@@ -1,0 +1,23 @@
+services:
+  caldrexa:
+    build: .
+    container_name: caldrexa-os
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8765"
+    env_file:
+      - .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8765
+      - EE_SERVICE_ACCOUNT_KEY_PATH=/app/data/gee_credentials.json
+    volumes:
+      - ./data:/app/data
+      - ./projects:/app/projects
+      - ./exports:/app/exports
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8765/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s

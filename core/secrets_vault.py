@@ -1,0 +1,161 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+"""
+Encrypted Secrets / API Keys Vault for Caldrexa.
+Stores secrets encrypted at rest in `data/secrets.vault.json` and resolves
+`{{SECRET_NAME}}` placeholders inside node configs at runtime.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets as _secrets
+import time
+from typing import Any, Dict, List
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+VAULT_FILE = os.path.join(DATA_DIR, "secrets.vault.json")
+KEY_FILE = os.path.join(DATA_DIR, ".vault.key")
+
+_PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z0-9_.-]+)\}\}")
+
+
+def _get_master_key() -> bytes:
+    env_key = os.environ.get("CALDREXA_VAULT_KEY", "").strip()
+    if env_key:
+        return hashlib.sha256(env_key.encode("utf-8")).digest()
+    os.makedirs(DATA_DIR, exist_ok=True)
+    if os.path.exists(KEY_FILE):
+        with open(KEY_FILE, "rb") as f:
+            raw = f.read().strip()
+        if raw:
+            return hashlib.sha256(raw).digest()
+    raw = base64.urlsafe_b64encode(_secrets.token_bytes(32))
+    with open(KEY_FILE, "wb") as f:
+        f.write(raw)
+    return hashlib.sha256(raw).digest()
+
+
+def _xor_stream(data: bytes, key: bytes, nonce: bytes) -> bytes:
+    out = bytearray(len(data))
+    offset = 0
+    counter = 0
+    while offset < len(data):
+        block = hashlib.sha256(key + nonce + counter.to_bytes(4, "big")).digest()
+        chunk = data[offset:offset + len(block)]
+        for i, b in enumerate(chunk):
+            out[offset + i] = b ^ block[i]
+        offset += len(block)
+        counter += 1
+    return bytes(out)
+
+
+def _encrypt(plaintext: str) -> str:
+    key = _get_master_key()
+    nonce = _secrets.token_bytes(16)
+    ct = _xor_stream(plaintext.encode("utf-8"), key, nonce)
+    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(nonce + tag + ct).decode("ascii")
+
+
+def _decrypt(token: str) -> str:
+    key = _get_master_key()
+    raw = base64.urlsafe_b64decode(token.encode("ascii"))
+    if len(raw) < 48:
+        raise ValueError("Corrupted vault token")
+    nonce, tag, ct = raw[:16], raw[16:48], raw[48:]
+    expected = hmac.new(key, nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        raise ValueError("Vault authentication failed")
+    return _xor_stream(ct, key, nonce).decode("utf-8")
+
+
+def _load_vault() -> Dict[str, Any]:
+    if not os.path.exists(VAULT_FILE):
+        return {}
+    try:
+        with open(VAULT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_vault(data: Dict[str, Any]) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(VAULT_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def set_secret(name: str, value: str) -> Dict[str, Any]:
+    clean = re.sub(r"[^A-Za-z0-9_.-]", "_", (name or "").strip()).upper()
+    if not clean:
+        raise ValueError("Secret name is required")
+    vault = _load_vault()
+    vault[clean] = {
+        "enc": _encrypt(str(value)),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    _save_vault(vault)
+    return {"name": clean, "updated_at": vault[clean]["updated_at"]}
+
+
+def delete_secret(name: str) -> bool:
+    clean = (name or "").strip().upper()
+    vault = _load_vault()
+    if clean in vault:
+        del vault[clean]
+        _save_vault(vault)
+        return True
+    return False
+
+
+def list_secrets() -> List[Dict[str, Any]]:
+    vault = _load_vault()
+    out = []
+    for k, v in sorted(vault.items()):
+        out.append({
+            "name": k,
+            "placeholder": f"{{{{{k}}}}}",
+            "updated_at": (v or {}).get("updated_at", ""),
+        })
+    return out
+
+
+def get_secret(name: str, default: str = "") -> str:
+    clean = (name or "").strip().upper()
+    vault = _load_vault()
+    entry = vault.get(clean)
+    if not entry or not entry.get("enc"):
+        return os.environ.get(clean, default)
+    try:
+        return _decrypt(entry["enc"])
+    except Exception:
+        return default
+
+
+def get_all_secrets_map() -> Dict[str, str]:
+    vault = _load_vault()
+    out: Dict[str, str] = {}
+    for k in vault:
+        val = get_secret(k)
+        if val:
+            out[k] = val
+    return out
+
+
+def resolve_secrets(obj: Any) -> Any:
+    """Recursively resolve `{{SECRET_NAME}}` placeholders in strings, dicts, and lists."""
+    if isinstance(obj, str):
+        if "{{" not in obj:
+            return obj
+        return _PLACEHOLDER_RE.sub(lambda m: get_secret(m.group(1), m.group(0)), obj)
+    if isinstance(obj, dict):
+        return {k: resolve_secrets(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [resolve_secrets(v) for v in obj]
+    return obj

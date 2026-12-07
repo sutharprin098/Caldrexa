@@ -1,0 +1,50 @@
+/* Copyright (c) 2026 Caldrexa Inc. All rights reserved. Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited. */
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  background: #f5f5f5;
+  color: #262626;
+}
+
+.gas-canvas-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.gas-canvas-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes streamBar {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gasFlowPath {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.gas-flow-path {
+  animation: gasFlowPath 0.7s linear infinite;
+  filter: drop-shadow(0 0 4px rgba(14, 165, 233, 0.42));
+}

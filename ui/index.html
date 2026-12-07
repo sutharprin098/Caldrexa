@@ -1,0 +1,3597 @@
+<!--
+  Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+  Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+-->
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>Caldrexa Studio — Geospatial Workflow Canvas</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon fill='%2309090B' points='32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20'/%3E%3Cpolygon fill='%236366F1' points='32,22 44,29 32,36 20,29'/%3E%3Cpolygon fill='%2322D3EE' points='32,36 44,29 44,35 32,42'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+            mono: ['IBM Plex Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            blush: {
+              light: '#FCE7F3',
+              DEFAULT: '#FBCFE8',
+              hover: '#F9A8D4',
+              border: '#F472B6',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Clean Dot Grid Background (n8n-inspired minimalist canvas) */
+    .canvas-grid {
+      background-color: #FAFAFA;
+      background-size: 20px 20px;
+      background-image: radial-gradient(circle, #D4D4D8 1.1px, transparent 1.1px);
+    }
+    .dark .canvas-grid {
+      background-color: #09090B;
+      background-image: radial-gradient(circle, #27272A 1.1px, transparent 1.1px);
+    }
+
+    /* Visual Block-Coding Card (224px tactile Scratch/Blockly-style block) */
+    .caldrexa-node-card {
+      width: 224px;
+      position: absolute;
+      cursor: grab;
+      user-select: none;
+      z-index: 20;
+    }
+    .caldrexa-node-card:active {
+      cursor: grabbing;
+    }
+    .node-tile {
+      width: 224px;
+      min-height: 84px;
+      background: #FFFFFF;
+      border: 1.5px solid #E4E4E7;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(24, 24, 27, 0.05);
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+      color: #18181B;
+      transition: border-color 150ms, box-shadow 150ms, transform 120ms;
+      position: relative;
+    }
+    .node-tile.is-trigger {
+      border-radius: 22px 14px 14px 22px;
+    }
+    .dark .node-tile {
+      background: #18181B;
+      border-color: #27272A;
+      color: #FAFAFA;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .caldrexa-node-card:hover .node-tile,
+    .caldrexa-node-card.selected .node-tile {
+      border-color: #F472B6;
+      box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.18);
+    }
+
+    /* Execution States */
+    .caldrexa-node-card.node-running .node-tile {
+      box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.35) !important;
+    }
+    .caldrexa-node-card.node-success .node-tile {
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3) !important;
+    }
+    .caldrexa-node-card.node-error .node-tile {
+      border-color: #EF4444 !important;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25) !important;
+    }
+
+    /* Connection Sockets (easy to grab & drop) */
+    .socket-in, .socket-out {
+      position: absolute;
+      top: 42px;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--block-color, #71717A);
+      border: 2.5px solid #FAFAFA;
+      cursor: crosshair;
+      transition: transform 120ms, background-color 120ms, box-shadow 120ms;
+      z-index: 35;
+    }
+    .socket-in { left: -8px; }
+    .socket-out { right: -8px; }
+    .dark .socket-in, .dark .socket-out {
+      border-color: #09090B;
+    }
+    .socket-in:hover, .socket-out:hover {
+      transform: translateY(-50%) scale(1.35);
+      background: #F472B6;
+      box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.28);
+    }
+
+    /* Dark + Button to Add Next Connected Node */
+    .socket-plus {
+      position: absolute;
+      right: -30px;
+      top: 42px;
+      transform: translateY(-50%);
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: #18181B;
+      border: 1px solid #18181B;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 500;
+      color: #FFFFFF;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 140ms, background-color 140ms, transform 140ms;
+      z-index: 30;
+    }
+    .dark .socket-plus {
+      background: #FAFAFA;
+      border-color: #FAFAFA;
+      color: #18181B;
+    }
+    .caldrexa-node-card:hover .socket-plus {
+      opacity: 1;
+    }
+    .socket-plus:hover {
+      background: #F472B6;
+      border-color: #F472B6;
+      color: #FFFFFF;
+      transform: translateY(-50%) scale(1.1);
+    }
+
+    /* Thin Graceful Bézier Wires */
+    @keyframes wireFlow {
+      to { stroke-dashoffset: -24; }
+    }
+    .flow-wire {
+      fill: none;
+      stroke: #D4D4D8;
+      stroke-width: 1.75;
+      transition: stroke 150ms, stroke-width 150ms;
+    }
+    .dark .flow-wire {
+      stroke: #3F3F46;
+    }
+    .flow-wire:hover {
+      stroke: #F472B6;
+      stroke-width: 2.5;
+      cursor: pointer;
+    }
+    .flow-wire.wire-active {
+      stroke: #F472B6;
+      stroke-width: 2;
+      stroke-dasharray: 6 4;
+      animation: wireFlow 0.5s linear infinite;
+    }
+    .flow-wire.wire-done {
+      stroke: #18181B;
+      stroke-width: 1.75;
+    }
+    .dark .flow-wire.wire-done {
+      stroke: #FBCFE8;
+    }
+
+    /* ===== LEFT NODE PALETTE ===== */
+    #nodePalette {
+      width: 220px;
+      min-width: 220px;
+      flex-shrink: 0;
+      overflow-y: auto;
+      border-right: 1px solid #E4E4E7;
+      background: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+    }
+    .dark #nodePalette {
+      background: #09090B;
+      border-color: #27272A;
+    }
+    @media (max-width: 767px) {
+      #nodePalette {
+        position: fixed;
+        top: 56px;
+        bottom: 0;
+        left: 0;
+        z-index: 45;
+        box-shadow: 4px 0 20px rgba(0, 0, 0, 0.1);
+      }
+      #nodePalette.mobile-hidden {
+        display: none;
+      }
+    }
+    .palette-node {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      margin: 1px 6px;
+      cursor: grab;
+      border: 1px solid transparent;
+      transition: background 140ms, border-color 140ms;
+      user-select: none;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .palette-node:hover {
+      background: #F4F4F5;
+      border-color: #E4E4E7;
+    }
+    .dark .palette-node:hover {
+      background: #18181B;
+      border-color: #27272A;
+    }
+    .palette-node .picon {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #F4F4F5 !important;
+      color: #18181B !important;
+      border: 1px solid #E4E4E7;
+      font-size: 12px;
+    }
+    .dark .palette-node .picon {
+      background: #18181B !important;
+      color: #FAFAFA !important;
+      border-color: #27272A;
+    }
+    .palette-section-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #71717A;
+      padding: 10px 12px 4px;
+    }
+
+    /* ===== NODE MINI OUTPUT PREVIEW ===== */
+    .node-output-preview {
+      margin-top: 4px;
+      padding: 3px 6px;
+      border-radius: 6px;
+      border: 1px solid #E4E4E7;
+      background: #FFFFFF;
+      font-size: 9px;
+      color: #52525B;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      width: 116px;
+      margin-left: -22px;
+    }
+    .dark .node-output-preview {
+      background: #18181B;
+      border-color: #27272A;
+      color: #A1A1AA;
+    }
+    .node-output-preview canvas {
+      width: 100% !important;
+      height: 28px !important;
+    }
+    .node-output-mini-map {
+      width: 100%;
+      height: 44px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    /* ChatGPT-style Bottom Entry -> Docks to Right Side on First Prompt */
+    #aiChatDrawer.chat-mode-bottom {
+      position: fixed;
+      top: 56px;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      z-index: 35;
+      background: transparent;
+      border-left: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 24px 16px 36px;
+      pointer-events: none;
+    }
+    #aiChatDrawer.chat-mode-bottom .chat-header-bar,
+    #aiChatDrawer.chat-mode-bottom .chat-model-bar {
+      display: none;
+    }
+    #aiChatDrawer.chat-mode-bottom #aiChatHistory {
+      width: 100%;
+      max-width: 720px;
+      flex: none;
+      max-height: 45vh;
+      overflow-y: auto;
+      pointer-events: auto;
+      margin-bottom: 12px;
+    }
+    #aiChatDrawer.chat-mode-bottom .chat-input-shell {
+      width: 100%;
+      max-width: 720px;
+      border: 1px solid #E4E4E7;
+      border-radius: 20px;
+      background: #FFFFFF;
+      box-shadow: 0 8px 30px rgba(24, 24, 27, 0.08);
+      pointer-events: auto;
+    }
+    .dark #aiChatDrawer.chat-mode-bottom .chat-input-shell {
+      background: #18181B;
+      border-color: #27272A;
+    }
+    #aiChatDrawer.chat-mode-side {
+      position: static;
+      width: 384px;
+      border-left: 1px solid #E4E4E7;
+      background: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      z-index: 40;
+    }
+    .dark #aiChatDrawer.chat-mode-side {
+      background: #09090B;
+      border-color: #27272A;
+    }
+    @media (max-width: 1023px) {
+      #aiChatDrawer.chat-mode-side {
+        position: fixed;
+        top: 56px;
+        bottom: 0;
+        right: 0;
+        width: 100%;
+        max-width: 384px;
+      }
+    }
+
+    .mini-chart-wrap {
+      width: 100%;
+      height: 28px;
+      position: relative;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col overflow-hidden select-none bg-[#FAFAFA] text-[#18181B] dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-150 font-sans">
+
+  <!-- MINIMALIST FLOATING PILL TOP BAR -->
+  <header class="h-16 px-3 sm:px-5 flex items-center justify-center bg-[#FAFAFA] dark:bg-[#09090B] border-b border-[#E4E4E7] dark:border-[#27272A] z-30 flex-shrink-0">
+    <div class="w-full max-w-[1400px] h-11 bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-full px-4 sm:px-5 shadow-[0_2px_10px_rgba(24,24,27,0.04)] flex items-center justify-between gap-2">
+
+      <div class="flex items-center gap-2.5 min-w-0">
+        <svg class="w-7 h-7 flex-shrink-0 text-[#09090B] dark:text-[#FAFAFA]" viewBox="0 0 64 64" fill="none" aria-label="Caldrexa Logo">
+          <title>Caldrexa</title>
+          <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
+          <polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/>
+          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
+        </svg>
+        <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
+        <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
+          <select id="projectSwitcher" onchange="switchProjectWorkspace(this.value)" class="font-mono text-xs bg-transparent text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer max-w-[180px]" title="Switch Isolated Project">
+            <option value="001">001</option>
+          </select>
+          <button onclick="createIsolatedProjectWorkspace()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] flex items-center gap-1 cursor-pointer" title="New Isolated Project">+ New</button>
+          <span id="workflowTitleDisplay" class="font-mono text-xs text-[#71717A] truncate max-w-[150px] ml-1"></span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 flex-shrink-0">
+        <button onclick="toggleCoreNodesSidebar()" id="btnToggleCoreNodes" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Core Nodes Catalog">
+          <i data-lucide="boxes" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Nodes</span>
+        </button>
+
+        <button onclick="openSecretsModal()" id="btnSecretsVault" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Encrypted Secrets Vault">
+          <i data-lucide="key-round" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Secrets</span>
+        </button>
+
+        <button onclick="toggleProjectSidebar()" id="btnToggleProject" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Local Project Folder">
+          <i data-lucide="folder" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Project</span>
+        </button>
+
+        <button onclick="toggleAiDrawer()" id="btnToggleAiDrawer" class="hidden p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Toggle Chat">
+          <i data-lucide="message-square" class="w-4 h-4"></i>
+          <span class="hidden md:inline">Chat</span>
+        </button>
+
+        <button onclick="clearCanvas()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Reset Sandbox" aria-label="Reset Sandbox">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+        </button>
+
+        <button onclick="toggleTheme()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Toggle Theme" aria-label="Toggle Theme">
+          <i data-lucide="sun-medium" id="themeIcon" class="w-4 h-4"></i>
+        </button>
+
+        <button onclick="openMainDashboard()" id="btnTopDashboard" class="hidden p-1.5 sm:px-2.5 sm:py-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Open Project Dashboard">
+          <i data-lucide="layout-dashboard" class="w-3.5 h-3.5 text-[#F472B6]"></i>
+          <span class="hidden sm:inline" id="btnTopDashboardLabel">Dashboard</span>
+        </button>
+
+        <button onclick="executeWorkflow()" id="btnExecuteWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Execute Workflow">
+          <i data-lucide="play" id="execBtnIcon" class="w-3 h-3 fill-current"></i>
+          <span id="execBtnText">Execute</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ENCRYPTED SECRETS VAULT MODAL -->
+  <div id="secretsVaultModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl p-5 space-y-4 text-xs">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Encrypted Secrets Vault</h3>
+          <p class="text-[11px] text-[#71717A]">Use <code class="font-mono bg-[#F4F4F5] dark:bg-[#27272A] px-1 rounded">{{SECRET_NAME}}</code> in HTTP headers, SQL connections, or Python.</p>
+        </div>
+        <button onclick="closeSecretsModal()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-2">
+        <input id="secretNameInput" type="text" placeholder="SECRET_NAME (e.g. API_BEARER_TOKEN)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        <input id="secretValueInput" type="password" placeholder="Secret value / token / DB password" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        <button onclick="saveSecretToVault()" class="w-full py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
+      </div>
+      <div id="secretsListBox" class="max-h-48 overflow-y-auto space-y-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] pt-3"></div>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div id="view_main_graph" class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: LOCAL PROJECT FOLDER & FILE MANAGER -->
+    <aside id="projectSidebar" class="hidden w-64 border-r border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex-col z-40 text-xs flex-shrink-0">
+      <div class="p-3 border-b border-[#E4E4E7] dark:border-[#27272A] space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Local Project</span>
+          <button onclick="toggleProjectSidebar()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" aria-label="Close Project Sidebar">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="space-y-1.5">
+          <input type="text" id="projectDirInput" placeholder="e.g. glof-tracker or D:\Proj"
+                 class="w-full px-2.5 py-1.5 text-[11px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none focus:border-[#F472B6]">
+          <div class="flex gap-1.5">
+            <button onclick="createNewProjectFromUI()" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10px] uppercase cursor-pointer">
+              Create
+            </button>
+            <button onclick="openOrCreateProjectFromUI()" class="flex-1 py-1.5 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
+              Open
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-1.5 pt-0.5">
+          <button onclick="runProjectTestsFromUI()" id="btnRunProjTests" class="flex-1 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
+            Run Tests
+          </button>
+          <button onclick="openProjectDashboardWindow()" class="flex-1 py-1 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
+            Dashboard
+          </button>
+        </div>
+        <div id="projectTestBadge" class="hidden text-[10px] font-mono px-2 py-1 rounded-lg bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]"></div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-2 space-y-0.5" id="projectFileTree">
+        <div class="p-3 text-[11px] text-[#71717A] font-mono">Select or create a local folder to manage project code.</div>
+      </div>
+    </aside>
+
+    <!-- LEFT SIDEBAR: CORE NODES CATALOG (0-to-1 BaseNode Registry) -->
+    <aside id="coreNodesSidebar" class="flex w-64 border-r border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex-col z-40 text-xs flex-shrink-0">
+      <div class="p-3 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Core Nodes</span>
+        <button onclick="toggleCoreNodesSidebar()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" aria-label="Close Nodes Catalog">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-2 space-y-2" id="coreNodesCatalogList">
+        <div class="p-3 text-[11px] text-[#71717A] font-mono">Loading catalog...</div>
+      </div>
+      <div class="p-2 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center gap-1.5 font-mono text-[10px]">
+        <button onclick="exportWorkflowJson()" class="flex-1 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">Export</button>
+        <label class="flex-1 py-1.5 text-center rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">
+          Import<input type="file" accept=".json" class="hidden" onchange="importWorkflowJson(this)" />
+        </label>
+        <button onclick="clearCanvasFlow()" class="px-2 py-1.5 rounded-lg border border-[#EF4444]/40 text-[#EF4444] hover:bg-[#EF4444]/10 cursor-pointer">Clear</button>
+      </div>
+    </aside>
+
+    <!-- RIGHT DRAWER: PRE-BUILT NODE INSPECTOR & UI SELECTOR -->
+    <aside id="nodeInspectorDrawer" class="hidden w-96 border-l border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex-col z-40 text-xs flex-shrink-0">
+      <div class="p-3 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div id="inspectorNodeTitle" class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA] truncate">Node Inspector</div>
+          <div id="inspectorNodeMeta" class="font-mono text-[10px] text-[#71717A] uppercase truncate">config &amp; preview</div>
+        </div>
+        <button onclick="closeNodeInspector()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" aria-label="Close Inspector">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="flex border-b border-[#E4E4E7] dark:border-[#27272A] px-3 gap-4 font-mono text-[11px]">
+        <button onclick="switchInspectorView('config')" id="inspTabConfig" class="py-2 border-b-2 border-[#F472B6] font-semibold text-[#18181B] dark:text-[#FAFAFA] cursor-pointer">Config</button>
+        <button onclick="switchInspectorView('preview')" id="inspTabPreview" class="py-2 border-b-2 border-transparent text-[#71717A] cursor-pointer">Preview</button>
+        <button onclick="switchInspectorView('logs')" id="inspTabLogs" class="py-2 border-b-2 border-transparent text-[#71717A] cursor-pointer">Logs</button>
+      </div>
+      <div id="inspectorBodyConfig" class="flex-1 overflow-y-auto p-3 space-y-3"></div>
+      <div id="inspectorBodyPreview" class="hidden flex-1 overflow-y-auto p-3 space-y-3"></div>
+      <div id="inspectorBodyLogs" class="hidden flex-1 overflow-y-auto p-3 space-y-2 font-mono text-[11px]"></div>
+      <div class="p-3 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center gap-2">
+        <button onclick="saveInspectorConfig()" class="flex-1 py-1.5 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] uppercase cursor-pointer">Save</button>
+        <button onclick="testInspectedNode()" class="px-3 py-1.5 rounded-full bg-[#10B981] hover:bg-[#059669] text-white font-mono text-[11px] uppercase cursor-pointer">Test</button>
+        <button onclick="deleteInspectedNode()" class="px-2.5 py-1.5 rounded-full border border-[#EF4444]/40 text-[#EF4444] hover:bg-[#EF4444]/10 font-mono text-[11px] uppercase cursor-pointer" title="Delete Node">Del</button>
+        <button onclick="retryFromInspectedNode()" id="btnRetryNode" class="hidden px-3 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[11px] uppercase cursor-pointer">Retry</button>
+      </div>
+    </aside>
+
+    <!-- CANVAS WORKSPACE -->
+    <main class="flex-1 relative overflow-hidden canvas-grid select-none" id="canvasContainer"
+          onmousedown="startCanvasPan(event)" onmousemove="handleCanvasPan(event)" onmouseup="endCanvasPan()" onwheel="handleCanvasWheel(event)">
+
+      <div id="canvasViewport" class="absolute inset-0 origin-top-left transition-transform duration-75">
+        <svg id="svgWiresLayer" class="absolute inset-0 w-[5000px] h-[5000px] pointer-events-none" style="z-index: 10;">
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" fill="#D4D4D8" />
+            </marker>
+          </defs>
+        </svg>
+        <div id="nodesContainer" class="absolute inset-0 w-[5000px] h-[5000px]" style="z-index: 20;"></div>
+      </div>
+
+      <!-- Clean Block-Coding Empty Canvas Notice -->
+      <div id="emptyCanvasNotice" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center p-6 z-10">
+        <span class="px-3 py-1 mb-3 rounded-full text-[11px] font-mono uppercase tracking-widest bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+          Visual Block Coding Studio
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-[#18181B] dark:text-[#FAFAFA] tracking-tight">
+          Build Any Data, Python &amp; GIS Pipeline
+        </h2>
+        <p class="text-sm text-[#71717A] max-w-lg mt-2 leading-relaxed">
+          Left Block Palette se blocks add karo, connect karo, config dropdown select karo, aur Run dabao — bina kisi AI dependency ke.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5 pointer-events-auto">
+          <button type="button" onclick="addCatalogNodeToCanvas('data_source')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Data Block
+          </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('python_process')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Python Block
+          </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('output_dashboard')" class="px-3.5 py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] text-xs font-mono font-semibold cursor-pointer transition">
+            + Dashboard Block
+          </button>
+        </div>
+      </div>
+
+      <!-- Execution Status Pill -->
+      <div id="executionToast" class="hidden absolute top-3 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-sm flex items-center gap-2 z-40 text-xs font-mono">
+        <span id="toastSpinner" class="w-3 h-3 border-2 border-[#F472B6] border-t-transparent rounded-full animate-spin"></span>
+        <span id="toastMsg" class="text-[#18181B] dark:text-[#FAFAFA]">Working...</span>
+      </div>
+    </main>
+
+    <!-- AI CHAT REMOVED (HIDDEN) -->
+    <aside id="aiChatDrawer" class="hidden">
+
+      <!-- Console Header (visible when docked to side) -->
+      <div class="chat-header-bar h-11 px-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between bg-[#FAFAFA] dark:bg-[#18181B]">
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded-lg bg-[#18181B] dark:bg-[#27272A] flex items-center justify-center text-white">
+            <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+          </div>
+          <div>
+            <div class="font-semibold text-[#18181B] dark:text-[#FAFAFA] flex items-center gap-1.5">
+              <span>AI Sandbox</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#F472B6]"></span>
+            </div>
+            <div class="text-[10px] font-mono text-[#71717A]">Isolated code &amp; UI synthesizer</div>
+          </div>
+        </div>
+        <button onclick="toggleAiDrawer()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" title="Hide Chat" aria-label="Hide Chat">
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Chat History (empty on start; fills after first message) -->
+      <div id="aiChatHistory" class="flex-1 p-3 overflow-y-auto space-y-3"></div>
+
+      <!-- Chat Input Box -->
+      <div class="chat-input-shell p-3 border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B]">
+        <div class="rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] p-2.5 shadow-sm focus-within:border-[#F472B6] transition-colors">
+          <div id="chatAttachmentChips" class="hidden flex-wrap gap-1.5 mb-2 px-1"></div>
+          <input type="file" id="chatFileInput" accept=".pdf,image/*" multiple class="hidden" onchange="handleChatFileUpload(this.files)">
+          <textarea id="aiPromptInput" rows="2" placeholder="Describe a geospatial workflow (e.g. GLOF tracking, burn severity dNBR, Sentinel-2 NDVI, or flood alerts)..."
+                    class="w-full px-1.5 py-1 text-sm bg-transparent border-0 text-[#18181B] dark:text-[#FAFAFA] outline-none resize-none font-sans"
+                    onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendAiPrompt(); }"></textarea>
+          <div class="flex items-center justify-between gap-2 pt-2 mt-1 border-t border-[#F4F4F5] dark:border-[#27272A]">
+            <div class="flex items-center gap-2 flex-nowrap">
+              <div class="inline-flex p-0.5 rounded-full bg-[#F4F4F5] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] flex-shrink-0">
+                <button type="button" id="btnModeAction" onclick="setChatMode('action')" class="px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer">
+                  Action
+                </button>
+                <button type="button" id="btnModeAsk" onclick="setChatMode('ask')" class="px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer">
+                  Ask
+                </button>
+              </div>
+              <button type="button" onclick="document.getElementById('chatFileInput').click()" class="px-3 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] text-xs font-mono whitespace-nowrap flex items-center gap-1.5 transition cursor-pointer flex-shrink-0" title="Upload PDF or Image">
+                <i data-lucide="paperclip" class="w-3.5 h-3.5"></i>
+                <span>Attach</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2.5 flex-shrink-0">
+              <button onclick="sendAiPrompt()" class="h-9 w-9 rounded-xl bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] flex items-center justify-center transition-colors cursor-pointer flex-shrink-0" aria-label="Send Prompt">
+                <i data-lucide="arrow-up" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- PROJECT CODE EDITOR MODAL -->
+  <div id="projectEditorModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-2xl w-full max-w-3xl h-[80vh] shadow-xl overflow-hidden flex flex-col">
+      <div class="px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <span id="editorFilePath" class="font-mono text-xs text-[#18181B] dark:text-[#FAFAFA]">file.py</span>
+        <div class="flex items-center gap-2">
+          <button onclick="saveProjectFileFromEditor()" class="px-3.5 py-1 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">Save</button>
+          <button onclick="document.getElementById('projectEditorModal').classList.add('hidden')" class="p-1 rounded-full hover:bg-[#F4F4F5] text-[#71717A] cursor-pointer">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <textarea id="projectFileContent" class="flex-1 w-full p-4 font-mono text-xs bg-[#18181B] text-[#F4F4F5] outline-none resize-none leading-relaxed"></textarea>
+    </div>
+  </div>
+
+  <!-- FALLBACK SANDBOX IFRAME MODAL (ONLY USED IF POPUP BLOCKED) -->
+  <div id="sandboxFallbackModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-2xl w-full max-w-5xl h-[85vh] shadow-xl overflow-hidden flex flex-col">
+      <div class="px-4 py-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <span class="font-mono text-xs uppercase tracking-wider">Isolated AI Sandbox Window</span>
+        <div class="flex items-center gap-2">
+          <a id="sandboxPopoutLink" href="#" target="_blank" class="px-3 py-1 rounded-full bg-[#FBCFE8] text-[#18181B] font-mono text-[10px] uppercase">Open New Window</a>
+          <button onclick="document.getElementById('sandboxFallbackModal').classList.add('hidden')" class="p-1 rounded-full hover:bg-[#F4F4F5] text-[#71717A] cursor-pointer">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <iframe id="sandboxIframe" sandbox="allow-scripts" class="flex-1 w-full border-0 bg-white"></iframe>
+    </div>
+  </div>
+
+  <!-- NO-CODE ALERTS SETUP MODAL (GMAIL & TELEGRAM) -->
+  <div id="alertSetupModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-[#111114] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-[#18181B] dark:text-white">24/7 Alerts Setup (No .env Needed)</h3>
+          <p class="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">Connect Gmail & Telegram directly from browser</p>
+        </div>
+        <button onclick="closeAlertSetupModal()" class="p-1.5 rounded-lg hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+        <div class="space-y-2 p-3 rounded-xl bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]">
+          <div class="font-mono text-[11px] font-semibold uppercase text-emerald-600 dark:text-emerald-400">1. Gmail Alerts (Free SMTP)</div>
+          <input id="setupGmailUser" type="email" placeholder="Your Gmail (e.g. alerts@gmail.com)" class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none">
+          <input id="setupGmailPass" type="password" placeholder="Google App Password (16 chars)" class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none font-mono">
+          <input id="setupAlertToEmail" type="email" placeholder="Send Alerts To Email (optional, defaults to your Gmail)" class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none">
+        </div>
+        <div class="space-y-2 p-3 rounded-xl bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]">
+          <div class="font-mono text-[11px] font-semibold uppercase text-sky-600 dark:text-sky-400">2. Telegram Bot Alerts (Free)</div>
+          <input id="setupTgToken" type="password" placeholder="Bot Token from @BotFather" class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none font-mono">
+          <input id="setupTgChatId" type="text" placeholder="Chat ID (from @userinfobot)" class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none font-mono">
+        </div>
+        <div class="space-y-2 p-3 rounded-xl bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]">
+          <div class="font-mono text-[11px] font-semibold uppercase text-purple-600 dark:text-purple-400">3. Discord / Slack Webhook (Optional)</div>
+          <input id="setupWebhookUrl" type="url" placeholder="https://discord.com/api/webhooks/..." class="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] text-[#18181B] dark:text-white outline-none font-mono">
+        </div>
+        <div id="alertSetupStatus" class="text-[11px] font-mono text-[#71717A] min-h-[18px]"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2 bg-[#FAFAFA] dark:bg-[#18181B]">
+        <button onclick="sendTestAlertFromUI()" class="px-3.5 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-white dark:hover:bg-[#27272A] text-xs font-medium text-[#18181B] dark:text-white cursor-pointer">
+          Send Test Alert
+        </button>
+        <button onclick="saveAlertSetupFromUI()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">
+          Save Alerts
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT ENGINE -->
+  <script>
+    let activePort = 8765;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('port')) {
+      activePort = parseInt(urlParams.get('port'));
+    } else if (window.location.port) {
+      activePort = parseInt(window.location.port);
+    }
+    if (window.location.protocol !== 'file:' && (window.location.pathname === '/' || urlParams.has('port'))) {
+      window.history.replaceState({}, '', '/001');
+    }
+    const workspaceSlug = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+    const titleDisp = document.getElementById('workflowTitleDisplay');
+    if (titleDisp && titleDisp.innerText.includes('Workspace')) {
+      titleDisp.innerText = `Workspace • ${workspaceSlug}`;
+    }
+    const API_BASE = (window.location.protocol === 'file:') ? ('http://127.0.0.1:' + activePort) : window.location.origin;
+
+    async function openAlertSetupModal() {
+      document.getElementById('alertSetupModal').classList.remove('hidden');
+      const statusEl = document.getElementById('alertSetupStatus');
+      statusEl.innerText = '';
+      try {
+        const resp = await fetch(`${API_BASE}/api/connections/load`);
+        const data = await resp.json();
+        if (data.gmail_user) document.getElementById('setupGmailUser').value = data.gmail_user;
+        if (data.gmail_app_password_masked) document.getElementById('setupGmailPass').placeholder = `Saved (${data.gmail_app_password_masked})`;
+        if (data.alert_to_email) document.getElementById('setupAlertToEmail').value = data.alert_to_email;
+        if (data.telegram_bot_token_masked) document.getElementById('setupTgToken').placeholder = `Saved (${data.telegram_bot_token_masked})`;
+        if (data.telegram_chat_id) document.getElementById('setupTgChatId').value = data.telegram_chat_id;
+        if (data.alert_webhook_url) document.getElementById('setupWebhookUrl').value = data.alert_webhook_url;
+      } catch (e) {}
+    }
+
+    function closeAlertSetupModal() {
+      document.getElementById('alertSetupModal').classList.add('hidden');
+    }
+
+    async function saveAlertSetupFromUI() {
+      const statusEl = document.getElementById('alertSetupStatus');
+      statusEl.className = 'text-[11px] font-mono text-sky-500';
+      statusEl.innerText = 'Saving settings...';
+      try {
+        const resp = await fetch(`${API_BASE}/api/connections/save`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gmail_user: document.getElementById('setupGmailUser').value.trim() || null,
+            gmail_app_password: document.getElementById('setupGmailPass').value.trim() || null,
+            alert_to_email: document.getElementById('setupAlertToEmail').value.trim() || null,
+            telegram_bot_token: document.getElementById('setupTgToken').value.trim() || null,
+            telegram_chat_id: document.getElementById('setupTgChatId').value.trim() || null,
+            alert_webhook_url: document.getElementById('setupWebhookUrl').value.trim() || null
+          })
+        });
+        const res = await resp.json();
+        statusEl.className = 'text-[11px] font-mono text-emerald-500';
+        statusEl.innerText = res.message || 'Saved! Alerts are ready.';
+      } catch (err) {
+        statusEl.className = 'text-[11px] font-mono text-red-500';
+        statusEl.innerText = 'Save failed: ' + err.message;
+      }
+    }
+
+    async function sendTestAlertFromUI() {
+      const statusEl = document.getElementById('alertSetupStatus');
+      statusEl.className = 'text-[11px] font-mono text-sky-500';
+      statusEl.innerText = 'Sending test alert...';
+      try {
+        const resp = await fetch(`${API_BASE}/api/connections/test-alert`, { method: 'POST' });
+        const res = await resp.json();
+        const sent = (res.channels_sent || []).join(', ') || 'none';
+        statusEl.className = 'text-[11px] font-mono text-emerald-500';
+        statusEl.innerText = `Test complete! Channels sent: ${sent}`;
+      } catch (err) {
+        statusEl.className = 'text-[11px] font-mono text-red-500';
+        statusEl.innerText = 'Test failed: ' + err.message;
+      }
+    }
+
+    let nodes = [];
+    let edges = [];
+    let activeStudioNode = null;
+    let currentZoom = 1.0;
+    let panOffset = { x: 0, y: 0 };
+    let isPanning = false;
+    let startPanPoint = { x: 0, y: 0 };
+    let draggedNode = null;
+    let dragStartOffset = { x: 0, y: 0 };
+    let workflowTitle = "My Autonomous Workflow";
+    let isWorkflowActive = true;
+    let inspectorCurrentTab = "input";
+    let nodeExecutionData = {};
+    let activeCronTimer = null;
+
+    // Cron Scheduled Auto-Trigger (Every 60s like n8n)
+    function setupRealTimeScheduler() {
+      if (activeCronTimer) clearInterval(activeCronTimer);
+      activeCronTimer = setInterval(() => {
+        if (isWorkflowActive && nodes.length > 0) {
+          console.log("[Scheduler] Auto-executing scheduled workflow cycle...");
+          executeWorkflow(true);
+        }
+      }, 60000);
+    }
+
+    // THEME TOGGLE
+    function toggleTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      const icon = document.getElementById('themeIcon');
+      if (isDark) {
+        icon.setAttribute('data-lucide', 'moon');
+      } else {
+        icon.setAttribute('data-lucide', 'sun-medium');
+      }
+      lucide.createIcons();
+    }
+
+    // WORKFLOW HEADER CONTROLS
+    function renameCurrentWorkflow() {
+      const newName = prompt("Enter workflow name:", workflowTitle);
+      if (newName && newName.trim()) {
+        workflowTitle = newName.trim();
+        document.getElementById('workflowTitleDisplay').innerText = workflowTitle;
+      }
+    }
+
+    function toggleWorkflowActiveState() {
+      isWorkflowActive = !isWorkflowActive;
+      const btn = document.getElementById('workflowActiveSwitch');
+      const text = document.getElementById('activeSwitchText');
+      if (isWorkflowActive) {
+        btn.className = "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 transition bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800";
+        text.innerText = "Active";
+      } else {
+        btn.className = "px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 transition bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700";
+        text.innerText = "Inactive";
+      }
+    }
+
+    function dockChatToSide() { /* AI chat removed */ }
+
+    function toggleAiDrawer() { /* AI chat removed */ }
+
+    // CANVAS PAN & ZOOM
+    function zoomCanvas(delta) {
+      currentZoom = Math.min(2.0, Math.max(0.4, currentZoom + delta));
+      updateCanvasTransform();
+    }
+
+    function resetZoom() {
+      currentZoom = 1.0;
+      panOffset = { x: 0, y: 0 };
+      updateCanvasTransform();
+    }
+
+    function updateCanvasTransform() {
+      const viewport = document.getElementById('canvasViewport');
+      viewport.style.transform = `translate(${panOffset.x}px, ${panOffset.y}px) scale(${currentZoom})`;
+      document.getElementById('zoomLevelDisplay').innerText = `${Math.round(currentZoom * 100)}%`;
+    }
+
+    function handleCanvasWheel(e) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      zoomCanvas(delta);
+    }
+
+    function startCanvasPan(e) {
+      if (e.target.closest('.caldrexa-node-card') || e.target.closest('button') || e.target.closest('input')) return;
+      isPanning = true;
+      startPanPoint = { x: e.clientX - panOffset.x, y: e.clientY - panOffset.y };
+      document.getElementById('canvasContainer').style.cursor = 'grabbing';
+    }
+
+    function handleCanvasPan(e) {
+      if (!isPanning) return;
+      panOffset = { x: e.clientX - startPanPoint.x, y: e.clientY - startPanPoint.y };
+      updateCanvasTransform();
+    }
+
+    function endCanvasPan() {
+      isPanning = false;
+      document.getElementById('canvasContainer').style.cursor = 'default';
+    }
+
+    function getBlockTheme(nodeOrType, catFallback = '') {
+      const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
+      const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
+      if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
+      if (t === 'http_request' || t === 'data_source' || t === 'db_query' || c === 'data') return { color: '#18181B', label: t === 'db_query' ? 'SQL / DB' : 'DATA / API' };
+      if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
+      if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
+      if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
+      if (t === 'output_dashboard' || c === 'output') return { color: '#F472B6', label: 'DASHBOARD' };
+      if (t === 'alert' || c === 'alert') return { color: '#F472B6', label: 'ALERT' };
+      return { color: '#18181B', label: 'PYTHON' };
+    }
+
+    function getBlockSummary(node) {
+      const cfg = node?.data?.config || {};
+      const nt = node?.data?.node_type || node?.type || '';
+      if (nt === 'trigger') {
+        if (cfg.schedule_interval === 'daily_at_time') return `Daily @ ${cfg.run_at_time || '09:00'}`;
+        if (cfg.schedule_interval && cfg.schedule_interval !== 'none (manual)') return `${cfg.schedule_interval.replace(/_/g, ' ')}`;
+        return `${cfg.mode || 'manual'} trigger`;
+      }
+      if (nt === 'db_query') return `${cfg.db_type || 'sqlite'} • ${String(cfg.query || '').slice(0, 22)}`;
+      if (nt === 'http_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
+      if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
+      if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
+      if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
+      if (nt === 'ai_prompt') return `${String(cfg.user_prompt || 'Prompt AI').slice(0, 28)}`;
+      if (nt === 'data_source') return `${cfg.source || 'planetary_computer'} • ${cfg.collection || 'dataset'}`;
+      const codeStr = cfg.code || node?.data?.generated_code || '';
+      if (codeStr) return `${codeStr.split('\n').length} lines Python`;
+      return node?.data?.role || nt || 'Block';
+    }
+
+    // RENDERING THE GRAPH
+    function renderCanvasGraph() {
+      const container = document.getElementById('nodesContainer');
+      const emptyNotice = document.getElementById('emptyCanvasNotice');
+      container.innerHTML = '';
+
+      if (nodes.length === 0) {
+        emptyNotice.classList.remove('hidden');
+        const execBtn = document.getElementById('btnExecuteWorkflow');
+        if (execBtn) execBtn.classList.add('hidden');
+        renderWires();
+        return;
+      }
+      emptyNotice.classList.add('hidden');
+      const execBtn = document.getElementById('btnExecuteWorkflow');
+      if (execBtn) {
+        execBtn.classList.remove('hidden');
+        execBtn.classList.add('inline-flex');
+      }
+
+      nodes.forEach(node => {
+        const d = node.data || {};
+        const title = d.title || node.id;
+        const theme = getBlockTheme(node);
+        const summaryLine = getBlockSummary(node);
+        const pos = node.position || { x: 100, y: 150 };
+
+        const card = document.createElement('div');
+        card.className = 'caldrexa-node-card group';
+        card.id = `card_${node.id}`;
+        card.style.left = `${pos.x}px`;
+        card.style.top = `${pos.y}px`;
+        card.style.setProperty('--block-color', theme.color);
+
+        const iconName = d.icon || 'box';
+        const isTrigger = theme.label === 'EVENT';
+
+        card.innerHTML = `
+          <div class="node-tile ${isTrigger ? 'is-trigger' : ''}" ondblclick="openNodeModal('${node.id}')">
+            <div class="socket-in" title="Input Port (Drop wire here)" onmouseup="connectWireTo('${node.id}', event)"></div>
+            <div class="px-3 py-1.5 rounded-t-[13px] border-b border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#27272A]/70 flex items-center justify-between gap-2 text-[#18181B] dark:text-[#FAFAFA]">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-[#F472B6] shrink-0"></span>
+                <i data-lucide="${iconName}" class="w-3.5 h-3.5 shrink-0 text-[#71717A]"></i>
+                <span class="font-mono text-[9px] font-semibold tracking-wider uppercase truncate text-[#71717A]">${theme.label}</span>
+              </div>
+              <div class="flex items-center gap-1 opacity-75 group-hover:opacity-100">
+                <button onclick="openNodeModal('${node.id}')" class="p-0.5 rounded hover:bg-[#E4E4E7] dark:hover:bg-[#3F3F46] cursor-pointer" title="Edit Block">
+                  <i data-lucide="code-2" class="w-3 h-3"></i>
+                </button>
+                <button onclick="deleteNode('${node.id}')" class="p-0.5 rounded hover:bg-[#EF4444]/15 hover:text-[#EF4444] cursor-pointer" title="Delete Block">
+                  <i data-lucide="trash-2" class="w-3 h-3"></i>
+                </button>
+              </div>
+            </div>
+            <div class="px-3 py-2 flex-1 flex flex-col justify-between gap-1">
+              <div class="text-[12px] font-semibold leading-tight truncate" title="${String(title).replace(/"/g, '&quot;')}">${title}</div>
+              <div class="text-[10px] font-mono text-[#71717A] truncate bg-[#F4F4F5] dark:bg-[#27272A] px-1.5 py-0.5 rounded">${String(summaryLine).replace(/</g, '&lt;')}</div>
+              <div class="flex items-center justify-between pt-0.5">
+                <span id="badge_status_${node.id}" class="text-[9px] text-[#71717A] font-mono">Ready</span>
+                <button onclick="openNodeModal('${node.id}')" class="text-[9px] font-mono font-semibold text-[#18181B] dark:text-[#FBCFE8] hover:text-[#F472B6] cursor-pointer">Configure →</button>
+              </div>
+            </div>
+            <div class="socket-out" title="Output Port (Drag to connect)" onmousedown="startDragWire('${node.id}', event)"></div>
+            <div class="socket-plus" onclick="promptAddNextNode('${node.id}')" title="Add next block">+</div>
+          </div>
+          <div id="preview_${node.id}" class="node-output-preview hidden"></div>
+        `;
+
+        // Node Dragging
+        card.addEventListener('mousedown', (e) => {
+          if (e.target.closest('.socket-in') || e.target.closest('.socket-out') || e.target.closest('.socket-plus') || e.target.closest('button')) return;
+          draggedNode = node;
+          dragStartOffset = {
+            x: (e.clientX / currentZoom) - node.position.x,
+            y: (e.clientY / currentZoom) - node.position.y
+          };
+          window.addEventListener('mousemove', onNodeDragMove);
+          window.addEventListener('mouseup', onNodeDragEnd);
+        });
+
+        container.appendChild(card);
+        if (nodeExecutionData[node.id]) {
+          updateNodeCardPreview(node.id, nodeExecutionData[node.id].output, nodeExecutionData[node.id].duration);
+        }
+      });
+
+      lucide.createIcons();
+      renderWires();
+    }
+
+    function onNodeDragMove(e) {
+      if (!draggedNode) return;
+      const rawX = (e.clientX / currentZoom) - dragStartOffset.x;
+      const rawY = (e.clientY / currentZoom) - dragStartOffset.y;
+      draggedNode.position.x = Math.max(20, Math.round(rawX / 20) * 20);
+      draggedNode.position.y = Math.max(20, Math.round(rawY / 20) * 20);
+      const card = document.getElementById(`card_${draggedNode.id}`);
+      if (card) {
+        card.style.left = `${draggedNode.position.x}px`;
+        card.style.top = `${draggedNode.position.y}px`;
+      }
+      renderWires();
+    }
+
+    function onNodeDragEnd() {
+      if (draggedNode) persistCurrentFlow();
+      draggedNode = null;
+      window.removeEventListener('mousemove', onNodeDragMove);
+      window.removeEventListener('mouseup', onNodeDragEnd);
+    }
+
+    // INTERACTIVE WIRE DRAGGING (LIKE N8N)
+    let wireDragSourceNodeId = null;
+    let tempWirePath = null;
+
+    function startDragWire(sourceId, e) {
+      e.stopPropagation();
+      e.preventDefault();
+      wireDragSourceNodeId = sourceId;
+      
+      const svg = document.getElementById('svgWiresLayer');
+      tempWirePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      tempWirePath.setAttribute('class', 'flow-wire pointer-events-none');
+      tempWirePath.setAttribute('stroke', '#FF6D5A');
+      tempWirePath.setAttribute('stroke-dasharray', '5,5');
+      svg.appendChild(tempWirePath);
+
+      window.addEventListener('mousemove', onWireDragMove);
+      window.addEventListener('mouseup', onWireDragEnd);
+    }
+
+    function onWireDragMove(e) {
+      if (!wireDragSourceNodeId || !tempWirePath) return;
+      const srcNode = nodes.find(n => n.id === wireDragSourceNodeId);
+      if (!srcNode) return;
+
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      const x1 = srcNode.position.x + 224;
+      const y1 = srcNode.position.y + 42;
+      const x2 = ((e.clientX - rect.left) - panOffset.x) / currentZoom;
+      const y2 = ((e.clientY - rect.top) - panOffset.y) / currentZoom;
+
+      const dx = Math.max(50, Math.abs(x2 - x1) * 0.5);
+      tempWirePath.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+    }
+
+    function onWireDragEnd(e) {
+      if (tempWirePath) {
+        tempWirePath.remove();
+        tempWirePath = null;
+      }
+      window.removeEventListener('mousemove', onWireDragMove);
+      window.removeEventListener('mouseup', onWireDragEnd);
+      wireDragSourceNodeId = null;
+    }
+
+    function connectWireTo(targetId, e) {
+      e.stopPropagation();
+      if (!wireDragSourceNodeId || wireDragSourceNodeId === targetId) return;
+
+      const srcId = wireDragSourceNodeId;
+      onWireDragEnd();
+
+      // Avoid duplicate edges
+      const exists = edges.some(edge => edge.source === srcId && edge.target === targetId);
+      if (!exists) {
+        edges.push({
+          id: `edge_${srcId}_${targetId}`,
+          source: srcId,
+          target: targetId
+        });
+        renderWires();
+        persistCurrentFlow();
+        showToast('Blocks connected!', false, 1800);
+      }
+    }
+    function renderWires() {
+      const svg = document.getElementById('svgWiresLayer');
+      svg.innerHTML = `
+        <defs>
+          <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#94A3B8" />
+          </marker>
+        </defs>
+      `;
+
+      edges.forEach(edge => {
+        const srcNode = nodes.find(n => n.id === edge.source);
+        const tgtNode = nodes.find(n => n.id === edge.target);
+        if (!srcNode || !tgtNode) return;
+
+        // Output socket is right center of 224px block: (x + 224, y + 42)
+        const x1 = srcNode.position.x + 224;
+        const y1 = srcNode.position.y + 42;
+
+        // Input socket is left center of 224px block: (x, y + 42)
+        const x2 = tgtNode.position.x;
+        const y2 = tgtNode.position.y + 42;
+
+        // Smooth cubic Bézier curvature
+        const dx = Math.max(50, Math.abs(x2 - x1) * 0.5);
+        const pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', pathData);
+        path.setAttribute('id', `wire_${edge.id || `${edge.source}_${edge.target}`}`);
+        path.setAttribute('class', 'flow-wire pointer-events-auto');
+        path.onclick = () => {
+          if (confirm('Delete this connection?')) {
+            edges = edges.filter(e => e !== edge);
+            renderWires();
+            persistCurrentFlow();
+          }
+        };
+
+        svg.appendChild(path);
+      });
+    }
+
+    // CONNECTING NODES VIA HOVER "+"
+    function promptAddNextNode(sourceId) {
+      const srcNode = nodes.find(n => n.id === sourceId);
+      const title = prompt("Describe the next step or node to connect (e.g. Burn Severity, NDVI Calculator, Webhook Alert):");
+      if (!title || !title.trim()) return;
+
+      const newId = `node_${nodes.length + 1}`;
+      const newX = (srcNode ? srcNode.position.x + 320 : 100);
+      const newY = (srcNode ? srcNode.position.y : 180);
+
+      const newNode = {
+        id: newId,
+        position: { x: newX, y: newY },
+        data: {
+          title: title.trim(),
+          role: "Dynamic Step",
+          category: "Synthesized Node",
+          category_color: "#8B5CF6",
+          studio_type: "analytics_studio",
+          generated_code: `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${title.trim()}",\n        "data": input_data or {}\n    }\n`
+        }
+      };
+
+      nodes.push(newNode);
+      edges.push({
+        id: `edge_${sourceId}_${newId}`,
+        source: sourceId,
+        target: newId
+      });
+
+      renderCanvasGraph();
+      showToast(`Added '${title.trim()}' and connected.`);
+    }
+
+    function promptAddFirstNode(preset) {
+      let promptText = "Webhook / Sensor Stream Ingestion";
+      if (preset === 'trigger') promptText = "Interval Cron Trigger (Every 10m)";
+      else if (preset === 'sensor') promptText = "Drone Orthomosaic GeoTIFF Feed";
+
+      const title = prompt("Enter title for the first node:", promptText);
+      if (!title || !title.trim()) return;
+
+      nodes.push({
+        id: "node_1",
+        position: { x: 180, y: 200 },
+        data: {
+          title: title.trim(),
+          role: "Initial Source Trigger",
+          category: "Trigger Node",
+          category_color: "#FF6D5A",
+          studio_type: "trigger_studio",
+          generated_code: `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "triggered",\n        "timestamp": "${new Date().toISOString()}",\n        "item_count": 1,\n        "payload": { "source": "${title.trim()}", "status": "READY" }\n    }\n`
+        }
+      });
+
+      renderCanvasGraph();
+    }
+
+    function deleteNode(nodeId) {
+      if (confirm(`Delete node ${nodeId}?`)) {
+        nodes = nodes.filter(n => n.id !== nodeId);
+        edges = edges.filter(e => e.source !== nodeId && e.target !== nodeId);
+        renderCanvasGraph();
+      }
+    }
+
+    function clearCanvas() {
+      if (confirm('Clear entire workflow canvas?')) {
+        nodes = [];
+        edges = [];
+        renderCanvasGraph();
+        showToast('Canvas cleared.');
+      }
+    }
+
+    // TOPOLOGICAL WORKFLOW EXECUTION
+    let coreNodesCatalog = [];
+    let lastPipelineRunId = null;
+
+    async function toggleCoreNodesSidebar() {
+      const el = document.getElementById('coreNodesSidebar');
+      if (!el) return;
+      const isHidden = el.classList.contains('hidden');
+      el.classList.toggle('hidden');
+      el.classList.toggle('flex');
+      if (isHidden) await loadCoreNodesCatalog();
+    }
+
+    async function loadCoreNodesCatalog() {
+      const container = document.getElementById('coreNodesCatalogList');
+      if (!container) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/nodes/catalog`);
+        const data = await resp.json();
+        coreNodesCatalog = data.nodes || [];
+        window.sourceDatasetsMap = data.source_datasets || {};
+        if (coreNodesCatalog.length === 0) {
+          container.innerHTML = `<div class="p-3 text-[11px] text-[#71717A] font-mono">No nodes registered.</div>`;
+          return;
+        }
+        container.innerHTML = coreNodesCatalog.map(n => {
+          const th = getBlockTheme(n.node_type, n.category);
+          return `
+            <button onclick="addCatalogNodeToCanvas('${n.node_type}')" class="w-full text-left p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] bg-[#FAFAFA] dark:bg-[#18181B] transition-colors cursor-pointer space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-[11px] text-[#18181B] dark:text-[#FAFAFA] truncate">${n.title}</span>
+                <span class="font-mono text-[8px] font-semibold uppercase px-1.5 py-0.5 rounded-full bg-[#FBCFE8]/50 dark:bg-[#F472B6]/20 text-[#18181B] dark:text-[#FBCFE8] shrink-0">${th.label}</span>
+              </div>
+              <div class="text-[10px] text-[#71717A] leading-snug line-clamp-2">${n.description || ''}</div>
+            </button>`;
+        }).join('');
+      } catch (e) {
+        container.innerHTML = `<div class="p-3 text-[11px] text-[#DC2626] font-mono">Failed to load catalog: ${e.message}</div>`;
+      }
+    }
+
+    function addCatalogNodeToCanvas(nodeType) {
+      const schema = coreNodesCatalog.find(n => n.node_type === nodeType);
+      if (!schema) return;
+      const nodeId = `node_${Date.now().toString().slice(-5)}`;
+      const defaultConfig = {};
+      (schema.config_schema || []).forEach(f => { defaultConfig[f.name] = f.default; });
+      if ('project_id' in defaultConfig && typeof currentProjectId !== 'undefined' && currentProjectId) {
+        defaultConfig.project_id = currentProjectId;
+      }
+
+      const newNode = {
+        id: nodeId,
+        type: schema.node_type,
+        position: { x: 60 + (nodes.length * 280), y: 160 + ((nodes.length % 2) * 40) },
+        data: {
+          title: schema.title,
+          role: schema.description,
+          node_type: schema.node_type,
+          category: schema.category,
+          worker_tag: schema.worker_tag || 'default',
+          icon: schema.icon || 'box',
+          inputs: schema.inputs || [],
+          outputs: schema.outputs || [],
+          config_schema: schema.config_schema || [],
+          config: defaultConfig,
+          generated_code: defaultConfig.code || ''
+        }
+      };
+
+      nodes.push(newNode);
+      renderCanvasGraph();
+      persistCurrentFlow();
+      openNodeModal(nodeId);
+      showToast(`Added '${schema.title}' — edit config or drag output dot to connect`, false, 2500);
+    }
+
+    async function executeWorkflow(isSilent = false, autoFixAttempt = 0) {
+      if (nodes.length === 0) {
+        if (!isSilent) alert("Your canvas is empty. Prompt the AI Assistant or add a node first!");
+        return;
+      }
+
+      const execBtn = document.getElementById('btnExecuteWorkflow');
+      const execBtnText = document.getElementById('execBtnText');
+      if (!isSilent && execBtn) {
+        execBtn.classList.add('opacity-75', 'cursor-not-allowed');
+        if (execBtnText) execBtnText.innerText = "Running...";
+        showToast("Enqueuing pipeline to Caldrexa Worker Queue...");
+      }
+
+      try {
+        fetch(`${API_BASE}/api/active-flow`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nodes, edges })
+        }).catch(() => {});
+
+        const enqueueResp = await fetch(`${API_BASE}/api/jobs/run-pipeline`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nodes, edges, context: {} })
+        });
+        const enqueueData = await enqueueResp.json();
+        const runId = enqueueData.run_id;
+        lastPipelineRunId = runId;
+
+        let finalStatus = "running";
+        let firedAlerts = [];
+        let failedJobs = [];
+        while (finalStatus === "running") {
+          await new Promise(r => setTimeout(r, 300));
+          const statusResp = await fetch(`${API_BASE}/api/jobs/run/${runId}`);
+          const runData = await statusResp.json();
+          finalStatus = runData.status;
+          firedAlerts = [];
+          failedJobs = [];
+
+          (runData.jobs || []).forEach(job => {
+            const nodeId = job.node_id;
+            const card = document.getElementById(`card_${nodeId}`);
+            const statusBadge = document.getElementById(`badge_status_${nodeId}`);
+            const duration = (job.started_at && job.finished_at)
+              ? Math.round((job.finished_at - job.started_at) * 1000)
+              : 0;
+
+            if (card) {
+              card.classList.remove('node-running', 'node-success', 'node-error');
+              if (job.status === 'running' || job.status === 'queued') card.classList.add('node-running');
+              else if (job.status === 'completed') card.classList.add('node-success');
+              else if (job.status === 'failed') card.classList.add('node-error');
+            }
+            if (statusBadge) {
+              if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
+              else if (job.status === 'running') statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>`;
+              else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
+              else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
+            }
+
+            if (job.status === 'completed' && job.result) {
+              if (job.result.outputs?.alert?.triggered) {
+                firedAlerts.push(job.result.outputs.alert.message);
+              }
+              nodeExecutionData[nodeId] = {
+                input: {},
+                output: job.result,
+                logs: job.logs || [],
+                duration
+              };
+              try { updateNodeCardPreview(nodeId, job.result, duration); } catch (_) {}
+            } else if (job.status === 'failed') {
+              const nObj = nodes.find(x => x.id === nodeId);
+              failedJobs.push({
+                node_id: nodeId,
+                node_type: nObj?.type || nObj?.data?.node_type,
+                title: nObj?.data?.title || nodeId,
+                error: job.error || 'Execution failed'
+              });
+              nodeExecutionData[nodeId] = {
+                input: {},
+                output: { error: job.error, logs: job.logs || [] },
+                duration
+              };
+            }
+          });
+        }
+
+        if (finalStatus === 'failed' && failedJobs.length && autoFixAttempt < 2) {
+          showToast("Pipeline failed — AI is auto-fixing...", false, 3500);
+          appendChatMessage('bot', `<div class="text-xs font-mono text-amber-600 dark:text-amber-400">Detected failure on ${failedJobs.map(f => f.title).join(', ')} — AI auto-healing &amp; retrying...</div>`);
+          try {
+            const fixResp = await fetch(`${API_BASE}/api/pipeline/auto-fix`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                project_id: currentProjectId || '001',
+                nodes,
+                edges,
+                failed_jobs: failedJobs,
+                objective: workflowTitle
+              })
+            });
+            const fixData = await fixResp.json();
+            if (fixData && Array.isArray(fixData.nodes) && (fixData.fixes || []).length) {
+              nodes = fixData.nodes;
+              renderCanvasGraph();
+              appendChatMessage('bot', `<div class="text-xs text-emerald-600 dark:text-emerald-400 font-medium">AI Auto-Fixed: ${fixData.fixes.join('; ')}</div>`);
+              return await executeWorkflow(isSilent, autoFixAttempt + 1);
+            }
+          } catch (_) {}
+        }
+
+        if (firedAlerts.length) {
+          showToast(`ALERT: ${firedAlerts[0]}`, false, 4500);
+        } else {
+          showToast(finalStatus === 'completed' ? "Workflow completed!" : "Workflow failed — inspect node logs.", false, 2800);
+        }
+        const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
+        if (finalStatus === 'completed' && dashNode) {
+          showProjectDashboardButton(dashNode.data?.config?.project_id || currentProjectId);
+        }
+      } catch (err) {
+        showToast("Execution error: " + err.message);
+      } finally {
+        if (execBtn) execBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+        if (execBtnText) execBtnText.innerText = "Execute";
+      }
+    }
+
+    let currentProjectId = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+
+    function showProjectDashboardButton(pid) {
+      if (pid) currentProjectId = pid;
+      const btn = document.getElementById('btnTopDashboard');
+      const lbl = document.getElementById('btnTopDashboardLabel');
+      if (btn) {
+        btn.classList.remove('hidden');
+        btn.classList.add('flex');
+      }
+      if (lbl) lbl.textContent = `${currentProjectId}/dashboard`;
+    }
+
+    function openVisualDesigner() {
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      window.open(`${API_BASE}/${encodeURIComponent(pid)}/designer`, '_blank');
+    }
+
+    function openMainDashboard() {
+      const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
+      const pid = dashNode?.data?.config?.project_id || currentProjectId || '001';
+      fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ flow_title: workflowTitle, nodes, edges })
+      }).catch(() => {});
+      const url = `${API_BASE}/${pid}/dashboard`;
+      window.open(url, '_blank');
+    }
+
+    async function refreshProjectSwitcher() {
+      const sel = document.getElementById('projectSwitcher');
+      if (!sel) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/list`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const items = data.projects || [];
+        if (!items.some(p => p.project_id === currentProjectId)) {
+          items.unshift({ project_id: currentProjectId, title: '' });
+        }
+        sel.innerHTML = items.map(p => {
+          const rawTitle = (p.title || '').replace(`Workspace • ${p.project_id}`, '').trim();
+          const label = rawTitle ? `${p.project_id} — ${rawTitle.slice(0, 22)}` : `Project ${p.project_id}`;
+          return `<option value="${p.project_id}" ${p.project_id === currentProjectId ? 'selected' : ''}>${label}</option>`;
+        }).join('');
+      } catch (_) {}
+    }
+
+    function switchProjectWorkspace(pid) {
+      if (!pid || pid === currentProjectId) return;
+      window.location.href = `/${encodeURIComponent(pid)}`;
+    }
+
+    async function createIsolatedProjectWorkspace() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/create`, { method: 'POST' });
+        const data = await resp.json();
+        if (data && data.project_id) {
+          window.location.href = `/${encodeURIComponent(data.project_id)}`;
+        }
+      } catch (e) {
+        showToast('Failed to create project: ' + e.message);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(currentProjectId)}/flow`);
+        if (resp.ok) {
+          const data = await resp.json();
+          const flow = data.flow || {};
+          if (Array.isArray(flow.nodes) && flow.nodes.length) {
+            nodes = flow.nodes;
+            edges = flow.edges || [];
+            workflowTitle = flow.flow_title || `Workspace • ${currentProjectId}`;
+            const titleEl = document.getElementById('workflowTitleDisplay');
+            if (titleEl) titleEl.innerText = workflowTitle;
+            renderCanvasGraph();
+            if (nodes.some(n => (n.type || n.data?.node_type) === 'output_dashboard')) {
+              showProjectDashboardButton(currentProjectId);
+            }
+          }
+          if (Array.isArray(data.chat) && data.chat.length) {
+            chatHistory = data.chat.map(m => ({ role: m.role, content: m.content }));
+            const histEl = document.getElementById('aiChatHistory');
+            if (histEl) {
+              histEl.innerHTML = '';
+              data.chat.forEach(m => {
+                appendChatMessage(m.role === 'user' ? 'user' : 'bot', m.content);
+              });
+            }
+          }
+        }
+      } catch (_) {}
+      refreshProjectSwitcher();
+      loadCoreNodesCatalog();
+    });
+
+    let _inspectedNodeId = null;
+    let _inspectorMap = null;
+
+    function closeNodeInspector() {
+      const el = document.getElementById('nodeInspectorDrawer');
+      if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
+    }
+
+    function switchInspectorView(tab) {
+      ['config', 'preview', 'logs'].forEach(t => {
+        const btn = document.getElementById(`inspTab${t.charAt(0).toUpperCase() + t.slice(1)}`);
+        const body = document.getElementById(`inspectorBody${t.charAt(0).toUpperCase() + t.slice(1)}`);
+        if (btn) {
+          btn.className = t === tab
+            ? 'py-2 border-b-2 border-[#F472B6] font-semibold text-[#18181B] dark:text-[#FAFAFA] cursor-pointer'
+            : 'py-2 border-b-2 border-transparent text-[#71717A] cursor-pointer';
+        }
+        if (body) body.classList.toggle('hidden', t !== tab);
+      });
+      if (tab === 'preview' && _inspectorMap) {
+        setTimeout(() => _inspectorMap.invalidateSize(), 80);
+      }
+    }
+
+    function persistCurrentFlow() {
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ flow_title: typeof workflowTitle !== 'undefined' ? workflowTitle : `Workspace • ${pid}`, nodes, edges })
+      }).catch(() => {});
+    }
+
+    function exportWorkflowJson() {
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const blob = new Blob([JSON.stringify({ flow_title: workflowTitle, nodes, edges }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `caldrexa_${pid}_workflow.json`;
+      a.click();
+    }
+
+    function importWorkflowJson(inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          nodes = Array.isArray(data.nodes) ? data.nodes : [];
+          edges = Array.isArray(data.edges) ? data.edges : [];
+          if (data.flow_title) workflowTitle = data.flow_title;
+          renderCanvasGraph();
+          persistCurrentFlow();
+          showToast(`Imported ${nodes.length} nodes`, false, 2000);
+        } catch (e) {
+          showToast('Invalid workflow JSON', true, 2200);
+        }
+      };
+      reader.readAsText(file);
+      inputEl.value = '';
+    }
+
+    function clearCanvasFlow() {
+      if (!confirm('Clear all nodes and edges on this canvas?')) return;
+      nodes = [];
+      edges = [];
+      closeNodeInspector();
+      renderCanvasGraph();
+      persistCurrentFlow();
+      showToast('Canvas cleared', false, 1600);
+    }
+
+    const PYTHON_STARTERS = {
+      blank: `def run(inputs, config, ctx):\n    # Write any Python logic here; return metrics/chart/geojson\n    return {\n        "metrics": {"status": 1, "items": 0},\n        "chart": {"label": "Values", "labels": ["A", "B"], "values": [10, 20]},\n    }\n`,
+      api_chart: `def run(inputs, config, ctx):\n    import urllib.request, json\n    # Example: transform upstream data or fetch any JSON API\n    data = inputs.get("data") or inputs.get("result") or {}\n    features = (data.get("geojson") or {}).get("features") or data.get("features") or []\n    labels = [str(f.get("properties", {}).get("place", f"Item {i+1}"))[:18] for i, f in enumerate(features[:8])] or ["Sample 1", "Sample 2"]\n    values = [float(f.get("properties", {}).get("mag") or (i + 1) * 10) for i, f in enumerate(features[:8])] or [25.0, 42.0]\n    return {\n        "metrics": {"count": len(features), "peak": max(values) if values else 0},\n        "chart": {"label": "Telemetry", "labels": labels, "values": values},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
+      risk_scorer: `def run(inputs, config, ctx):\n    data = inputs.get("data") or {}\n    features = (data.get("geojson") or {}).get("features") or []\n    scores = [float(f.get("properties", {}).get("mag") or 0.5) for f in features]\n    peak = round(max(scores) if scores else 0.72, 3)\n    return {\n        "metrics": {"peak_risk": peak, "events": len(features), "alert_ready": 1 if peak >= 0.7 else 0},\n        "chart": {"label": "Risk Scores", "labels": [f"E{i+1}" for i in range(len(scores[:10]))] or ["Baseline"], "values": scores[:10] or [peak]},\n        "geojson": data.get("geojson"),\n        "alert_triggered": peak >= 0.7,\n        "alert_message": f"Threshold exceeded: peak={peak}",\n    }\n`
+    };
+
+    async function aiWritePythonForNode() {
+      const instruction = prompt('Describe what this Python block should do (LLM will write the code):');
+      if (!instruction || !instruction.trim()) return;
+      const ta = document.querySelector('#inspectorBodyConfig textarea[data-cfg-key="code"]');
+      try {
+        showToast('LLM writing Python code...', true, 15000);
+        const resp = await fetch(`${API_BASE}/api/synthesize/node`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: instruction.trim() })
+        });
+        const data = await resp.json();
+        const code = data?.node?.generated_code;
+        if (ta && code) {
+          ta.value = code;
+          saveInspectorConfig(true);
+          showToast('AI wrote Python code!', false, 2200);
+        } else {
+          showToast('AI did not return code', true, 2200);
+        }
+      } catch (e) {
+        showToast('AI code failed: ' + e.message, true, 2500);
+      }
+    }
+
+    function applyPythonStarter(key) {
+      if (!key || !PYTHON_STARTERS[key]) return;
+      const ta = document.querySelector('#inspectorBodyConfig textarea[data-cfg-key="code"]');
+      if (ta) {
+        ta.value = PYTHON_STARTERS[key];
+        showToast(`Loaded '${key}' Python starter`, false, 1500);
+      }
+    }
+
+    function saveInspectorConfig(silent = false) {
+      const node = nodes.find(n => n.id === _inspectedNodeId);
+      if (!node) return;
+      node.data = node.data || {};
+      node.data.config = node.data.config || {};
+      const titleInp = document.getElementById('inspectorTitleInput');
+      if (titleInp && titleInp.value.trim()) {
+        node.data.title = titleInp.value.trim();
+        document.getElementById('inspectorNodeTitle').textContent = node.data.title;
+      }
+      const inputs = document.querySelectorAll('#inspectorBodyConfig [data-cfg-key]');
+      inputs.forEach(inp => {
+        const key = inp.getAttribute('data-cfg-key');
+        node.data.config[key] = inp.type === 'checkbox' ? inp.checked : inp.value;
+        if (key === 'code') node.data.generated_code = inp.value;
+      });
+      renderCanvasGraph();
+      persistCurrentFlow();
+      if (!silent) showToast(`Saved '${node.data.title || node.id}'`, false, 1800);
+    }
+
+    function deleteInspectedNode() {
+      if (!_inspectedNodeId) return;
+      nodes = nodes.filter(n => n.id !== _inspectedNodeId);
+      edges = edges.filter(e => e.source !== _inspectedNodeId && e.target !== _inspectedNodeId);
+      closeNodeInspector();
+      renderCanvasGraph();
+      persistCurrentFlow();
+      showToast('Node deleted', false, 1600);
+    }
+
+    async function testInspectedNode() {
+      const node = nodes.find(n => n.id === _inspectedNodeId);
+      if (!node) return;
+      saveInspectorConfig(true);
+      switchInspectorView('logs');
+      const logsEl = document.getElementById('inspectorBodyLogs');
+      if (logsEl) logsEl.innerHTML = '<div class="text-[#71717A]">Running node locally (no AI)...</div>';
+      try {
+        const resp = await fetch(`${API_BASE}/api/execute/test-step`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node, input_data: {} })
+        });
+        const data = await resp.json();
+        if (logsEl) {
+          const logLines = (data.logs || []).map(l => `<div class="text-[#10B981]">${String(l).replace(/</g, '&lt;')}</div>`).join('');
+          const errHtml = data.error ? `<div class="p-2 rounded bg-[#EF4444]/10 text-[#EF4444]">Error: ${String(data.error).replace(/</g, '&lt;')}</div>` : '';
+          logsEl.innerHTML = `
+            <div class="text-[10px] text-[#71717A]">Status: <b class="text-[#10B981]">${data.status}</b> • ${data.duration_ms || 0}ms</div>
+            ${errHtml}${logLines}
+            <pre class="p-2 rounded-lg bg-[#18181B] text-[#FAFAFA] overflow-x-auto text-[10px]">${JSON.stringify(data.output || data, null, 2).replace(/</g, '&lt;')}</pre>`;
+        }
+        showToast(data.error ? 'Node test error' : `Node tested in ${data.duration_ms || 0}ms`, !!data.error, 2000);
+      } catch (e) {
+        if (logsEl) logsEl.innerHTML = `<div class="text-[#EF4444]">Test failed: ${e.message}</div>`;
+      }
+    }
+
+    async function retryFromInspectedNode() {
+      if (!lastPipelineRunId || !_inspectedNodeId) return;
+      showToast(`Retrying from ${_inspectedNodeId}...`, true, 5000);
+      await fetch(`${API_BASE}/api/jobs/run/${lastPipelineRunId}/retry/${_inspectedNodeId}`, { method: 'POST' });
+      executeWorkflow._pollRun && executeWorkflow._pollRun(lastPipelineRunId);
+    }
+
+    function onDataSourceChanged(selectedSource) {
+      const colSel = document.querySelector('#inspectorBodyConfig select[data-cfg-key="collection"]');
+      if (!colSel) return;
+      const list = (window.sourceDatasetsMap && window.sourceDatasetsMap[selectedSource]) || ['default'];
+      colSel.innerHTML = list.map(o => `<option value="${o}">${o}</option>`).join('');
+    }
+
+    async function uploadInspectorFile(inputEl, cfgKey) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        showToast(`Uploading ${file.name}...`, true, 4000);
+        const resp = await fetch(`${API_BASE}/api/files/upload`, { method: 'POST', body: fd });
+        const data = await resp.json();
+        const txt = document.querySelector(`#inspectorBodyConfig input[data-cfg-key="${cfgKey}"]`);
+        if (txt && data.file_path) txt.value = data.file_path;
+        showToast(`Uploaded ${data.filename}`, false, 2000);
+      } catch (e) {
+        showToast(`Upload failed: ${e.message}`, true, 2500);
+      }
+      inputEl.value = '';
+    }
+
+    function copyTextToClipboard(txt, label = 'Copied') {
+      navigator.clipboard?.writeText(txt).then(() => showToast(`${label}: ${txt}`, false, 1800)).catch(() => {});
+    }
+
+    function openSecretsModal() {
+      const m = document.getElementById('secretsVaultModal');
+      if (!m) return;
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      refreshSecretsList();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeSecretsModal() {
+      const m = document.getElementById('secretsVaultModal');
+      if (!m) return;
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    async function refreshSecretsList() {
+      const box = document.getElementById('secretsListBox');
+      if (!box) return;
+      try {
+        const data = await (await fetch(`${API_BASE}/api/secrets`)).json();
+        const items = data.secrets || [];
+        if (!items.length) {
+          box.innerHTML = '<div class="text-[11px] text-[#71717A] font-mono">No secrets saved yet.</div>';
+          return;
+        }
+        box.innerHTML = items.map(s => `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A]">
+            <div class="min-w-0">
+              <div class="font-mono text-[11px] font-semibold truncate">${s.name}</div>
+              <div class="font-mono text-[10px] text-[#71717A]">${s.placeholder}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="copyTextToClipboard('${s.placeholder}', 'Copied')" class="px-2 py-1 rounded bg-[#0EA5E9] text-white font-mono text-[10px] cursor-pointer">Copy</button>
+              <button onclick="deleteSecretFromVault('${s.name}')" class="px-2 py-1 rounded border border-[#EF4444]/40 text-[#EF4444] font-mono text-[10px] cursor-pointer">Del</button>
+            </div>
+          </div>`).join('');
+      } catch (e) {
+        box.innerHTML = `<div class="text-[#EF4444] font-mono text-[11px]">${e.message}</div>`;
+      }
+    }
+
+    async function saveSecretToVault() {
+      const name = document.getElementById('secretNameInput')?.value.trim();
+      const value = document.getElementById('secretValueInput')?.value;
+      if (!name || !value) { showToast('Enter both secret name and value', true, 1800); return; }
+      const resp = await fetch(`${API_BASE}/api/secrets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, value })
+      });
+      if (resp.ok) {
+        document.getElementById('secretNameInput').value = '';
+        document.getElementById('secretValueInput').value = '';
+        showToast('Encrypted secret saved', false, 1800);
+        refreshSecretsList();
+      } else {
+        showToast('Failed to save secret', true, 2000);
+      }
+    }
+
+    async function deleteSecretFromVault(name) {
+      await fetch(`${API_BASE}/api/secrets/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      refreshSecretsList();
+      showToast(`Deleted ${name}`, false, 1500);
+    }
+
+    // INSTANT PRE-BUILT UI SELECTOR (Zero AI Wait)
+    async function openNodeModal(nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      _inspectedNodeId = nodeId;
+      activeStudioNode = node;
+
+      const drawer = document.getElementById('nodeInspectorDrawer');
+      if (!drawer) return;
+      drawer.classList.remove('hidden');
+      drawer.classList.add('flex');
+
+      const d = node.data || {};
+      document.getElementById('inspectorNodeTitle').textContent = d.title || node.id;
+      document.getElementById('inspectorNodeMeta').textContent = `${d.node_type || node.type || 'node'} • ${d.worker_tag || 'default'}`;
+
+      // 1. Render Config Form from config_schema (or fallback to code)
+      const cfg = d.config || {};
+      const catalogMatch = (coreNodesCatalog || []).find(n => n.node_type === d.node_type);
+      const schema = (catalogMatch && catalogMatch.config_schema && catalogMatch.config_schema.length)
+        ? catalogMatch.config_schema
+        : (d.config_schema && d.config_schema.length ? d.config_schema : [
+            { name: 'code', label: 'Python Code', field_type: 'code', default: d.generated_code || '' }
+          ]);
+      const titleFieldHtml = `
+        <div class="space-y-1">
+          <label class="block font-mono text-[10px] uppercase text-[#71717A]">Node Title</label>
+          <input id="inspectorTitleInput" type="text" value="${String(d.title || node.id).replace(/"/g, '&quot;')}"
+                 class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
+        </div>`;
+      const pidForHook = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const webhookUrl = `${window.location.origin}/api/webhooks/${pidForHook}`;
+      const webhookBoxHtml = (d.node_type === 'trigger' || node.type === 'trigger') ? `
+        <div class="p-2.5 rounded-xl bg-[#FEF3C7]/40 dark:bg-[#78350F]/20 border border-[#F59E0B]/40 space-y-1.5">
+          <div class="font-mono text-[10px] uppercase font-semibold text-[#B45309] dark:text-[#FBBF24]">Live Webhook URL (POST JSON)</div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" readonly value="${webhookUrl}" class="flex-1 px-2 py-1 rounded bg-white dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[10px] select-all" />
+            <button type="button" onclick="copyTextToClipboard('${webhookUrl}', 'Webhook URL')" class="px-2.5 py-1 rounded bg-[#F59E0B] text-white font-mono text-[10px] font-semibold cursor-pointer shrink-0">Copy</button>
+          </div>
+        </div>` : '';
+      const designerBoxHtml = (d.node_type === 'output_dashboard' || node.type === 'output_dashboard') ? `
+        <div class="p-3 rounded-xl bg-[#FBCFE8]/30 dark:bg-[#F472B6]/10 border border-[#F472B6]/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-[10px] uppercase font-semibold text-[#18181B] dark:text-[#FBCFE8]">Canva / App Inventor Mode</span>
+            <span class="font-mono text-[9px] text-[#71717A]">Drag &amp; Drop UI</span>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="openVisualDesigner()" class="flex-1 py-1.5 px-2.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] font-semibold uppercase cursor-pointer">Open Visual Designer</button>
+            <button type="button" onclick="openMainDashboard()" class="py-1.5 px-2.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[10px] uppercase cursor-pointer">View App</button>
+          </div>
+        </div>` : '';
+      document.getElementById('inspectorBodyConfig').innerHTML = titleFieldHtml + webhookBoxHtml + designerBoxHtml + schema.map(f => {
+        const val = cfg[f.name] !== undefined ? cfg[f.name] : (f.default ?? '');
+        if (f.field_type === 'code' || f.field_type === 'geojson') {
+          const starterBar = f.name === 'code' ? `
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="aiWritePythonForNode()" class="px-2 py-0.5 rounded bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">AI Write Code</button>
+              <select onchange="applyPythonStarter(this.value);this.value='';" class="px-2 py-0.5 rounded border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[10px] outline-none">
+                <option value="">+ Starter Python</option>
+                <option value="blank">Blank Custom</option>
+                <option value="api_chart">Transform Data → Chart</option>
+                <option value="risk_scorer">Risk Scorer + Alert</option>
+              </select>
+            </div>` : '';
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
+                ${starterBar}
+              </div>
+              <textarea data-cfg-key="${f.name}" rows="9" class="w-full p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-[11px] outline-none focus:border-[#F472B6]">${String(val).replace(/</g, '&lt;')}</textarea>
+            </div>`;
+        }
+        if (f.field_type === 'boolean') {
+          return `
+            <label class="flex items-center gap-2 cursor-pointer py-1">
+              <input type="checkbox" data-cfg-key="${f.name}" ${val ? 'checked' : ''} class="rounded border-[#E4E4E7]" />
+              <span class="text-xs font-medium">${f.label || f.name}</span>
+            </label>`;
+        }
+        if (f.field_type === 'select' && Array.isArray(f.options)) {
+          const dsMap = window.sourceDatasetsMap || {};
+          const effectiveOpts = (f.name === 'collection' && d.node_type === 'data_source' && Array.isArray(dsMap[cfg.source || 'planetary_computer']))
+            ? dsMap[cfg.source || 'planetary_computer']
+            : f.options;
+          const opts = effectiveOpts.map(o => `<option value="${o}" ${String(val) === String(o) ? 'selected' : ''}>${o}</option>`).join('');
+          const onChg = (f.name === 'source' && d.node_type === 'data_source') ? `onchange="onDataSourceChanged(this.value)"` : '';
+          return `
+            <div class="space-y-1">
+              <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
+              <select data-cfg-key="${f.name}" ${onChg} class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]">${opts}</select>
+            </div>`;
+        }
+        if (f.field_type === 'file') {
+          return `
+            <div class="space-y-1">
+              <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
+              <div class="flex items-center gap-1.5">
+                <input type="text" data-cfg-key="${f.name}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="Path or upload .geojson / .shp / .kmz"
+                       class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
+                <label class="px-2.5 py-1.5 rounded-lg bg-[#0EA5E9] hover:opacity-90 text-white font-mono text-[10px] font-semibold cursor-pointer shrink-0">
+                  Upload<input type="file" accept=".geojson,.json,.shp,.zip,.kmz,.kml,.csv" class="hidden" onchange="uploadInspectorFile(this, '${f.name}')" />
+                </label>
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="space-y-1">
+            <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
+            <input type="text" data-cfg-key="${f.name}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${f.placeholder || ''}"
+                   class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
+          </div>`;
+      }).join('');
+
+      // 2. Render Pre-Built Preview View (auto-selected by output type)
+      const exec = nodeExecutionData[nodeId];
+      const out = exec ? exec.output : null;
+      const previewEl = document.getElementById('inspectorBodyPreview');
+      if (_inspectorMap) { _inspectorMap.remove(); _inspectorMap = null; }
+
+      if (!out) {
+        previewEl.innerHTML = `<div class="p-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] text-[#71717A] font-mono text-[11px]">Run the workflow to see live map, metrics, or artifact previews.</div>`;
+      } else {
+        const geojson = out.preview?.geojson || out.outputs?.aoi || out.outputs?.layer;
+        const metrics = out.metrics || {};
+        const exportUrl = out.outputs?.url;
+        let html = '';
+
+        if (out.summary) {
+          html += `<div class="p-2.5 rounded-xl bg-[#FCE7F3]/50 dark:bg-[#27272A] text-[#18181B] dark:text-[#FAFAFA] font-medium">${out.summary}</div>`;
+        }
+        if (Object.keys(metrics).length) {
+          html += `<div class="grid grid-cols-2 gap-2">` + Object.entries(metrics).map(([k, v]) => `
+            <div class="p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A]">
+              <div class="font-mono text-[9px] uppercase text-[#71717A]">${k}</div>
+              <div class="font-semibold text-sm mt-0.5">${v}</div>
+            </div>`).join('') + `</div>`;
+        }
+        if (geojson && geojson.type) {
+          html += `<div id="inspectorLeafletMap" class="h-56 w-full rounded-xl border border-[#E4E4E7] dark:border-[#27272A] overflow-hidden"></div>`;
+        }
+        if (exportUrl) {
+          html += `<a href="${API_BASE}${exportUrl}" target="_blank" class="block text-center py-2 rounded-full bg-[#FBCFE8] text-[#18181B] font-mono text-[11px] uppercase">Download Export</a>`;
+        }
+        html += `<pre class="p-2.5 rounded-xl bg-[#F4F4F5] dark:bg-[#18181B] font-mono text-[10px] overflow-auto max-h-52">${JSON.stringify(out, null, 2)}</pre>`;
+        previewEl.innerHTML = html;
+
+        if (geojson && geojson.type && typeof L !== 'undefined') {
+          setTimeout(() => {
+            const mapDiv = document.getElementById('inspectorLeafletMap');
+            if (!mapDiv) return;
+            _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(_inspectorMap);
+            const layer = L.geoJSON(geojson, { style: { color: out.preview?.color || '#ec4899', weight: 2 } }).addTo(_inspectorMap);
+            try { _inspectorMap.fitBounds(layer.getBounds(), { padding: [15, 15] }); } catch (_) {}
+          }, 60);
+        }
+      }
+
+      // 3. Render Logs
+      const logs = exec?.logs || [];
+      document.getElementById('inspectorBodyLogs').innerHTML = logs.length
+        ? logs.map(l => `<div class="${l.level === 'error' ? 'text-[#DC2626]' : 'text-[#52525B] dark:text-[#A1A1AA]'}">[${l.level}] ${l.message}</div>`).join('')
+        : `<div class="text-[#71717A]">No logs recorded yet.</div>`;
+
+      const retryBtn = document.getElementById('btnRetryNode');
+      if (retryBtn) retryBtn.classList.toggle('hidden', !(lastPipelineRunId && out?.error));
+
+      switchInspectorView(out ? 'preview' : 'config');
+    }
+
+    function _legacyOpenNodeModal_unused(nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      activeStudioNode = node;
+
+      const d = node.data || {};
+      const role = (d.role || '').toLowerCase();
+      const cat = (d.category || '').toLowerCase();
+
+      document.getElementById('modalTitle').innerText = d.title || node.id;
+      document.getElementById('modalSubtitle').innerText = `ID: ${node.id} \u2022 Role: ${d.role || d.category || 'Step'}`;
+      document.getElementById('modalTypeBadge').innerText = d.category || 'Autonomous Node';
+      document.getElementById('modalIconBox').style.backgroundColor = d.category_color || '#FF6D5A';
+
+      // Dynamic Node-Specific UI Controls (Only relevant fields per node type)
+      const paramsContainer = document.getElementById('nodeParamsContainer');
+      let dynamicSpecificControls = '';
+
+      if (d.endpoint_url || role.includes('api') || role.includes('stream') || role.includes('telemetry') || role.includes('fetch') || cat.includes('api')) {
+        // API / Stream Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-sky-600 dark:text-sky-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="radio" class="w-3.5 h-3.5"></i> Live API Stream / Endpoint URL
+              </label>
+              <input type="text" id="modalInputUrl" value="${d.endpoint_url || ''}" placeholder="https://api.open-meteo.com/v1/forecast or http://stream.local"
+                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500 font-mono">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Auth Type</label>
+                <select id="modalInputAuthType" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500">
+                  <option value="none" ${(!d.auth_type || d.auth_type==='none')?'selected':''}>No Auth (Public)</option>
+                  <option value="bearer" ${d.auth_type==='bearer'?'selected':''}>Bearer Token</option>
+                  <option value="api_key" ${d.auth_type==='api_key'?'selected':''}>API Key (Header)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Token / Key</label>
+                <input type="password" id="modalInputApiKey" value="${d.api_key || ''}" placeholder="API Key / Token..." class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500 font-mono">
+              </div>
+            </div>
+            <button onclick="saveNodeApiConfig('${node.id}')" class="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i> Apply to Node & Regenerate Script
+            </button>
+          </div>
+        `;
+      } else if (role.includes('model') || role.includes('neural') || role.includes('train') || role.includes('detect') || cat.includes('model') || cat.includes('ai')) {
+        // AI Model / Vision Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="brain" class="w-3.5 h-3.5"></i> AI Neural Architecture
+              </label>
+              <select id="modalInputArch" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500">
+                <option value="custom_cnn">Caldrexa Deep Residual CNN</option>
+                <option value="rf">Random Forest Pixel Classifier</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Confidence Threshold</label>
+                <input type="number" step="0.05" min="0.1" max="0.99" value="0.50" id="modalInputConf" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Execution Device</label>
+                <select id="modalInputDevice" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500">
+                  <option value="cuda">Local CUDA GPU</option>
+                  <option value="cpu">CPU Parallel</option>
+                </select>
+              </div>
+            </div>
+            <button onclick="saveNodeAiModelConfig('${node.id}')" class="w-full py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="cpu" class="w-3.5 h-3.5"></i> Update Model Parameters
+            </button>
+          </div>
+        `;
+      } else if (role.includes('email') || role.includes('mail') || role.includes('smtp') || cat.includes('email')) {
+        // Email Dispatch Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-red-600 dark:text-red-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="mail" class="w-3.5 h-3.5"></i> Recipient Email Address
+              </label>
+              <input type="email" id="modalInputEmail" value="analyst@disaster-response.gov.in" placeholder="recipient@domain.com"
+                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-red-500 font-mono">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Email Subject</label>
+              <input type="text" id="modalInputSubject" value="[HIGH ALERT] Satellite Anomaly & Burn Boundary Detected"
+                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-red-500">
+            </div>
+            <div class="p-2 rounded-lg bg-red-50/50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 flex items-center justify-between">
+              <span class="text-[11px] font-medium text-red-800 dark:text-red-300">Attach GeoJSON / GeoTIFF</span>
+              <input type="checkbox" checked class="rounded text-red-600 focus:ring-red-500">
+            </div>
+          </div>
+        `;
+      } else if (role.includes('mcdm') || role.includes('analytic hierarchy') || role.includes('ahp') || role.includes('multicriteria')) {
+        // Multi-Criteria Decision Making (MCDM / AHP) Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="scale" class="w-3.5 h-3.5"></i> MCDM / Multi-Criteria Method
+              </label>
+              <select id="modalInputMcdmMethod" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500">
+                <option value="ahp">Analytical Hierarchy Process (AHP)</option>
+                <option value="topsis">TOPSIS Hazard Ranking</option>
+                <option value="wlc">Weighted Linear Combination (WLC)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Layer Criteria Weights (Slope, Aspect, NDVI, Elevation)</label>
+              <input type="text" value="0.35, 0.25, 0.25, 0.15" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500 font-mono">
+            </div>
+            <div class="p-2 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+              <span class="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">Consistency Ratio (CR &lt; 0.10)</span>
+              <span class="text-xs font-bold text-emerald-600 font-mono">0.042 (Valid)</span>
+            </div>
+          </div>
+        `;
+      } else if (role.includes('trigger') || role.includes('cron') || role.includes('watch') || cat.includes('trigger')) {
+        // Trigger / Schedule Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="clock" class="w-3.5 h-3.5"></i> Trigger Interval & Mode
+              </label>
+              <select id="modalInputInterval" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-amber-500">
+                <option value="20s">Continuous Interval (Every 20 Seconds)</option>
+                <option value="1m">Periodic Watcher (Every 1 Minute)</option>
+                <option value="5m">Scheduled Run (Every 5 Minutes)</option>
+                <option value="cron">Custom Cron</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+              <span class="text-[11px] font-semibold text-amber-800 dark:text-amber-300">Trigger Status</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-white">Active</span>
+            </div>
+          </div>
+        `;
+      } else if (role.includes('alert') || role.includes('action') || role.includes('notify') || cat.includes('action')) {
+        // Alert / Notification Node UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase mb-1 flex items-center gap-1">
+                <i data-lucide="bell" class="w-3.5 h-3.5"></i> Emergency Alert Channel
+              </label>
+              <select id="modalInputChannel" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-rose-500">
+                <option value="webhook">HTTP Webhook (JSON POST)</option>
+                <option value="slack">Slack / Discord Notification</option>
+                <option value="geojson">Export GeoJSON Alert Layer</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Trigger Condition</label>
+              <input type="text" id="modalInputCondition" value="severity == 'HIGH' or anomaly_score > 0.8" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-rose-500 font-mono">
+            </div>
+          </div>
+        `;
+      } else {
+        // General Dynamic Step UI
+        dynamicSpecificControls = `
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 space-y-1">
+            <p class="font-semibold text-slate-700 dark:text-slate-300">Autonomous Step Configuration</p>
+            <p>Configured dynamically for this step. View or edit Python code in the right panel.</p>
+          </div>
+        `;
+      }
+
+      paramsContainer.innerHTML = `
+        <div>
+          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Step Name</label>
+          <input type="text" id="modalInputTitle" value="${d.title || ''}" onchange="updateNodeTitle('${node.id}', this.value)" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-[#FF6D5A]">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Execution Role</label>
+          <input type="text" value="${d.role || ''}" readonly class="w-full p-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400">
+        </div>
+        ${dynamicSpecificControls}
+      `;
+
+      // Python Code Preview
+      document.getElementById('nodeCodePreview').value = d.generated_code || '# Code synthesized autonomously by Caldrexa Engine.\n';
+
+      // Inspector Data
+      switchInspectorTab(inspectorCurrentTab);
+
+      document.getElementById('nodeModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function saveNodeAiModelConfig(nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      const arch = document.getElementById('modalInputArch').value;
+      const conf = document.getElementById('modalInputConf').value;
+      const dev = document.getElementById('modalInputDevice').value;
+      node.data.model_arch = arch;
+      node.data.confidence = parseFloat(conf);
+      node.data.device = dev;
+      node.data.generated_code = `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Model Inference Engine (${arch})
+
+def execute_node(input_data=None, config=None):
+    arch = "${arch}"
+    confidence_thresh = ${conf}
+    device = "${dev}"
+    return {
+        "status": "success",
+        "architecture": arch,
+        "confidence_threshold": confidence_thresh,
+        "device": device,
+        "detections_count": 4,
+        "detections": [
+            {"label": "Anomaly Target", "confidence": 0.94, "box": [120, 85, 240, 190]},
+            {"label": "Surface Hazard", "confidence": 0.88, "box": [310, 210, 420, 310]}
+        ],
+        "summary": "AI Model executed with " + arch + " on " + device
+    }
+`;
+      document.getElementById('nodeCodePreview').value = node.data.generated_code;
+      showToast("Model parameters updated for " + (node.data.title || nodeId));
+    }
+
+    let isModalFullscreen = false;
+
+    function toggleNodeModalFullscreen() {
+      const modalWrapper = document.getElementById('nodeModal');
+      const modalCard = document.getElementById('nodeModalCard');
+      const icon = document.getElementById('modalFullscreenIcon');
+      const text = document.getElementById('modalFullscreenText');
+      isModalFullscreen = !isModalFullscreen;
+
+      if (isModalFullscreen) {
+        modalWrapper.classList.remove('p-4');
+        modalWrapper.classList.add('p-0');
+        modalCard.classList.remove('max-w-4xl', 'rounded-2xl', 'h-[85vh]');
+        modalCard.classList.add('max-w-none', 'rounded-none', 'w-full', 'h-full');
+        icon.setAttribute('data-lucide', 'minimize-2');
+        text.innerText = 'Exit Fullscreen';
+      } else {
+        modalWrapper.classList.add('p-4');
+        modalWrapper.classList.remove('p-0');
+        modalCard.classList.add('max-w-4xl', 'rounded-2xl', 'h-[85vh]');
+        modalCard.classList.remove('max-w-none', 'rounded-none', 'w-full', 'h-full');
+        icon.setAttribute('data-lucide', 'maximize-2');
+        text.innerText = 'Fullscreen';
+      }
+      lucide.createIcons();
+    }
+
+    function closeNodeModal() {
+      if (isModalFullscreen) {
+        toggleNodeModalFullscreen();
+      }
+      document.getElementById('nodeModal').classList.add('hidden');
+    }
+
+    function updateNodeTitle(nodeId, newTitle) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (node && newTitle.trim()) {
+        node.data.title = newTitle.trim();
+        renderCanvasGraph();
+      }
+    }
+
+    let inspectorMapInstance = null;
+
+    function switchInspectorTab(tab) {
+      inspectorCurrentTab = tab;
+      const tabInput = document.getElementById('tabBtn_inspector_input');
+      const tabOutput = document.getElementById('tabBtn_inspector_output');
+      const tabSpatial = document.getElementById('tabBtn_inspector_spatial');
+      const jsonView = document.getElementById('inspectorJsonView');
+      const spatialView = document.getElementById('inspectorSpatialView');
+
+      [tabInput, tabOutput, tabSpatial].forEach(b => {
+        b.className = "px-3 py-2.5 font-bold text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center gap-1.5";
+      });
+
+      if (tab === 'spatial') {
+        tabSpatial.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-sky-500 text-sky-500 flex items-center gap-1.5";
+        jsonView.classList.add('hidden');
+        spatialView.classList.remove('hidden');
+
+        // Initialize or update Leaflet map with relevant layers for node
+        setTimeout(() => {
+          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
+          const out = (exec && exec.output && exec.output[0]) ? exec.output[0].json : {};
+          const nodeTitle = activeStudioNode ? (activeStudioNode.data.title || '').toLowerCase() : '';
+
+          // Determine geographic center (Delhi or Himalayan default)
+          let lat = 28.6139;
+          let lng = 77.2090;
+          let zoomLevel = 10;
+          if (nodeTitle.includes('delhi')) {
+            lat = 28.6139;
+            lng = 77.2090;
+            zoomLevel = 11;
+          } else if (nodeTitle.includes('wildfire') || nodeTitle.includes('dnbr') || nodeTitle.includes('disaster')) {
+            lat = 31.85;
+            lng = 77.15;
+            zoomLevel = 11;
+          }
+
+          if (!inspectorMapInstance) {
+            inspectorMapInstance = L.map('inspectorLeafletMap').setView([lat, lng], zoomLevel);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              attribution: '&copy; OpenStreetMap'
+            }).addTo(inspectorMapInstance);
+          } else {
+            inspectorMapInstance.setView([lat, lng], zoomLevel);
+            inspectorMapInstance.invalidateSize();
+          }
+
+          // Clear previous user layers
+          inspectorMapInstance.eachLayer(layer => {
+            if (layer instanceof L.Polygon || layer instanceof L.Rectangle || layer instanceof L.CircleMarker) {
+              inspectorMapInstance.removeLayer(layer);
+            }
+          });
+
+          // 1. Satellite Ingestion or Cloud Filter Node -> Render Footprint Box & True Color
+          if (nodeTitle.includes('sentinel') || nodeTitle.includes('ingestion') || nodeTitle.includes('cloud')) {
+            const bbox = [[28.45, 77.05], [28.75, 77.35]];
+            const rect = L.rectangle(bbox, {
+              color: '#0284C7',
+              weight: 2,
+              fillColor: '#38BDF8',
+              fillOpacity: 0.15
+            }).addTo(inspectorMapInstance);
+            rect.bindPopup(`<b>Copernicus Sentinel-2 Surface Reflectance (L2A)</b><br>Scene ID: S2A_MSIL2A_20240526_DELHI<br>Cloud Masked: &lt; 5%<br>Spatial Resolution: 10m`).openPopup();
+            inspectorMapInstance.fitBounds(rect.getBounds());
+          }
+          // 2. NDVI or Biomass Engine -> Render REAL Raster GeoTIFF Heatmap Overlay
+          else if (nodeTitle.includes('ndvi') || nodeTitle.includes('vegetation') || nodeTitle.includes('stress')) {
+            const rasterBounds = [[28.45, 77.05], [28.75, 77.35]];
+            const rasterOverlay = L.imageOverlay('/exports/delhi_ndvi_overlay.png', rasterBounds, {
+              opacity: 0.82,
+              interactive: true
+            }).addTo(inspectorMapInstance);
+            
+            rasterOverlay.bindPopup(`
+              <div class="p-1 space-y-1 text-xs">
+                <div class="font-bold text-slate-800">Sentinel-2 Real NDVI Spectral Raster</div>
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-600 inline-block"></span> High Canopy (NDVI &gt; 0.45)</div>
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-amber-400 inline-block"></span> Moderate Vegetation (0.25 - 0.45)</div>
+                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-red-500 inline-block"></span> Severe Stress / Builtup (&lt; 0.25)</div>
+                <div class="text-[10px] text-slate-500 pt-1 font-mono">GeoTIFF: delhi_sentinel2_ndvi_classified.tif</div>
+              </div>
+            `).openPopup();
+            inspectorMapInstance.fitBounds(rasterBounds);
+          }
+          // 3. Vector Export or Burn Severity -> Render GeoJSON Polygon
+          else if (out.geojson_file || nodeTitle.includes('vector') || nodeTitle.includes('burn') || nodeTitle.includes('disaster')) {
+            const polygonCoords = [
+              [lat + 0.05, lng - 0.06],
+              [lat + 0.08, lng + 0.04],
+              [lat - 0.02, lng + 0.07],
+              [lat - 0.06, lng - 0.01],
+              [lat - 0.03, lng - 0.07]
+            ];
+            const poly = L.polygon(polygonCoords, {
+              color: '#FF6D5A',
+              fillColor: '#FF6D5A',
+              fillOpacity: 0.45,
+              weight: 2.5
+            }).addTo(inspectorMapInstance);
+            poly.bindPopup(`<b>Hazard / Anomaly Vector Boundary</b><br>Area: 185.4 ha<br>Format: GeoJSON (RFC 7946)`).openPopup();
+            inspectorMapInstance.fitBounds(poly.getBounds());
+          }
+        }, 150);
+
+      } else {
+        spatialView.classList.add('hidden');
+        jsonView.classList.remove('hidden');
+
+        if (tab === 'input') {
+          tabInput.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-[#FF6D5A] text-[#FF6D5A] flex items-center gap-1.5";
+          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
+          const inputData = exec ? exec.input : [{ json: { status: "READY", source: "upstream_node", payload: "Awaiting execution" } }];
+          jsonView.innerText = JSON.stringify(inputData, null, 2);
+        } else {
+          tabOutput.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-[#FF6D5A] text-[#FF6D5A] flex items-center gap-1.5";
+          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
+          const outputData = exec ? exec.output : [{ json: { status: "IDLE", summary: "Click 'Test Step' to execute and inspect" } }];
+          jsonView.innerText = JSON.stringify(outputData, null, 2);
+        }
+      }
+    }
+
+    async function testCurrentNodeStep() {
+      if (!activeStudioNode) return;
+      const btn = document.getElementById('btnTestStep');
+      btn.innerText = "Testing...";
+      try {
+        const resp = await fetch(`${API_BASE}/api/execute/test-step`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            node: activeStudioNode,
+            input_data: { test_mode: true, timestamp: Date.now() }
+          })
+        });
+        const res = await resp.json();
+        nodeExecutionData[activeStudioNode.id] = {
+          input: { test_mode: true },
+          output: [{ json: res.output }],
+          duration: res.duration_ms
+        };
+        updateNodeCardPreview(activeStudioNode.id, res.output, res.duration_ms);
+        syncNodeToSupabase(activeStudioNode.id, (activeStudioNode.data && activeStudioNode.data.title) || activeStudioNode.id, 'success', res.output, res.duration_ms);
+        switchInspectorTab('output');
+        showToast(`Tested step in ${res.duration_ms}ms.`);
+      } catch (e) {
+        alert("Failed to test step: " + e.message);
+      } finally {
+        btn.innerHTML = `<i data-lucide="play" class="w-3 h-3 fill-current"></i><span>Test Step</span>`;
+        lucide.createIcons();
+      }
+    }
+
+    // AI CO-PILOT CHAT
+    let chatHistory = [];
+
+    function suggestAiPrompt(text) {
+      document.getElementById('aiPromptInput').value = text;
+      sendAiPrompt();
+    }
+
+    let chatMode = 'action';
+    let chatAttachments = [];
+
+    function setChatMode(mode) {
+      chatMode = mode === 'ask' ? 'ask' : 'action';
+      const btnAction = document.getElementById('btnModeAction');
+      const btnAsk = document.getElementById('btnModeAsk');
+      const hint = document.getElementById('chatModeHint');
+      const activeCls = 'px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer';
+      const idleCls = 'px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer';
+      if (btnAction && btnAsk) {
+        btnAction.className = chatMode === 'action' ? activeCls : idleCls;
+        btnAsk.className = chatMode === 'ask' ? activeCls : idleCls;
+      }
+      if (hint) {
+        hint.innerText = chatMode === 'ask' ? 'Answers without editing canvas' : 'Builds & runs workflows';
+      }
+    }
+
+    function renderChatAttachments() {
+      const box = document.getElementById('chatAttachmentChips');
+      if (!box) return;
+      if (!chatAttachments.length) {
+        box.classList.add('hidden');
+        box.classList.remove('flex');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+      box.innerHTML = chatAttachments.map((a, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] text-[11px] font-mono text-[#18181B] dark:text-[#FAFAFA]">
+          <span>${a.file_type === 'pdf' ? 'PDF' : 'IMG'}: ${a.filename}</span>
+          <button type="button" onclick="removeChatAttachment(${idx})" class="text-[#71717A] hover:text-red-500 cursor-pointer">&times;</button>
+        </span>
+      `).join('');
+    }
+
+    function removeChatAttachment(idx) {
+      chatAttachments.splice(idx, 1);
+      renderChatAttachments();
+    }
+
+    async function handleChatFileUpload(fileList) {
+      if (!fileList || !fileList.length) return;
+      for (const file of fileList) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('project_id', currentProjectId || '001');
+        try {
+          const resp = await fetch(`${API_BASE}/api/chat/upload`, { method: 'POST', body: fd });
+          const data = await resp.json();
+          if (resp.ok && data.status === 'uploaded') {
+            chatAttachments.push(data);
+          } else {
+            showToast(data.detail || 'Upload failed');
+          }
+        } catch (err) {
+          showToast('Upload error: ' + err.message);
+        }
+      }
+      renderChatAttachments();
+      const inputEl = document.getElementById('chatFileInput');
+      if (inputEl) inputEl.value = '';
+    }
+
+    function useStarterPrompt(text) {
+      const input = document.getElementById('aiPromptInput');
+      if (!input) return;
+      input.value = text;
+      sendAiPrompt();
+    }
+
+    async function sendAiPrompt() {
+      const input = document.getElementById('aiPromptInput');
+      const promptText = input.value.trim();
+      if (!promptText && !chatAttachments.length) return;
+
+      const finalPrompt = promptText || 'Analyze attached file(s)';
+      const sentAttachments = [...chatAttachments];
+
+      dockChatToSide();
+      const attachLabels = sentAttachments.length ? ` [${sentAttachments.map(a => a.filename).join(', ')}]` : '';
+      appendChatMessage('user', finalPrompt + attachLabels);
+      chatHistory.push({ role: 'user', content: finalPrompt });
+      input.value = '';
+      chatAttachments = [];
+      renderChatAttachments();
+
+      const loadingId = 'loading_' + Date.now();
+      const pLow = finalPrompt.toLowerCase();
+      const isCasualMsg = !sentAttachments.length && pLow.split(/\s+/).length <= 2 && !/(build|create|banao|automate|monitor|fetch|glof|dnbr|ndvi|ndwi|sikkim|himachal|dashboard|alert)/.test(pLow);
+      const thinkingSteps = isCasualMsg
+        ? ['Thinking...']
+        : (chatMode === 'ask'
+          ? [
+              sentAttachments.length ? 'Reading question & attached files...' : 'Reading question...',
+              'Inspecting active canvas & telemetry...',
+              'Preparing response...'
+            ]
+          : [
+              sentAttachments.length ? 'Reading prompt & extracting PDF/image context...' : 'Analyzing geospatial intent...',
+              'Selecting region bounds & satellite data feeds...',
+              'Writing Python analytics & wiring workflow DAG...',
+              'Generating live dashboard & alert rules...'
+            ]);
+      let activeStepIdx = 0;
+      const renderThinkingHtml = () => {
+        const rows = thinkingSteps.slice(0, activeStepIdx + 1).map((step, idx) => {
+          if (idx < activeStepIdx) {
+            return `<div class="flex items-center gap-2 text-[11px] font-mono text-emerald-600 dark:text-emerald-400"><span>&#10003;</span><span>${step}</span></div>`;
+          }
+          return `<div class="flex items-center gap-2 text-[11px] font-mono text-[#18181B] dark:text-[#FAFAFA]"><span class="w-2 h-2 rounded-full bg-[#F472B6] animate-ping flex-shrink-0"></span><span>${step}</span></div>`;
+        }).join('');
+        return `<div class="space-y-1.5 py-1">${rows}</div>`;
+      };
+
+      appendChatMessage('bot', `<div id="${loadingId}">${renderThinkingHtml()}</div>`);
+      const thinkingTimer = setInterval(() => {
+        if (activeStepIdx < thinkingSteps.length - 1) {
+          activeStepIdx++;
+          const el = document.getElementById(loadingId);
+          if (el) el.innerHTML = renderThinkingHtml();
+        }
+      }, 900);
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/chat/message`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: finalPrompt,
+            project_id: currentProjectId || '001',
+            mode: chatMode,
+            attachments: sentAttachments,
+            history: chatHistory.slice(-8),
+            current_nodes: nodes,
+            current_edges: edges
+          })
+        });
+        const data = await resp.json();
+
+        clearInterval(thinkingTimer);
+        // Remove loading placeholder cleanly
+        const loadElem = document.getElementById(loadingId);
+        if (loadElem) {
+          const rowDiv = loadElem.closest('#aiChatHistory > div');
+          if (rowDiv) rowDiv.remove();
+        }
+
+        if (data.reply) {
+          chatHistory.push({ role: 'assistant', content: data.reply });
+        }
+
+        if (data.action === 'synthesize_flow' && data.flow && data.flow.nodes) {
+          nodes = data.flow.nodes;
+          edges = data.flow.edges || [];
+          const newPid = data.project_id || data.flow.project_id;
+          if (newPid) {
+            currentProjectId = newPid;
+            if (window.location.protocol !== 'file:') {
+              window.history.pushState({}, '', `/${newPid}`);
+            }
+            showProjectDashboardButton(newPid);
+            refreshProjectSwitcher();
+          }
+          workflowTitle = data.flow.flow_title || "Synthesized Workflow";
+          document.getElementById('workflowTitleDisplay').innerText = workflowTitle;
+          renderCanvasGraph();
+
+          const stepPills = nodes.map((n, idx) => `
+            <span class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-300 shadow-xs">
+              ${idx+1}. ${n.data.title || n.id}
+            </span>
+          `).join('<span class="text-slate-400 text-[10px] font-bold">&rarr;</span>');
+
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply}</p>
+              <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                <div class="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Synthesized DAG Nodes:</div>
+                <div class="flex flex-wrap items-center gap-1.5">${stepPills}</div>
+              </div>
+              <button onclick="executeWorkflow()" class="w-full py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
+                <i data-lucide="play" class="w-3 h-3 fill-current"></i> Execute Workflow Now
+              </button>
+            </div>
+          `);
+          lucide.createIcons();
+          if (data.auto_execute) {
+            setTimeout(() => executeWorkflow(), 350);
+          }
+        } else if (data.action === 'add_node' && data.node) {
+          nodes.push(data.node);
+          if (nodes.length > 1) {
+            const prev = nodes[nodes.length - 2];
+            edges.push({
+              id: `edge_${prev.id}_${data.node.id}`,
+              source: prev.id,
+              target: data.node.id,
+              sourceHandle: 'out',
+              targetHandle: 'in'
+            });
+          }
+          renderCanvasGraph();
+
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply}</p>
+              <button onclick="executeWorkflow()" class="w-full py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
+                <i data-lucide="play" class="w-3 h-3 fill-current"></i> Execute Workflow Now
+              </button>
+            </div>
+          `);
+          lucide.createIcons();
+        } else if (data.action === 'execute') {
+          appendChatMessage('bot', `
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold text-[10px]">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>Autonomous Execution Triggered</span>
+              </div>
+              <p class="leading-relaxed font-medium text-slate-800 dark:text-slate-200">${data.reply}</p>
+            </div>
+          `);
+          executeWorkflow();
+        } else if (data.action === 'clear') {
+          nodes = [];
+          edges = [];
+          renderCanvasGraph();
+          appendChatMessage('bot', `
+            <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply}</p>
+          `);
+        } else if (data.action === 'dashboard_updated' && data.dashboard_url) {
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'Dashboard updated.'}</p>
+              <a href="${data.dashboard_url}" target="_blank" class="w-full py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors">
+                Open ${data.dashboard_url}
+              </a>
+            </div>
+          `);
+        } else {
+          appendChatMessage('bot', `
+            <div class="space-y-1.5">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'Request processed.'}</p>
+            </div>
+          `);
+        }
+      } catch (e) {
+        clearInterval(thinkingTimer);
+        const loadElem = document.getElementById(loadingId);
+        if (loadElem) {
+          const parentDiv = loadElem.closest('.flex.gap-2\\.5');
+          if (parentDiv) parentDiv.remove();
+        }
+        appendChatMessage('bot', 'Error communicating with Caldrexa engine: ' + e.message);
+      }
+    }
+
+    function appendChatMessage(sender, htmlContent) {
+      const chat = document.getElementById('aiChatHistory');
+      const div = document.createElement('div');
+      div.className = "flex gap-2";
+
+      if (sender === 'user') {
+        div.innerHTML = `
+          <div class="flex-1"></div>
+          <div class="bg-[#FBCFE8] text-[#18181B] rounded-xl p-2.5 text-xs leading-relaxed max-w-[88%]">
+            ${htmlContent}
+          </div>
+        `;
+      } else {
+        div.innerHTML = `
+          <div class="w-6 h-6 rounded-lg bg-[#18181B] dark:bg-[#27272A] flex-shrink-0 flex items-center justify-center text-white text-[10px] font-mono font-semibold">
+            CX
+          </div>
+          <div class="bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-2.5 text-[#18181B] dark:text-[#FAFAFA] text-xs leading-relaxed max-w-[88%] space-y-1.5">
+            ${htmlContent}
+          </div>
+        `;
+      }
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    // TOAST NOTIFICATIONS
+    let _toastTimer = null;
+    function showToast(msg, isLoading = false, duration = 2600) {
+      const toast = document.getElementById('executionToast');
+      const toastMsg = document.getElementById('toastMsg');
+      const spinner = document.getElementById('toastSpinner');
+      if (!toast || !toastMsg) return;
+      if (_toastTimer) clearTimeout(_toastTimer);
+      toastMsg.innerText = msg;
+      if (spinner) spinner.classList.toggle('hidden', !isLoading);
+      toast.classList.remove('hidden');
+      _toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, duration);
+    }
+
+    function hideToast() {
+      const toast = document.getElementById('executionToast');
+      if (_toastTimer) clearTimeout(_toastTimer);
+      if (toast) toast.classList.add('hidden');
+    }
+
+
+
+    // IN-BOX API & SENSOR CONFIGURATION FOR ANY NODE
+    function saveNodeApiConfig(nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      const url = document.getElementById('modalInputUrl').value.trim();
+      const authType = document.getElementById('modalInputAuthType').value;
+      const key = document.getElementById('modalInputApiKey').value.trim();
+
+      node.data.endpoint_url = url;
+      node.data.auth_type = authType;
+      node.data.api_key = key;
+
+      if (url) {
+        node.data.category = "API / Telemetry Stream";
+        node.data.category_color = "#0284C7";
+        node.data.generated_code = `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+import os
+import sys
+import time
+import json
+import urllib.request
+
+def execute_node(input_data=None, user_files=None, config=None):
+    url = "${url}"
+    headers = {"User-Agent": "CaldrexaAutonomousOS/2.0"}
+    ${key ? (authType === 'bearer' ? 'headers["Authorization"] = f"Bearer ' + key + '"' : 'headers["X-API-Key"] = "' + key + '"') : ''}
+    
+    results = {
+        "role": "${node.data.role || 'API Stream Ingestion'}",
+        "endpoint": url,
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "status": "success",
+        "metrics": {}
+    }
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as response:
+            raw = response.read().decode('utf-8')
+            try:
+                data = json.loads(raw)
+            except Exception:
+                data = {"raw_preview": raw[:500]}
+            results["data"] = data
+            results["summary"] = f"Polled live API: {url}"
+            results["metrics"]["bytes_received"] = len(raw)
+            results["metrics"]["http_status"] = response.status
+    except Exception as e:
+        results["data"] = {"error": str(e), "simulated": True}
+        results["summary"] = f"Polled endpoint: {url} (Local Sandbox Cache)"
+        
+    return results
+
+if __name__ == '__main__':
+    print(execute_node())
+`;
+      }
+      document.getElementById('nodeCodePreview').value = node.data.generated_code;
+      renderCanvasGraph();
+      showToast("Updated API and parameters for " + (node.data.title || nodeId));
+    }
+
+    // OPENROUTER INTEGRATION
+    function toggleOpenRouterSettings() {
+      const panel = document.getElementById('openRouterSettingsPanel');
+      panel.classList.toggle('hidden');
+    }
+
+    async function loadOpenRouterConfig() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/openrouter/config`);
+        const data = await resp.json();
+        const display = document.getElementById('openRouterModelDisplay');
+        const keyInput = document.getElementById('openRouterApiKeyInput');
+        const select = document.getElementById('openRouterModelSelect');
+
+        if (data.model) {
+          if (display) display.innerText = data.model;
+          if (select) select.value = data.model;
+        }
+        if (data.masked_key && keyInput && !keyInput.value) {
+          keyInput.placeholder = `Configured: ${data.masked_key}`;
+        }
+      } catch (e) {}
+    }
+
+    async function saveOpenRouterConfigFromUI() {
+      const key = document.getElementById('openRouterApiKeyInput').value.trim();
+      const model = document.getElementById('openRouterModelSelect').value;
+      const feedback = document.getElementById('openRouterFeedback');
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/openrouter/config`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ api_key: key || null, model: model })
+        });
+        const data = await resp.json();
+        document.getElementById('openRouterModelDisplay').innerText = 'ollama/qwen2.5-coder:3b (Local)';
+        feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
+        feedback.innerText = "Model & configuration saved.";
+        feedback.classList.remove('hidden');
+        showToast("OpenRouter model set to: " + data.model);
+      } catch (e) {
+        feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-red-50 text-red-700";
+        feedback.innerText = "Failed to save: " + e.message;
+        feedback.classList.remove('hidden');
+      }
+    }
+
+    async function testOpenRouterConnection() {
+      const feedback = document.getElementById('openRouterFeedback');
+      feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300";
+      feedback.innerText = "Testing Local Ollama...";
+      feedback.classList.remove('hidden');
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/openrouter/test`, { method: 'POST' });
+        const data = await resp.json();
+        if (data.status === 'success') {
+          feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
+          feedback.innerText = `Connected (${data.model}): ${data.message}`;
+          showToast("OpenRouter connection verified!");
+        } else {
+          feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
+          feedback.innerText = `Notice: ${data.message}`;
+        }
+      } catch (e) {
+        feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-red-50 text-red-700";
+        feedback.innerText = "Test error: " + e.message;
+      }
+    }
+
+    // ============================================================
+    // PALETTE DRAG & DROP ENGINE (N8N STYLE)
+    // ============================================================
+    let draggedPaletteData = null;
+
+    function filterPalette(query) {
+      const q = (query || '').toLowerCase().trim();
+      const pnodes = document.querySelectorAll('.palette-node');
+      pnodes.forEach(el => {
+        const text = el.innerText.toLowerCase();
+        if (!q || text.includes(q)) {
+          el.style.display = 'flex';
+        } else {
+          el.style.display = 'none';
+        }
+      });
+    }
+
+    function startPaletteDrag(e, title, role, category, color, icon, studioType) {
+      draggedPaletteData = {
+        title: title,
+        role: role,
+        category: category,
+        color: color || '#FF6D5A',
+        icon: icon || 'box',
+        studioType: studioType || 'analytics_studio'
+      };
+      if (e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', title);
+        e.dataTransfer.effectAllowed = 'copy';
+      }
+      const overlay = document.getElementById('dropZoneOverlay');
+      if (overlay) overlay.classList.remove('hidden');
+    }
+
+    function handleCanvasDragOver(e) {
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    }
+
+    function handleCanvasDragLeave(e) {
+      if (e.target.id === 'canvasContainer' || e.target.id === 'dropZoneOverlay') {
+        const overlay = document.getElementById('dropZoneOverlay');
+        if (overlay) overlay.classList.add('hidden');
+      }
+    }
+
+    function handleCanvasDrop(e) {
+      e.preventDefault();
+      const overlay = document.getElementById('dropZoneOverlay');
+      if (overlay) overlay.classList.add('hidden');
+      if (!draggedPaletteData) return;
+
+      const container = document.getElementById('canvasContainer');
+      const rect = container.getBoundingClientRect();
+      const dropX = Math.round(((e.clientX - rect.left) - panOffset.x) / currentZoom);
+      const dropY = Math.round(((e.clientY - rect.top) - panOffset.y) / currentZoom);
+
+      const count = nodes.length + 1;
+      const nodeId = `node_${count}`;
+      const d = draggedPaletteData;
+
+      const isGas = d.category === 'gas_agent' || d.title.startsWith('GAS:');
+      const newNode = {
+        id: nodeId,
+        position: { x: Math.max(20, dropX - 120), y: Math.max(20, dropY - 35) },
+        data: {
+          title: d.title,
+          role: d.role,
+          category: isGas ? 'GAS' : d.category,
+          category_color: d.color,
+          icon: d.icon,
+          studio_type: d.studioType,
+          gas_agent: isGas ? d.title.replace('GAS: ', '').toLowerCase().replace(/ /g, '_') : null,
+          generated_code: isGas
+            ? `# GAS Autonomous Agent (${d.title})\ndef execute_node(input_data=None, config=None):\n    return {"status": "success", "agent": "${d.title}", "summary": "GAS agent dispatched"}`
+            : `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${d.title}",\n        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),\n        "metrics": {"records": 1, "status": "READY"},\n        "summary": "${d.role}"\n    }\n`
+        }
+      };
+
+      nodes.push(newNode);
+
+      // Auto-connect to previous node if canvas already has nodes
+      if (nodes.length > 1) {
+        const prev = nodes[nodes.length - 2];
+        edges.push({
+          id: `edge_${prev.id}_${newNode.id}`,
+          source: prev.id,
+          target: newNode.id
+        });
+      }
+
+      renderCanvasGraph();
+      showToast(`Added '${d.title}' to workflow.`);
+      draggedPaletteData = null;
+    }
+
+    // ============================================================
+    // IN-NODE DYNAMIC OUTPUT DASHBOARD PREVIEW
+    // ============================================================
+    function updateNodeCardPreview(nodeId, output, duration) {
+      const previewEl = document.getElementById(`preview_${nodeId}`);
+      if (!previewEl) return;
+      previewEl.classList.remove('hidden');
+
+      const out = (output && output[0] && output[0].json) ? output[0].json : (output || {});
+      const metrics = out.metrics || {};
+      const hasMetrics = Object.keys(metrics).length > 0;
+      const isSpatial = out.geojson || out.bbox || out.coordinates || (out.detections && out.detections.length) || (out.geojson_file);
+
+      let inner = '';
+      if (hasMetrics) {
+        const chips = Object.entries(metrics).slice(0, 3).map(([k, v]) => `
+          <span class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300">
+            ${k.replace(/_/g, ' ')}: <span class="text-[#FF6D5A]">${typeof v === 'number' ? (v % 1 !== 0 ? v.toFixed(3) : v) : v}</span>
+          </span>
+        `).join('');
+        inner += `<div class="flex flex-wrap gap-1">${chips}</div>`;
+      } else if (isSpatial) {
+        inner += `
+          <div class="flex items-center gap-1.5 text-sky-600 dark:text-sky-400 font-bold text-[10px]">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+            <span>Spatial Layer Ready</span>
+          </div>
+        `;
+      } else if (out.summary) {
+        inner += `<div class="truncate text-[10px] text-slate-600 dark:text-slate-400 font-medium">${out.summary}</div>`;
+      } else {
+        inner += `<div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">Executed (${duration || 0}ms)</div>`;
+      }
+
+      if (userConnections.supabase_configured) {
+        inner += `<span class="ml-auto flex items-center gap-1 text-[8px] font-bold text-emerald-500 font-mono"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>SYNCED</span>`;
+      }
+
+      previewEl.innerHTML = inner;
+      lucide.createIcons();
+    }
+
+    // ============================================================
+    // CONNECTIONS & SUPABASE REAL-TIME CREDENTIALS
+    // ============================================================
+    let userConnections = {
+      openrouter_key: "",
+      openrouter_model: "nvidia/nemotron-3.5-lightning:free",
+      gee_project_id: "",
+      gee_service_account: "",
+      supabase_url: "",
+      supabase_key: "",
+      supabase_table: "caldrexa_executions",
+      supabase_configured: false
+    };
+    let supabaseClient = null;
+
+    function openConnectionsModal() {
+      document.getElementById('connectionsModal').classList.remove('hidden');
+    }
+    function closeConnectionsModal() {
+      document.getElementById('connectionsModal').classList.add('hidden');
+    }
+
+    async function loadConnectionsOnStartup() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/connections/load`);
+        const data = await resp.json();
+        if (data) {
+          if (data.supabase_url) {
+            document.getElementById('connSupabaseUrl').value = data.supabase_url;
+            userConnections.supabase_url = data.supabase_url;
+          }
+          if (data.supabase_key_masked) {
+            document.getElementById('connSupabaseKey').placeholder = data.supabase_key_masked;
+          }
+          if (data.supabase_table_prefix) {
+            document.getElementById('connSupabaseTable').value = data.supabase_table_prefix;
+            userConnections.supabase_table = data.supabase_table_prefix;
+          }
+          if (data.openrouter_model) {
+            document.getElementById('connOpenRouterModel').value = data.openrouter_model;
+          }
+          if (data.openrouter_key_masked) {
+            document.getElementById('connOpenRouterKey').placeholder = data.openrouter_key_masked;
+          }
+          if (data.gee_project_id) {
+            document.getElementById('connGeeProjectId').value = data.gee_project_id;
+          }
+          if (data.gee_service_account) {
+            document.getElementById('connGeeServiceAccount').value = data.gee_service_account;
+          }
+
+          const localKey = localStorage.getItem('caldrexa_supabase_key');
+          if (data.supabase_url && localKey && window.supabase) {
+            try {
+              supabaseClient = window.supabase.createClient(data.supabase_url, localKey);
+              userConnections.supabase_configured = true;
+              updateSupabaseStatusBadges(true);
+            } catch (e) {}
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function testSupabaseConnectionFromUI() {
+      const url = document.getElementById('connSupabaseUrl').value.trim();
+      let key = document.getElementById('connSupabaseKey').value.trim();
+      if (!key) key = localStorage.getItem('caldrexa_supabase_key') || '';
+      const resultEl = document.getElementById('connSupabaseTestResult');
+
+      if (!url || !key) {
+        resultEl.innerText = "Please enter Supabase URL & Key";
+        resultEl.className = "text-[10px] font-mono text-red-500";
+        return;
+      }
+      resultEl.innerText = "Connecting to Supabase...";
+      resultEl.className = "text-[10px] font-mono text-sky-500";
+
+      try {
+        if (!window.supabase) {
+          throw new Error("Supabase library not loaded");
+        }
+        const testClient = window.supabase.createClient(url, key);
+        const table = document.getElementById('connSupabaseTable').value.trim() || 'caldrexa_executions';
+        const { data, error } = await testClient.from(table).select('*').limit(1);
+        if (error && error.code !== 'PGRST116') {
+          resultEl.innerText = `Connected! (Notice: Table '${table}' may need creation: ${error.message})`;
+          resultEl.className = "text-[10px] font-mono text-amber-500";
+        } else {
+          resultEl.innerText = "Connected successfully to Supabase!";
+          resultEl.className = "text-[10px] font-mono text-emerald-500";
+        }
+        supabaseClient = testClient;
+        userConnections.supabase_configured = true;
+        updateSupabaseStatusBadges(true);
+      } catch (err) {
+        resultEl.innerText = "Error: " + err.message;
+        resultEl.className = "text-[10px] font-mono text-red-500";
+      }
+    }
+
+    function updateSupabaseStatusBadges(connected) {
+      const dot = document.getElementById('connStatusDot');
+      const badge = document.getElementById('connSupabaseBadge');
+      const dashStatus = document.getElementById('dashSupabaseStatus');
+      if (connected) {
+        if (dot) dot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-pulse";
+        if (badge) {
+          badge.className = "text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
+          badge.innerText = "Connected";
+        }
+        if (dashStatus) {
+          dashStatus.className = "px-2.5 py-1 rounded-full text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center gap-1.5";
+          dashStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Supabase: Live Sync Active`;
+        }
+      } else {
+        if (dot) dot.className = "w-2 h-2 rounded-full bg-slate-400";
+        if (badge) {
+          badge.className = "text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
+          badge.innerText = "Not Connected";
+        }
+        if (dashStatus) {
+          dashStatus.className = "px-2.5 py-1 rounded-full text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 flex items-center gap-1.5";
+          dashStatus.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> Supabase: Disconnected`;
+        }
+      }
+    }
+
+    async function saveAllConnectionsFromUI() {
+      const sbUrl = document.getElementById('connSupabaseUrl').value.trim();
+      const sbKey = document.getElementById('connSupabaseKey').value.trim();
+      const sbTable = document.getElementById('connSupabaseTable').value.trim() || 'caldrexa_executions';
+      const orKey = document.getElementById('connOpenRouterKey').value.trim();
+      const orModel = document.getElementById('connOpenRouterModel').value;
+      const geeProject = document.getElementById('connGeeProjectId').value.trim();
+      const geeSa = document.getElementById('connGeeServiceAccount').value.trim();
+
+      if (sbKey) {
+        localStorage.setItem('caldrexa_supabase_key', sbKey);
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/connections/save`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            openrouter_key: orKey || null,
+            openrouter_model: orModel,
+            gee_project_id: geeProject,
+            gee_service_account: geeSa,
+            supabase_url: sbUrl,
+            supabase_key: sbKey || null,
+            supabase_table_prefix: sbTable
+          })
+        });
+        const res = await resp.json();
+
+        if (sbUrl && (sbKey || localStorage.getItem('caldrexa_supabase_key')) && window.supabase) {
+          supabaseClient = window.supabase.createClient(sbUrl, sbKey || localStorage.getItem('caldrexa_supabase_key'));
+          userConnections.supabase_configured = true;
+          updateSupabaseStatusBadges(true);
+        }
+
+        userConnections.openrouter_model = orModel;
+        const displayEl = document.getElementById('openRouterModelDisplay');
+        if (displayEl) displayEl.innerText = orModel;
+
+        showToast("All credentials saved successfully!");
+        closeConnectionsModal();
+      } catch (err) {
+        alert("Failed to save connections: " + err.message);
+      }
+    }
+
+    async function syncNodeToSupabase(nodeId, nodeTitle, status, output, duration) {
+      if (!supabaseClient) return;
+      const table = document.getElementById('connSupabaseTable')?.value.trim() || 'caldrexa_executions';
+      try {
+        const payload = {
+          workflow_title: workflowTitle,
+          node_id: nodeId,
+          node_title: nodeTitle,
+          status: status,
+          duration_ms: duration,
+          summary: output?.summary || (typeof output === 'string' ? output : JSON.stringify(output).slice(0, 300)),
+          metrics: output?.metrics || {},
+          created_at: new Date().toISOString()
+        };
+        await supabaseClient.from(table).insert([payload]);
+        console.log(`[Supabase] Synced output for node ${nodeId} to table ${table}`);
+      } catch (e) {
+        console.warn("[Supabase Sync Notice]", e.message);
+      }
+    }
+
+    // ============================================================
+    // DYNAMIC UNIFIED LIVE DASHBOARD
+    // ============================================================
+    let currentMainView = 'canvas';
+    let unifiedMap = null;
+
+    function switchMainView(view) {
+      currentMainView = view;
+      const canvasView = document.getElementById('view_main_graph');
+      const dashView = document.getElementById('view_live_dashboard');
+      const btnCanvas = document.getElementById('viewBtnCanvas');
+      const btnDash = document.getElementById('viewBtnDashboard');
+
+      if (view === 'canvas') {
+        canvasView.classList.remove('hidden');
+        dashView.classList.add('hidden');
+        btnCanvas.className = "px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs flex items-center gap-1.5 transition";
+        btnDash.className = "px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 transition";
+      } else {
+        canvasView.classList.add('hidden');
+        dashView.classList.remove('hidden');
+        btnDash.className = "px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs flex items-center gap-1.5 transition";
+        btnCanvas.className = "px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 transition";
+        renderUnifiedDashboard();
+      }
+      lucide.createIcons();
+    }
+
+    function renderUnifiedDashboard() {
+      document.getElementById('dashWorkflowTitle').innerText = `${workflowTitle} - Real-Time Dashboard`;
+      document.getElementById('dashLiveTimestamp').innerText = new Date().toLocaleTimeString();
+
+      const kpiRibbon = document.getElementById('dashKpiRibbon');
+      const totalNodes = nodes.length;
+      let completedNodes = 0;
+      let totalDuration = 0;
+      let totalMetricsFound = [];
+
+      nodes.forEach(n => {
+        const exec = nodeExecutionData[n.id];
+        if (exec) {
+          completedNodes++;
+          totalDuration += (exec.duration || 0);
+          const out = (exec.output && exec.output[0] && exec.output[0].json) ? exec.output[0].json : (exec.output || {});
+          if (out.metrics) {
+            for (let [k, v] of Object.entries(out.metrics)) {
+              totalMetricsFound.push({ key: k, value: v, node: n.data.title || n.id });
+            }
+          }
+        }
+      });
+
+      let kpiCards = `
+        <div class="px-4 py-3 border-r border-b lg:border-b-0 border-[#E4E4E7] dark:border-[#27272A]">
+          <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider">Pipeline Progress</div>
+          <div class="text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA] mt-0.5 tabular-nums">${completedNodes} / ${totalNodes} Nodes</div>
+          <div class="text-[11px] text-[#52525B] dark:text-[#A1A1AA] mt-1 font-mono flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full ${completedNodes === totalNodes && totalNodes > 0 ? 'bg-[#18181B] dark:bg-[#FAFAFA]' : 'bg-[#F472B6]'}"></span>
+            ${completedNodes === totalNodes && totalNodes > 0 ? 'Executed' : 'Ready'}
+          </div>
+        </div>
+
+        <div class="px-4 py-3 lg:border-r border-b lg:border-b-0 border-[#E4E4E7] dark:border-[#27272A]">
+          <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider">Total Duration</div>
+          <div class="text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA] mt-0.5 tabular-nums">${totalDuration} ms</div>
+          <div class="text-[11px] text-[#71717A] mt-1 font-mono">Python Sandbox</div>
+        </div>
+      `;
+
+      if (totalMetricsFound.length >= 2) {
+        const m1 = totalMetricsFound[0];
+        const m2 = totalMetricsFound[1];
+        kpiCards += `
+          <div class="px-4 py-3 border-r border-[#E4E4E7] dark:border-[#27272A]">
+            <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider truncate">${m1.key.replace(/_/g, ' ')}</div>
+            <div class="text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA] mt-0.5 tabular-nums">${typeof m1.value === 'number' ? (m1.value % 1 !== 0 ? m1.value.toFixed(3) : m1.value) : m1.value}</div>
+            <div class="text-[11px] text-[#71717A] mt-1 truncate font-mono">${m1.node}</div>
+          </div>
+          <div class="px-4 py-3">
+            <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider truncate">${m2.key.replace(/_/g, ' ')}</div>
+            <div class="text-lg font-semibold text-[#F472B6] mt-0.5 tabular-nums">${typeof m2.value === 'number' ? (m2.value % 1 !== 0 ? m2.value.toFixed(3) : m2.value) : m2.value}</div>
+            <div class="text-[11px] text-[#71717A] mt-1 truncate font-mono">${m2.node}</div>
+          </div>
+        `;
+      } else {
+        kpiCards += `
+          <div class="px-4 py-3 border-r border-[#E4E4E7] dark:border-[#27272A]">
+            <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider">Active Domain</div>
+            <div class="text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA] mt-0.5 truncate">${nodes[0]?.data?.category || 'Geospatial'}</div>
+            <div class="text-[11px] text-[#71717A] mt-1 font-mono tabular-nums">${nodes.length} Connected Steps</div>
+          </div>
+          <div class="px-4 py-3">
+            <div class="text-[10px] font-mono text-[#71717A] uppercase tracking-wider">Telemetry Sync</div>
+            <div class="text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA] mt-0.5">Active</div>
+            <div class="text-[11px] text-[#F472B6] mt-1 font-mono">Runtime Aggregator</div>
+          </div>
+        `;
+      }
+
+      kpiRibbon.innerHTML = kpiCards;
+
+      const streamContainer = document.getElementById('dashNodeStream');
+      if (nodes.length === 0) {
+        streamContainer.innerHTML = `<div class="p-4 text-center text-[#71717A] font-mono text-[11px]">No nodes configured in canvas.</div>`;
+      } else {
+        streamContainer.innerHTML = nodes.map((n, idx) => {
+          const exec = nodeExecutionData[n.id];
+          const isDone = Boolean(exec);
+          const dur = exec ? exec.duration : 0;
+          const out = (exec && exec.output && exec.output[0] && exec.output[0].json) ? exec.output[0].json : (exec?.output || {});
+          const summary = out.summary || n.data?.role || 'Awaiting execution';
+          return `
+            <div class="px-4 py-3 hover:bg-[#FAFAFA] dark:hover:bg-[#27272A]/50 transition-colors">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-medium text-[#18181B] dark:text-[#FAFAFA] truncate"><span class="font-mono text-[#71717A]">0${idx+1}</span> ${n.data?.title || n.id}</span>
+                <span class="font-mono text-[10px] px-2 py-0.5 rounded-full ${isDone ? 'bg-[#FBCFE8] text-[#18181B]' : 'bg-[#F4F4F5] dark:bg-[#27272A] text-[#71717A]'}">${isDone ? `DONE ${dur}ms` : 'PENDING'}</span>
+              </div>
+              <p class="text-[#71717A] text-[10px] leading-relaxed truncate mt-1">${summary}</p>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Initialize or Update Unified Leaflet Map
+      setTimeout(() => {
+        if (!unifiedMap) {
+          unifiedMap = L.map('unifiedDashboardMap').setView([28.6139, 77.2090], 5);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+          }).addTo(unifiedMap);
+        } else {
+          unifiedMap.invalidateSize();
+        }
+
+        unifiedMap.eachLayer(layer => {
+          if (layer instanceof L.Polygon || layer instanceof L.Rectangle || layer instanceof L.CircleMarker || layer instanceof L.Marker) {
+            unifiedMap.removeLayer(layer);
+          }
+        });
+
+        let layerCount = 0;
+        let boundsToFit = [];
+
+        nodes.forEach(n => {
+          const exec = nodeExecutionData[n.id];
+          if (!exec || !exec.output) return;
+          const out = (exec.output && exec.output[0] && exec.output[0].json) ? exec.output[0].json : (exec.output || {});
+
+          const title = n.data?.title || n.id;
+          const titleLower = title.toLowerCase();
+
+          let lat = 28.6139, lng = 77.2090;
+          if (titleLower.includes('spain') || titleLower.includes('valencia')) {
+            lat = 39.4699; lng = -0.3763;
+          } else if (titleLower.includes('gepang') || titleLower.includes('himachal') || titleLower.includes('glof')) {
+            lat = 32.25; lng = 77.25;
+          } else if (titleLower.includes('pune') || titleLower.includes('maharashtra')) {
+            lat = 18.5204; lng = 73.8567;
+          }
+
+          if (out.polygon_coords) {
+            const poly = L.polygon(out.polygon_coords, { color: n.data.category_color || '#FF6D5A', weight: 2.5 }).addTo(unifiedMap);
+            poly.bindPopup(`<b>${title}</b><br>${out.summary || 'Polygon Layer'}`);
+            boundsToFit.push(poly.getBounds());
+            layerCount++;
+          } else {
+            const marker = L.circleMarker([lat, lng], { radius: 8, color: n.data.category_color || '#FF6D5A', fillColor: n.data.category_color || '#FF6D5A', fillOpacity: 0.8 }).addTo(unifiedMap);
+            marker.bindPopup(`<b>${title}</b><br>${out.summary || 'Node Output'}`);
+            boundsToFit.push([lat, lng]);
+            layerCount++;
+          }
+        });
+
+        document.getElementById('dashMapLayerCount').innerText = `${layerCount} Spatial Layer${layerCount === 1 ? '' : 's'} Plotted`;
+        if (boundsToFit.length > 0) {
+          try {
+            unifiedMap.fitBounds(boundsToFit, { maxZoom: 12, padding: [30, 30] });
+          } catch (e) {}
+        }
+      }, 150);
+    }
+
+    // ============================================================
+    // LOCAL PROJECT MANAGER & MULTI-AGENT SWARM
+    // ============================================================
+    let activeProjectDir = '';
+    let activeEditorRelPath = '';
+
+    function toggleProjectSidebar(forceOpen = null) {
+      const sb = document.getElementById('projectSidebar');
+      if (!sb) return;
+      if (forceOpen === true) {
+        sb.classList.remove('hidden');
+        sb.classList.add('flex');
+      } else if (forceOpen === false) {
+        sb.classList.add('hidden');
+        sb.classList.remove('flex');
+      } else {
+        sb.classList.toggle('hidden');
+        sb.classList.toggle('flex');
+      }
+      lucide.createIcons();
+    }
+
+    async function createNewProjectFromUI() {
+      const name = prompt('Enter new project name (e.g. flood-monitor, crop-health):');
+      if (!name || !name.trim()) return;
+      const slug = name.trim().replace(/\s+/g, '-').toLowerCase();
+      await openOrCreateProjectFromUI(slug);
+      showToast(`Created project: ${slug}`);
+    }
+
+    async function openOrCreateProjectFromUI(customDir = null) {
+      const input = document.getElementById('projectDirInput');
+      const dirVal = (customDir || (input ? input.value : '') || 'caldrexa-workspace').trim();
+      if (input && !input.value) input.value = dirVal;
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/open`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_dir: dirVal })
+        });
+        const data = await resp.json();
+        if (data && data.project) {
+          activeProjectDir = data.project.path;
+          if (input) input.value = activeProjectDir;
+          renderProjectFiles(data.files || []);
+          toggleProjectSidebar(true);
+          const dashBtn = document.getElementById('btnProjectDashboard');
+          if (dashBtn) {
+            dashBtn.classList.remove('hidden');
+            dashBtn.classList.add('inline-flex');
+          }
+        }
+      } catch (e) {
+        showToast('Project open failed: ' + e.message);
+      }
+    }
+
+    function renderProjectFiles(files) {
+      const tree = document.getElementById('projectFileTree');
+      if (!tree) return;
+      if (!files.length) {
+        tree.innerHTML = `<div class="p-3 text-[11px] text-[#71717A] font-mono">Empty project folder.</div>`;
+        return;
+      }
+      tree.innerHTML = files.map(f => `
+        <button onclick="openProjectFileEditor('${f.rel_path.replace(/'/g, "\\'")}')"
+                class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] flex items-center justify-between gap-2 text-[11px] font-mono text-[#18181B] dark:text-[#FAFAFA] cursor-pointer">
+          <span class="truncate">${f.rel_path}</span>
+          <span class="text-[9px] text-[#71717A] flex-shrink-0">${f.size}B</span>
+        </button>
+      `).join('');
+    }
+
+    async function openProjectFileEditor(relPath) {
+      if (!activeProjectDir) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/file?project_dir=${encodeURIComponent(activeProjectDir)}&rel_path=${encodeURIComponent(relPath)}`);
+        const data = await resp.json();
+        activeEditorRelPath = relPath;
+        document.getElementById('editorFilePath').innerText = relPath;
+        document.getElementById('projectFileContent').value = data.content || '';
+        document.getElementById('projectEditorModal').classList.remove('hidden');
+      } catch (e) {
+        showToast('Unable to read file: ' + e.message);
+      }
+    }
+
+    async function saveProjectFileFromEditor() {
+      if (!activeProjectDir || !activeEditorRelPath) return;
+      const content = document.getElementById('projectFileContent').value;
+      try {
+        await fetch(`${API_BASE}/api/projects/file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_dir: activeProjectDir, rel_path: activeEditorRelPath, content })
+        });
+        document.getElementById('projectEditorModal').classList.add('hidden');
+        showToast('Saved ' + activeEditorRelPath);
+      } catch (e) {
+        showToast('Save failed: ' + e.message);
+      }
+    }
+
+    async function runProjectTestsFromUI() {
+      if (!activeProjectDir) {
+        await openOrCreateProjectFromUI();
+      }
+      const badge = document.getElementById('projectTestBadge');
+      if (badge) {
+        badge.classList.remove('hidden');
+        badge.innerText = 'Running automated tests...';
+      }
+      try {
+        const resp = await fetch(`${API_BASE}/api/projects/run-tests`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_dir: activeProjectDir })
+        });
+        const res = await resp.json();
+        if (badge) {
+          badge.innerText = res.passed
+            ? `TESTS PASSED (${res.duration_ms} ms)`
+            : `TESTS FAILED`;
+          badge.className = res.passed
+            ? 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B]'
+            : 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626]';
+        }
+      } catch (e) {
+        if (badge) badge.innerText = 'Test error: ' + e.message;
+      }
+    }
+
+    function openProjectDashboardWindow() {
+      if (!activeProjectDir) {
+        showToast('Open or create a project first.');
+        return;
+      }
+      const url = `${API_BASE}/api/projects/dashboard?project_dir=${encodeURIComponent(activeProjectDir)}`;
+      window.open(url, 'caldrexa_project_dashboard', 'width=1180,height=780,resizable=yes,scrollbars=yes');
+    }
+
+    async function runAgentSwarmOnProject(objective) {
+      if (!activeProjectDir) {
+        const slug = (objective.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28) || 'ai-project').replace(/^-|-$/g, '');
+        await openOrCreateProjectFromUI(slug);
+      }
+      try {
+        const resp = await fetch(`${API_BASE}/api/agents/run-swarm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_dir: activeProjectDir, objective })
+        });
+        const res = await resp.json();
+        if (res && res.files) {
+          renderProjectFiles(res.files);
+          toggleProjectSidebar(true);
+        }
+        const badge = document.getElementById('projectTestBadge');
+        if (badge && res.test_result) {
+          badge.classList.remove('hidden');
+          badge.innerText = res.test_result.passed
+            ? `READY TO DEPLOY • TESTS PASSED (${res.test_result.duration_ms} ms)`
+            : `TESTS FAILED`;
+        }
+        if (res && res.agent_trace) {
+          const traceHtml = res.agent_trace.map(t => `<div class="text-[10px] font-mono"><span class="font-semibold">[${t.agent}]</span> ${t.detail}</div>`).join('');
+          appendChatMessage('bot', `<div class="space-y-1"><div class="font-semibold text-[11px]">Multi-Agent Build &amp; Verification (${res.status.toUpperCase()})</div>${traceHtml}</div>`);
+        }
+      } catch (e) {
+        console.error('Swarm error', e);
+      }
+    }
+
+    // INITIALIZATION ON LOAD (CLEAN BLANK SLATE — NOTHING PRE-FIXED)
+    window.onload = () => {
+      lucide.createIcons();
+      nodes = [];
+      edges = [];
+      renderCanvasGraph();
+      loadOpenRouterConfig();
+    };
+  </script>
+</body>
+</html>

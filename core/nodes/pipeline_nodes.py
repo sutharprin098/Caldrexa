@@ -1,0 +1,1653 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+import ast
+import hashlib
+import json
+import os
+import time
+import urllib.parse
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+from core.nodes.base import (
+    BaseNode,
+    ExecutionContext,
+    NodeConfigField,
+    NodePort,
+    NodeResult,
+    PortType,
+    register_node,
+)
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+STORAGE_DIR = os.path.join(PROJECT_ROOT, "data", "storage")
+LIVE_DASHBOARD_FILE = os.path.join(PROJECT_ROOT, "data", "live_dashboard.json")
+
+
+def inspect_python_parameters(code: str) -> List[Dict[str, Any]]:
+    """Extract parameter names & type hints from `def main(...)` or `def run(...)` using AST."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in ("main", "run"):
+            params = []
+            for arg in node.args.args:
+                if arg.arg in ("inputs", "config", "ctx", "self"):
+                    continue
+                ann = ast.unparse(arg.annotation) if arg.annotation and hasattr(ast, "unparse") else "any"
+                params.append({"name": arg.arg, "type": ann})
+            return params
+    return []
+
+
+# ============================================================
+# 1. TRIGGER NODE (Fires only on new data / webhook / event)
+# ============================================================
+@register_node
+class TriggerNode(BaseNode):
+    node_type = "trigger"
+    title = "Trigger"
+    category = "input"
+    description = "Starts pipeline when new data arrives (Webhook, File Watch, or Smart Dedup Poll)."
+    icon = "zap"
+    worker_tag = "default"
+    inputs = []
+    outputs = [
+        NodePort(name="event", port_type=PortType.JSON, description="Trigger event & timestamp payload"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="mode",
+            label="Trigger Mode",
+            field_type="select",
+            default="schedule",
+            options=["manual", "schedule", "webhook", "file_watch"],
+        ),
+        NodeConfigField(
+            name="schedule_interval",
+            label="Schedule Interval (Time)",
+            field_type="select",
+            default="every_1_min",
+            options=[
+                "none (manual)",
+                "every_10_sec",
+                "every_30_sec",
+                "every_1_min",
+                "every_5_min",
+                "every_15_min",
+                "every_1_hour",
+                "daily_at_time",
+            ],
+        ),
+        NodeConfigField(
+            name="run_at_time",
+            label="Daily Time (HH:MM, 24h)",
+            field_type="text",
+            default="09:00",
+            placeholder="09:00",
+        ),
+        NodeConfigField(
+            name="event_key",
+            label="Dedup Event Key (auto if empty)",
+            field_type="text",
+            default="",
+        ),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        mode = config.get("mode") or "manual"
+        interval = config.get("schedule_interval") or "none (manual)"
+        run_at = (config.get("run_at_time") or "").strip()
+        event_key = (config.get("event_key") or "").strip() or f"{mode}_{int(time.time())}"
+        payload = {
+            "mode": mode,
+            "schedule_interval": interval,
+            "run_at_time": run_at,
+            "event_key": event_key,
+            "triggered_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "webhook_payload": inputs.get("webhook_payload") or config.get("webhook_payload") or {},
+        }
+        ctx.log(f"Trigger fired (mode={mode}, schedule={interval}, key={event_key})")
+        return NodeResult(
+            status="success",
+            outputs={"event": payload},
+            metrics={"mode": mode, "schedule": interval},
+            summary=f"Triggered ({interval if mode == 'schedule' else mode})",
+        )
+
+
+# ============================================================
+# 2. DATA SOURCE NODE (7 Built-in Geospatial & Live Feeds)
+# ============================================================
+SOURCE_DATASETS: Dict[str, List[str]] = {
+    "planetary_computer": [
+        "sentinel-2-l2a", "landsat-c2-l2", "sentinel-1-rtc", "cop-dem-glo-30",
+        "cop-dem-glo-90", "nasadem", "alos-dem", "modis-13Q1-061",
+        "modis-14A1-061", "naip", "esa-worldcover", "io-lulc-annual-v02",
+    ],
+    "aws_earth_search": [
+        "sentinel-2-l2a", "sentinel-2-l1c", "sentinel-2-c1-l2a",
+        "sentinel-1-grd", "landsat-c2-l2", "cop-dem-glo-30", "cop-dem-glo-90", "naip",
+    ],
+    "usgs_feeds": [
+        "bbox_query", "all_day", "m1.0_day", "m2.5_day", "m4.5_day",
+        "significant_day", "all_week", "m2.5_week", "m4.5_week", "all_month",
+    ],
+    "open_meteo": [
+        "temperature_rain", "wind_gusts", "humidity_pressure",
+        "soil_moisture", "solar_radiation", "hourly_all",
+    ],
+    "open_meteo_flood": [
+        "river_discharge", "river_discharge_mean", "river_discharge_median",
+        "river_discharge_max", "river_discharge_min",
+    ],
+    "open_meteo_air_quality": [
+        "pm2_5_aqi", "pm10_co_no2", "ozone_so2", "dust_uv_index", "european_aqi",
+    ],
+    "nasa_eonet": [
+        "all", "wildfires", "floods", "severeStorms", "volcanoes",
+        "landslides", "seaLakeIce", "drought", "dustHaze", "snow",
+    ],
+    "openstreetmap": [
+        "amenity", "natural=water", "waterway=river", "landuse=forest",
+        "natural=glacier", "highway", "building", "railway", "tourism", "healthcare",
+    ],
+    "wikipedia_geo": ["radius_5km", "radius_10km", "radius_25km"],
+    "local_files": ["auto", "geojson", "shapefile_shp", "kmz_kml", "csv_json"],
+    "gee": [
+        "COPERNICUS/S2_SR_HARMONIZED", "COPERNICUS/S1_GRD",
+        "LANDSAT/LC08/C02/T1_L2", "LANDSAT/LC09/C02/T1_L2",
+        "USGS/SRTMGL1_003", "NASA/NASADEM_HGT/001",
+        "MODIS/061/MOD13Q1", "ECMWF/ERA5_LAND/HOURLY", "ESA/WorldCover/v200",
+    ],
+}
+
+
+@register_node
+class DataSourceNode(BaseNode):
+    node_type = "data_source"
+    title = "Data"
+    category = "input"
+    description = "Live Satellite STAC, Weather, Flood, Air Quality, USGS, NASA EONET, OSM, Wiki Geo & GeoJSON/SHP/KMZ Files."
+    icon = "database"
+    worker_tag = "gis"
+    inputs = [
+        NodePort(name="event", port_type=PortType.ANY, required=False, description="Optional trigger event"),
+    ]
+    outputs = [
+        NodePort(name="data", port_type=PortType.ANY, description="Fetched GeoJSON / JSON dataset"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="source",
+            label="Data Source (Select Feed)",
+            field_type="select",
+            default="planetary_computer",
+            options=list(SOURCE_DATASETS.keys()),
+        ),
+        NodeConfigField(
+            name="collection",
+            label="Dataset / Layer / Type",
+            field_type="select",
+            default="sentinel-2-l2a",
+            options=SOURCE_DATASETS["planetary_computer"],
+        ),
+        NodeConfigField(name="bbox", label="Coordinates BBox [minLon,minLat,maxLon,maxLat]", field_type="text", default="77.10,28.50,77.35,28.75"),
+        NodeConfigField(name="file_path", label="GeoJSON / SHP / KMZ / KML File", field_type="file", default=""),
+        NodeConfigField(name="limit", label="Max Items", field_type="select", default="10", options=["5", "10", "20", "50"]),
+    ]
+
+    def _load_geo_file(self, fp: str) -> Dict[str, Any]:
+        ext = os.path.splitext(fp)[1].lower()
+        if ext in (".geojson", ".json"):
+            with open(fp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {"type": "FeatureCollection", "features": []}
+        if ext in (".shp", ".zip"):
+            import geopandas as gpd
+            gdf = gpd.read_file(fp)
+            if gdf.crs and gdf.crs.to_epsg() != 4326:
+                gdf = gdf.to_crs(epsg=4326)
+            return json.loads(gdf.to_json())
+        if ext in (".kmz", ".kml"):
+            import zipfile
+            import xml.etree.ElementTree as ET
+            if ext == ".kmz":
+                with zipfile.ZipFile(fp, "r") as zf:
+                    kml_names = [n for n in zf.namelist() if n.lower().endswith(".kml")]
+                    if not kml_names:
+                        raise RuntimeError("No .kml found inside .kmz")
+                    kml_bytes = zf.read(kml_names[0])
+            else:
+                with open(fp, "rb") as f:
+                    kml_bytes = f.read()
+            root = ET.fromstring(kml_bytes)
+            features = []
+            for pm in root.iter():
+                if not pm.tag.lower().endswith("placemark"):
+                    continue
+                name, coords_txt, is_poly = "", "", False
+                for ch in pm.iter():
+                    tag = ch.tag.lower().split("}")[-1]
+                    if tag == "name" and ch.text:
+                        name = ch.text.strip()
+                    elif tag == "polygon":
+                        is_poly = True
+                    elif tag == "coordinates" and ch.text:
+                        coords_txt = ch.text.strip()
+                pts = []
+                for tok in coords_txt.split():
+                    parts = tok.split(",")
+                    if len(parts) >= 2:
+                        pts.append([float(parts[0]), float(parts[1])])
+                if not pts:
+                    continue
+                geom = (
+                    {"type": "Polygon", "coordinates": [pts]}
+                    if is_poly and len(pts) >= 3
+                    else ({"type": "LineString", "coordinates": pts} if len(pts) > 1 else {"type": "Point", "coordinates": pts[0]})
+                )
+                features.append({"type": "Feature", "geometry": geom, "properties": {"title": name or "KML Feature"}})
+            return {"type": "FeatureCollection", "features": features}
+        if ext == ".csv":
+            import csv
+            with open(fp, "r", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            return {"rows": rows, "metrics": {"rows": len(rows)}}
+        return {"file_path": fp}
+
+    def _bbox_from_geojson(self, fc: Dict[str, Any]) -> Optional[List[float]]:
+        lons, lats = [], []
+        def _walk(coords):
+            if isinstance(coords, (list, tuple)) and coords:
+                if isinstance(coords[0], (int, float)) and len(coords) >= 2:
+                    lons.append(float(coords[0]))
+                    lats.append(float(coords[1]))
+                else:
+                    for c in coords:
+                        _walk(c)
+        for feat in fc.get("features", []) or []:
+            _walk((feat.get("geometry") or {}).get("coordinates"))
+        if lons and lats:
+            return [min(lons), min(lats), max(lons), max(lats)]
+        return None
+
+    def _parse_bbox(self, inputs: Dict[str, Any], config: Dict[str, Any]) -> List[float]:
+        ev = inputs.get("event") or inputs.get("input")
+        if isinstance(ev, dict) and isinstance(ev.get("bbox"), list) and len(ev["bbox"]) == 4:
+            return [float(x) for x in ev["bbox"]]
+        fp = (config.get("file_path") or "").strip()
+        if fp and os.path.exists(fp):
+            try:
+                bb = self._bbox_from_geojson(self._load_geo_file(fp))
+                if bb:
+                    return bb
+            except Exception:
+                pass
+        raw = config.get("bbox") or "77.10,28.50,77.35,28.75"
+        if isinstance(raw, list) and len(raw) == 4:
+            return [float(x) for x in raw]
+        return [float(x.strip()) for x in str(raw).split(",")]
+
+    def _http_json(self, url: str, payload: Any = None, timeout: int = 15) -> Any:
+        data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"User-Agent": "Caldrexa/2.0"}
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST" if payload is not None else "GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        source = config.get("source") or "planetary_computer"
+        bbox = self._parse_bbox(inputs, config)
+        limit = int(config.get("limit") or 5)
+        collection = (config.get("collection") or "sentinel-2-l2a").strip()
+        ctx.log(f"Fetching data from '{source}' for bbox={bbox}")
+
+        if source in ("planetary_computer", "aws_earth_search"):
+            stac_url = (
+                "https://planetarycomputer.microsoft.com/api/stac/v1/search"
+                if source == "planetary_computer"
+                else "https://earth-search.aws.element84.com/v1/search"
+            )
+            col = collection or "sentinel-2-l2a"
+            res = self._http_json(stac_url, {"collections": [col], "bbox": bbox, "limit": limit})
+            features = []
+            for f in res.get("features", []):
+                props = f.get("properties", {})
+                features.append({
+                    "type": "Feature",
+                    "id": f.get("id"),
+                    "geometry": f.get("geometry"),
+                    "properties": {
+                        "id": f.get("id"),
+                        "datetime": props.get("datetime"),
+                        "cloud_cover": props.get("eo:cloud_cover", 0),
+                        "source": source,
+                        "collection": col,
+                    },
+                })
+            fc = {"type": "FeatureCollection", "features": features}
+            dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"items_fetched": len(features), "source": source},
+                summary=f"{source}: {len(features)} scenes",
+            )
+
+        if source == "open_meteo":
+            lat = (bbox[1] + bbox[3]) / 2.0
+            lon = (bbox[0] + bbox[2]) / 2.0
+            url = (
+                f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+                "&hourly=temperature_2m,precipitation,rain&forecast_days=1"
+            )
+            meteo = self._http_json(url)
+            hourly = meteo.get("hourly", {})
+            times = hourly.get("time", [])[:12]
+            temps = hourly.get("temperature_2m", [])[:12]
+            rain = hourly.get("rain", [])[:12]
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                    "properties": {
+                        "source": "open_meteo",
+                        "latest_temp_c": temps[0] if temps else None,
+                        "latest_rain_mm": rain[0] if rain else 0,
+                        "times": times,
+                        "temperatures": temps,
+                        "rain": rain,
+                    },
+                }],
+            }
+            dedup_key = f"open_meteo:{lat:.2f},{lon:.2f}:{times[0] if times else 'now'}"
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"temp_c": temps[0] if temps else 0, "rain_mm": rain[0] if rain else 0},
+                summary=f"Open-Meteo: {temps[0] if temps else '?'}°C",
+            )
+
+        if source == "usgs_feeds":
+            min_lon, min_lat, max_lon, max_lat = bbox
+            usgs_col = collection if collection in (
+                "all_day", "m1.0_day", "m2.5_day", "m4.5_day", "significant_day",
+                "all_week", "m2.5_week", "m4.5_week", "all_month",
+            ) else "bbox_query"
+            if usgs_col != "bbox_query":
+                feed_slug = usgs_col[1:] if usgs_col.startswith("m") else usgs_col
+                usgs_url = f"https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/{feed_slug}.geojson"
+                usgs = self._http_json(usgs_url)
+            else:
+                fdsn_url = (
+                    "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
+                    f"&minlatitude={min_lat - 3.0:.3f}&maxlatitude={max_lat + 3.0:.3f}"
+                    f"&minlongitude={min_lon - 3.0:.3f}&maxlongitude={max_lon + 3.0:.3f}"
+                    f"&minmagnitude=2.0&limit={max(limit, 10)}"
+                )
+                try:
+                    usgs = self._http_json(fdsn_url)
+                except Exception:
+                    usgs = self._http_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson")
+            features = usgs.get("features", [])[:limit]
+            fc = {"type": "FeatureCollection", "features": features}
+            top_id = features[0].get("id") if features else "none"
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "dedup_key": f"usgs:{top_id}", "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"earthquakes": len(features)},
+                summary=f"USGS Feed: {len(features)} events",
+            )
+
+        if source == "openstreetmap":
+            min_lon, min_lat, max_lon, max_lat = bbox
+            col_tag = collection or "amenity"
+            if "=" in col_tag:
+                k, v = col_tag.split("=", 1)
+                tag_filter = f'["{k}"="{v}"]'
+            elif col_tag == "water":
+                tag_filter = '["natural"="water"]'
+            else:
+                tag_filter = f'["{col_tag}"]'
+            q = f'[out:json][timeout:15];node{tag_filter}({min_lat},{min_lon},{max_lat},{max_lon});out {limit};'
+            osm = None
+            last_exc = None
+            for mirror in (
+                "https://overpass-api.de/api/interpreter?data=",
+                "https://overpass.kumi.systems/api/interpreter?data=",
+                "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
+            ):
+                try:
+                    osm = self._http_json(mirror + urllib.parse.quote(q), timeout=12)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+            if osm is None:
+                nom_q = col_tag.split("=")[-1]
+                nom_url = (
+                    f"https://nominatim.openstreetmap.org/search?format=geojson&bounded=1"
+                    f"&viewbox={min_lon},{max_lat},{max_lon},{min_lat}&q={urllib.parse.quote(nom_q)}&limit={limit}"
+                )
+                nom_fc = self._http_json(nom_url, timeout=15)
+                feats = nom_fc.get("features", [])[:limit] if isinstance(nom_fc, dict) else []
+                fc = {"type": "FeatureCollection", "features": feats}
+                return NodeResult(
+                    status="success",
+                    outputs={"data": fc, "dedup_key": f"osm_nom:{len(feats)}:{bbox}", "source": source},
+                    preview={"type": "geojson", "geojson": fc},
+                    metrics={"osm_features": len(feats)},
+                    summary=f"OSM Nominatim: {len(feats)} features",
+                )
+            features = []
+            for el in osm.get("elements", [])[:limit]:
+                features.append({
+                    "type": "Feature",
+                    "id": str(el.get("id")),
+                    "geometry": {"type": "Point", "coordinates": [el["lon"], el["lat"]]},
+                    "properties": el.get("tags", {}),
+                })
+            fc = {"type": "FeatureCollection", "features": features}
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "dedup_key": f"osm:{len(features)}:{bbox}", "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"osm_features": len(features)},
+                summary=f"OSM Overpass: {len(features)} POIs",
+            )
+
+        if source == "open_meteo_flood":
+            lat = (bbox[1] + bbox[3]) / 2.0
+            lon = (bbox[0] + bbox[2]) / 2.0
+            url = f"https://flood-api.open-meteo.com/v1/flood?latitude={lat:.4f}&longitude={lon:.4f}&daily=river_discharge&forecast_days=7"
+            flood = self._http_json(url)
+            daily = flood.get("daily", {})
+            dates = daily.get("time", [])[:7]
+            discharge = [float(v or 0) for v in (daily.get("river_discharge") or [])[:7]]
+            peak_q = round(max(discharge) if discharge else 0.0, 2)
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                    "properties": {"title": f"River Discharge ({peak_q} m³/s)", "source": "open_meteo_flood", "peak_discharge_m3s": peak_q},
+                }],
+            }
+            return NodeResult(
+                status="success",
+                outputs={
+                    "data": {
+                        "geojson": fc,
+                        "chart": {"label": "River Discharge (m³/s)", "labels": dates, "values": discharge},
+                        "metrics": {"peak_discharge_m3s": peak_q, "days": len(dates)},
+                    },
+                    "dedup_key": f"flood:{lat:.2f},{lon:.2f}:{dates[0] if dates else 'now'}",
+                    "source": source,
+                },
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"peak_discharge_m3s": peak_q},
+                summary=f"Flood API: peak {peak_q} m³/s",
+            )
+
+        if source == "open_meteo_air_quality":
+            lat = (bbox[1] + bbox[3]) / 2.0
+            lon = (bbox[0] + bbox[2]) / 2.0
+            url = f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.4f}&longitude={lon:.4f}&hourly=pm10,pm2_5,us_aqi&forecast_days=1"
+            aq = self._http_json(url)
+            hourly = aq.get("hourly", {})
+            times = [str(t)[-5:] for t in (hourly.get("time") or [])[:12]]
+            pm25 = [float(v or 0) for v in (hourly.get("pm2_5") or [])[:12]]
+            aqi = [float(v or 0) for v in (hourly.get("us_aqi") or [])[:12]]
+            cur_aqi = round(aqi[0] if aqi else 0.0, 1)
+            cur_pm25 = round(pm25[0] if pm25 else 0.0, 1)
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                    "properties": {"title": f"Air Quality US AQI {cur_aqi}", "pm2_5": cur_pm25, "us_aqi": cur_aqi},
+                }],
+            }
+            return NodeResult(
+                status="success",
+                outputs={
+                    "data": {
+                        "geojson": fc,
+                        "chart": {"label": "PM2.5 (µg/m³)", "labels": times, "values": pm25},
+                        "metrics": {"us_aqi": cur_aqi, "pm2_5": cur_pm25},
+                    },
+                    "dedup_key": f"aq:{lat:.2f},{lon:.2f}:{times[0] if times else 'now'}",
+                    "source": source,
+                },
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"us_aqi": cur_aqi, "pm2_5": cur_pm25},
+                summary=f"Air Quality: AQI {cur_aqi}, PM2.5 {cur_pm25}",
+            )
+
+        if source == "nasa_eonet":
+            eonet_cats = {"wildfires", "floods", "severeStorms", "volcanoes", "landslides", "seaLakeIce", "drought", "dustHaze", "snow"}
+            cat_param = f"&category={urllib.parse.quote(collection)}" if collection in eonet_cats else ""
+            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}{cat_param}"
+            eonet = self._http_json(url, timeout=20)
+            features = []
+            labels, values = [], []
+            for ev in eonet.get("events", [])[:limit]:
+                geoms = ev.get("geometry") or []
+                if not geoms:
+                    continue
+                g = geoms[-1]
+                coords = g.get("coordinates")
+                if not isinstance(coords, list) or len(coords) < 2:
+                    continue
+                cats = [c.get("title", "") for c in (ev.get("categories") or [])]
+                features.append({
+                    "type": "Feature",
+                    "id": ev.get("id"),
+                    "geometry": {"type": g.get("type", "Point"), "coordinates": coords},
+                    "properties": {"title": ev.get("title"), "category": ", ".join(cats), "date": g.get("date"), "source": "nasa_eonet"},
+                })
+                labels.append(str(ev.get("title", ""))[:16])
+                values.append(float(g.get("magnitudeValue") or 1.0))
+            fc = {"type": "FeatureCollection", "features": features}
+            return NodeResult(
+                status="success",
+                outputs={
+                    "data": {
+                        "geojson": fc,
+                        "chart": {"label": "NASA EONET Magnitude", "labels": labels or ["Events"], "values": values or [len(features)]},
+                        "metrics": {"active_disasters": len(features)},
+                    },
+                    "dedup_key": f"eonet:{features[0]['id'] if features else 'none'}",
+                    "source": source,
+                },
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"active_disasters": len(features)},
+                summary=f"NASA EONET: {len(features)} live events",
+            )
+
+        if source == "wikipedia_geo":
+            lat = (bbox[1] + bbox[3]) / 2.0
+            lon = (bbox[0] + bbox[2]) / 2.0
+            rad = 5000 if collection == "radius_5km" else (25000 if collection == "radius_25km" else 10000)
+            url = f"https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord={lat:.4f}|{lon:.4f}&gsradius={rad}&gslimit={limit}&format=json"
+            wiki = self._http_json(url)
+            items = wiki.get("query", {}).get("geosearch", [])
+            features = []
+            labels, values = [], []
+            for it in items:
+                features.append({
+                    "type": "Feature",
+                    "id": str(it.get("pageid")),
+                    "geometry": {"type": "Point", "coordinates": [it["lon"], it["lat"]]},
+                    "properties": {"title": it.get("title"), "dist_m": it.get("dist"), "source": "wikipedia_geo"},
+                })
+                labels.append(str(it.get("title", ""))[:15])
+                values.append(float(it.get("dist") or 0))
+            fc = {"type": "FeatureCollection", "features": features}
+            return NodeResult(
+                status="success",
+                outputs={
+                    "data": {"geojson": fc, "chart": {"label": "Distance (m)", "labels": labels, "values": values}, "metrics": {"landmarks": len(features)}},
+                    "dedup_key": f"wiki:{lat:.2f},{lon:.2f}:{len(features)}",
+                    "source": source,
+                },
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"landmarks": len(features)},
+                summary=f"Wikipedia Geo: {len(features)} places",
+            )
+
+        if source == "gee":
+            from core.gee_auth import is_gee_configured
+            if not is_gee_configured():
+                return NodeResult(status="failed", error="GEE credentials not configured in Connections.")
+            return NodeResult(
+                status="success",
+                outputs={"data": {"type": "FeatureCollection", "features": [], "bbox": bbox, "collection": collection}, "dedup_key": f"gee:{collection}:{bbox}"},
+                summary=f"GEE configured for {collection}",
+            )
+
+        if source == "local_files":
+            fp = (config.get("file_path") or "").strip()
+            if not fp or not os.path.exists(fp):
+                return NodeResult(status="failed", error=f"Local file not found: {fp}")
+            data = self._load_geo_file(fp)
+            h = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:12]
+            is_fc = isinstance(data, dict) and data.get("type") == "FeatureCollection"
+            feat_cnt = len(data.get("features", [])) if is_fc else 0
+            return NodeResult(
+                status="success",
+                outputs={"data": data, "dedup_key": f"file:{os.path.basename(fp)}:{h}", "source": source},
+                preview={"type": "geojson", "geojson": data} if is_fc else None,
+                metrics={"file": os.path.basename(fp), "features": feat_cnt},
+                summary=f"Loaded {os.path.basename(fp)} ({feat_cnt} features)",
+            )
+
+        return NodeResult(status="failed", error=f"Unknown data source: {source}")
+
+
+# ============================================================
+# 3. DATA STORAGE LOCAL NODE (Persist + Deduplicate)
+# ============================================================
+@register_node
+class DataStorageNode(BaseNode):
+    node_type = "data_storage"
+    title = "Data Storage Local"
+    category = "process"
+    description = "Saves incoming data locally and checks dedup_key so duplicate data is skipped."
+    icon = "hard-drive"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=True, description="Incoming dataset"),
+    ]
+    outputs = [
+        NodePort(name="data", port_type=PortType.ANY, description="Stored dataset with storage metadata"),
+    ]
+    config_schema = [
+        NodeConfigField(name="collection", label="Local Collection Name", field_type="text", default="default_stream"),
+        NodeConfigField(name="skip_if_duplicate", label="Skip Downstream if Duplicate", field_type="boolean", default=False),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        data = inputs.get("data") or inputs.get("input")
+        if data is None:
+            return NodeResult(status="failed", error="DataStorageNode received no input data.")
+
+        os.makedirs(STORAGE_DIR, exist_ok=True)
+        collection = (config.get("collection") or "default_stream").strip().replace(" ", "_")
+        index_file = os.path.join(STORAGE_DIR, f"{collection}_index.json")
+        latest_file = os.path.join(STORAGE_DIR, f"{collection}_latest.geojson")
+
+        raw_str = json.dumps(data, sort_keys=True)
+        content_hash = hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:16]
+
+        seen_hashes: List[str] = []
+        if os.path.exists(index_file):
+            try:
+                with open(index_file, "r", encoding="utf-8") as f:
+                    seen_hashes = json.load(f)
+            except Exception:
+                seen_hashes = []
+
+        is_new = content_hash not in seen_hashes
+        if is_new:
+            seen_hashes.append(content_hash)
+            with open(index_file, "w", encoding="utf-8") as f:
+                json.dump(seen_hashes[-500:], f)
+            with open(latest_file, "w", encoding="utf-8") as f:
+                f.write(raw_str)
+            ctx.log(f"Saved new record ({content_hash}) to {latest_file}")
+        else:
+            ctx.log(f"Data already stored ({content_hash})")
+            if config.get("skip_if_duplicate"):
+                return NodeResult(status="failed", error="Duplicate data skipped (no new data).")
+
+        return NodeResult(
+            status="success",
+            outputs={"data": data, "storage_path": latest_file, "is_new": is_new, "hash": content_hash},
+            metrics={"is_new": is_new, "total_records": len(seen_hashes)},
+            summary=f"Stored {'NEW' if is_new else 'existing'} ({len(seen_hashes)} total)",
+        )
+
+
+# ============================================================
+# 4. GEOSPATIAL & AI PROCESSING (PYTHON NODE)
+# ============================================================
+DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
+    """Geospatial & AI Python Processing Node (auto-adapts to Weather, Satellite, USGS, OSM)."""
+    data = inputs.get("data") or inputs.get("input") or {}
+    features = data.get("features", []) if isinstance(data, dict) else []
+    ctx.log(f"Processing {len(features)} spatial features...")
+
+    first_props = features[0].get("properties", {}) if features and isinstance(features[0], dict) else {}
+
+    # 1. Open-Meteo Weather Data
+    if first_props.get("source") == "open_meteo" and first_props.get("temperatures"):
+        times = [t.split("T")[-1] for t in first_props.get("times", [])]
+        temps = [float(x) for x in first_props.get("temperatures", [])]
+        rain = [float(x) for x in first_props.get("rain", [])]
+        cur_temp = temps[0] if temps else 0.0
+        max_temp = max(temps) if temps else 0.0
+        min_temp = min(temps) if temps else 0.0
+        total_rain = round(sum(rain), 2)
+        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn} for t, tp, rn in zip(times, temps, rain)]
+        metrics = {
+            "current_temp_c": cur_temp,
+            "max_temp_c": max_temp,
+            "min_temp_c": min_temp,
+            "total_rain_mm": total_rain,
+            "feature_count": len(features),
+        }
+        return {
+            "outputs": {
+                "result": {
+                    "geojson": data,
+                    "chart_type": "line",
+                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps},
+                    "table": rows,
+                    "metrics": metrics,
+                }
+            },
+            "preview": {"type": "geojson", "geojson": data},
+            "metrics": metrics,
+            "summary": f"Weather: {cur_temp}°C (Max {max_temp}°C, Rain {total_rain}mm)",
+        }
+
+    # 2. USGS Earthquake Feed
+    if features and "mag" in first_props:
+        mags = [float(f.get("properties", {}).get("mag") or 0) for f in features]
+        labels = [str(f.get("properties", {}).get("place") or f.get("id"))[:18] for f in features]
+        rows = [{"Place": f.get("properties", {}).get("place"), "Magnitude": f.get("properties", {}).get("mag")} for f in features]
+        metrics = {"events_count": len(features), "max_magnitude": max(mags) if mags else 0, "feature_count": len(features)}
+        return {
+            "outputs": {
+                "result": {
+                    "geojson": data,
+                    "chart_type": "bar",
+                    "chart": {"label": "Magnitude", "labels": labels, "values": mags},
+                    "table": rows,
+                    "metrics": metrics,
+                }
+            },
+            "preview": {"type": "geojson", "geojson": data},
+            "metrics": metrics,
+            "summary": f"USGS: {len(features)} events (Max M{max(mags) if mags else 0})",
+        }
+
+    # 3. Satellite STAC / OSM / General GeoJSON
+    clouds = [float(f.get("properties", {}).get("cloud_cover", 0) or 0) for f in features if isinstance(f, dict)]
+    avg_cloud = round(sum(clouds) / len(clouds), 2) if clouds else 0.0
+    chart_labels = [str(f.get("properties", {}).get("id") or f.get("properties", {}).get("name") or f.get("id") or f"Item {i+1}")[:14] for i, f in enumerate(features)]
+    chart_values = [float(f.get("properties", {}).get("cloud_cover") or 1) for f in features]
+    rows = [f.get("properties", {}) for f in features[:15] if isinstance(f, dict)]
+    metrics = {"feature_count": len(features), "avg_cloud_pct": avg_cloud}
+
+    return {
+        "outputs": {
+            "result": {
+                "geojson": data if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+                "chart_type": "bar",
+                "chart": {"label": "Value", "labels": chart_labels, "values": chart_values},
+                "table": rows,
+                "metrics": metrics,
+            }
+        },
+        "preview": {"type": "geojson", "geojson": data} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+        "metrics": metrics,
+        "summary": f"Processed {len(features)} features",
+    }
+'''
+
+
+@register_node
+class PythonProcessNode(BaseNode):
+    node_type = "python_process"
+    title = "Geospatial & AI Python"
+    category = "process"
+    description = "Runs Python code for Geospatial & AI processing (auto-wired to Map, Chart & Alert)."
+    icon = "code-2"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Input data from Data or Storage"),
+    ]
+    outputs = [
+        NodePort(name="result", port_type=PortType.ANY, description="Processed result (geojson, chart, metrics)"),
+    ]
+    config_schema = [
+        NodeConfigField(name="code", label="Python Code", field_type="code", default=DEFAULT_PYTHON_CODE),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        import io, contextlib, math
+        from core.secrets_vault import get_all_secrets_map, resolve_secrets
+        resolved_cfg = resolve_secrets(config)
+        code = resolved_cfg.get("code") or resolved_cfg.get("generated_code") or DEFAULT_PYTHON_CODE
+        stdout_buf = io.StringIO()
+        namespace: Dict[str, Any] = {
+            "__builtins__": __builtins__,
+            "inputs": inputs,
+            "config": resolved_cfg,
+            "secrets": get_all_secrets_map(),
+            "ctx": ctx,
+            "json": json,
+            "math": math,
+            "os": os,
+            "time": time,
+        }
+        with contextlib.redirect_stdout(stdout_buf):
+            exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
+            if callable(namespace.get("run")):
+                raw = namespace["run"](inputs, config, ctx)
+            elif callable(namespace.get("main")):
+                params = inspect_python_parameters(code)
+                kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
+                raw = namespace["main"](**kwargs)
+            else:
+                raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
+
+        printed = stdout_buf.getvalue().strip()
+        if printed:
+            for line in printed.splitlines()[:20]:
+                ctx.log(line)
+
+        if isinstance(raw, NodeResult):
+            return raw
+        if isinstance(raw, dict) and "outputs" in raw:
+            return NodeResult(
+                status=raw.get("status", "success"),
+                outputs=raw.get("outputs", {}),
+                preview=raw.get("preview"),
+                metrics=raw.get("metrics", {}),
+                summary=raw.get("summary", "Python processing completed"),
+                error=raw.get("error"),
+            )
+        if not isinstance(raw, dict):
+            raw = {"value": raw}
+        if printed and "stdout" not in raw:
+            raw["stdout"] = printed
+        return NodeResult(status="success", outputs={"result": raw}, metrics=raw.get("metrics", {}), summary="Python processing completed")
+
+
+_DASHBOARD_THEMES = {
+    "dark_ops": {"bg": "#09090b", "panel": "#18181b", "card": "#09090b", "border": "#27272a", "text": "#f4f4f5", "muted": "#a1a1aa", "accent": "#10b981"},
+    "navy_pro": {"bg": "#0b1320", "panel": "#111c2e", "card": "#0d1626", "border": "#1e3a5f", "text": "#f8fafc", "muted": "#94a3b8", "accent": "#38bdf8"},
+    "light_clean": {"bg": "#f8fafc", "panel": "#ffffff", "card": "#f1f5f9", "border": "#e2e8f0", "text": "#0f172a", "muted": "#64748b", "accent": "#0284c7"},
+    "amber_tactical": {"bg": "#0c0a09", "panel": "#1c1917", "card": "#0c0a09", "border": "#44403c", "text": "#fafaf9", "muted": "#a8a29e", "accent": "#f59e0b"},
+    "emerald_forest": {"bg": "#02140e", "panel": "#052e16", "card": "#02140e", "border": "#14532d", "text": "#ecfdf5", "muted": "#86efac", "accent": "#34d399"},
+}
+
+
+def _build_instant_manual_dashboard(
+    project_id: str,
+    title: str,
+    chart_type: str = "bar",
+    builder_cfg: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Zero-AI customizable live GIS WebApp builder."""
+    import html as _html
+    cfg = builder_cfg or {}
+    safe_title = _html.escape(title or f"Project {project_id}")
+    safe_pid = _html.escape(project_id)
+    ctype = str(chart_type or cfg.get("chart_type") or "bar").lower()
+    if ctype not in ("bar", "line", "doughnut"):
+        ctype = "bar"
+    theme_key = cfg.get("theme") or "dark_ops"
+    if theme_key == "esri_navy":
+        theme_key = "navy_pro"
+    th = _DASHBOARD_THEMES.get(theme_key, _DASHBOARD_THEMES["dark_ops"])
+    layout = cfg.get("layout") or "sidebar_map_chart"
+    default_basemap = cfg.get("basemap") or "dark_gray"
+    bm_alias = {"esri_dark_gray": "dark_gray", "esri_imagery": "satellite", "esri_topo": "terrain", "esri_street": "street"}
+    default_basemap = bm_alias.get(default_basemap, default_basemap)
+    marker_color = cfg.get("marker_color") or th["accent"]
+
+    def _b(key: str, default: bool = True) -> bool:
+        v = cfg.get(key)
+        if v is None:
+            return default
+        if isinstance(v, bool):
+            return v
+        return str(v).lower() not in ("false", "0", "no")
+
+    show_kpis = _b("show_kpis", True)
+    show_map = _b("show_map", True)
+    show_chart = _b("show_chart", True)
+    show_table = _b("show_table", True)
+    show_alerts = _b("show_alerts", True)
+
+    is_fullscreen = layout == "fullscreen_map_overlay"
+    is_split = layout == "split_map_table"
+    is_grid = layout == "analytics_grid"
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{safe_title}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+  <style>
+    :root {{
+      --bg: {th["bg"]}; --panel: {th["panel"]}; --card: {th["card"]};
+      --border: {th["border"]}; --text: {th["text"]}; --muted: {th["muted"]};
+      --accent: {th["accent"]}; --marker: {marker_color};
+    }}
+    body {{ background: var(--bg); color: var(--text); }}
+    .esri-panel {{ background: var(--panel); border-color: var(--border); }}
+    .esri-card {{ background: var(--card); border-color: var(--border); }}
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col font-sans">
+  <!-- TOP HEADER -->
+  <header class="esri-panel h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>
+      <h1 class="text-sm font-bold truncate">{safe_title}</h1>
+      <span class="text-[10px] font-mono px-2 py-0.5 rounded border esri-card shrink-0" style="color:var(--muted)">{safe_pid} • LIVE</span>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
+      <a href="/{safe_pid}/designer" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold border esri-card hover:opacity-80 cursor-pointer">Edit in Designer</a>
+      <button id="run-btn" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold text-white cursor-pointer" style="background:var(--accent)">Run</button>
+    </div>
+  </header>
+
+  <!-- BODY BY LAYOUT -->
+  <div class="flex-1 min-h-0 flex {'relative' if is_fullscreen else ('flex-col' if (is_split or is_grid) else 'flex-row')} overflow-hidden">
+    {"" if is_fullscreen else f'''
+    <aside class="esri-panel {'w-full p-3 border-b shrink-0' if (is_split or is_grid) else 'w-[340px] shrink-0 border-r h-full overflow-y-auto p-4'} flex flex-col gap-3">
+      {"" if not show_kpis else '<div id="kpi-grid" class="grid ' + ("grid-cols-4" if (is_split or is_grid) else "grid-cols-2") + ' gap-2"></div>'}
+      {"" if (is_split or is_grid or not show_alerts) else '<div><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Alerts</div><div id="alerts-list" class="space-y-1.5 text-xs"></div></div>'}
+      {"" if (is_split or is_grid or not show_table) else '<div class="flex-1 min-h-0"><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Records</div><div id="records-list" class="space-y-1.5 text-xs"></div></div>'}
+    </aside>'''}
+
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 {'relative' if is_fullscreen else ''}">
+      {"" if not show_map else f'''
+      <div class="relative {'flex-1 min-h-0' if not is_grid else 'h-[55%]'} {'grid grid-cols-1' if not is_grid else ''}">
+        <div id="map" class="w-full h-full"></div>
+        <div class="esri-panel absolute top-3 right-3 z-[1000] flex gap-1 border rounded-lg p-1 text-[11px] shadow">
+          <button onclick="setBasemap('dark_gray')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Dark</button>
+          <button onclick="setBasemap('satellite')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Satellite</button>
+          <button onclick="setBasemap('terrain')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Terrain</button>
+          <button onclick="setBasemap('street')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Street</button>
+          <button onclick="setBasemap('osm')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">OSM</button>
+        </div>
+        {"" if not is_fullscreen else (
+          ('<div id="kpi-grid" class="absolute top-3 left-14 z-[1000] flex flex-wrap gap-2 max-w-[60%]"></div>' if show_kpis else '') +
+          ('<div class="esri-panel border rounded-xl p-2.5 absolute bottom-4 right-4 z-[1000] w-72 max-h-56 overflow-y-auto shadow-lg"><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Records & Alerts</div><div id="alerts-list" class="space-y-1 text-xs mb-2"></div><div id="records-list" class="space-y-1 text-xs"></div></div>' if (show_table or show_alerts) else '') +
+          ('<div class="esri-panel border rounded-xl p-2.5 absolute bottom-4 left-4 z-[1000] w-80 h-44 shadow-lg"><canvas id="main-chart"></canvas></div>' if show_chart else '')
+        )}
+      </div>'''}
+
+      {"" if (is_fullscreen or (not show_chart and not (is_split or is_grid))) else f'''
+      <div class="esri-panel {'flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 border-t' if (is_split or is_grid) else 'h-52 shrink-0 border-t p-3'}">
+        {"" if not show_chart else '<div class="min-h-0 h-full"><canvas id="main-chart"></canvas></div>'}
+        {"" if not (is_split or is_grid) else '<div class="min-h-0 overflow-y-auto space-y-2">' + ('<div id="alerts-list" class="space-y-1 text-xs"></div>' if show_alerts else '') + ('<div id="records-list" class="space-y-1 text-xs"></div>' if show_table else '') + '</div>'}
+      </div>'''}
+    </main>
+  </div>
+
+  <script>
+    const PID = {json.dumps(project_id)};
+    const DEFAULT_BM = {json.dumps(default_basemap)};
+    const MARKER_COLOR = {json.dumps(marker_color)};
+    const HAS_MAP = {json.dumps(show_map)};
+    const HAS_CHART = {json.dumps(show_chart)};
+
+    let map = null, geoLayer = null, activeTile = null, didFit = false;
+    const tiles = {{
+      dark_gray: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Dark Gray' }}),
+      satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Satellite' }}),
+      terrain: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Terrain' }}),
+      street: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Street' }}),
+      osm: L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ attribution: 'OSM' }})
+    }};
+    if (HAS_MAP && document.getElementById('map')) {{
+      map = L.map('map', {{ center: [28.6, 77.2], zoom: 5 }});
+      activeTile = (tiles[DEFAULT_BM] || tiles.dark_gray).addTo(map);
+      map.on('mousemove', (e) => {{
+        const el = document.getElementById('coord-readout');
+        if (el) el.textContent = `Lat ${{e.latlng.lat.toFixed(4)}}, Lon ${{e.latlng.lng.toFixed(4)}}`;
+      }});
+      geoLayer = L.geoJSON(null, {{
+        pointToLayer: (feature, latlng) => L.circleMarker(latlng, {{ radius: 7, color: MARKER_COLOR, fillColor: MARKER_COLOR, fillOpacity: 0.65, weight: 2 }}),
+        onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
+      }}).addTo(map);
+    }}
+    window.setBasemap = (k) => {{ if (map && tiles[k]) {{ map.removeLayer(activeTile); activeTile = tiles[k].addTo(map); }} }};
+
+    let chart = null;
+    if (HAS_CHART && document.getElementById('main-chart')) {{
+      chart = new Chart(document.getElementById('main-chart'), {{
+        type: {json.dumps(ctype)},
+        data: {{ labels: [], datasets: [{{ label: 'Telemetry', data: [], borderColor: MARKER_COLOR, backgroundColor: MARKER_COLOR + '55', borderWidth: 2 }}] }},
+        options: {{ responsive: true, maintainAspectRatio: false, scales: {{ x: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }}, y: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }} }}, plugins: {{ legend: {{ labels: {{ color: {json.dumps(th["text"])} }} }} }} }}
+      }});
+    }}
+
+    async function refresh() {{
+      try {{
+        const r = await fetch(`/api/apps/${{PID}}/live`, {{ cache: 'no-store' }});
+        if (!r.ok) return;
+        const payload = await r.json();
+        const d = payload.dashboard || {{}};
+        const kpiEl = document.getElementById('kpi-grid');
+        if (kpiEl) {{
+          kpiEl.innerHTML = Object.entries(d.metrics || {{}}).map(([k, v]) => `
+            <div class="esri-card border rounded-xl p-2.5 min-w-[110px]">
+              <div class="text-[10px] font-mono uppercase truncate" style="color:var(--muted)">${{k.replace(/_/g, ' ')}}</div>
+              <div class="text-base font-bold mt-0.5" style="color:var(--accent)">${{typeof v === 'number' ? Number(v.toFixed(3)) : v}}</div>
+            </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">Run pipeline to populate metrics</div>';
+        }}
+        const alEl = document.getElementById('alerts-list');
+        if (alEl) {{
+          const alerts = payload.alerts || [];
+          alEl.innerHTML = alerts.slice(0, 6).map(a => `
+            <div class="p-2 rounded-lg bg-rose-500/10 border border-rose-500/40">
+              <div class="font-semibold text-rose-400">${{a.title || a.severity || 'Alert'}}</div>
+              <div>${{a.message || ''}}</div>
+            </div>`).join('') || '<div style="color:var(--muted)">No active alerts</div>';
+        }}
+        if (chart && d.chart && Array.isArray(d.chart.labels)) {{
+          chart.data.labels = d.chart.labels;
+          chart.data.datasets[0].label = d.chart.label || 'Telemetry';
+          chart.data.datasets[0].data = d.chart.values || [];
+          chart.update('none');
+        }}
+        const recEl = document.getElementById('records-list');
+        if (d.geojson && Array.isArray(d.geojson.features)) {{
+          if (geoLayer) {{
+            geoLayer.clearLayers();
+            geoLayer.addData(d.geojson);
+            if (!didFit && d.geojson.features.length) {{
+              try {{ map.fitBounds(geoLayer.getBounds(), {{ padding: [30, 30], maxZoom: 12 }}); didFit = true; }} catch (_) {{}}
+            }}
+          }}
+          if (recEl) {{
+            recEl.innerHTML = d.geojson.features.slice(0, 15).map((f, i) => `
+              <div class="esri-card p-2 rounded-lg border cursor-pointer" onclick="if(geoLayer){{const c=geoLayer.getLayers()[${{i}}];if(c){{map.setView(c.getLatLng?c.getLatLng():c.getBounds().getCenter(),10);c.openPopup();}}}}">
+                <div class="font-medium truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || 'Feature ' + (i + 1)}}</div>
+              </div>`).join('');
+          }}
+        }}
+      }} catch (_) {{}}
+    }}
+    document.getElementById('run-btn').addEventListener('click', async (e) => {{
+      const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Running...';
+      try {{ await fetch(`/api/apps/${{PID}}/run`, {{ method: 'POST' }}); setTimeout(refresh, 1500); }} finally {{ btn.disabled = false; btn.textContent = 'Run'; }}
+    }});
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>"""
+
+
+# ============================================================
+# 5. OUTPUT -> REAL-TIME DASHBOARD (NO-CODE ESRI BUILDER + CUSTOM HTML + AI)
+# ============================================================
+@register_node
+class OutputDashboardNode(BaseNode):
+    node_type = "output_dashboard"
+    title = "Output Dashboard (Map + Chart)"
+    category = "output"
+    description = "No-code GIS WebApp Builder (Themes, Layouts, Basemaps, Widgets) + Visual Designer + Custom HTML."
+    icon = "layout-dashboard"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="result", port_type=PortType.ANY, required=True, description="Processed result from Python or Data"),
+    ]
+    outputs = [
+        NodePort(name="dashboard", port_type=PortType.JSON, description="Live dashboard snapshot"),
+    ]
+    config_schema = [
+        NodeConfigField(name="project_id", label="Project ID (URL: /<id>/dashboard)", field_type="text", default="001"),
+        NodeConfigField(name="title", label="WebApp Title", field_type="text", default="Caldrexa Live Telemetry"),
+        NodeConfigField(name="render_mode", label="Dashboard Mode", field_type="select", default="instant_no_ai", options=["instant_no_ai", "custom_html", "ai_generated"]),
+        NodeConfigField(name="layout", label="WebApp Layout (No-Code)", field_type="select", default="sidebar_map_chart", options=["sidebar_map_chart", "fullscreen_map_overlay", "split_map_table", "analytics_grid"]),
+        NodeConfigField(name="theme", label="Color Theme (No-Code)", field_type="select", default="dark_ops", options=["dark_ops", "navy_pro", "light_clean", "amber_tactical", "emerald_forest"]),
+        NodeConfigField(name="basemap", label="Default Map Style", field_type="select", default="dark_gray", options=["dark_gray", "satellite", "terrain", "street", "osm"]),
+        NodeConfigField(name="chart_type", label="Chart Type", field_type="select", default="bar", options=["bar", "line", "doughnut"]),
+        NodeConfigField(name="marker_color", label="Map Marker Color", field_type="select", default="#10B981", options=["#10B981", "#0EA5E9", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6"]),
+        NodeConfigField(name="show_kpis", label="Show KPI Cards", field_type="boolean", default=True),
+        NodeConfigField(name="show_map", label="Show Interactive Map", field_type="boolean", default=True),
+        NodeConfigField(name="show_chart", label="Show Chart Panel", field_type="boolean", default=True),
+        NodeConfigField(name="show_table", label="Show Records List", field_type="boolean", default=True),
+        NodeConfigField(name="show_alerts", label="Show Live Alerts Feed", field_type="boolean", default=True),
+        NodeConfigField(name="custom_html", label="Custom HTML/JS (for custom_html mode)", field_type="code", default=""),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        res = inputs.get("result") or inputs.get("data") or inputs.get("input") or {}
+        if not isinstance(res, dict):
+            res = {"value": res}
+
+        project_id = (config.get("project_id") or "001").strip()
+        geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
+        chart = res.get("chart") or {"label": "Count", "labels": ["Items"], "values": [len(geojson.get("features", [])) if geojson else 1]}
+        metrics = res.get("metrics") or {}
+        if geojson and "features" not in metrics:
+            metrics["features"] = len(geojson.get("features", []))
+
+        title = config.get("title") or "Caldrexa Live Telemetry"
+        snapshot = {
+            "project_id": project_id,
+            "run_id": ctx.run_id,
+            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "title": title,
+            "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
+            "geojson": geojson,
+            "chart": chart,
+            "table": res.get("table") or [],
+            "metrics": metrics,
+            "url": f"/{project_id}/dashboard",
+        }
+
+        os.makedirs(os.path.dirname(LIVE_DASHBOARD_FILE), exist_ok=True)
+        with open(LIVE_DASHBOARD_FILE, "w", encoding="utf-8") as f:
+            json.dump(snapshot, f, indent=2)
+
+        from core.dashboard_synthesizer import get_project_dir, synthesize_project_dashboard, _inject_bridge
+        proj_dir = get_project_dir(project_id)
+        os.makedirs(proj_dir, exist_ok=True)
+        with open(os.path.join(proj_dir, "live_data.json"), "w", encoding="utf-8") as f:
+            json.dump(snapshot, f, indent=2)
+
+        dash_dir = os.path.join(proj_dir, "dashboard")
+        os.makedirs(dash_dir, exist_ok=True)
+        dash_html = os.path.join(dash_dir, "index.html")
+        spec_file = os.path.join(dash_dir, "spec.json")
+        render_mode = (config.get("render_mode") or "instant_no_ai").strip()
+        custom_html = (config.get("custom_html") or "").strip()
+
+        if custom_html or render_mode == "custom_html":
+            if custom_html:
+                build_id = str(time.time_ns())
+                with open(dash_html, "w", encoding="utf-8") as f:
+                    f.write(_inject_bridge(custom_html, project_id, build_id))
+                with open(spec_file, "w", encoding="utf-8") as f:
+                    json.dump({"project_id": project_id, "title": title, "generator": "custom_html", "build_id": build_id}, f, indent=2)
+        elif render_mode == "ai_generated":
+            if not os.path.exists(dash_html):
+                synthesize_project_dashboard(project_id=project_id, title=title, prompt=title, sample_data=snapshot)
+        else:
+            existing_gen = None
+            if os.path.exists(spec_file):
+                try:
+                    with open(spec_file, "r", encoding="utf-8") as f:
+                        existing_gen = json.load(f).get("generator")
+                except Exception:
+                    existing_gen = None
+            if not os.path.exists(dash_html) or existing_gen == "instant_no_ai":
+                build_id = str(time.time_ns())
+                raw_html = _build_instant_manual_dashboard(project_id, title, snapshot.get("chart_type", "bar"), builder_cfg=config)
+                html_doc = _inject_bridge(raw_html, project_id, build_id)
+                with open(dash_html, "w", encoding="utf-8") as f:
+                    f.write(html_doc)
+                with open(spec_file, "w", encoding="utf-8") as f:
+                    json.dump({"project_id": project_id, "title": title, "generator": "instant_no_ai", "build_id": build_id}, f, indent=2)
+
+        ctx.log(f"Updated live dashboard /{project_id}/dashboard")
+        return NodeResult(
+            status="success",
+            outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
+            preview={"type": "geojson", "geojson": geojson} if geojson else None,
+            metrics=metrics,
+            summary=f"Live app: /{project_id}/dashboard",
+        )
+
+
+# ============================================================
+# 6. ALERT NODE (Free: Desktop + Gmail SMTP + Telegram + Discord/Slack Webhook)
+# ============================================================
+@register_node
+class AlertNode(BaseNode):
+    node_type = "alert"
+    title = "Alert"
+    category = "output"
+    description = "Fires real-time Desktop, Gmail, Telegram, and Discord/Slack Webhook alerts."
+    icon = "bell-ring"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="result", port_type=PortType.ANY, required=True, description="Processed result to evaluate"),
+    ]
+    outputs = [
+        NodePort(name="alert", port_type=PortType.JSON, description="Alert status and delivery channels"),
+    ]
+    config_schema = [
+        NodeConfigField(name="condition", label="Condition", field_type="select", default="always", options=["always", "gt", "lt"]),
+        NodeConfigField(name="metric_key", label="Metric Key", field_type="text", default="feature_count"),
+        NodeConfigField(name="threshold", label="Threshold Value", field_type="number", default=0),
+        NodeConfigField(name="message", label="Alert Message", field_type="text", default="New geospatial data processed!"),
+        NodeConfigField(name="gmail_user", label="Gmail Sender (Free SMTP)", field_type="text", default=""),
+        NodeConfigField(name="gmail_app_password", label="Gmail App Password", field_type="text", default=""),
+        NodeConfigField(name="alert_to_email", label="Gmail Recipient", field_type="text", default=""),
+        NodeConfigField(name="telegram_bot_token", label="Telegram Bot Token (Free)", field_type="text", default=""),
+        NodeConfigField(name="telegram_chat_id", label="Telegram Chat ID", field_type="text", default=""),
+        NodeConfigField(name="webhook_url", label="Discord / Slack / Webhook URL", field_type="text", default=""),
+    ]
+
+    def _load_saved_connections(self) -> Dict[str, Any]:
+        conn_file = os.path.join(PROJECT_ROOT, "data", "user_connections.json")
+        if os.path.exists(conn_file):
+            try:
+                with open(conn_file, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return {}
+
+    def _send_gmail(self, gmail_user: str, app_password: str, to_email: str, subject: str, body: str) -> None:
+        import smtplib
+        from email.message import EmailMessage
+
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = gmail_user
+        msg["To"] = to_email
+        msg.set_content(body)
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+            smtp.login(gmail_user, app_password)
+            smtp.send_message(msg)
+
+    def _send_telegram(self, bot_token: str, chat_id: str, text: str) -> None:
+        url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8):
+            pass
+
+    def _send_webhook(self, webhook_url: str, text: str, payload: Dict[str, Any]) -> None:
+        body = {"content": text, "text": text, **payload} if ("discord.com" in webhook_url or "hooks.slack.com" in webhook_url) else payload
+        req = urllib.request.Request(
+            webhook_url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "Caldrexa/2.0"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8):
+            pass
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        res = inputs.get("result") or inputs.get("data") or inputs.get("input") or {}
+        metrics = res.get("metrics", {}) if isinstance(res, dict) else {}
+        cond = config.get("condition") or "always"
+        key = config.get("metric_key") or "feature_count"
+        threshold = float(config.get("threshold") or 0)
+        val = metrics.get(key)
+
+        triggered = False
+        if cond == "always":
+            triggered = True
+        elif val is not None:
+            num_val = float(val)
+            triggered = (num_val > threshold) if cond == "gt" else (num_val < threshold)
+
+        msg = config.get("message") or "New data processed"
+        channels_sent: List[str] = []
+
+        if triggered:
+            channels_sent.append("desktop")
+            ctx.log(f"ALERT FIRED: {msg} ({key}={val})")
+            pid = (config.get("project_id") or "").strip()
+            if pid:
+                try:
+                    from core.project_store import append_project_alert
+                    append_project_alert(pid, {
+                        "message": msg,
+                        "metric_key": key,
+                        "metric_value": val,
+                        "run_id": ctx.run_id,
+                    })
+                except Exception:
+                    pass
+            saved = self._load_saved_connections()
+
+            # 1. Free Gmail SMTP
+            gmail_user = (config.get("gmail_user") or saved.get("gmail_user") or os.environ.get("GMAIL_USER", "")).strip()
+            gmail_pass = (config.get("gmail_app_password") or saved.get("gmail_app_password") or os.environ.get("GMAIL_APP_PASSWORD", "")).strip()
+            to_email = (config.get("alert_to_email") or saved.get("alert_to_email") or os.environ.get("ALERT_TO_EMAIL", "") or gmail_user).strip()
+            if gmail_user and gmail_pass and to_email:
+                try:
+                    self._send_gmail(gmail_user, gmail_pass, to_email, f"Caldrexa Alert: {msg}", f"{msg}\n\nRun: {ctx.run_id}\n{key}: {val}\nMetrics: {json.dumps(metrics)}")
+                    channels_sent.append("gmail")
+                    ctx.log(f"Gmail alert sent to {to_email}")
+                except Exception as exc:
+                    ctx.log(f"Gmail delivery warning: {exc}", "error")
+
+            # 2. Free Telegram Bot
+            tg_token = (config.get("telegram_bot_token") or saved.get("telegram_bot_token") or os.environ.get("TELEGRAM_BOT_TOKEN", "")).strip()
+            tg_chat = (config.get("telegram_chat_id") or saved.get("telegram_chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
+            if tg_token and tg_chat:
+                try:
+                    self._send_telegram(tg_token, tg_chat, f"Caldrexa Alert: {msg}\n{key}={val} (Run {ctx.run_id})")
+                    channels_sent.append("telegram")
+                    ctx.log(f"Telegram alert sent to {tg_chat}")
+                except Exception as exc:
+                    ctx.log(f"Telegram delivery warning: {exc}", "error")
+
+            # 3. Free Discord / Slack / Custom Webhook
+            webhook = (config.get("webhook_url") or saved.get("alert_webhook_url") or os.environ.get("ALERT_WEBHOOK_URL", "")).strip()
+            if webhook:
+                try:
+                    self._send_webhook(webhook, f"Caldrexa Alert: {msg} ({key}={val})", {"alert": msg, "metric": key, "value": val, "run_id": ctx.run_id})
+                    channels_sent.append("webhook")
+                    ctx.log("Webhook alert delivered")
+                except Exception as exc:
+                    ctx.log(f"Webhook delivery warning: {exc}", "error")
+        else:
+            ctx.log(f"Alert condition not met ({key}={val}, cond={cond} {threshold})")
+
+        return NodeResult(
+            status="success",
+            outputs={"alert": {"triggered": triggered, "message": msg, "metric": key, "value": val, "channels": channels_sent}},
+            metrics={"triggered": triggered, "channels_count": len(channels_sent)},
+            summary=f"ALERT ({','.join(channels_sent)}): {msg}" if triggered else "No alert",
+        )
+
+
+# ============================================================
+# 7. UNIVERSAL HTTP / REST API / WEBHOOK NODE
+# ============================================================
+HTTP_PRESETS: Dict[str, str] = {
+    "Open-Meteo Weather (Delhi)": "https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true",
+    "USGS All-Day Earthquakes": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
+    "NASA EONET Live Disasters": "https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=10",
+    "Open-Meteo Air Quality (Delhi)": "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=28.61&longitude=77.20&hourly=pm2_5,us_aqi&forecast_days=1",
+    "ISS Live Position": "https://api.wheretheiss.at/v1/satellites/25544",
+}
+
+
+@register_node
+class HttpRequestNode(BaseNode):
+    node_type = "http_request"
+    title = "HTTP / REST API"
+    category = "data"
+    description = "Call any REST API or Webhook (GET/POST/PUT/DELETE) or pick a ready-made public API preset."
+    icon = "globe"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Optional upstream payload"),
+    ]
+    outputs = [
+        NodePort(name="result", port_type=PortType.JSON, description="Parsed JSON or text response"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="api_preset",
+            label="Quick API Preset (No Typing)",
+            field_type="select",
+            default="Open-Meteo Weather (Delhi)",
+            options=["Custom URL (use Endpoint URL)"] + list(HTTP_PRESETS.keys()),
+        ),
+        NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "DELETE"]),
+        NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default="https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"),
+        NodeConfigField(name="headers_json", label="Headers (JSON)", field_type="code", default="{}"),
+        NodeConfigField(name="body_json", label="Body (JSON for POST/PUT)", field_type="code", default=""),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        import urllib.request
+        from core.secrets_vault import resolve_secrets
+        cfg = resolve_secrets(config)
+        preset = cfg.get("api_preset")
+        url = HTTP_PRESETS.get(preset) or (cfg.get("url") or "").strip()
+        if not url:
+            return NodeResult(status="failed", error="HTTP Request URL is required")
+        method = (cfg.get("method") or "GET").upper()
+        headers = {"User-Agent": "Caldrexa/1.0"}
+        try:
+            extra_h = json.loads(cfg.get("headers_json") or "{}")
+            if isinstance(extra_h, dict):
+                headers.update({str(k): str(v) for k, v in extra_h.items()})
+        except Exception as exc:
+            return NodeResult(status="failed", error=f"Invalid headers JSON: {exc}")
+
+        body_bytes = None
+        body_str = (cfg.get("body_json") or "").strip()
+        if method in ("POST", "PUT"):
+            if body_str:
+                body_bytes = body_str.encode("utf-8")
+            elif inputs:
+                body_bytes = json.dumps(inputs.get("data") or inputs.get("result") or inputs).encode("utf-8")
+            headers.setdefault("Content-Type", "application/json")
+
+        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            raw_text = resp.read().decode("utf-8", errors="replace")
+            status_code = resp.status
+        try:
+            parsed = json.loads(raw_text)
+        except Exception:
+            parsed = {"text": raw_text}
+
+        ctx.log(f"{method} {url} -> {status_code}")
+        out = parsed if isinstance(parsed, dict) else {"items": parsed, "count": len(parsed)}
+        if "metrics" not in out:
+            out["metrics"] = {"http_status": status_code}
+        return NodeResult(status="success", outputs={"result": out}, metrics={"http_status": status_code}, summary=f"{method} {status_code}")
+
+
+# ============================================================
+# 8. CONDITIONAL IF / ELSE ROUTER NODE
+# ============================================================
+CONDITION_PRESETS: Dict[str, str] = {
+    "Risk Score >= 0.70": "float(metrics.get('score', metrics.get('peak_breach_risk', 0))) >= 0.7",
+    "Items Fetched > 0": "int(metrics.get('items_fetched', metrics.get('earthquakes', metrics.get('active_disasters', 0)))) > 0",
+    "Temperature >= 35 C": "float(metrics.get('temp_c', 0)) >= 35",
+    "Rain >= 10 mm": "float(metrics.get('rain_mm', 0)) >= 10",
+    "Air Quality AQI >= 150": "float(metrics.get('us_aqi', 0)) >= 150",
+}
+
+
+@register_node
+class ConditionBranchNode(BaseNode):
+    node_type = "condition_if"
+    title = "Condition / Router (If)"
+    category = "process"
+    description = "Pick a preset condition or write a Python expression to route to true_out or false_out."
+    icon = "git-branch"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Input data to evaluate"),
+    ]
+    outputs = [
+        NodePort(name="true_out", port_type=PortType.ANY, description="Emitted when condition is True"),
+        NodePort(name="false_out", port_type=PortType.ANY, description="Emitted when condition is False"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="preset",
+            label="Condition Preset (No Typing)",
+            field_type="select",
+            default="Risk Score >= 0.70",
+            options=["Custom expression"] + list(CONDITION_PRESETS.keys()),
+        ),
+        NodeConfigField(name="expression", label="Custom Python Condition", field_type="text", default="float(metrics.get('score', 0)) >= 0.7"),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        data = inputs.get("data") or inputs.get("result") or {}
+        metrics = data.get("metrics", {}) if isinstance(data, dict) else {}
+        expr = CONDITION_PRESETS.get(config.get("preset")) or (config.get("expression") or "True").strip()
+        env = {"data": data, "metrics": metrics, "inputs": inputs}
+        passed = bool(eval(expr, {"__builtins__": {"float": float, "int": int, "str": str, "len": len, "max": max, "min": min, "abs": abs}}, env))
+        ctx.log(f"Condition `{expr}` -> {passed}")
+        outputs = {"true_out": data} if passed else {"false_out": data}
+        return NodeResult(status="success", outputs=outputs, metrics={"condition_passed": 1 if passed else 0}, summary=f"Condition: {passed}")
+
+
+# ============================================================
+# 9. OPTIONAL AI / LLM PROMPT NODE
+# ============================================================
+@register_node
+class AiPromptNode(BaseNode):
+    node_type = "ai_prompt"
+    title = "AI / LLM Prompt (Optional)"
+    category = "process"
+    description = "Optional AI step: send upstream data + custom prompt to OpenRouter / Local Ollama."
+    icon = "sparkles"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Upstream context injected as {{input}}"),
+    ]
+    outputs = [
+        NodePort(name="result", port_type=PortType.JSON, description="AI text response + upstream passthrough"),
+    ]
+    config_schema = [
+        NodeConfigField(name="output_mode", label="Output Mode", field_type="select", default="text", options=["text", "python_code", "json"]),
+        NodeConfigField(name="system_prompt", label="System Prompt", field_type="text", default="You are a concise data analyst."),
+        NodeConfigField(name="user_prompt", label="User Prompt (supports {{input}})", field_type="code", default="Summarize key findings from:\n{{input}}"),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        import re
+        from core.openrouter_client import OpenRouterClient
+        client = OpenRouterClient()
+        upstream = inputs.get("data") or inputs.get("result") or {}
+        mode = (config.get("output_mode") or "text").strip()
+        u_prompt = (config.get("user_prompt") or "Summarize {{input}}").replace("{{input}}", json.dumps(upstream)[:3000])
+        s_prompt = config.get("system_prompt") or "You are a helpful assistant."
+        if mode == "python_code":
+            s_prompt += " Output ONLY clean runnable Python code with `def run(inputs, config, ctx):` and no markdown explanation."
+        elif mode == "json":
+            s_prompt += " Output ONLY valid JSON."
+        reply = client.chat_completion(
+            [{"role": "system", "content": s_prompt}, {"role": "user", "content": u_prompt}],
+            max_tokens=1500,
+            temperature=0.2,
+        )
+        cleaned = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (reply or "").strip(), flags=re.DOTALL).strip()
+        out_obj: Dict[str, Any] = {"ai_text": cleaned, "upstream": upstream, "metrics": {"ai_chars": len(cleaned)}}
+        if mode == "python_code":
+            out_obj["python_code"] = cleaned
+        elif mode == "json":
+            try:
+                out_obj["parsed_json"] = json.loads(cleaned)
+            except Exception:
+                pass
+        ctx.log(f"AI ({mode}) reply ({len(cleaned)} chars)")
+        return NodeResult(
+            status="success",
+            outputs={"result": out_obj},
+            metrics={"ai_chars": len(cleaned)},
+            summary=f"AI ({mode}): {len(cleaned)} chars",
+        )
+
+
+# ============================================================
+# 10. ENTERPRISE DATABASE / SQL CONNECTOR NODE
+# ============================================================
+@register_node
+class DatabaseQueryNode(BaseNode):
+    node_type = "db_query"
+    title = "Database / SQL"
+    category = "data"
+    description = "Run SQL queries on SQLite, PostgreSQL/PostGIS, or MySQL with {{SECRET_NAME}} credentials."
+    icon = "database"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Optional upstream input"),
+    ]
+    outputs = [
+        NodePort(name="result", port_type=PortType.JSON, description="Rows, metrics, chart & geojson (if lat/lon present)"),
+    ]
+    config_schema = [
+        NodeConfigField(name="db_type", label="Database Engine", field_type="select", default="sqlite", options=["sqlite", "postgresql", "mysql"]),
+        NodeConfigField(name="connection_string", label="Connection String / Path (supports {{SECRET}})", field_type="text", default="data/caldrexa_app.db"),
+        NodeConfigField(name="query", label="SQL Query", field_type="code", default="SELECT 1 AS status, 'Caldrexa Ready' AS message;"),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        from core.secrets_vault import resolve_secrets
+        cfg = resolve_secrets(config)
+        db_type = (cfg.get("db_type") or "sqlite").lower()
+        conn_str = (cfg.get("connection_string") or "").strip()
+        sql = (cfg.get("query") or "").strip()
+        if not sql:
+            return NodeResult(status="failed", error="SQL query is required")
+
+        rows: List[Dict[str, Any]] = []
+        if db_type == "sqlite":
+            import sqlite3
+            db_path = conn_str or "data/caldrexa_app.db"
+            if db_path != ":memory:":
+                os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                cur = conn.cursor()
+                cur.execute(sql)
+                if cur.description:
+                    rows = [dict(r) for r in cur.fetchall()]
+                conn.commit()
+            finally:
+                conn.close()
+        elif db_type == "postgresql":
+            try:
+                import psycopg2
+                import psycopg2.extras
+                conn = psycopg2.connect(conn_str)
+                cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            except ImportError:
+                import psycopg
+                conn = psycopg.connect(conn_str, row_factory=psycopg.rows.dict_row)
+                cur = conn.cursor()
+            try:
+                cur.execute(sql)
+                if cur.description:
+                    rows = [dict(r) for r in cur.fetchall()]
+                conn.commit()
+            finally:
+                conn.close()
+        elif db_type == "mysql":
+            import pymysql
+            from urllib.parse import urlparse
+            u = urlparse(conn_str)
+            conn = pymysql.connect(
+                host=u.hostname or "localhost",
+                port=u.port or 3306,
+                user=u.username or "root",
+                password=u.password or "",
+                database=(u.path or "/").lstrip("/"),
+                cursorclass=pymysql.cursors.DictCursor,
+            )
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(sql)
+                    if cur.description:
+                        rows = list(cur.fetchall())
+                conn.commit()
+            finally:
+                conn.close()
+        else:
+            return NodeResult(status="failed", error=f"Unsupported db_type: {db_type}")
+
+        # Auto-build GeoJSON if lat/lon present + chart if numeric col present
+        features = []
+        for r in rows[:200]:
+            lat = r.get("lat") if r.get("lat") is not None else r.get("latitude")
+            lon = r.get("lon") if r.get("lon") is not None else r.get("longitude")
+            if lat is not None and lon is not None:
+                try:
+                    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]}, "properties": r})
+                except Exception:
+                    pass
+        fc = {"type": "FeatureCollection", "features": features} if features else None
+
+        chart = None
+        if rows:
+            keys = list(rows[0].keys())
+            num_k = next((k for k in keys if isinstance(rows[0].get(k), (int, float)) and not isinstance(rows[0].get(k), bool)), None)
+            lbl_k = next((k for k in keys if k != num_k), keys[0])
+            if num_k:
+                chart = {
+                    "label": num_k,
+                    "labels": [str(r.get(lbl_k, i + 1))[:16] for i, r in enumerate(rows[:15])],
+                    "values": [float(r.get(num_k) or 0) for r in rows[:15]],
+                }
+
+        ctx.log(f"SQL ({db_type}) returned {len(rows)} rows")
+        out = {"rows": rows, "table": rows[:50], "geojson": fc, "chart": chart, "metrics": {"row_count": len(rows)}}
+        return NodeResult(
+            status="success",
+            outputs={"result": out},
+            preview={"type": "geojson", "geojson": fc} if fc else None,
+            metrics={"row_count": len(rows)},
+            summary=f"SQL ({db_type}): {len(rows)} rows",
+        )

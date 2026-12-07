@@ -1,0 +1,389 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+import json
+import os
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
+
+
+DEFAULT_DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "data",
+    "caldrexa_jobs.db",
+)
+
+
+class JobStore:
+    """SQLite (WAL) backed job queue and DAG state store."""
+
+    def __init__(self, db_path: str = DEFAULT_DB_PATH):
+        self.db_path = db_path
+        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        self._lock = threading.Lock()
+        self._init_db()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _init_db(self) -> None:
+        with self._lock, self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS pipeline_runs (
+                    run_id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    nodes_json TEXT NOT NULL,
+                    edges_json TEXT NOT NULL,
+                    context_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    finished_at REAL
+                );
+
+                CREATE TABLE IF NOT EXISTS jobs (
+                    job_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    node_id TEXT NOT NULL,
+                    node_type TEXT NOT NULL,
+                    node_title TEXT NOT NULL,
+                    worker_tag TEXT NOT NULL DEFAULT 'default',
+                    status TEXT NOT NULL,
+                    dependencies_json TEXT NOT NULL,
+                    input_bindings_json TEXT NOT NULL,
+                    config_json TEXT NOT NULL,
+                    node_data_json TEXT NOT NULL,
+                    result_json TEXT,
+                    error TEXT,
+                    created_at REAL NOT NULL,
+                    started_at REAL,
+                    finished_at REAL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_jobs_status_tag ON jobs(status, worker_tag, created_at);
+                CREATE INDEX IF NOT EXISTS idx_jobs_run_id ON jobs(run_id);
+
+                CREATE TABLE IF NOT EXISTS job_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    timestamp REAL NOT NULL,
+                    level TEXT NOT NULL,
+                    message TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_job_logs_job_id ON job_logs(job_id, id);
+
+                CREATE TABLE IF NOT EXISTS alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    run_id TEXT NOT NULL,
+                    node_id TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    metric_key TEXT,
+                    metric_value TEXT,
+                    created_at REAL NOT NULL,
+                    acknowledged INTEGER NOT NULL DEFAULT 0
+                );
+                """
+            )
+
+    def enqueue_pipeline(
+        self,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        context: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        run_id = f"run_{uuid.uuid4().hex[:12]}"
+        now = time.time()
+
+        deps_by_node: Dict[str, List[str]] = {n["id"]: [] for n in nodes}
+        bindings_by_node: Dict[str, List[Dict[str, Any]]] = {n["id"]: [] for n in nodes}
+
+        for edge in edges:
+            src = edge.get("source")
+            tgt = edge.get("target")
+            if src in deps_by_node and tgt in deps_by_node:
+                if src not in deps_by_node[tgt]:
+                    deps_by_node[tgt].append(src)
+                bindings_by_node[tgt].append(
+                    {
+                        "source_node": src,
+                        "source_port": edge.get("sourceHandle") or edge.get("source_port") or "output",
+                        "target_port": edge.get("targetHandle") or edge.get("target_port") or "input",
+                    }
+                )
+
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO pipeline_runs (run_id, status, nodes_json, edges_json, context_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (run_id, "running", json.dumps(nodes), json.dumps(edges), json.dumps(context or {}), now),
+            )
+
+            for node in nodes:
+                node_id = node["id"]
+                node_data = node.get("data", {})
+                node_type = node.get("type") or node_data.get("node_type") or "custom_python"
+                node_title = node_data.get("title") or node_data.get("label") or node_type
+                worker_tag = node_data.get("worker_tag") or "default"
+                config = node_data.get("config", {})
+                deps = deps_by_node.get(node_id, [])
+                initial_status = "queued" if not deps else "pending"
+
+                conn.execute(
+                    """
+                    INSERT INTO jobs (
+                        job_id, run_id, node_id, node_type, node_title, worker_tag,
+                        status, dependencies_json, input_bindings_json, config_json,
+                        node_data_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"job_{uuid.uuid4().hex[:12]}",
+                        run_id,
+                        node_id,
+                        node_type,
+                        node_title,
+                        worker_tag,
+                        initial_status,
+                        json.dumps(deps),
+                        json.dumps(bindings_by_node.get(node_id, [])),
+                        json.dumps(config),
+                        json.dumps(node_data),
+                        now,
+                    ),
+                )
+
+        return run_id
+
+    def claim_next_job(self, worker_tags: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+        tags = worker_tags or ["default"]
+        placeholders = ",".join("?" for _ in tags)
+        now = time.time()
+
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            row = conn.execute(
+                f"""
+                SELECT * FROM jobs
+                WHERE status = 'queued' AND worker_tag IN ({placeholders})
+                ORDER BY created_at ASC
+                LIMIT 1
+                """,
+                tags,
+            ).fetchone()
+
+            if not row:
+                conn.rollback()
+                return None
+
+            conn.execute(
+                "UPDATE jobs SET status = 'running', started_at = ? WHERE job_id = ?",
+                (now, row["job_id"]),
+            )
+            conn.commit()
+            job = dict(row)
+            job["status"] = "running"
+            job["started_at"] = now
+            return job
+
+    def append_log(self, job_id: str, level: str, message: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO job_logs (job_id, timestamp, level, message) VALUES (?, ?, ?, ?)",
+                (job_id, time.time(), level, message),
+            )
+
+    def get_upstream_outputs(self, run_id: str, dependency_node_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        if not dependency_node_ids:
+            return {}
+        placeholders = ",".join("?" for _ in dependency_node_ids)
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT node_id, result_json FROM jobs
+                WHERE run_id = ? AND node_id IN ({placeholders}) AND status = 'completed'
+                """,
+                [run_id, *dependency_node_ids],
+            ).fetchall()
+
+        outputs: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            if row["result_json"]:
+                res = json.loads(row["result_json"])
+                outputs[row["node_id"]] = res.get("outputs", res)
+        return outputs
+
+    def complete_job(self, job_id: str, result: Dict[str, Any]) -> None:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if not row:
+                return
+            run_id = row["run_id"]
+
+            conn.execute(
+                """
+                UPDATE jobs SET status = 'completed', result_json = ?, error = NULL, finished_at = ?
+                WHERE job_id = ?
+                """,
+                (json.dumps(result), now, job_id),
+            )
+
+            all_jobs = conn.execute("SELECT * FROM jobs WHERE run_id = ?", (run_id,)).fetchall()
+            completed_nodes = {j["node_id"] for j in all_jobs if j["status"] == "completed"}
+
+            for j in all_jobs:
+                if j["status"] == "pending":
+                    deps = json.loads(j["dependencies_json"])
+                    if all(d in completed_nodes for d in deps):
+                        conn.execute("UPDATE jobs SET status = 'queued' WHERE job_id = ?", (j["job_id"],))
+
+            if all(j["status"] == "completed" for j in all_jobs):
+                conn.execute(
+                    "UPDATE pipeline_runs SET status = 'completed', finished_at = ? WHERE run_id = ?",
+                    (now, run_id),
+                )
+
+    def fail_job(self, job_id: str, error: str) -> None:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE job_id = ?",
+                (error, now, job_id),
+            )
+            if row:
+                conn.execute(
+                    "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE run_id = ?",
+                    (now, row["run_id"]),
+                )
+
+    def retry_from_node(self, run_id: str, node_id: str) -> bool:
+        """Reset node_id to queued and its downstream dependents to pending without touching completed parents."""
+        with self._lock, self._connect() as conn:
+            jobs = conn.execute("SELECT * FROM jobs WHERE run_id = ?", (run_id,)).fetchall()
+            if not jobs:
+                return False
+
+            downstream: set = {node_id}
+            changed = True
+            while changed:
+                changed = False
+                for j in jobs:
+                    deps = json.loads(j["dependencies_json"])
+                    if j["node_id"] not in downstream and any(d in downstream for d in deps):
+                        downstream.add(j["node_id"])
+                        changed = True
+
+            conn.execute(
+                "UPDATE pipeline_runs SET status = 'running', finished_at = NULL WHERE run_id = ?",
+                (run_id,),
+            )
+
+            for j in jobs:
+                if j["node_id"] == node_id:
+                    conn.execute(
+                        """
+                        UPDATE jobs SET status = 'queued', result_json = NULL, error = NULL,
+                            started_at = NULL, finished_at = NULL
+                        WHERE job_id = ?
+                        """,
+                        (j["job_id"],),
+                    )
+                elif j["node_id"] in downstream:
+                    conn.execute(
+                        """
+                        UPDATE jobs SET status = 'pending', result_json = NULL, error = NULL,
+                            started_at = NULL, finished_at = NULL
+                        WHERE job_id = ?
+                        """,
+                        (j["job_id"],),
+                    )
+            return True
+
+    def record_alert(
+        self,
+        run_id: str,
+        node_id: str,
+        message: str,
+        metric_key: Optional[str] = None,
+        metric_value: Any = None,
+    ) -> int:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO alerts (run_id, node_id, message, metric_key, metric_value, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (run_id, node_id, message, metric_key, json.dumps(metric_value), time.time()),
+            )
+            return int(cur.lastrowid)
+
+    def get_alerts(self, limit: int = 20) -> List[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["metric_value"] = json.loads(d["metric_value"]) if d["metric_value"] else None
+            except Exception:
+                pass
+            out.append(d)
+        return out
+
+    def get_run_status(self, run_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            run_row = conn.execute("SELECT * FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+            if not run_row:
+                return None
+
+            job_rows = conn.execute(
+                "SELECT * FROM jobs WHERE run_id = ? ORDER BY created_at ASC", (run_id,)
+            ).fetchall()
+
+            jobs_out = []
+            for j in job_rows:
+                log_rows = conn.execute(
+                    "SELECT timestamp, level, message FROM job_logs WHERE job_id = ? ORDER BY id ASC",
+                    (j["job_id"],),
+                ).fetchall()
+                jobs_out.append(
+                    {
+                        "job_id": j["job_id"],
+                        "node_id": j["node_id"],
+                        "node_type": j["node_type"],
+                        "node_title": j["node_title"],
+                        "worker_tag": j["worker_tag"],
+                        "status": j["status"],
+                        "result": json.loads(j["result_json"]) if j["result_json"] else None,
+                        "error": j["error"],
+                        "started_at": j["started_at"],
+                        "finished_at": j["finished_at"],
+                        "logs": [dict(l) for l in log_rows],
+                    }
+                )
+
+            return {
+                "run_id": run_row["run_id"],
+                "status": run_row["status"],
+                "created_at": run_row["created_at"],
+                "finished_at": run_row["finished_at"],
+                "jobs": jobs_out,
+            }

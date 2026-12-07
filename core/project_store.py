@@ -1,0 +1,133 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+"""Per-project isolated storage for flows, live data, chat history, alerts, and files."""
+
+import json
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECTS_ROOT = os.path.join(PROJECT_ROOT, "projects")
+_VALID_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+
+
+def sanitize_project_id(project_id: Optional[str], fallback: str = "001") -> str:
+    pid = (project_id or "").strip()
+    if pid and _VALID_ID_RE.match(pid):
+        return pid
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "_", pid).strip("_")[:32]
+    return cleaned or fallback
+
+
+def get_project_root(project_id: str) -> str:
+    pid = sanitize_project_id(project_id)
+    path = os.path.join(PROJECTS_ROOT, pid)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def get_project_subdir(project_id: str, subdir: str) -> str:
+    path = os.path.join(get_project_root(project_id), subdir)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _read_json(path: str, default: Any) -> Any:
+    if not os.path.exists(path):
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _write_json(path: str, data: Any) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def load_project_flow(project_id: str) -> Dict[str, Any]:
+    path = os.path.join(get_project_root(project_id), "flow.json")
+    data = _read_json(path, None)
+    if isinstance(data, dict):
+        return data
+    return {"project_id": sanitize_project_id(project_id), "flow_title": f"Workspace • {project_id}", "nodes": [], "edges": []}
+
+
+def save_project_flow(project_id: str, flow: Dict[str, Any]) -> Dict[str, Any]:
+    pid = sanitize_project_id(project_id)
+    payload = dict(flow or {})
+    payload["project_id"] = pid
+    _write_json(os.path.join(get_project_root(pid), "flow.json"), payload)
+    return payload
+
+
+def load_project_live(project_id: str) -> Dict[str, Any]:
+    return _read_json(os.path.join(get_project_root(project_id), "live_data.json"), {})
+
+
+def save_project_live(project_id: str, snapshot: Dict[str, Any]) -> None:
+    _write_json(os.path.join(get_project_root(project_id), "live_data.json"), snapshot)
+
+
+def load_project_chat(project_id: str, limit: int = 40) -> List[Dict[str, Any]]:
+    rows = _read_json(os.path.join(get_project_root(project_id), "chat_history.json"), [])
+    return rows[-limit:] if isinstance(rows, list) else []
+
+
+def append_project_chat(project_id: str, role: str, content: str, action: Optional[str] = None) -> None:
+    path = os.path.join(get_project_root(project_id), "chat_history.json")
+    rows = _read_json(path, [])
+    if not isinstance(rows, list):
+        rows = []
+    rows.append({
+        "role": role,
+        "content": content,
+        "action": action,
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+    })
+    _write_json(path, rows[-100:])
+
+
+def load_project_alerts(project_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+    rows = _read_json(os.path.join(get_project_root(project_id), "alerts.json"), [])
+    if not isinstance(rows, list):
+        return []
+    return list(reversed(rows[-limit:]))
+
+
+def append_project_alert(project_id: str, alert: Dict[str, Any]) -> None:
+    path = os.path.join(get_project_root(project_id), "alerts.json")
+    rows = _read_json(path, [])
+    if not isinstance(rows, list):
+        rows = []
+    entry = dict(alert or {})
+    entry.setdefault("project_id", sanitize_project_id(project_id))
+    entry.setdefault("created_at", time.strftime("%Y-%m-%d %H:%M:%S"))
+    rows.append(entry)
+    _write_json(path, rows[-200:])
+
+
+def list_projects() -> List[Dict[str, Any]]:
+    os.makedirs(PROJECTS_ROOT, exist_ok=True)
+    items: List[Dict[str, Any]] = []
+    for name in sorted(os.listdir(PROJECTS_ROOT)):
+        full = os.path.join(PROJECTS_ROOT, name)
+        if not os.path.isdir(full):
+            continue
+        flow = _read_json(os.path.join(full, "flow.json"), {})
+        has_dash = os.path.exists(os.path.join(full, "dashboard", "index.html"))
+        items.append({
+            "project_id": name,
+            "title": flow.get("flow_title") or f"Project {name}",
+            "node_count": len(flow.get("nodes", [])),
+            "has_dashboard": has_dash,
+            "url": f"/{name}",
+            "dashboard_url": f"/{name}/dashboard" if has_dash else None,
+        })
+    return items

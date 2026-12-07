@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+build/
+dist/
+scratch/
+.git/
+.env
+*.spec
+build_exe.py
+desktop_launcher.py
+data/user_uploads/*
+data/exports/*
+exports/*

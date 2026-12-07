@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Caldrexa Inc. All rights reserved. Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited. -->
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caldrexa Visual App Designer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    .canvas-grid {
+      background-color: #FAFAFA;
+      background-image: radial-gradient(#E4E4E7 1.25px, transparent 1.25px);
+      background-size: 20px 20px;
+    }
+    .dark .canvas-grid {
+      background-color: #09090B;
+      background-image: radial-gradient(#27272A 1.25px, transparent 1.25px);
+    }
+    .widget-card { transition: box-shadow 140ms ease, border-color 140ms ease; }
+    .widget-card.drag-over { outline: 2px dashed #F472B6; outline-offset: 2px; }
+    [contenteditable="true"]:focus { outline: 2px solid #F472B6; border-radius: 4px; padding: 0 3px; }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden bg-white dark:bg-[#09090B] text-[#18181B] dark:text-[#FAFAFA] flex flex-col select-none">
+
+  <!-- TOP BAR WITH BRAND LOGO + UNDO/REDO + PUBLISH -->
+  <header class="h-14 px-4 bg-white/95 dark:bg-[#09090B]/95 backdrop-blur border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-3 shrink-0 z-40">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <a id="backLink" href="/001" class="px-3 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] text-xs font-mono flex items-center gap-1.5 transition-colors">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span>Blocks</span>
+      </a>
+      <div class="flex items-center gap-2 min-w-0">
+        <svg class="w-7 h-7 shrink-0 text-[#09090B] dark:text-[#FAFAFA]" viewBox="0 0 64 64" fill="none" aria-label="Caldrexa Logo">
+          <title>Caldrexa</title>
+          <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
+          <polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/>
+          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
+        </svg>
+        <span class="font-bold text-sm tracking-tight truncate">Caldrexa Designer</span>
+        <span id="pidBadge" class="px-2 py-0.5 rounded-full bg-[#FBCFE8]/60 dark:bg-[#F472B6]/20 text-[#18181B] dark:text-[#FBCFE8] font-mono text-[11px] font-semibold">001</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center rounded-full border border-[#E4E4E7] dark:border-[#27272A] p-0.5 bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[10px]">
+        <button id="btnModeVisual" onclick="setDesignerMode('visual')" class="px-2.5 py-1 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold cursor-pointer">Visual</button>
+        <button id="btnModeCode" onclick="setDesignerMode('code')" class="px-2.5 py-1 rounded-full text-[#71717A] hover:text-[#18181B] dark:hover:text-[#FAFAFA] cursor-pointer">Code</button>
+      </div>
+      <select id="viewportSize" onchange="fitCanvasToViewport()" class="px-2.5 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none cursor-pointer" title="Preview Screen Size">
+        <option value="pc">PC (1280px)</option>
+        <option value="tablet">Tablet (768px)</option>
+        <option value="mobile">Mobile (390px)</option>
+      </select>
+      <button onclick="undoAction()" class="p-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer" title="Undo (Ctrl+Z)"><i data-lucide="undo-2" class="w-3.5 h-3.5"></i></button>
+      <button onclick="redoAction()" class="p-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer" title="Redo"><i data-lucide="redo-2" class="w-3.5 h-3.5"></i></button>
+      <select id="canvasTheme" onchange="pushHistory(); renderCanvas()" class="px-3 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none cursor-pointer">
+        <option value="light_clean">App Theme: Light Clean</option>
+        <option value="dark_ops">App Theme: Dark Ops</option>
+        <option value="navy_pro">App Theme: Navy Pro</option>
+        <option value="amber_tactical">App Theme: Amber Tactical</option>
+      </select>
+      <button onclick="toggleStudioTheme()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] cursor-pointer" title="Toggle Studio Light/Dark">
+        <i data-lucide="sun-medium" id="themeIcon" class="w-4 h-4"></i>
+      </button>
+      <button onclick="clearDesigner()" class="px-3 py-1.5 rounded-full border border-[#EF4444]/40 text-[#EF4444] hover:bg-[#EF4444]/10 font-mono text-[11px] uppercase cursor-pointer transition-colors">Clear</button>
+      <button onclick="publishApp(false)" class="px-3.5 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors">Publish</button>
+      <button onclick="publishApp(true)" class="px-4 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors flex items-center gap-1.5">
+        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        <span>Publish &amp; Open</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3-PANE DESIGNER WORKSPACE -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+    <!-- LEFT: COMPONENT PALETTE -->
+    <aside class="w-56 bg-white dark:bg-[#09090B] border-r border-[#E4E4E7] dark:border-[#27272A] p-3 flex flex-col gap-2 overflow-y-auto shrink-0">
+      <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold px-1">Components (Drag / Click)</div>
+      <div id="paletteList" class="space-y-2"></div>
+    </aside>
+
+    <!-- CENTER: PC-SIZED CANVA DESIGN CANVAS + FULL CODE EDITOR -->
+    <main id="canvasViewportArea" class="flex-1 overflow-auto p-4 canvas-grid flex justify-center items-start" ondragover="event.preventDefault()" ondrop="onCanvasDrop(event)">
+      <div id="pcFrameWrap" class="origin-top transition-transform duration-150" style="width:1280px;">
+        <div class="h-7 px-3 rounded-t-2xl border border-b-0 border-[#E4E4E7] dark:border-[#27272A] bg-[#F4F4F5] dark:bg-[#18181B] flex items-center justify-between text-[10px] font-mono text-[#71717A]">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#E4E4E7] dark:bg-[#3F3F46]"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-[#E4E4E7] dark:bg-[#3F3F46]"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-[#E4E4E7] dark:bg-[#3F3F46]"></span>
+          </div>
+          <span id="frameSizeLabel">PC Desktop • 1280px</span>
+          <span>12-Col Grid</span>
+        </div>
+        <div id="designerCanvas" class="w-full min-h-[700px] rounded-b-2xl border border-[#E4E4E7] dark:border-[#27272A] shadow-sm p-4 grid grid-cols-12 gap-3 content-start transition-colors"></div>
+      </div>
+      <div id="codeEditorPane" class="hidden w-full max-w-6xl mx-auto h-full flex flex-col gap-2">
+        <div class="flex items-center justify-between text-xs font-mono text-[#71717A]">
+          <span>Full HTML / CSS / JS Editor (reads <code>/api/apps/${PID}/live</code>)</span>
+          <button onclick="loadGeneratedIntoCode()" class="px-2.5 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] text-[10px] cursor-pointer">Sync from Visual</button>
+        </div>
+        <textarea id="fullCodeTextarea" class="flex-1 min-h-[560px] w-full p-4 rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-xs outline-none focus:border-[#F472B6] select-text"></textarea>
+      </div>
+    </main>
+
+    <!-- RIGHT: CANVA-STYLE PROPERTIES INSPECTOR -->
+    <aside class="w-72 bg-white dark:bg-[#09090B] border-l border-[#E4E4E7] dark:border-[#27272A] p-4 flex flex-col gap-3 overflow-y-auto shrink-0">
+      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-2">
+        <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Style &amp; Properties</span>
+        <span id="selectedTypeBadge" class="hidden px-2 py-0.5 rounded-full bg-[#FBCFE8]/60 dark:bg-[#F472B6]/20 font-mono text-[10px] font-semibold"></span>
+      </div>
+      <div id="propsBody" class="text-xs text-[#71717A]">Click any component on the canvas to edit colors, font, radius, alignment, logo, or resize by dragging its corner.</div>
+    </aside>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] text-xs font-mono shadow-lg z-50"></div>
+
+  <script>
+    const PID = window.location.pathname.split('/').filter(Boolean)[0] || '001';
+    document.getElementById('pidBadge').textContent = PID;
+    document.getElementById('backLink').href = `/${PID}`;
+
+    if (localStorage.getItem('caldrexa_theme') === 'dark') {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    }
+    function toggleStudioTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      document.documentElement.classList.toggle('light', !isDark);
+      localStorage.setItem('caldrexa_theme', isDark ? 'dark' : 'light');
+      const icon = document.getElementById('themeIcon');
+      if (icon) icon.setAttribute('data-lucide', isDark ? 'moon' : 'sun-medium');
+      lucide.createIcons();
+    }
+
+    const PALETTE = [
+      { type: 'header', label: 'Header Banner', icon: 'panel-top', color: '#F472B6', cols: 12, height: 68, font_size: 16, border_radius: 14, text_align: 'left', font_weight: '700', title: 'My Live GIS App', subtitle: 'Real-time Spatial Operations', logo_url: '' },
+      { type: 'kpi', label: 'KPI Metric Card', icon: 'gauge', color: '#18181B', cols: 3, height: 100, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '700', title: 'Primary Metric', metric_key: 'auto' },
+      { type: 'map', label: 'Interactive Map', icon: 'map', color: '#F472B6', cols: 8, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Live Spatial Map', basemap: 'dark_gray', marker_color: '#F472B6' },
+      { type: 'chart', label: 'Chart Widget', icon: 'bar-chart-3', color: '#F472B6', cols: 4, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Telemetry Chart', chart_type: 'bar' },
+      { type: 'table', label: 'Records Table', icon: 'table', color: '#18181B', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Processed Records' },
+      { type: 'alerts', label: 'Live Alerts Feed', icon: 'bell-ring', color: '#F472B6', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Active Alerts' },
+      { type: 'button', label: 'Run Pipeline Button', icon: 'play', color: '#18181B', cols: 3, height: 64, font_size: 14, border_radius: 14, text_align: 'center', font_weight: '700', title: 'Run Pipeline' },
+      { type: 'text', label: 'Text / Notes Card', icon: 'type', color: '#71717A', cols: 6, height: 110, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '500', title: 'Notes', text: 'Double-click any text on the canvas to edit directly!' },
+      { type: 'image', label: 'Image / Logo Card', icon: 'image', color: '#18181B', cols: 4, height: 160, font_size: 14, border_radius: 14, text_align: 'center', font_weight: '600', title: 'Brand Image', image_url: '' },
+      { type: 'progress', label: 'Progress / Gauge', icon: 'activity', color: '#F472B6', cols: 4, height: 96, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Risk Level', metric_key: 'auto' },
+      { type: 'divider', label: 'Divider Line', icon: 'minus', color: '#71717A', cols: 12, height: 36, font_size: 12, border_radius: 8, text_align: 'left', font_weight: '400', title: 'Divider' },
+      { type: 'custom_code', label: 'Custom HTML / JS', icon: 'code-2', color: '#18181B', cols: 6, height: 180, font_size: 13, border_radius: 14, text_align: 'left', font_weight: '500', title: 'Custom Code Block', code: '<div class="text-xs font-mono">Custom HTML/JS widget ready</div>' },
+    ];
+
+    let widgets = [];
+    let selectedId = null;
+    let dragWidgetId = null;
+    let liveSample = null;
+    let historyStack = [];
+    let redoStack = [];
+    let resizingState = null;
+
+    function pushHistory() {
+      historyStack.push(JSON.stringify({ widgets, theme: document.getElementById('canvasTheme').value }));
+      if (historyStack.length > 40) historyStack.shift();
+      redoStack = [];
+    }
+    function undoAction() {
+      if (!historyStack.length) return;
+      redoStack.push(JSON.stringify({ widgets, theme: document.getElementById('canvasTheme').value }));
+      const prev = JSON.parse(historyStack.pop());
+      widgets = prev.widgets || [];
+      document.getElementById('canvasTheme').value = prev.theme || 'light_clean';
+      renderCanvas(); renderProps();
+    }
+    function redoAction() {
+      if (!redoStack.length) return;
+      historyStack.push(JSON.stringify({ widgets, theme: document.getElementById('canvasTheme').value }));
+      const nxt = JSON.parse(redoStack.pop());
+      widgets = nxt.widgets || [];
+      document.getElementById('canvasTheme').value = nxt.theme || 'light_clean';
+      renderCanvas(); renderProps();
+    }
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.isContentEditable && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        undoAction();
+      }
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2200);
+    }
+
+    function renderPalette() {
+      document.getElementById('paletteList').innerHTML = PALETTE.map(p => `
+        <div draggable="true" ondragstart="event.dataTransfer.setData('palette_type','${p.type}')" onclick="addWidget('${p.type}')"
+             class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] bg-[#FAFAFA] dark:bg-[#18181B] cursor-pointer p-2.5 flex items-center gap-2.5 transition-colors">
+          <div class="w-7 h-7 rounded-lg bg-[#F4F4F5] dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-center text-[#18181B] dark:text-[#FAFAFA] shrink-0">
+            <i data-lucide="${p.icon}" class="w-3.5 h-3.5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[11px] font-semibold truncate">${p.label}</div>
+            <div class="text-[9px] font-mono text-[#71717A]">${p.cols}/12 cols</div>
+          </div>
+        </div>`).join('');
+      lucide.createIcons();
+    }
+
+    function addWidget(type) {
+      const tpl = PALETTE.find(p => p.type === type);
+      if (!tpl) return;
+      pushHistory();
+      const w = { ...JSON.parse(JSON.stringify(tpl)), id: 'w_' + Date.now().toString().slice(-6) };
+      widgets.push(w);
+      selectedId = w.id;
+      renderCanvas();
+      renderProps();
+    }
+
+    function duplicateWidget(id) {
+      const orig = widgets.find(x => x.id === id);
+      if (!orig) return;
+      pushHistory();
+      const copy = { ...JSON.parse(JSON.stringify(orig)), id: 'w_' + Date.now().toString().slice(-6), title: (orig.title || orig.label) + ' Copy' };
+      widgets.push(copy);
+      selectedId = copy.id;
+      renderCanvas();
+      renderProps();
+    }
+
+    function moveWidget(id, dir) {
+      const idx = widgets.findIndex(x => x.id === id);
+      const tgt = idx + dir;
+      if (idx < 0 || tgt < 0 || tgt >= widgets.length) return;
+      pushHistory();
+      const [item] = widgets.splice(idx, 1);
+      widgets.splice(tgt, 0, item);
+      renderCanvas();
+    }
+
+    function onCanvasDrop(e) {
+      e.preventDefault();
+      const pt = e.dataTransfer.getData('palette_type');
+      if (pt) addWidget(pt);
+    }
+
+    function inlineEdit(id, key, el) {
+      const w = widgets.find(x => x.id === id);
+      if (!w) return;
+      w[key] = el.innerText.trim();
+      if (selectedId === id) renderProps();
+    }
+
+    function startCornerResize(id, e) {
+      e.stopPropagation();
+      e.preventDefault();
+      const w = widgets.find(x => x.id === id);
+      const card = e.target.closest('.widget-card');
+      const canvas = document.getElementById('designerCanvas');
+      if (!w || !card || !canvas) return;
+      pushHistory();
+      resizingState = {
+        id,
+        startX: e.clientX,
+        startY: e.clientY,
+        startCols: w.cols || 6,
+        startH: w.height || card.offsetHeight,
+        colWidth: canvas.clientWidth / 12,
+      };
+      window.addEventListener('mousemove', onCornerResizeMove);
+      window.addEventListener('mouseup', onCornerResizeEnd);
+    }
+
+    function onCornerResizeMove(e) {
+      if (!resizingState) return;
+      const w = widgets.find(x => x.id === resizingState.id);
+      if (!w) return;
+      const dx = e.clientX - resizingState.startX;
+      const dy = e.clientY - resizingState.startY;
+      w.cols = Math.max(2, Math.min(12, Math.round(resizingState.startCols + dx / Math.max(40, resizingState.colWidth))));
+      w.height = Math.max(36, Math.min(900, Math.round((resizingState.startH + dy) / 10) * 10));
+      renderCanvas();
+      if (selectedId === w.id) renderProps();
+    }
+
+    function onCornerResizeEnd() {
+      resizingState = null;
+      window.removeEventListener('mousemove', onCornerResizeMove);
+      window.removeEventListener('mouseup', onCornerResizeEnd);
+    }
+
+    function widgetPreviewHtml(w, idx, isLight) {
+      const muted = isLight ? '#64748b' : '#94a3b8';
+      const cardBg = isLight ? '#f1f5f9' : 'rgba(255,255,255,0.03)';
+      const metrics = liveSample?.dashboard?.metrics || {};
+      const entries = Object.entries(metrics);
+      const fs = w.font_size || 14;
+      const ed = (key, txt, cls = '', style = '') =>
+        `<span contenteditable="true" ondblclick="event.stopPropagation()" onclick="event.stopPropagation()" onblur="inlineEdit('${w.id}','${key}',this)" class="${cls} select-text cursor-text" style="${style}">${txt}</span>`;
+
+      if (w.type === 'header') {
+        const logoHtml = w.logo_url
+          ? `<img src="${w.logo_url}" class="w-9 h-9 rounded-lg object-cover shrink-0"/>`
+          : `<svg class="w-8 h-8 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>`;
+        return `<div class="flex items-center justify-between gap-2 px-1">
+          <div class="flex items-center gap-2.5 min-w-0">${logoHtml}<div class="min-w-0 flex flex-col">
+            ${ed('title', w.title, 'font-bold truncate', `font-size:${fs + 2}px`)}
+            ${ed('subtitle', w.subtitle || 'Subtitle', 'text-[11px] truncate', `color:${muted}`)}
+          </div></div>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0" style="background:${w.color}22;color:${w.color}">LIVE • ${PID}</span>
+        </div>`;
+      }
+      if (w.type === 'kpi') {
+        const val = (w.metric_key && w.metric_key !== 'auto' && metrics[w.metric_key] !== undefined)
+          ? metrics[w.metric_key] : (entries[idx % Math.max(1, entries.length)]?.[1] ?? '42.8');
+        return `<div class="px-1 flex flex-col">
+          ${ed('title', w.title, 'text-[10px] font-mono uppercase', `color:${muted}`)}
+          <div class="font-bold mt-1" style="color:${w.color};font-size:${fs + 10}px">${val}</div></div>`;
+      }
+      if (w.type === 'button') {
+        return `<div class="h-full flex items-center justify-center"><span class="px-4 py-2 font-mono font-bold text-white shadow-sm" style="background:${w.color};border-radius:${w.border_radius ?? 12}px;font-size:${fs - 1}px">${ed('title', w.title)}</span></div>`;
+      }
+      if (w.type === 'image') {
+        return w.image_url
+          ? `<img src="${w.image_url}" class="flex-1 w-full h-full object-cover rounded-lg"/>`
+          : `<div class="flex-1 rounded-lg border border-dashed border-current/20 flex items-center justify-center text-[11px] font-mono" style="color:${muted}">Upload image in Properties →</div>`;
+      }
+      if (w.type === 'progress') {
+        return `<div class="flex-1 flex flex-col justify-center gap-2 px-1">
+          <div class="flex justify-between text-xs">${ed('title', w.title)}<span class="font-mono font-bold" style="color:${w.color}">72%</span></div>
+          <div class="w-full h-2.5 rounded-full overflow-hidden" style="background:${cardBg}"><div class="h-full rounded-full" style="width:72%;background:${w.color}"></div></div></div>`;
+      }
+      if (w.type === 'divider') {
+        return `<div class="flex-1 flex items-center"><div class="w-full h-px bg-current opacity-20"></div></div>`;
+      }
+      if (w.type === 'map') {
+        const mc = w.marker_color || w.color;
+        const bmLabel = (w.basemap || 'dark_gray').replace('esri_', '').replace('imagery', 'satellite').replace('topo', 'terrain');
+        return `<div class="flex-1 rounded-lg relative overflow-hidden flex items-center justify-center" style="background:${bmLabel === 'satellite' ? '#0f2922' : (isLight ? '#e2e8f0' : '#111827')}">
+          <svg viewBox="0 0 240 110" class="w-full h-full opacity-75">
+            <path d="M10,80 Q60,20 120,60 T230,30" fill="none" stroke="${muted}" stroke-width="1" stroke-dasharray="3,3"/>
+            <circle cx="70" cy="48" r="5" fill="${mc}"/><circle cx="130" cy="62" r="7" fill="${mc}" opacity="0.8"/><circle cx="178" cy="40" r="5" fill="${mc}"/>
+          </svg>
+          <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded text-[10px] font-mono bg-black/50 text-white">${bmLabel}</span>
+        </div>`;
+      }
+      if (w.type === 'chart') {
+        const vals = (liveSample?.dashboard?.chart?.values || [35, 70, 50, 88, 62]).slice(0, 6);
+        const maxV = Math.max(...vals, 1);
+        const bars = vals.map(v => `<div class="flex-1 rounded-t" style="height:${Math.max(14, Math.round((v / maxV) * 100))}%;background:${w.color}99;border-top:2px solid ${w.color}"></div>`).join('');
+        return `<div class="flex-1 rounded-lg p-3 flex items-end gap-2" style="background:${cardBg}">${bars}</div>`;
+      }
+      if (w.type === 'table') {
+        return `<div class="flex-1 rounded-lg p-2 space-y-1.5 font-mono text-[10px]" style="background:${cardBg}">
+          <div class="flex justify-between opacity-60"><span>RECORD</span><span>VALUE</span></div>
+          <div class="flex justify-between border-t border-current/10 pt-1"><span>Station A</span><span style="color:${w.color}">0.82</span></div>
+          <div class="flex justify-between border-t border-current/10 pt-1"><span>Station B</span><span style="color:${w.color}">0.64</span></div>
+        </div>`;
+      }
+      if (w.type === 'alerts') {
+        return `<div class="flex-1 rounded-lg p-2 space-y-1.5 text-[11px]" style="background:${cardBg}">
+          <div class="p-2 rounded border border-rose-500/40 bg-rose-500/10 text-rose-500 font-medium">Live threshold alerts stream here</div>
+        </div>`;
+      }
+      if (w.type === 'custom_code') {
+        return `<div class="flex-1 rounded-lg p-2 font-mono text-[10px] overflow-hidden opacity-80" style="background:${cardBg}">${String(w.code || '').replace(/</g, '&lt;').slice(0, 140)}</div>`;
+      }
+      return `<div class="px-1 flex flex-col gap-1">
+        ${ed('title', w.title, 'font-semibold', `font-size:${fs}px`)}
+        ${ed('text', w.text || 'Click to type...', '', `color:${muted};font-size:${Math.max(11, fs - 2)}px`)}
+      </div>`;
+    }
+
+    function renderCanvas() {
+      const canvas = document.getElementById('designerCanvas');
+      const theme = document.getElementById('canvasTheme').value;
+      const isLight = theme === 'light_clean';
+      canvas.style.background = isLight ? '#F8FAFC' : (theme === 'navy_pro' ? '#0B1320' : (theme === 'amber_tactical' ? '#0C0A09' : '#09090B'));
+      canvas.style.color = isLight ? '#0F172A' : '#F4F4F5';
+
+      if (!widgets.length) {
+        canvas.innerHTML = `<div class="col-span-12 py-28 text-center text-[#71717A] font-mono text-xs">Drag or click components from the left palette to design your custom WebApp</div>`;
+        return;
+      }
+
+      const defaultSurface = isLight ? '#FFFFFF' : '#18181B';
+      const baseBorder = isLight ? '#E2E8F0' : '#27272A';
+
+      canvas.innerHTML = widgets.map((w, idx) => {
+        const isSel = w.id === selectedId;
+        const surf = w.bg_color || defaultSurface;
+        const rad = w.border_radius ?? 14;
+        return `
+          <div draggable="true"
+               ondragstart="if(resizingState)return false; dragWidgetId='${w.id}'"
+               ondragover="event.preventDefault(); this.classList.add('drag-over')"
+               ondragleave="this.classList.remove('drag-over')"
+               ondrop="event.stopPropagation(); this.classList.remove('drag-over'); reorderWidget('${w.id}')"
+               onclick="selectWidget('${w.id}')"
+               style="grid-column: span ${w.cols || 6} / span ${w.cols || 6}; min-height:${w.height || 100}px; background:${surf}; color:${w.text_color || 'inherit'}; border-radius:${rad}px; text-align:${w.text_align || 'left'}; font-weight:${w.font_weight || '600'}; border-color:${isSel ? '#F472B6' : baseBorder}; box-shadow:${isSel ? '0 0 0 3px rgba(244,114,182,0.22)' : '0 1px 4px rgba(0,0,0,0.06)'}"
+               class="widget-card border-2 p-3 flex flex-col justify-between cursor-pointer relative group">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${w.color}"></span>
+                <span class="font-mono text-[10px] uppercase tracking-wider opacity-60 truncate">${w.label}</span>
+              </div>
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-mono">
+                <button onclick="event.stopPropagation(); moveWidget('${w.id}', -1)" class="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10" title="Move Up">↑</button>
+                <button onclick="event.stopPropagation(); moveWidget('${w.id}', 1)" class="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10" title="Move Down">↓</button>
+                <button onclick="event.stopPropagation(); resizeCols('${w.id}', -1)" class="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 hover:bg-[#FBCFE8] hover:text-[#18181B]">-</button>
+                <span>${w.cols}c</span>
+                <button onclick="event.stopPropagation(); resizeCols('${w.id}', 1)" class="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 hover:bg-[#FBCFE8] hover:text-[#18181B]">+</button>
+                <button onclick="event.stopPropagation(); duplicateWidget('${w.id}')" class="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">Copy</button>
+                <button onclick="event.stopPropagation(); removeWidget('${w.id}')" class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500">×</button>
+              </div>
+            </div>
+            ${widgetPreviewHtml(w, idx, isLight)}
+            <div onmousedown="startCornerResize('${w.id}', event)" title="Drag to resize"
+                 class="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-br-lg border-r-2 border-b-2 border-[#F472B6] opacity-0 group-hover:opacity-100 cursor-nwse-resize"></div>
+          </div>`;
+      }).join('');
+    }
+
+    function selectWidget(id) { selectedId = id; renderCanvas(); renderProps(); }
+    function resizeCols(id, delta) {
+      const w = widgets.find(x => x.id === id);
+      if (!w) return;
+      pushHistory();
+      w.cols = Math.max(2, Math.min(12, (w.cols || 6) + delta));
+      renderCanvas(); renderProps();
+    }
+    function removeWidget(id) {
+      pushHistory();
+      widgets = widgets.filter(x => x.id !== id);
+      if (selectedId === id) selectedId = null;
+      renderCanvas(); renderProps();
+    }
+    function reorderWidget(targetId) {
+      if (!dragWidgetId || dragWidgetId === targetId) return;
+      const from = widgets.findIndex(x => x.id === dragWidgetId);
+      const to = widgets.findIndex(x => x.id === targetId);
+      if (from < 0 || to < 0) return;
+      pushHistory();
+      const [moved] = widgets.splice(from, 1);
+      widgets.splice(to, 0, moved);
+      dragWidgetId = null;
+      renderCanvas();
+    }
+
+    async function uploadDesignerImage(id, propKey, inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      const resp = await fetch('/api/files/upload', { method: 'POST', body: fd });
+      const data = await resp.json();
+      if (data.url) {
+        updateProp(id, propKey, data.url);
+        renderProps();
+        showToast(`Uploaded ${data.filename}`);
+      }
+      inputEl.value = '';
+    }
+
+    function renderProps() {
+      const box = document.getElementById('propsBody');
+      const badge = document.getElementById('selectedTypeBadge');
+      const w = widgets.find(x => x.id === selectedId);
+      if (!w) {
+        if (badge) badge.classList.add('hidden');
+        box.innerHTML = '<div class="text-[#71717A]">Click any component on the canvas to customize its style, upload logo/image, or double-click text to edit directly.</div>';
+        return;
+      }
+      if (badge) { badge.textContent = w.type; badge.classList.remove('hidden'); }
+      const inp = (k, lbl, type = 'text', extraAttr = '') => `
+        <div class="space-y-1">
+          <label class="block text-[10px] font-mono uppercase text-[#71717A]">${lbl}</label>
+          <input type="${type}" ${extraAttr} value="${String(w[k] ?? '').replace(/"/g, '&quot;')}" oninput="updateProp('${w.id}','${k}',this.value)"
+                 class="w-full px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
+        </div>`;
+      const sel = (k, lbl, opts) => `
+        <div class="space-y-1">
+          <label class="block text-[10px] font-mono uppercase text-[#71717A]">${lbl}</label>
+          <select onchange="updateProp('${w.id}','${k}',this.value)" class="w-full px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] outline-none focus:border-[#F472B6]">
+            ${opts.map(o => `<option value="${o}" ${String(w[k]) === String(o) ? 'selected' : ''}>${o}</option>`).join('')}
+          </select>
+        </div>`;
+      const uploadBox = (k, lbl) => `
+        <div class="space-y-1">
+          <label class="block text-[10px] font-mono uppercase text-[#71717A]">${lbl}</label>
+          <div class="flex gap-1.5">
+            <input type="text" value="${String(w[k] ?? '').replace(/"/g, '&quot;')}" oninput="updateProp('${w.id}','${k}',this.value)" placeholder="/uploads/... or URL"
+                   class="flex-1 px-2 py-1.5 rounded-lg bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] outline-none" />
+            <label class="px-2.5 py-1.5 rounded-lg bg-[#FBCFE8] text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer shrink-0">
+              Upload<input type="file" accept="image/*" class="hidden" onchange="uploadDesignerImage('${w.id}','${k}',this)" />
+            </label>
+          </div>
+        </div>`;
+
+      let extra = '';
+      if (w.type === 'map') {
+        extra += sel('basemap', 'Map Style', ['dark_gray', 'satellite', 'terrain', 'street', 'osm']);
+        extra += inp('marker_color', 'Marker Color', 'color');
+      } else if (w.type === 'chart') {
+        extra += sel('chart_type', 'Chart Type', ['bar', 'line', 'doughnut']);
+      } else if (w.type === 'kpi' || w.type === 'progress') {
+        extra += inp('metric_key', 'Metric Key (or auto)');
+      } else if (w.type === 'header') {
+        extra += inp('subtitle', 'Subtitle');
+        extra += uploadBox('logo_url', 'Logo Image');
+      } else if (w.type === 'image') {
+        extra += uploadBox('image_url', 'Image File / URL');
+      } else if (w.type === 'text') {
+        extra += inp('text', 'Text Content');
+      } else if (w.type === 'custom_code') {
+        extra += `<div class="space-y-1"><label class="block text-[10px] font-mono uppercase text-[#71717A]">Custom HTML / JS</label><textarea rows="7" oninput="updateProp('${w.id}','code',this.value)" class="w-full p-2.5 rounded-xl bg-[#18181B] text-[#FAFAFA] border border-[#27272A] font-mono text-[11px] outline-none">${String(w.code || '').replace(/</g, '&lt;')}</textarea></div>`;
+      }
+      box.innerHTML = `
+        <div class="space-y-3">
+          ${inp('title', 'Title')}
+          <div class="grid grid-cols-2 gap-2">
+            ${inp('cols', 'Width (2-12)', 'number', 'min="2" max="12"')}
+            ${inp('height', 'Height (px)', 'number', 'min="36" max="900"')}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${inp('font_size', 'Font (px)', 'number', 'min="11" max="32"')}
+            ${inp('border_radius', 'Radius (px)', 'number', 'min="0" max="32"')}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${sel('text_align', 'Align', ['left', 'center', 'right'])}
+            ${sel('font_weight', 'Weight', ['400', '500', '600', '700'])}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${inp('color', 'Accent', 'color')}
+            ${inp('bg_color', 'Card BG', 'color')}
+            ${inp('text_color', 'Text', 'color')}
+          </div>
+          ${extra}
+          <div class="flex gap-2 pt-2">
+            <button onclick="duplicateWidget('${w.id}')" class="flex-1 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] cursor-pointer">Duplicate</button>
+            <button onclick="removeWidget('${w.id}')" class="flex-1 py-1.5 rounded-full bg-[#EF4444]/10 text-[#EF4444] font-mono text-[11px] cursor-pointer">Delete</button>
+          </div>
+        </div>`;
+    }
+
+    function updateProp(id, key, val) {
+      const w = widgets.find(x => x.id === id);
+      if (!w) return;
+      w[key] = ['cols', 'height', 'font_size', 'border_radius'].includes(key) ? (Number(val) || 0) : val;
+      renderCanvas();
+    }
+
+    function clearDesigner() {
+      if (!confirm('Clear all components?')) return;
+      pushHistory();
+      widgets = []; selectedId = null; renderCanvas(); renderProps();
+    }
+
+    function fitCanvasToViewport() {
+      const area = document.getElementById('canvasViewportArea');
+      const frame = document.getElementById('pcFrameWrap');
+      const lbl = document.getElementById('frameSizeLabel');
+      const mode = document.getElementById('viewportSize')?.value || 'pc';
+      if (!area || !frame) return;
+      const targetW = mode === 'mobile' ? 390 : (mode === 'tablet' ? 768 : 1280);
+      frame.style.width = `${targetW}px`;
+      const availW = Math.max(320, area.clientWidth - 40);
+      const scale = Math.min(1, availW / targetW);
+      frame.style.transform = `scale(${scale.toFixed(3)})`;
+      if (lbl) lbl.textContent = `${mode === 'mobile' ? 'Mobile' : (mode === 'tablet' ? 'Tablet' : 'PC Desktop')} • ${targetW}px (${Math.round(scale * 100)}%)`;
+    }
+    window.addEventListener('resize', fitCanvasToViewport);
+
+    let designerMode = 'visual';
+    async function setDesignerMode(m) {
+      designerMode = m === 'code' ? 'code' : 'visual';
+      const vc = document.getElementById('pcFrameWrap');
+      const cp = document.getElementById('codeEditorPane');
+      const bv = document.getElementById('btnModeVisual');
+      const bc = document.getElementById('btnModeCode');
+      const activeCls = 'px-2.5 py-1 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold cursor-pointer';
+      const idleCls = 'px-2.5 py-1 rounded-full text-[#71717A] hover:text-[#18181B] dark:hover:text-[#FAFAFA] cursor-pointer';
+      bv.className = designerMode === 'visual' ? activeCls : idleCls;
+      bc.className = designerMode === 'code' ? activeCls : idleCls;
+      vc.classList.toggle('hidden', designerMode !== 'visual');
+      cp.classList.toggle('hidden', designerMode !== 'code');
+      if (designerMode === 'code' && !document.getElementById('fullCodeTextarea').value.trim()) {
+        await loadGeneratedIntoCode();
+      }
+    }
+
+    async function loadGeneratedIntoCode() {
+      const theme = document.getElementById('canvasTheme').value;
+      await fetch(`/api/projects/${encodeURIComponent(PID)}/designer/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ theme, widgets })
+      });
+      const html = await (await fetch(`/${encodeURIComponent(PID)}/dashboard`, { cache: 'no-store' })).text();
+      document.getElementById('fullCodeTextarea').value = html;
+      showToast('Synced Visual layout to Code editor');
+    }
+
+    async function publishApp(openAfter = false) {
+      const theme = document.getElementById('canvasTheme').value;
+      const body = { theme, widgets };
+      if (designerMode === 'code') {
+        const raw = document.getElementById('fullCodeTextarea').value.trim();
+        if (raw) body.raw_custom_html = raw;
+      }
+      const resp = await fetch(`/api/projects/${encodeURIComponent(PID)}/designer/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (resp.ok) {
+        showToast(`Published /${PID}/dashboard!`);
+        if (openAfter) window.open(`/${PID}/dashboard`, '_blank');
+      } else {
+        showToast('Publish failed');
+      }
+    }
+
+    (async function init() {
+      renderPalette();
+      try {
+        const [d, live] = await Promise.all([
+          fetch(`/api/projects/${encodeURIComponent(PID)}/designer`).then(r => r.json()).catch(() => ({})),
+          fetch(`/api/apps/${encodeURIComponent(PID)}/live`).then(r => r.json()).catch(() => null),
+        ]);
+        liveSample = live;
+        if (Array.isArray(d.widgets) && d.widgets.length) {
+          widgets = d.widgets.map(w => ({ ...w, label: String(w.label || '').replace(/Esri\s*\/\s*Leaflet/i, 'Interactive') }));
+          if (d.theme) document.getElementById('canvasTheme').value = d.theme.replace('esri_navy', 'navy_pro');
+        } else {
+          widgets = [
+            { ...PALETTE[0], id: 'w_1' },
+            { ...PALETTE[1], id: 'w_2', title: 'Primary Metric' },
+            { ...PALETTE[6], id: 'w_3' },
+            { ...PALETTE[2], id: 'w_4' },
+            { ...PALETTE[3], id: 'w_5' },
+          ];
+        }
+      } catch (_) {}
+      renderCanvas();
+      fitCanvasToViewport();
+      lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>

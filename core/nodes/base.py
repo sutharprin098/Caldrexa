@@ -1,0 +1,146 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+from abc import ABC, abstractmethod
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional, Type
+from pydantic import BaseModel, Field
+
+
+class PortType(str, Enum):
+    RASTER = "raster"
+    VECTOR = "vector"
+    IMAGE = "image"
+    MODEL = "model"
+    JSON = "json"
+    TEXT = "text"
+    ANY = "any"
+
+
+class NodePort(BaseModel):
+    name: str
+    port_type: PortType = PortType.ANY
+    required: bool = True
+    description: str = ""
+
+
+class NodeConfigField(BaseModel):
+    name: str
+    label: str
+    field_type: str = "text"  # text, number, select, file, code, geojson, boolean
+    default: Any = None
+    options: List[str] = Field(default_factory=list)
+    placeholder: str = ""
+    description: str = ""
+
+
+class NodeResult(BaseModel):
+    status: str = "success"  # "success" | "failed"
+    outputs: Dict[str, Any] = Field(default_factory=dict)
+    preview: Optional[Dict[str, Any]] = None
+    metrics: Dict[str, Any] = Field(default_factory=dict)
+    summary: str = ""
+    error: Optional[str] = None
+
+
+class ExecutionContext:
+    """Runtime context passed to every node's run() method."""
+
+    def __init__(
+        self,
+        job_id: str,
+        run_id: str,
+        node_id: str,
+        work_dir: str,
+        log_fn: Optional[Callable[[str, str], None]] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
+    ):
+        self.job_id = job_id
+        self.run_id = run_id
+        self.node_id = node_id
+        self.work_dir = work_dir
+        self._log_fn = log_fn
+        self._cancel_check = cancel_check
+        self.logs: List[Dict[str, str]] = []
+
+    def log(self, message: str, level: str = "info") -> None:
+        entry = {"level": level, "message": str(message)}
+        self.logs.append(entry)
+        if self._log_fn:
+            self._log_fn(level, str(message))
+
+    def is_cancelled(self) -> bool:
+        return bool(self._cancel_check and self._cancel_check())
+
+
+class BaseNode(ABC):
+    """Standard contract that all Caldrexa nodes must implement."""
+
+    node_type: str = ""
+    title: str = ""
+    category: str = "process"  # "input" | "process" | "ai" | "output"
+    description: str = ""
+    icon: str = "box"
+    worker_tag: str = "default"
+    inputs: List[NodePort] = []
+    outputs: List[NodePort] = []
+    config_schema: List[NodeConfigField] = []
+
+    @abstractmethod
+    def run(
+        self,
+        inputs: Dict[str, Any],
+        config: Dict[str, Any],
+        ctx: ExecutionContext,
+    ) -> NodeResult:
+        """Execute node logic and return a standardized NodeResult."""
+        raise NotImplementedError
+
+    @classmethod
+    def to_schema(cls) -> Dict[str, Any]:
+        return {
+            "node_type": cls.node_type,
+            "title": cls.title,
+            "category": cls.category,
+            "description": cls.description,
+            "icon": cls.icon,
+            "worker_tag": cls.worker_tag,
+            "inputs": [p.model_dump() for p in cls.inputs],
+            "outputs": [p.model_dump() for p in cls.outputs],
+            "config_schema": [f.model_dump() for f in cls.config_schema],
+        }
+
+
+class NodeRegistry:
+    """Central registry of all BaseNode implementations."""
+
+    _nodes: Dict[str, Type[BaseNode]] = {}
+
+    @classmethod
+    def register(cls, node_cls: Type[BaseNode]) -> Type[BaseNode]:
+        if not node_cls.node_type:
+            raise ValueError(f"Node class {node_cls.__name__} must define a non-empty node_type")
+        cls._nodes[node_cls.node_type] = node_cls
+        return node_cls
+
+    @classmethod
+    def get(cls, node_type: str) -> Optional[Type[BaseNode]]:
+        return cls._nodes.get(node_type)
+
+    @classmethod
+    def create(cls, node_type: str) -> Optional[BaseNode]:
+        node_cls = cls.get(node_type)
+        return node_cls() if node_cls else None
+
+    @classmethod
+    def get_catalog(cls) -> List[Dict[str, Any]]:
+        return [node_cls.to_schema() for node_cls in cls._nodes.values()]
+
+    @classmethod
+    def load_builtins(cls) -> None:
+        """Import built-in 6-node architecture so @register_node decorators execute."""
+        import core.nodes.pipeline_nodes  # noqa: F401
+
+
+def register_node(node_cls: Type[BaseNode]) -> Type[BaseNode]:
+    return NodeRegistry.register(node_cls)

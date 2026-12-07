@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "caldrexa": {
+      "command": "C:\\Users\\Expert\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
+      "args": [
+        "D:\\Caldrexa\\mcp_server.py"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      }
+    }
+  }
+}
