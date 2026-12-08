@@ -5,18 +5,22 @@ import os
 import sys
 import subprocess
 
+
 def build():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     launcher = os.path.join(base_dir, "desktop_launcher.py")
     ui_dir = os.path.join(base_dir, "ui")
     assets_dir = os.path.join(base_dir, "assets")
     icon_file = os.path.join(assets_dir, "app_icon.ico")
-    
+    splash_file = os.path.join(assets_dir, "splash.png")
+
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--name=CaldrexaStudio",
         "--onefile",
+        "--noconsole",
         f"--icon={icon_file}",
+        f"--splash={splash_file}",
         f"--add-data={ui_dir};ui",
         f"--add-data={assets_dir};assets",
         f"--add-data={os.path.join(base_dir, 'core')};core",
@@ -42,15 +46,16 @@ def build():
         "--hidden-import=uvicorn.protocols.websockets.auto",
         "--hidden-import=uvicorn.lifespan",
         "--hidden-import=uvicorn.lifespan.on",
-        launcher
+        launcher,
     ]
-    
-    print("[System] Compiling Caldrexa Studio Standalone Native Executable...")
+
+    print("[System] Compiling Caldrexa Studio Standalone Native Executable (Windowed + Splash)...")
     res = subprocess.run(cmd, cwd=base_dir)
     if res.returncode == 0:
         print("[Success] Executable created at: D:\\Caldrexa\\dist\\CaldrexaStudio.exe")
     else:
         print("[Error] Build exited with code:", res.returncode)
+
 
 if __name__ == "__main__":
     build()
