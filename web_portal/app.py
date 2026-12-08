@@ -203,9 +203,9 @@ def serve_media(filename: str):
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
-@app.get("/blog", response_class=HTMLResponse)
+@app.get("/blog")
 def blog_page():
-    return _serve_html("blog.html")
+    return RedirectResponse(url="/")
 
 
 @app.get("/download", response_class=HTMLResponse)
