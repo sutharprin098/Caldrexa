@@ -70,16 +70,14 @@ def main():
     except Exception:
         pass
 
-    target_port = 8765
-    if not is_engine_running(target_port):
-        target_port = find_available_port(8765)
-        server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
-        server_thread.start()
+    target_port = find_available_port(8765)
+    server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
+    server_thread.start()
 
-        for _ in range(125):
-            if is_engine_running(target_port):
-                break
-            time.sleep(0.2)
+    for _ in range(125):
+        if is_engine_running(target_port):
+            break
+        time.sleep(0.2)
 
     app_url = f"http://127.0.0.1:{target_port}/001"
     _close_splash()
