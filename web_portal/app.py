@@ -203,6 +203,11 @@ def serve_media(filename: str):
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
+@app.get("/use-cases", response_class=HTMLResponse)
+def use_cases_page():
+    return _serve_html("use_cases.html")
+
+
 @app.get("/blog")
 def blog_page():
     return RedirectResponse(url="/")
