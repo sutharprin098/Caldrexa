@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Use Cases — Caldrexa Real-Time GIS &amp; Geospatial AI</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+    .uc-card { background: #fff; border: 1px solid #dedfdb; border-radius: 24px; transition: transform .25s ease, box-shadow .25s ease; }
+    .uc-card:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(23,23,23,0.06); }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-5 md:px-10 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5 shrink-0">
+      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+    </a>
+    <nav class="flex items-center gap-2 text-xs font-medium shrink-0">
+      <a href="/use-cases" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Use Cases</a>
+      <a href="/download" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Download</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
+    </nav>
+  </header>
+
+  <main class="max-w-6xl w-full mx-auto px-6 py-14 space-y-10 flex-1">
+    <div class="max-w-3xl space-y-3">
+      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">REAL-TIME GIS &amp; GEOSPATIAL AI</span>
+      <h1 class="text-4xl md:text-5xl font-bold tracking-tight leading-tight">
+        Built for Carbon Monitoring, Early Warning &amp; Environmental Modeling
+      </h1>
+      <p class="text-base text-[#65685e]">
+        Connect satellite feeds, terrain DEMs, weather streams, and Python AI models into live 3D GIS observatories — from local analysis to 24&times;7 cloud twins.
+      </p>
+    </div>
+
+    <!-- Interactive Category Filter -->
+    <div class="flex flex-wrap gap-2">
+      <button onclick="filterCases('all', this)" class="uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-[#262323] text-white cursor-pointer">All Use Cases</button>
+      <button onclick="filterCases('carbon', this)" class="uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-white border border-[#dedfdb] hover:bg-[#fafaf8] cursor-pointer">Carbon Monitoring</button>
+      <button onclick="filterCases('ews', this)" class="uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-white border border-[#dedfdb] hover:bg-[#fafaf8] cursor-pointer">Early Warning Systems</button>
+      <button onclick="filterCases('env', this)" class="uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-white border border-[#dedfdb] hover:bg-[#fafaf8] cursor-pointer">Environmental Modeling</button>
+      <button onclick="filterCases('infra', this)" class="uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-white border border-[#dedfdb] hover:bg-[#fafaf8] cursor-pointer">Climate &amp; Infrastructure</button>
+    </div>
+
+    <!-- Use Cases Grid -->
+    <div id="ucGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+
+      <!-- Carbon 1 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="carbon">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">CARBON MONITORING</span>
+            <span class="mono text-[10px] text-[#65685e]">MRV &bull; STAC</span>
+          </div>
+          <h2 class="text-xl font-bold">Forest Biomass &amp; Carbon Stock MRV</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Combine Sentinel-2 optical indices, elevation DEMs, and Python biomass models to quantify above-ground carbon storage, deforestation alerts, and annual sequestration rates.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Sentinel-2 &bull; NDVI &bull; Carbon Flux</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Carbon 2 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="carbon">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">CARBON MONITORING</span>
+            <span class="mono text-[10px] text-[#65685e]">BLUE CARBON</span>
+          </div>
+          <h2 class="text-xl font-bold">Wetland &amp; Mangrove Carbon Tracking</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Monitor coastal mangrove cover, tidal wetland boundaries, and multi-year land-cover transitions to verify blue-carbon credit projects with auditable spatial outputs.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Multi-Temporal &bull; LULC</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Carbon 3 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="carbon">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">CARBON MONITORING</span>
+            <span class="mono text-[10px] text-[#65685e]">EMISSIONS</span>
+          </div>
+          <h2 class="text-xl font-bold">Industrial &amp; Urban Emissions Twin</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Stream air-quality APIs, wind vectors, and facility sensor feeds into spatial plume models and real-time compliance dashboards.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>AQ Telemetry &bull; Wind Vectors</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- EWS 1 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5 border-2 border-[#527d29]" data-cat="ews">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white font-semibold">EARLY WARNING</span>
+            <span class="mono text-[10px] text-[#527d29] font-semibold">LIVE TWIN</span>
+          </div>
+          <h2 class="text-xl font-bold">Glacial Lake Outburst Flood (GLOF) EWS</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Wires GLO-30 27-Cell DEM, Open-Meteo 16-day forecasts, and USGS seismic streams into BNN + PGNN routing surrogates with 3D terrain &amp; town-level arrival times.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>26-Node Graph &bull; 3D Terrain</span>
+          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="font-semibold hover:underline">Open Live &nearr;</a>
+        </div>
+      </article>
+
+      <!-- EWS 2 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="ews">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white font-semibold">EARLY WARNING</span>
+            <span class="mono text-[10px] text-[#65685e]">HYDROLOGY</span>
+          </div>
+          <h2 class="text-xl font-bold">Flash Flood &amp; River Basin Alerts</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Ingest live rainfall radar, snowmelt runoff, and river gauge APIs to compute downstream inundation depths and trigger automated webhook/email alerts.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Real-Time &bull; Alert Hooks</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- EWS 3 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="ews">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white font-semibold">EARLY WARNING</span>
+            <span class="mono text-[10px] text-[#65685e]">GEOHAZARD</span>
+          </div>
+          <h2 class="text-xl font-bold">Landslide &amp; Seismic Corridor Watch</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Score mountain road and railway corridors in real time using slope geometry, 24h/72h cumulative precipitation, soil moisture, and USGS seismic PGA.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>DEM Slope &bull; USGS ComCat</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Env 1 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="env">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#eaf3ff] text-[#173e66] font-semibold">ENV MODELING</span>
+            <span class="mono text-[10px] text-[#65685e]">PGNN AI</span>
+          </div>
+          <h2 class="text-xl font-bold">Physics-Guided Hydrodynamic Surrogates</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Run fast neural surrogates across hundreds of river reaches in milliseconds while preserving physical conservation laws and uncertainty bounds.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>5.65 ms Routing &bull; R&sup2; 0.988</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Env 2 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="env">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#eaf3ff] text-[#173e66] font-semibold">ENV MODELING</span>
+            <span class="mono text-[10px] text-[#65685e]">TIME SERIES</span>
+          </div>
+          <h2 class="text-xl font-bold">Decadal Glacier, Lake &amp; Drought Modeling</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Track 30+ years of Landsat and Sentinel-2 surface changes, shoreline expansion, and basin water balance inside interactive Lake &amp; Basin Dossiers.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Landsat 5/7 &bull; Sentinel-2</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Env 3 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="env">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#eaf3ff] text-[#173e66] font-semibold">ENV MODELING</span>
+            <span class="mono text-[10px] text-[#65685e]">PRECISION AG</span>
+          </div>
+          <h2 class="text-xl font-bold">Crop Stress, Soil Moisture &amp; Heat Islands</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Model vegetation health (NDVI/NDWI), root-zone soil moisture, and urban surface heat anomalies to guide irrigation and climate adaptation.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Spatial Raster &bull; Weather</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Infra 1 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="infra">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#f3f3ef] text-[#262323] font-semibold">INFRASTRUCTURE</span>
+            <span class="mono text-[10px] text-[#65685e]">RENEWABLES</span>
+          </div>
+          <h2 class="text-xl font-bold">Solar &amp; Wind Site Suitability Twin</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Evaluate terrain aspect, slope, grid proximity, and live irradiance/wind forecasts to rank renewable energy sites and forecast output.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Terrain &bull; Irradiance API</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Infra 2 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="infra">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#f3f3ef] text-[#262323] font-semibold">INFRASTRUCTURE</span>
+            <span class="mono text-[10px] text-[#65685e]">WILDFIRE</span>
+          </div>
+          <h2 class="text-xl font-bold">Wildfire Spread &amp; Asset Risk Map</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Fuse satellite hotspot detections with wind speed, humidity, and terrain fuel layers to protect transmission lines, forests, and communities.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Hotspots &bull; 3D Terrain</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+      <!-- Infra 3 -->
+      <article class="uc-card p-6 flex flex-col justify-between space-y-5" data-cat="infra">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#f3f3ef] text-[#262323] font-semibold">INFRASTRUCTURE</span>
+            <span class="mono text-[10px] text-[#65685e]">DIGITAL TWIN</span>
+          </div>
+          <h2 class="text-xl font-bold">1-Click Local-to-Cloud GIS Publishing</h2>
+          <p class="text-xs text-[#65685e] leading-relaxed">
+            Design 12-column operator dashboards visually in Caldrexa Studio and deploy straight to your own Render instance for a shareable 24&times;7 URL.
+          </p>
+        </div>
+        <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-[11px] mono text-[#527d29]">
+          <span>Visual Designer &bull; Cloud Push</span>
+          <a href="/download" class="font-semibold hover:underline">Build &rsaquo;</a>
+        </div>
+      </article>
+
+    </div>
+  </main>
+
+  <footer class="max-w-6xl w-full mx-auto px-6 py-8 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
+    <span>&copy; 2026 Caldrexa</span>
+    <div class="flex gap-5">
+      <a href="/" class="hover:underline">Home</a>
+      <a href="/download" class="hover:underline">Download</a>
+      <a href="/pricing" class="hover:underline">Pricing</a>
+      <a href="/privacy" class="hover:underline">Privacy Policy</a>
+      <a href="/terms" class="hover:underline">Terms</a>
+      <a href="/cookies" class="hover:underline">Cookies</a>
+    </div>
+  </footer>
+
+  <script>
+    function filterCases(cat, btn) {
+      document.querySelectorAll('.uc-tab').forEach(t => {
+        t.className = 'uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-white border border-[#dedfdb] hover:bg-[#fafaf8] cursor-pointer';
+      });
+      if (btn) btn.className = 'uc-tab px-4 py-2 rounded-full text-xs font-semibold bg-[#262323] text-white cursor-pointer';
+      document.querySelectorAll('#ucGrid article').forEach(card => {
+        const show = cat === 'all' || card.dataset.cat === cat;
+        card.classList.toggle('hidden', !show);
+      });
+    }
+  </script>
+</body>
+</html>
