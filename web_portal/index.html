@@ -197,8 +197,8 @@
         </div>
       </div>
 
-      <!-- Pixelated edge transition canvas into #f5f5f2 (rises upward on scroll) -->
-      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-[-2px] w-full h-[180px] z-20 pointer-events-none transition-transform duration-75 will-change-transform"></canvas>
+      <!-- Pixelated edge transition canvas into #f5f5f2 (anchored at bottom-0, rises smoothly upward on scroll) -->
+      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-0 w-full h-[320px] z-20 pointer-events-none"></canvas>
     </div>
   </section>
 
@@ -247,9 +247,9 @@
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
-      <div><h3 class="font-bold text-base">Runs 100% locally</h3><p class="text-sm text-[#65685e] mt-1">Your Python scripts, ML weights, datasets, and project files never leave your machine unless you push them.</p></div>
-      <div><h3 class="font-bold text-base">Zero-leak Google Auth</h3><p class="text-sm text-[#65685e] mt-1">OAuth secrets stay on our Render auth broker — never compiled into the downloadable Windows .exe.</p></div>
-      <div><h3 class="font-bold text-base">Visual + Code hybrid</h3><p class="text-sm text-[#65685e] mt-1">Drag-and-drop 12-column dashboards or edit full HTML/CSS/JS and custom Python nodes side by side.</p></div>
+      <div><h3 class="font-bold text-base">Runs locally on your machine</h3><p class="text-sm text-[#65685e] mt-1">Your Python scripts, ML models, and datasets execute locally in one studio without external lock-in.</p></div>
+      <div><h3 class="font-bold text-base">26-node visual orchestration</h3><p class="text-sm text-[#65685e] mt-1">Wire GLO-30 DEM cells, Open-Meteo weather, and USGS seismic streams into BNN &amp; PGNN nodes visually.</p></div>
+      <div><h3 class="font-bold text-base">Live 3D &amp; KPI dashboards</h3><p class="text-sm text-[#65685e] mt-1">Publish interactive terrain maps, decadal trend charts, and alert thresholds straight from your workflow.</p></div>
     </div>
   </section>
 
@@ -259,18 +259,22 @@
       <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
         From raw feeds to <span class="text-[#65685e]">autonomous execution.</span>
       </h2>
-      <p class="text-base text-[#65685e]">Click any stage below to inspect how Caldrexa takes a pipeline from zero to live.</p>
+      <p class="text-base text-[#65685e]">Click any stage below to inspect how Caldrexa takes a pipeline from live data to a published observatory.</p>
     </div>
 
-    <div class="flex flex-col md:flex-row gap-4 min-h-[360px]">
+    <div class="flex flex-col md:flex-row gap-4 min-h-[400px]">
       <div onclick="selectStage(0)" id="stage0" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 3; flex-basis: 0;">
         <div class="space-y-3">
-          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white">1 &bull; Connect</span><span class="mono text-xs text-[#527d29]">Triggers &amp; Feeds</span></div>
-          <h3 class="text-2xl font-bold">Add Data &amp; Triggers</h3>
-          <p class="text-sm text-[#65685e]">Drop Open-Meteo, USGS Seismic, STAC Satellite, or Webhook triggers onto the canvas and connect ports visually.</p>
+          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white">1 &bull; Connect</span><span class="mono text-xs text-[#527d29]">Live Data &amp; Triggers</span></div>
+          <h3 class="text-2xl font-bold">Wire Live Feeds &amp; Triggers</h3>
+          <p class="text-sm text-[#65685e]">Connect GLO-30 27-Cell DEM, Open-Meteo 16-day weather, and USGS ComCat seismic streams into modular pipeline ports.</p>
         </div>
         <div class="space-y-3 pt-4">
-          <div class="p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">Every 5 min &rarr; 27 DEM cells + 16d weather</div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">DEM</div><div class="font-semibold">27 Cells</div></div>
+            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">WEATHER</div><div class="font-semibold">Open-Meteo 16d</div></div>
+            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">SEISMIC</div><div class="font-semibold">USGS ComCat</div></div>
+          </div>
           <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer0" class="timer-fill h-full bg-[#262323]"></div></div>
         </div>
       </div>
@@ -278,79 +282,84 @@
       <div onclick="selectStage(1)" id="stage1" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
         <div class="space-y-3">
           <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323]">2 &bull; Compute</span></div>
-          <h3 class="text-xl font-bold">Write Python &amp; AI</h3>
-          <p class="stage-desc hidden text-sm text-[#65685e]">Run NumPy, Pandas, BNN/PGNN surrogates, or local/cloud LLM agents with full upstream node inputs.</p>
+          <h3 class="text-xl font-bold">26-Node Python &amp; AI</h3>
+          <p class="stage-desc hidden text-sm text-[#65685e]">Compute x1&ndash;x16 physical indicators, run the Exact 16-Feat 27-Cell BNN, and evaluate the PGNN Surrogate &amp; Conformal node.</p>
         </div>
         <div class="space-y-3 pt-4">
-          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">def run(inputs, config, ctx): return metrics</div>
+          <img src="/media/real_studio_nodes.jpg" alt="Real 26-Node Chandra Basin Graph in Caldrexa" class="stage-desc hidden w-full h-36 object-cover rounded-xl border border-[#dedfdb]" />
           <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer1" class="h-full bg-[#262323] w-0"></div></div>
         </div>
       </div>
 
       <div onclick="selectStage(2)" id="stage2" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
         <div class="space-y-3">
-          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323]">3 &bull; Ship</span></div>
-          <h3 class="text-xl font-bold">Design &amp; Automate</h3>
-          <p class="stage-desc hidden text-sm text-[#65685e]">Publish 12-column dashboards with Leaflet maps, Chart.js, threshold alerts, and 1-click cloud push.</p>
+          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323]">3 &bull; Publish</span></div>
+          <h3 class="text-xl font-bold">3D Terrain &amp; Lake Dossier</h3>
+          <p class="stage-desc hidden text-sm text-[#65685e]">Launch the Chandra Basin GLOF EWS with 3D satellite terrain, wave routing, decadal Landsat/Sentinel-2 trends, and watch alerts.</p>
         </div>
         <div class="space-y-3 pt-4">
-          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">6 KPIs &bull; Map &bull; 5-min Schedule</div>
+          <img src="/media/real_observatory_3d.jpg" alt="Real Chandra Basin GLOF EWS 3D Dashboard" class="stage-desc hidden w-full h-36 object-cover rounded-xl border border-[#dedfdb]" />
           <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer2" class="h-full bg-[#262323] w-0"></div></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 4. BENTO GRID WITH INTERACTIVE BAR CHART -->
+  <!-- 4. VERIFIED PROOF BENTO GRID -->
   <section id="features" class="max-w-6xl mx-auto px-6 py-16 space-y-10">
     <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight max-w-3xl">
-      Everything a pipeline runs on, <span class="text-[#65685e]">wired and verified.</span>
+      Real pipelines, <span class="text-[#65685e]">verified with live output.</span>
     </h2>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[340px] reveal">
-        <div class="space-y-3">
-          <div class="flex flex-wrap gap-2"><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Open-Meteo</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">USGS</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">STAC</span></div>
-          <h3 class="text-2xl font-bold">16 modular inputs. <span class="text-[#65685e]">Inspect every node.</span></h3>
+      <!-- Proof 1: Real 26-Node Graph Screenshot -->
+      <div class="bento-card p-6 flex flex-col justify-between bg-white space-y-4 reveal">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] border border-[#dedfdb] font-semibold">PROOF &bull; NODE STUDIO</span>
+            <span class="mono text-[11px] text-[#527d29] font-semibold">glof_chandra</span>
+          </div>
+          <h3 class="text-2xl font-bold">26-Node Chandra Basin Graph</h3>
+          <p class="text-xs text-[#65685e]">Real execution canvas: GLO-30 DEM, Open-Meteo 16d, and USGS ComCat wired through x1&ndash;x16 Python nodes into BNN, Dam-Breach Sim, and PGNN Surrogate.</p>
         </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 grid grid-cols-3 gap-2 text-xs">
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x4 PDD</div><div class="font-bold">15-Day Thaw</div></div>
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x10 Q_in</div><div class="font-bold">0.692 m&sup3;/s</div></div>
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x16 PGA</div><div class="font-bold">USGS Live</div></div>
-        </div>
+        <img src="/media/real_studio_nodes.jpg" alt="Caldrexa 26-Node Chandra Basin Graph" class="w-full h-56 object-cover object-top rounded-xl border border-[#dedfdb]" />
       </div>
 
-      <!-- Interactive 14-Bar Surrogate Runtime Chart Card -->
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[340px] reveal">
+      <!-- Proof 2: Real 3D Terrain & Dossier Screenshot -->
+      <div class="bento-card p-6 flex flex-col justify-between bg-white space-y-4 reveal">
         <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Interactive Telemetry</span>
+          <div class="flex items-center justify-between">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">PROOF &bull; LIVE OBSERVATORY</span>
+            <span class="mono text-[11px] text-[#262323] font-semibold">Gepang &bull; Samudra &bull; Chandra Tal</span>
+          </div>
+          <h3 class="text-2xl font-bold">3D Terrain &amp; Lake Dossier</h3>
+          <p class="text-xs text-[#65685e]">Real dashboard output: Gepang Gath (104.47 ha, 35.94 Mm&sup3; volume, 8,518 m&sup3;/s peak breach Qp, 1990&ndash;2024 expansion trend) &amp; wave routing to Sissu (12 min).</p>
+        </div>
+        <img src="/media/real_observatory_3d.jpg" alt="Caldrexa Chandra Basin GLOF EWS 3D Dashboard" class="w-full h-56 object-cover object-top rounded-xl border border-[#dedfdb]" />
+      </div>
+
+      <!-- Proof 3: Interactive 14-Bar Surrogate Runtime Chart Card -->
+      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
+        <div class="space-y-2">
+          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">VERIFIED TELEMETRY</span>
           <h3 class="text-2xl font-bold">638.8&times; faster routing. <span class="text-[#65685e]" id="barReadout">Click a bar: 5.65 ms</span></h3>
         </div>
         <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 space-y-2">
           <div class="flex items-end gap-1.5 h-24" id="bentoBars"></div>
-          <div class="flex justify-between mono text-[10px] text-[#65685e]"><span>Scenario 1</span><span>PGNN Surrogate (R&sup2; = 0.988)</span><span>Scenario 14</span></div>
+          <div class="flex justify-between mono text-[10px] text-[#65685e]"><span>Scenario 1</span><span>PGNN Surrogate (R&sup2; = 0.9878)</span><span>Scenario 14</span></div>
         </div>
       </div>
 
+      <!-- Proof 4: Modular 16-Feature Inputs -->
       <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
-        <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Zero-Leak Auth</span>
-          <h3 class="text-2xl font-bold">OAuth secrets stay on Render. <span class="text-[#65685e]">Never in .exe.</span></h3>
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-2"><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Open-Meteo</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">USGS ComCat</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">GLO-30 DEM</span></div>
+          <h3 class="text-2xl font-bold">16 physical indicators. <span class="text-[#65685e]">Inspect every node.</span></h3>
         </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
-          <span><code>caldrexa.onrender.com</code> &rarr; <code>127.0.0.1</code></span>
-          <span class="px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] mono font-semibold">0 Secrets in .EXE</span>
-        </div>
-      </div>
-
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
-        <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Save Folder &amp; Cloud</span>
-          <h3 class="text-2xl font-bold">Your folder, your server. <span class="text-[#65685e]">1-click cloud push.</span></h3>
-        </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
-          <span class="mono">Browse Local Folder / Export .ZIP</span>
-          <span class="px-2.5 py-1 rounded-full bg-[#262323] text-white mono">24&times;7 Ready</span>
+        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 grid grid-cols-3 gap-2 text-xs">
+          <div class="p-2.5 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">Gepang P(Y)</div><div class="font-bold text-[#0ea5e9]">4.0% (Normal)</div></div>
+          <div class="p-2.5 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">Samudra P(Y)</div><div class="font-bold text-[#10b981]">9.5% (Normal)</div></div>
+          <div class="p-2.5 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">Chandra P(Y)</div><div class="font-bold text-[#6366f1]">2.9% (Normal)</div></div>
         </div>
       </div>
     </div>
@@ -433,26 +442,17 @@
     </div>
   </section>
 
-  <!-- 6. FAQ ACCORDION -->
-  <section id="faq" class="max-w-4xl mx-auto px-6 py-14 space-y-6">
-    <h2 class="text-3xl md:text-4xl font-bold tracking-tight text-center">Frequently Asked Questions</h2>
-    <div class="space-y-3">
-      <details class="bento-card p-5 text-sm" open>
-        <summary class="font-bold cursor-pointer">What can I build with Caldrexa?</summary>
-        <p class="mt-2 text-[#65685e]">Caldrexa lets you connect live data feeds, write Python &amp; AI nodes, train or run surrogates, and publish interactive KPI &amp; map dashboards inside one studio.</p>
-      </details>
-      <details class="bento-card p-5 text-sm">
-        <summary class="font-bold cursor-pointer">Is Caldrexa really free right now?</summary>
-        <p class="mt-2 text-[#65685e]">Yes — during our launch period, all core studio, designer, and dashboard capabilities are free with no credit card required.</p>
-      </details>
-      <details class="bento-card p-5 text-sm">
-        <summary class="font-bold cursor-pointer">How can I share my own use cases?</summary>
-        <p class="mt-2 text-[#65685e]">Visit our <a href="/blog" class="underline text-[#527d29] font-semibold">Blog &amp; Use Cases</a> page to read real deployments or publish your own workflow story.</p>
-      </details>
-      <details class="bento-card p-5 text-sm">
-        <summary class="font-bold cursor-pointer">Where can I manage my profile and privacy preferences?</summary>
-        <p class="mt-2 text-[#65685e]">Open your <a href="/account" class="underline text-[#527d29] font-semibold">Account page</a> anytime to view your Google profile, plan status, and cookie &amp; terms consent history.</p>
-      </details>
+  <!-- 6. BLOG & USE CASES PREVIEW (REPLACES FAQ) -->
+  <section id="blog-preview" class="max-w-6xl mx-auto px-6 py-16 space-y-8">
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div class="space-y-2">
+        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">BLOG &amp; USE CASES</span>
+        <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Built with Caldrexa</h2>
+      </div>
+      <a href="/blog" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] shrink-0">View &amp; Add Use Cases &rsaquo;</a>
+    </div>
+    <div id="homeBlogGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div class="text-xs text-[#65685e]">Loading use cases...</div>
     </div>
   </section>
 
@@ -731,35 +731,66 @@
       barsEl.appendChild(b);
     });
 
-    // Upward scroll-reactive Cofounder-style pixel edge canvas
+    // Upward scroll-reactive Cofounder-style pixel edge canvas (anchored at bottom-0, zero gap)
     (function initPixelEdge() {
       const c = document.getElementById('pixelEdgeTop');
       if (!c) return;
-      c.width = 1440; c.height = 180;
+      c.width = 1440; c.height = 320;
       const ctx = c.getContext('2d');
       const sz = 24;
+      const cols = Math.ceil(c.width / sz);
+      const rows = Math.ceil(c.height / sz);
       function draw(scrollShift) {
         ctx.clearRect(0, 0, c.width, c.height);
-        c.style.transform = `translateY(${-scrollShift * 95}px)`;
-        for (let y = 0; y < c.height; y += sz) {
-          const distFromBottom = (c.height - y) / c.height;
-          // At scrollShift=0 only bottom ~30% has pixels; as user scrolls down, pixels rise UPWARD cleanly
-          const threshold = 0.24 + scrollShift * 0.92;
-          const prob = Math.max(0, Math.min(1, (threshold - distFromBottom + 0.28) * 1.45));
-          for (let x = 0; x < c.width; x += sz) {
-            const h = ((x * 37 + y * 17 + Math.round(scrollShift * 14) * 11) % 100) / 100;
-            if (distFromBottom < 0.14 + scrollShift * 0.68 || h < prob) {
-              ctx.fillStyle = distFromBottom < 0.16 + scrollShift * 0.55 ? '#f5f5f2' : (h < prob * 0.65 ? '#f5f5f2' : 'rgba(245,245,242,0.84)');
-              ctx.fillRect(x, y, sz, sz);
+        // Solid #f5f5f2 floor rises smoothly from bottom (row rows-1) upward as scrollShift -> 1
+        const solidRows = 1.2 + scrollShift * (rows - 3.5);
+        for (let r = 0; r < rows; r++) {
+          const fromBottom = rows - 1 - r;
+          const y = r * sz;
+          for (let col = 0; col < cols; col++) {
+            const x = col * sz;
+            if (fromBottom < solidRows) {
+              ctx.fillStyle = '#f5f5f2';
+              ctx.fillRect(x, y, sz + 1, sz + 1);
+            } else {
+              const distAboveSolid = fromBottom - solidRows;
+              // Deterministic pseudo-random per cell for crisp organic pixel dissolve
+              const noise = Math.abs(Math.sin(col * 12.9898 + r * 78.233) * 43758.5453) % 1;
+              const chance = Math.max(0, 1 - distAboveSolid / 3.8);
+              if (noise < chance) {
+                ctx.fillStyle = noise < chance * 0.65 ? '#f5f5f2' : 'rgba(245,245,242,0.86)';
+                ctx.fillRect(x, y, sz, sz);
+              }
             }
           }
         }
       }
       draw(0);
       window.addEventListener('scroll', () => {
-        const shift = Math.min(1, window.scrollY / 380);
+        const shift = Math.min(1, window.scrollY / 420);
         requestAnimationFrame(() => draw(shift));
       }, { passive: true });
+    })();
+
+    // Load Blog & Use Cases preview at bottom of landing page
+    (async function loadHomeBlog() {
+      const grid = document.getElementById('homeBlogGrid');
+      if (!grid) return;
+      try {
+        const r = await fetch('/api/blog');
+        const d = await r.json();
+        const posts = (d.posts || []).slice(0, 3);
+        grid.innerHTML = posts.map(p => `
+          <a href="/blog" class="bento-card p-6 bg-white flex flex-col justify-between space-y-3 hover:shadow-md transition">
+            <div class="space-y-2">
+              <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">${p.category || 'Use Case'}</span>
+              <h3 class="font-bold text-base leading-snug">${p.title}</h3>
+              <p class="text-xs text-[#65685e] line-clamp-3">${p.summary}</p>
+            </div>
+            <div class="text-xs font-semibold text-[#527d29]">Read more &rsaquo;</div>
+          </a>
+        `).join('');
+      } catch (e) {}
     })();
 
     // Stacked canvas footer wordmark
