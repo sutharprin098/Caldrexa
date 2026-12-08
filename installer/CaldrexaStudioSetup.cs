@@ -20,7 +20,7 @@ namespace CaldrexaSetup
 {
     public class SetupForm : Form
     {
-        private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa/releases/download/v1.0.0/CaldrexaStudio-win64.zip";
+        private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio-win64.zip";
         private readonly string _installDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CaldrexaStudio"
@@ -39,7 +39,8 @@ namespace CaldrexaSetup
         public SetupForm()
         {
             Text = "Caldrexa Studio Setup";
-            Size = new Size(490, 355);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(520, 340);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -67,10 +68,11 @@ namespace CaldrexaSetup
             var sub = new Label
             {
                 Text = "Fast Desktop GIS & Geospatial AI Studio  •  v1.0.0",
+                UseMnemonic = false,
                 ForeColor = Color.FromArgb(168, 219, 145),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = true,
-                Location = new Point(24, 46)
+                Location = new Point(24, 48)
             };
             header.Controls.Add(title);
             header.Controls.Add(sub);
@@ -79,10 +81,12 @@ namespace CaldrexaSetup
             var pathLbl = new Label
             {
                 Text = "Install folder: " + _installDir,
+                UseMnemonic = false,
+                AutoEllipsis = true,
                 ForeColor = Color.FromArgb(90, 95, 88),
                 Font = new Font("Segoe UI", 8.5f),
                 AutoSize = false,
-                Size = new Size(430, 20),
+                Size = new Size(472, 20),
                 Location = new Point(24, 98)
             };
             Controls.Add(pathLbl);
@@ -114,18 +118,20 @@ namespace CaldrexaSetup
 
             _statusLbl = new Label
             {
-                Text = "Click Install to download & set up Caldrexa Studio (~190 MB).",
+                Text = "Click Install Now to download & set up Caldrexa Studio (~220 MB).",
+                UseMnemonic = false,
+                AutoEllipsis = true,
                 ForeColor = Color.FromArgb(38, 35, 35),
                 AutoSize = false,
-                Size = new Size(430, 22),
+                Size = new Size(472, 22),
                 Location = new Point(24, 214)
             };
             Controls.Add(_statusLbl);
 
             _progress = new ProgressBar
             {
-                Location = new Point(24, 240),
-                Size = new Size(428, 20),
+                Location = new Point(24, 242),
+                Size = new Size(472, 22),
                 Minimum = 0,
                 Maximum = 100,
                 Style = ProgressBarStyle.Continuous
@@ -135,8 +141,8 @@ namespace CaldrexaSetup
             _btnInstall = new Button
             {
                 Text = "Install Now",
-                Size = new Size(125, 34),
-                Location = new Point(216, 274),
+                Size = new Size(135, 36),
+                Location = new Point(250, 282),
                 BackColor = Color.FromArgb(19, 42, 28),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -149,8 +155,8 @@ namespace CaldrexaSetup
             _btnCancel = new Button
             {
                 Text = "Cancel",
-                Size = new Size(96, 34),
-                Location = new Point(356, 274),
+                Size = new Size(100, 36),
+                Location = new Point(396, 282),
                 BackColor = Color.FromArgb(228, 230, 225),
                 ForeColor = Color.FromArgb(38, 35, 35),
                 FlatStyle = FlatStyle.Flat,
