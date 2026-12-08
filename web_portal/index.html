@@ -21,7 +21,6 @@
       --border: #dedfdb;
       --green: #527d29;
       --green-bg: #d7edd0;
-      --blue: #4087f2;
     }
     html { scroll-behavior: smooth; }
     body {
@@ -32,16 +31,16 @@
     .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; letter-spacing: -0.02em; }
     .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
     .glass-pill {
-      background: rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.20);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.30);
     }
     .glass-notif {
-      background: rgba(255, 255, 255, 0.84);
+      background: rgba(255, 255, 255, 0.86);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.70);
       box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
     }
     .bento-card {
@@ -51,15 +50,8 @@
       box-shadow: 0 10px 30px rgba(23, 23, 23, 0.04);
       overflow: hidden;
     }
-    .hero-bg {
-      background-image:
-        linear-gradient(90deg, rgba(16,28,22,0.74) 0%, rgba(16,28,22,0.42) 55%, rgba(16,28,22,0.14) 100%),
-        url('/hero_bg.jpg');
-      background-size: cover;
-      background-position: center;
-    }
     .bento-scenic {
-      background-image: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.65) 45%, rgba(255,255,255,0.15) 100%), url('/bento_sky.jpg');
+      background-image: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.68) 48%, rgba(255,255,255,0.18) 100%), url('/bento_sky.jpg');
       background-size: cover;
       background-position: center bottom;
     }
@@ -69,7 +61,7 @@
       background-position: center bottom;
     }
     .nav-scrolled {
-      background: rgba(245, 245, 242, 0.90) !important;
+      background: rgba(245, 245, 242, 0.92) !important;
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }
@@ -79,34 +71,45 @@
       color: var(--ink) !important;
       border-color: rgba(38, 35, 35, 0.12) !important;
     }
-    .nav-scrolled .nav-cta {
-      background: #262323 !important;
-      color: #ffffff !important;
+    .nav-scrolled .nav-cta { background: #262323 !important; color: #ffffff !important; }
+
+    /* Curtain-reveal pinned hero */
+    .hero-viewport { position: relative; min-height: 100svh; clip-path: inset(0); }
+    .hero-pinned { position: sticky; top: 0; min-height: 100svh; }
+    @media (prefers-reduced-motion: reduce) {
+      .hero-pinned { position: relative; }
+      .float-1, .float-2, .float-3 { animation: none !important; }
     }
     @keyframes floatSlow {
       0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-7px); }
+      50% { transform: translateY(-6px); }
     }
     .float-1 { animation: floatSlow 5.2s ease-in-out infinite; }
     .float-2 { animation: floatSlow 6.0s ease-in-out 0.8s infinite; }
     .float-3 { animation: floatSlow 5.6s ease-in-out 1.6s infinite; }
-    .reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.65s ease, transform 0.65s cubic-bezier(.16,1,.3,1); }
+    .reveal { opacity: 0; transform: translateY(20px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(.16,1,.3,1); }
     .reveal.in { opacity: 1; transform: translateY(0); }
+
+    /* Workflow accordion timer */
+    .stage-panel { transition: flex-grow 0.8s cubic-bezier(.65,0,.25,1); }
+    @keyframes stageTimer { from { width: 0%; } to { width: 100%; } }
+    .timer-fill { animation: stageTimer 18.5s linear forwards; }
   </style>
 </head>
 <body class="antialiased selection:bg-[#d7edd0] selection:text-[#171717]">
 
-  <!-- TOP NAVBAR (Transparent over hero -> Sticky light on scroll) -->
-  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 transition-all duration-200 px-6 md:px-10 h-16 flex items-center justify-between">
+  <!-- TOP NAVBAR -->
+  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 transition-all duration-200 px-5 md:px-10 h-16 flex items-center justify-between">
     <a href="/" class="flex items-center gap-2.5 nav-wordmark text-white">
       <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg shadow-sm object-cover" />
       <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
     </a>
 
-    <div class="flex items-center gap-2.5">
-      <a href="#workspace" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition hover:opacity-90">Workspace</a>
-      <a href="#workflow" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition hover:opacity-90">Workflow</a>
-      <a href="#features" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition hover:opacity-90">Platform</a>
+    <div class="flex items-center gap-2">
+      <a href="#workspace" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Demo</a>
+      <a href="#workflow" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Workflow</a>
+      <a href="#download" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Download</a>
+      <a href="#faq" class="hidden md:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">FAQ</a>
       <a id="navAuthBtn" href="/api/auth/google/login" class="nav-cta bg-white text-[#262323] text-xs font-semibold px-4 py-2 rounded-xl shadow-sm hover:opacity-95 transition flex items-center gap-1.5">
         <span>Sign in with Google</span>
         <span>&rsaquo;</span>
@@ -114,422 +117,445 @@
     </div>
   </header>
 
-  <!-- 1. FULL-BLEED SCENIC HERO WITH LOOPING VIDEO BACKGROUND -->
-  <section class="hero-bg relative min-h-[820px] pt-28 pb-12 px-6 md:px-12 flex flex-col justify-between overflow-hidden text-white">
-    <video autoplay muted loop playsinline poster="/hero_bg.jpg" class="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none">
-      <source src="/hero_loop.mp4" type="video/mp4" />
-    </video>
-    <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(90deg, rgba(16,28,22,0.72) 0%, rgba(16,28,22,0.40) 55%, rgba(16,28,22,0.14) 100%);"></div>
-    <!-- Subtle Illustrated Horizon SVG -->
-    <svg class="absolute inset-x-0 bottom-0 w-full h-[380px] opacity-30 pointer-events-none" viewBox="0 0 1440 380" preserveAspectRatio="none">
-      <path fill="#132a22" d="M0,220 L180,140 L340,210 L520,110 L740,200 L960,95 L1180,190 L1440,120 L1440,380 L0,380 Z"/>
-      <path fill="#0e201a" d="M0,280 L240,220 L480,275 L720,195 L1020,270 L1280,215 L1440,260 L1440,380 L0,380 Z"/>
-    </svg>
+  <!-- 1. PINNED HERO WITH ATMOSPHERIC VIDEO + PIXEL EDGE CANVAS -->
+  <section id="site-hero" class="hero-viewport bg-[#132a22] text-white">
+    <div class="hero-pinned flex flex-col justify-between pt-28 pb-16 px-6 md:px-12 overflow-hidden">
+      <img src="/hero_bg.jpg" alt="" fetchpriority="high" loading="eager" class="absolute inset-0 w-full h-full object-cover z-0" />
+      <video autoplay muted loop playsinline preload="none" class="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none">
+        <source src="/hero_loop.webm" type='video/webm; codecs="vp09.00.40.08"' />
+        <source src="/hero_loop.mp4" type='video/mp4; codecs="avc1.640032"' />
+      </video>
+      <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(90deg, rgba(16,28,22,0.78) 0%, rgba(16,28,22,0.44) 56%, rgba(16,28,22,0.14) 100%);"></div>
 
-    <div class="max-w-6xl w-full mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center my-auto pt-8">
-      <div class="lg:col-span-7 space-y-6">
-        <div class="inline-flex items-center gap-2 glass-pill px-3.5 py-1.5 rounded-full text-xs mono text-white/95">
-          <span class="w-2 h-2 rounded-full bg-[#a8db91]"></span>
-          <span>NEW YEAR 2027 LAUNCH &bull; DESKTOP + CLOUD AUTH</span>
-        </div>
-
-        <h1 class="text-5xl md:text-6xl font-bold tracking-tight leading-[1.05]">
-          Caldrexa runs your entire data &amp; AI stack
-        </h1>
-        <p class="text-lg md:text-xl text-white/85 max-w-xl leading-relaxed">
-          Start from an idea or a live feed. Build visual workflows, run real Python &amp; AI models locally, and ship live dashboards — with zero leaked secrets.
-        </p>
-
-        <!-- Signed-in user pill (shown after Google login) -->
-        <div id="heroUserCard" class="hidden max-w-md glass-notif text-[#171717] rounded-2xl p-3.5 flex items-center gap-3">
-          <img id="heroAvatar" src="/logo.png" alt="User" class="w-10 h-10 rounded-full object-cover border border-white" />
-          <div class="min-w-0 flex-1">
-            <div id="heroName" class="text-sm font-bold truncate"></div>
-            <div id="heroEmail" class="text-xs mono text-[#527d29] truncate"></div>
+      <div class="max-w-6xl w-full mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center my-auto pt-4">
+        <div class="lg:col-span-7 space-y-5">
+          <div class="inline-flex items-center gap-2 glass-pill px-3.5 py-1.5 rounded-full text-xs mono text-white/95">
+            <span class="w-2 h-2 rounded-full bg-[#a8db91]"></span>
+            <span>v1.0.0 &bull; WINDOWS DESKTOP + ZERO-LEAK GOOGLE AUTH</span>
           </div>
-          <button onclick="logoutGoogle()" class="px-3 py-1 rounded-lg bg-[#262323] text-white text-xs mono cursor-pointer">Logout</button>
+
+          <h1 class="text-5xl md:text-6xl font-bold tracking-tight leading-[1.05]">
+            Caldrexa runs your entire data &amp; AI stack
+          </h1>
+          <p class="text-lg md:text-xl text-white/85 max-w-xl leading-relaxed">
+            Connect live feeds, write real Python &amp; AI nodes, and publish interactive dashboards locally inside one studio.
+          </p>
+
+          <!-- Signed-in Google Profile Card -->
+          <div id="heroUserCard" class="hidden max-w-md glass-notif text-[#171717] rounded-2xl p-3.5 flex items-center gap-3">
+            <img id="heroAvatar" src="/logo.png" alt="User" class="w-10 h-10 rounded-full object-cover border border-white" />
+            <div class="min-w-0 flex-1">
+              <div id="heroName" class="text-sm font-bold truncate"></div>
+              <div id="heroEmail" class="text-xs mono text-[#527d29] truncate"></div>
+            </div>
+            <button onclick="logoutGoogle()" class="px-3 py-1 rounded-lg bg-[#262323] text-white text-xs mono cursor-pointer">Logout</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <a id="primaryDownloadBtn" href="#download"
+               class="px-6 py-3.5 rounded-xl bg-white text-[#262323] font-semibold text-sm shadow-lg hover:bg-[#fafaf8] transition flex items-center gap-2">
+              <span id="osDownloadLabel">Download for Windows (.exe)</span>
+              <span>&rsaquo;</span>
+            </a>
+            <a id="heroGoogleBtn" href="/api/auth/google/login"
+               class="glass-pill px-5 py-3.5 rounded-xl text-white font-semibold text-sm hover:bg-white/30 transition flex items-center gap-2">
+              <span>Continue with Google</span>
+            </a>
+          </div>
+          <p class="text-xs text-white/75 mono">
+            Free during New Year Launch &bull; Windows 10/11 (64-bit) &bull; Cloud auth broker may take ~30s to wake on first sign-in.
+          </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 pt-1">
-          <a href="https://github.com/sutharprin098/Caldrexa/releases/latest" target="_blank"
-             class="px-6 py-3.5 rounded-xl bg-white text-[#262323] font-semibold text-sm shadow-lg hover:bg-[#fafaf8] transition flex items-center gap-2">
-            <span>Download CaldrexaStudio.exe</span>
-            <span>&rsaquo;</span>
-          </a>
-          <a id="heroGoogleBtn" href="/api/auth/google/login"
-             class="glass-pill px-5 py-3.5 rounded-xl text-white font-semibold text-sm hover:bg-white/30 transition flex items-center gap-2.5">
-            <svg class="w-4 h-4" viewBox="0 0 24 24">
-              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-              <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </a>
+        <!-- 3 Floating Glass Notifications -->
+        <div class="lg:col-span-5 flex flex-col gap-3.5 items-end">
+          <div class="glass-notif float-1 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
+            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between text-xs"><span class="font-bold">16 Live Inputs Synced</span><span class="mono text-[#65685e]">9:46 AM</span></div>
+              <div class="text-xs text-[#65685e] mt-0.5 truncate">Open-Meteo, USGS Seismic &amp; GLO-30 DEM</div>
+            </div>
+          </div>
+          <div class="glass-notif float-2 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5 mr-4">
+            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between text-xs"><span class="font-bold">PGNN Surrogate Complete</span><span class="mono text-[#527d29] font-semibold">638.8&times;</span></div>
+              <div class="text-xs text-[#65685e] mt-0.5 truncate">301 reaches simulated in 5.65 ms locally</div>
+            </div>
+          </div>
+          <div class="glass-notif float-3 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
+            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between text-xs"><span class="font-bold">Zero-Leak Auth Broker</span><span class="mono text-[#527d29] font-semibold">Ready</span></div>
+              <div class="text-xs text-[#65685e] mt-0.5 truncate">0 API secrets shipped inside Desktop .exe</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Floating Translucent Glass Notifications (Cofounder Signature) -->
-      <div class="lg:col-span-5 flex flex-col gap-3.5 items-end">
-        <div class="glass-notif float-1 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
-          <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold">16 Live Inputs Synced</span>
-              <span class="mono text-[#65685e]">9:46 AM</span>
-            </div>
-            <div class="text-xs text-[#65685e] mt-0.5 truncate">Open-Meteo, USGS Seismic &amp; GLO-30 DEM</div>
-          </div>
-        </div>
-        <div class="glass-notif float-2 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5 mr-4">
-          <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold">PGNN Surrogate Complete</span>
-              <span class="mono text-[#527d29] font-semibold">638.8&times;</span>
-            </div>
-            <div class="text-xs text-[#65685e] mt-0.5 truncate">301 reaches simulated in 5.65 ms locally</div>
-          </div>
-        </div>
-        <div class="glass-notif float-3 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
-          <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold">Google Auth Broker Active</span>
-              <span class="mono text-[#527d29] font-semibold">Zero Leak</span>
-            </div>
-            <div class="text-xs text-[#65685e] mt-0.5 truncate">Signed session delivered to Desktop .exe</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="relative z-10 flex justify-center pt-6">
-      <a href="#pipelines" class="bg-white text-[#262323] text-xs font-semibold px-4 py-2 rounded-full shadow flex items-center gap-2 hover:bg-[#fafaf8] transition">
-        <span class="w-2 h-2 rounded-full bg-[#527d29]"></span>
-        <span>See live pipelines Caldrexa automates &darr;</span>
-      </a>
+      <!-- Pixelated edge transition canvas into #f5f5f2 -->
+      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-[-2px] w-full h-[110px] z-20 pointer-events-none"></canvas>
     </div>
   </section>
 
-  <!-- 2. INTERACTIVE OS WORKSPACE MOCKUP -->
-  <section id="workspace" class="max-w-6xl mx-auto px-6 py-24 space-y-12">
+  <!-- 2. REAL PRODUCT SHOWCASE (30s Demo Video + Real Browser Screenshots) -->
+  <section id="workspace" class="relative z-30 bg-[#f5f5f2] max-w-6xl mx-auto px-6 py-20 space-y-10">
     <div class="max-w-3xl space-y-3">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight text-[#171717]">
-        Caldrexa wires your data, runs Python &amp; AI, and <span class="text-[#65685e]">publishes live dashboards.</span>
+      <div class="mono text-xs uppercase tracking-wider text-[#527d29] font-semibold">See the real desktop software</div>
+      <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
+        Watch Caldrexa build, execute, and <span class="text-[#65685e]">publish live in 30 seconds.</span>
       </h2>
-      <p class="text-base md:text-lg text-[#65685e]">
-        Connect live APIs, write custom code on the canvas, and design dashboards visually. Click any app below to see how Caldrexa works locally inside the Desktop Studio.
+      <p class="text-base text-[#65685e]">
+        Switch between the 30-second product walkthrough video and real screenshots captured directly from Caldrexa Studio.
       </p>
     </div>
 
-    <!-- macOS Window Mockup -->
-    <div class="bento-card grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">
-      <!-- Left Agent Thread -->
-      <div class="lg:col-span-4 bg-[#fafaf8] border-b lg:border-b-0 lg:border-r border-[#dedfdb] p-5 flex flex-col justify-between">
-        <div class="space-y-4">
-          <div class="flex items-center gap-2 pb-3 border-b border-[#dedfdb]">
-            <img src="/logo.png" alt="Caldrexa" class="w-6 h-6 rounded-md" />
-            <span class="font-bold text-sm">Caldrexa Studio</span>
-            <span class="ml-auto mono text-[11px] px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">LOCAL .EXE</span>
-          </div>
-
-          <div class="bg-[#e9e9e3] rounded-2xl p-3.5 text-xs text-[#262323] leading-relaxed">
-            Build a 16-input GLOF hazard &amp; PGNN routing workflow with live satellite map and 5-minute alerts.
-          </div>
-
-          <div class="space-y-2 text-xs text-[#65685e]">
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#527d29]"></span> Connected Open-Meteo &amp; USGS feeds</div>
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#527d29]"></span> Wired 16 separate Python feature nodes</div>
-            <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#527d29]"></span> Published 6-KPI Satellite Dashboard</div>
-          </div>
+    <div class="bento-card p-3 md:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#dedfdb]">
+        <div class="flex flex-wrap gap-1.5">
+          <button onclick="showMedia('video', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer">30s Launch Video</button>
+          <button onclick="showMedia('studio', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">26-Node Canvas</button>
+          <button onclick="showMedia('code', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Python Editor</button>
+          <button onclick="showMedia('designer', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Visual Designer</button>
+          <button onclick="showMedia('dashboard', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">6-KPI Observatory</button>
         </div>
-
-        <div class="mt-6 bg-white border border-[#dedfdb] rounded-xl px-3.5 py-2.5 text-xs text-[#65685e] flex items-center justify-between">
-          <span>Ask Caldrexa to add a node...</span>
-          <span class="mono text-[11px] text-[#262323] font-semibold">Cmd+K</span>
-        </div>
+        <span class="mono text-[11px] text-[#527d29] font-semibold">Captured from Caldrexa v1.0.0</span>
       </div>
 
-      <!-- Center Vertical Dock -->
-      <div class="lg:col-span-2 bg-[#f3f3ef] border-b lg:border-b-0 lg:border-r border-[#dedfdb] p-3 flex lg:flex-col gap-1.5 overflow-x-auto">
-        <div class="hidden lg:block mono text-[10px] uppercase tracking-wider text-[#65685e] px-2 py-1">Studio Apps</div>
-        <button onclick="switchDemoTab('canvas', this)" class="demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left bg-[#262323] text-white cursor-pointer">Canvas (26)</button>
-        <button onclick="switchDemoTab('python', this)" class="demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left text-[#262323] hover:bg-white cursor-pointer">Python &amp; AI</button>
-        <button onclick="switchDemoTab('designer', this)" class="demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left text-[#262323] hover:bg-white cursor-pointer">Designer</button>
-        <button onclick="switchDemoTab('dashboard', this)" class="demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left text-[#262323] hover:bg-white cursor-pointer">Dashboard</button>
-        <button onclick="switchDemoTab('auth', this)" class="demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left text-[#262323] hover:bg-white cursor-pointer">Zero-Leak Auth</button>
+      <div id="mediaStage" class="rounded-2xl overflow-hidden border border-[#dedfdb] bg-[#171717] aspect-video flex items-center justify-center">
+        <video controls playsinline preload="metadata" poster="/media/studio.png" class="w-full h-full object-contain">
+          <source src="/media/demo_30s.mp4" type="video/mp4" />
+        </video>
       </div>
-
-      <!-- Right Live Preview Pane -->
-      <div class="lg:col-span-6 p-6 bg-white flex flex-col justify-between" id="demoPane"></div>
     </div>
 
-    <!-- 3-Column Feature Summary -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-4">
-      <div class="space-y-1.5">
-        <h3 class="font-bold text-base">Runs locally on your PC</h3>
-        <p class="text-sm text-[#65685e]">All 26+ nodes, Python scripts, ML weights, and local files stay private inside your Windows Desktop .exe.</p>
-      </div>
-      <div class="space-y-1.5">
-        <h3 class="font-bold text-base">Zero-leak Cloud Auth Broker</h3>
-        <p class="text-sm text-[#65685e]">Google OAuth secrets live only on <code>caldrexa.onrender.com</code> — never shipped inside the downloadable executable.</p>
-      </div>
-      <div class="space-y-1.5">
-        <h3 class="font-bold text-base">Visual + Code in one studio</h3>
-        <p class="text-sm text-[#65685e]">Drag-and-drop 12-column dashboards or edit raw HTML/CSS/JS and custom Python side by side.</p>
-      </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
+      <div><h3 class="font-bold text-base">Runs 100% locally</h3><p class="text-sm text-[#65685e] mt-1">Your Python scripts, ML weights, datasets, and project files never leave your machine unless you push them.</p></div>
+      <div><h3 class="font-bold text-base">Zero-leak Google Auth</h3><p class="text-sm text-[#65685e] mt-1">OAuth secrets stay on our Render auth broker — never compiled into the downloadable Windows .exe.</p></div>
+      <div><h3 class="font-bold text-base">Visual + Code hybrid</h3><p class="text-sm text-[#65685e] mt-1">Drag-and-drop 12-column dashboards or edit full HTML/CSS/JS and custom Python nodes side by side.</p></div>
     </div>
   </section>
 
-  <!-- 3. 3-STAGE WORKFLOW ACCORDION (Start / Build / Ship) -->
-  <section id="workflow" class="max-w-6xl mx-auto px-6 py-16 space-y-10">
-    <div class="max-w-3xl space-y-3">
+  <!-- 3. 3-STAGE WORKFLOW ACCORDION (18.5s Auto-Advance Timer) -->
+  <section id="workflow" class="max-w-6xl mx-auto px-6 py-16 space-y-8">
+    <div class="max-w-3xl space-y-2">
       <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-        From raw feeds to <span class="text-[#65685e]">autonomous production.</span>
+        From raw feeds to <span class="text-[#65685e]">autonomous execution.</span>
       </h2>
-      <p class="text-base text-[#65685e]">Explore how Caldrexa takes you from adding nodes, to running Python &amp; AI, to publishing live dashboards.</p>
+      <p class="text-base text-[#65685e]">Click any stage below to inspect how Caldrexa takes a pipeline from zero to live.</p>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-      <div class="bento-card p-6 space-y-4 bg-[#fafaf8]">
-        <div class="flex items-center justify-between">
-          <span class="mono text-xs font-bold px-2.5 py-1 rounded-full bg-[#262323] text-white">1 &bull; Connect</span>
-          <span class="mono text-xs text-[#527d29]">Triggers &amp; APIs</span>
+    <div class="flex flex-col md:flex-row gap-4 min-h-[360px]">
+      <div onclick="selectStage(0)" id="stage0" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 3; flex-basis: 0;">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white">1 &bull; Connect</span><span class="mono text-xs text-[#527d29]">Triggers &amp; Feeds</span></div>
+          <h3 class="text-2xl font-bold">Add Data &amp; Triggers</h3>
+          <p class="text-sm text-[#65685e]">Drop Open-Meteo, USGS Seismic, STAC Satellite, or Webhook triggers onto the canvas and connect ports visually.</p>
         </div>
-        <h3 class="text-xl font-bold">Add Data &amp; Triggers</h3>
-        <p class="text-sm text-[#65685e]">Drop Open-Meteo, USGS, STAC satellite, or REST API nodes and wire them on a clean edge graph.</p>
-        <div class="p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#262323]">
-          &gt; Every 5 min &rarr; Fetch 27 DEM cells + 16d weather
-        </div>
-      </div>
-
-      <div class="bento-card p-6 space-y-4 bg-[#fafaf8]">
-        <div class="flex items-center justify-between">
-          <span class="mono text-xs font-bold px-2.5 py-1 rounded-full bg-[#262323] text-white">2 &bull; Compute</span>
-          <span class="mono text-xs text-[#4087f2]">Python &amp; AI</span>
-        </div>
-        <h3 class="text-xl font-bold">Run Python &amp; AI Nodes</h3>
-        <p class="text-sm text-[#65685e]">Write real Python functions with NumPy, Pandas, BNN/PGNN models, or local/cloud LLM agents.</p>
-        <div class="p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#262323]">
-          &gt; def run(inputs, config, ctx): return metrics
+        <div class="space-y-3 pt-4">
+          <div class="p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">Every 5 min &rarr; 27 DEM cells + 16d weather</div>
+          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer0" class="timer-fill h-full bg-[#262323]"></div></div>
         </div>
       </div>
 
-      <div class="bento-card p-6 space-y-4 bg-[#fafaf8]">
-        <div class="flex items-center justify-between">
-          <span class="mono text-xs font-bold px-2.5 py-1 rounded-full bg-[#262323] text-white">3 &bull; Ship</span>
-          <span class="mono text-xs text-[#527d29]">Live &amp; Automated</span>
+      <div onclick="selectStage(1)" id="stage1" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323]">2 &bull; Compute</span></div>
+          <h3 class="text-xl font-bold">Write Python &amp; AI</h3>
+          <p class="stage-desc hidden text-sm text-[#65685e]">Run NumPy, Pandas, BNN/PGNN surrogates, or local/cloud LLM agents with full upstream node inputs.</p>
         </div>
-        <h3 class="text-xl font-bold">Publish &amp; Automate</h3>
-        <p class="text-sm text-[#65685e]">Design KPIs, Satellite Maps, and Alerts — share via 1-click tunnel or push 24&times;7 to your own Render server.</p>
-        <div class="p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#527d29]">
-          &gt; 6 KPIs &bull; Map &bull; Alerts live
+        <div class="space-y-3 pt-4">
+          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">def run(inputs, config, ctx): return metrics</div>
+          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer1" class="h-full bg-[#262323] w-0"></div></div>
+        </div>
+      </div>
+
+      <div onclick="selectStage(2)" id="stage2" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323]">3 &bull; Ship</span></div>
+          <h3 class="text-xl font-bold">Design &amp; Automate</h3>
+          <p class="stage-desc hidden text-sm text-[#65685e]">Publish 12-column dashboards with Leaflet maps, Chart.js, threshold alerts, and 1-click cloud push.</p>
+        </div>
+        <div class="space-y-3 pt-4">
+          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs">6 KPIs &bull; Map &bull; 5-min Schedule</div>
+          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer2" class="h-full bg-[#262323] w-0"></div></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 4. 6-CARD BENTO FEATURE GRID -->
-  <section id="features" class="max-w-6xl mx-auto px-6 py-20 space-y-10">
-    <div class="max-w-3xl space-y-3">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-        Everything a workflow runs on, <span class="text-[#65685e]">set up and ready.</span>
-      </h2>
-    </div>
+  <!-- 4. BENTO GRID WITH INTERACTIVE BAR CHART -->
+  <section id="features" class="max-w-6xl mx-auto px-6 py-16 space-y-10">
+    <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight max-w-3xl">
+      Everything a pipeline runs on, <span class="text-[#65685e]">wired and verified.</span>
+    </h2>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
+      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[340px] reveal">
         <div class="space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Open-Meteo</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">USGS</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">STAC</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">REST</span>
-          </div>
-          <h3 class="text-2xl font-bold">Modular 16-input pipelines. <span class="text-[#65685e]">Inspect every node.</span></h3>
-          <p class="text-sm text-[#65685e]">Every hazard or business metric runs as its own inspectable node feeding downstream ML &amp; physics models.</p>
+          <div class="flex flex-wrap gap-2"><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Open-Meteo</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">USGS</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">STAC</span></div>
+          <h3 class="text-2xl font-bold">16 modular inputs. <span class="text-[#65685e]">Inspect every node.</span></h3>
         </div>
-        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md grid grid-cols-3 gap-2 text-xs">
+        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 grid grid-cols-3 gap-2 text-xs">
           <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x4 PDD</div><div class="font-bold">15-Day Thaw</div></div>
           <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x10 Q_in</div><div class="font-bold">0.692 m&sup3;/s</div></div>
           <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x16 PGA</div><div class="font-bold">USGS Live</div></div>
         </div>
       </div>
 
-      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
-        <div class="space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Encrypted Vault</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Cloud Broker</span>
-          </div>
-          <h3 class="text-2xl font-bold">Zero-leak Google Login. <span class="text-[#65685e]">Secrets never ship in .exe.</span></h3>
-          <p class="text-sm text-[#65685e]">OAuth client secrets stay exclusively on <code>caldrexa.onrender.com</code> while local keys stay encrypted on the user's disk.</p>
+      <!-- Interactive 14-Bar Surrogate Runtime Chart Card -->
+      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[340px] reveal">
+        <div class="space-y-2">
+          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Interactive Telemetry</span>
+          <h3 class="text-2xl font-bold">638.8&times; faster routing. <span class="text-[#65685e]" id="barReadout">Click a bar: 5.65 ms</span></h3>
         </div>
-        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
-          <div><div class="font-bold">caldrexa.onrender.com</div><div class="mono text-[11px] text-[#527d29]">HMAC-SHA256 Token &rarr; 127.0.0.1</div></div>
+        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 space-y-2">
+          <div class="flex items-end gap-1.5 h-24" id="bentoBars"></div>
+          <div class="flex justify-between mono text-[10px] text-[#65685e]"><span>Scenario 1</span><span>PGNN Surrogate (R&sup2; = 0.988)</span><span>Scenario 14</span></div>
+        </div>
+      </div>
+
+      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
+        <div class="space-y-2">
+          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Zero-Leak Auth</span>
+          <h3 class="text-2xl font-bold">OAuth secrets stay on Render. <span class="text-[#65685e]">Never in .exe.</span></h3>
+        </div>
+        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
+          <span><code>caldrexa.onrender.com</code> &rarr; <code>127.0.0.1</code></span>
           <span class="px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] mono font-semibold">0 Secrets in .EXE</span>
         </div>
       </div>
 
-      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
-        <div class="space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">12-Col Grid</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Custom HTML/JS</span>
-          </div>
-          <h3 class="text-2xl font-bold">Built, designed, and live. <span class="text-[#65685e]">Visual or Code mode.</span></h3>
-          <p class="text-sm text-[#65685e]">Arrange KPIs, Leaflet satellite maps, Chart.js graphs, and tables visually — or switch to full HTML/JS code.</p>
-        </div>
-        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
-          <span class="font-semibold">PC (1280px) &bull; Satellite Map &bull; 6 KPIs</span>
-          <span class="mono text-[#527d29] font-bold">200 OK</span>
-        </div>
-      </div>
-
-      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
-        <div class="space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Custom Save Folder</span>
-            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Cloud .ZIP</span>
-          </div>
+      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
+        <div class="space-y-2">
+          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Save Folder &amp; Cloud</span>
           <h3 class="text-2xl font-bold">Your folder, your server. <span class="text-[#65685e]">1-click cloud push.</span></h3>
-          <p class="text-sm text-[#65685e]">Pick any local save directory with native Windows Browse, or push projects 24&times;7 to your own Render instance.</p>
         </div>
-        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
-          <span class="mono">D:\Caldrexa\projects &rarr; Push 24&times;7</span>
-          <span class="px-2.5 py-1 rounded-full bg-[#262323] text-white mono">Ready</span>
+        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
+          <span class="mono">Browse Local Folder / Export .ZIP</span>
+          <span class="px-2.5 py-1 rounded-full bg-[#262323] text-white mono">24&times;7 Ready</span>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 5. AUTONOMOUS PIPELINES SHOWCASE -->
-  <section id="pipelines" class="max-w-6xl mx-auto px-6 py-16 space-y-8">
-    <div class="max-w-3xl space-y-3">
-      <h2 class="text-3xl md:text-4xl font-bold tracking-tight">
-        Pipelines Caldrexa runs <span class="text-[#65685e]">autonomously in production</span>
-      </h2>
+  <!-- 5. DOWNLOAD, CHECKSUM, SMARTSCREEN & PRICING -->
+  <section id="download" class="max-w-6xl mx-auto px-6 py-16 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-7 bento-card p-7 space-y-5">
+      <div class="flex items-center justify-between">
+        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white">DOWNLOAD &bull; v1.0.0</span>
+        <span class="mono text-xs text-[#65685e]">Windows 10/11 (64-bit) &bull; 192.0 MB</span>
+      </div>
+      <h2 class="text-3xl font-bold">Caldrexa Studio for Windows</h2>
+      <p class="text-sm text-[#65685e]">Standalone desktop executable — no Python installation required. Windows-only for New Year launch (macOS &amp; Linux planned).</p>
+
+      <div class="flex flex-wrap gap-3">
+        <a href="https://github.com/sutharprin098/Caldrexa/releases/latest" target="_blank"
+           class="px-6 py-3 rounded-xl bg-[#262323] text-white font-semibold text-sm hover:bg-[#383838] transition">
+          Download CaldrexaStudio.exe (192 MB) &rsaquo;
+        </a>
+        <a href="/manual" class="px-5 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] font-semibold text-sm hover:bg-white">User Manual</a>
+      </div>
+
+      <!-- SHA-256 Verification -->
+      <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-2 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="mono font-semibold text-[#262323]">SHA-256 Checksum</span>
+          <button onclick="copyHash(this)" class="mono px-2.5 py-0.5 rounded bg-white border border-[#dedfdb] hover:bg-[#f3f3ef] cursor-pointer">Copy</button>
+        </div>
+        <code id="shaBox" class="block mono text-[11px] text-[#527d29] break-all">cc9fd4f4c2e0b86b63c3ca860e7750e0c6b850507472073f0b102b53738bac7c</code>
+        <div class="mono text-[11px] text-[#65685e]">Verify in PowerShell: <code>Get-FileHash CaldrexaStudio.exe -Algorithm SHA256</code></div>
+      </div>
+
+      <!-- SmartScreen Help -->
+      <details class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] text-xs">
+        <summary class="font-semibold cursor-pointer">Seeing &ldquo;Windows protected your PC&rdquo; (SmartScreen)?</summary>
+        <p class="mt-2 text-[#65685e] leading-relaxed">
+          Because <code>v1.0.0</code> is a new unsigned release, Windows Defender SmartScreen may show a blue prompt. Click <strong>More info</strong> &rarr; <strong>Run anyway</strong>, and verify the SHA-256 checksum above matches.
+        </p>
+      </details>
+
+      <div class="grid grid-cols-3 gap-3 text-xs pt-1">
+        <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">OS</div><div class="font-semibold">Windows 10/11 x64</div></div>
+        <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">RAM</div><div class="font-semibold">4 GB min (8 GB rec)</div></div>
+        <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">Disk</div><div class="font-semibold">500 MB free space</div></div>
+      </div>
     </div>
 
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <div class="bento-card p-5"><div class="mono text-xs text-[#65685e]">Active Nodes</div><div class="text-3xl font-extrabold mt-1">26</div><div class="mono text-xs text-[#527d29] mt-1">100% DAG Verified</div></div>
-      <div class="bento-card p-5"><div class="mono text-xs text-[#65685e]">PGNN Speedup</div><div class="text-3xl font-extrabold mt-1">638.8&times;</div><div class="mono text-xs text-[#527d29] mt-1">5.65 ms / scenario</div></div>
-      <div class="bento-card p-5"><div class="mono text-xs text-[#65685e]">Surrogate Depth R&sup2;</div><div class="text-3xl font-extrabold mt-1">0.988</div><div class="mono text-xs text-[#527d29] mt-1">90% Conformal CI</div></div>
-      <div class="bento-card p-5"><div class="mono text-xs text-[#65685e]">Auth Security</div><div class="text-3xl font-extrabold mt-1">0 Secrets</div><div class="mono text-xs text-[#527d29] mt-1">Bundled in .exe</div></div>
+    <!-- Pricing Card -->
+    <div class="lg:col-span-5 bento-card p-7 flex flex-col justify-between bg-[#fafaf8]">
+      <div class="space-y-4">
+        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">LAUNCH PRICING</span>
+        <h2 class="text-3xl font-bold">Free During New Year Launch</h2>
+        <div class="text-4xl font-extrabold">$0 <span class="text-sm font-normal text-[#65685e]">/ month</span></div>
+        <ul class="space-y-2.5 text-sm text-[#262323]">
+          <li>&bull; Unlimited local nodes &amp; workflows</li>
+          <li>&bull; Full Python, ML &amp; GIS dashboard builder</li>
+          <li>&bull; Zero-leak Google OAuth sign-in</li>
+          <li>&bull; Export .ZIP or push to your own Render server</li>
+        </ul>
+      </div>
+      <p class="text-xs text-[#65685e] pt-6">No credit card required. Bring your own API keys for optional cloud LLMs.</p>
     </div>
   </section>
 
-  <!-- 6. BOTTOM CTA + SCENIC FOOTER -->
-  <footer class="footer-scenic pt-24 pb-10 px-6 text-center">
-    <div class="max-w-3xl mx-auto space-y-6 pb-20">
+  <!-- 6. FAQ ACCORDION -->
+  <section id="faq" class="max-w-4xl mx-auto px-6 py-16 space-y-6">
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight text-center">Frequently Asked Questions</h2>
+    <div class="space-y-3">
+      <details class="bento-card p-5 text-sm" open>
+        <summary class="font-bold cursor-pointer">How does Google Login work without leaking secrets in the .exe?</summary>
+        <p class="mt-2 text-[#65685e]">Your OAuth Client Secret stays exclusively on <code>caldrexa.onrender.com</code>. When you sign in from <code>CaldrexaStudio.exe</code>, the browser authenticates on Render and sends a signed session back to <code>127.0.0.1</code>.</p>
+      </details>
+      <details class="bento-card p-5 text-sm">
+        <summary class="font-bold cursor-pointer">Why can the first Google Sign-In take ~30 seconds?</summary>
+        <p class="mt-2 text-[#65685e]">Our cloud auth broker runs on Render's free tier, which spins down after inactivity. The very first request wakes the server in ~30&ndash;50 seconds; subsequent logins are instant.</p>
+      </details>
+      <details class="bento-card p-5 text-sm">
+        <summary class="font-bold cursor-pointer">Do my workflows keep running if I turn off my PC?</summary>
+        <p class="mt-2 text-[#65685e]">Local workflows run while your PC is on. For 24&times;7 execution, click <strong>Cloud .ZIP</strong> or <strong>Push</strong> inside the Project sidebar to deploy to your own Render instance.</p>
+      </details>
+      <details class="bento-card p-5 text-sm">
+        <summary class="font-bold cursor-pointer">Can I choose where my projects and files are saved?</summary>
+        <p class="mt-2 text-[#65685e]">Yes — open the <strong>Project</strong> sidebar in Caldrexa Studio and click <strong>Browse</strong> to pick any local folder or synced OneDrive/Google Drive directory.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- 7. SCENIC FOOTER WITH STACKED CANVAS WORDMARK & LEGAL LINKS -->
+  <footer class="footer-scenic pt-24 pb-10 px-6 text-center relative overflow-hidden">
+    <div class="max-w-3xl mx-auto space-y-6 pb-14">
       <img src="/logo.png" alt="Caldrexa" class="w-16 h-16 rounded-2xl mx-auto shadow-lg" />
       <h2 class="text-4xl md:text-5xl font-bold tracking-tight text-[#171717]">
         Run your entire data &amp; AI stack locally
       </h2>
       <div class="flex flex-wrap justify-center gap-3">
-        <a href="https://github.com/sutharprin098/Caldrexa/releases/latest" target="_blank"
-           class="px-6 py-3.5 rounded-xl bg-[#262323] text-white font-semibold text-sm shadow hover:bg-[#383838] transition">
-          Download CaldrexaStudio.exe &rsaquo;
-        </a>
-        <a href="/api/auth/google/login"
-           class="px-6 py-3.5 rounded-xl bg-[#eaf3ff] text-[#173e66] font-semibold text-sm hover:bg-white transition">
-          Sign in with Google
-        </a>
+        <a href="#download" class="px-6 py-3.5 rounded-xl bg-[#262323] text-white font-semibold text-sm shadow hover:bg-[#383838] transition">Download CaldrexaStudio.exe &rsaquo;</a>
+        <a href="/api/auth/google/login" class="px-6 py-3.5 rounded-xl bg-[#eaf3ff] text-[#173e66] font-semibold text-sm hover:bg-white transition">Sign in with Google</a>
       </div>
     </div>
 
-    <div class="max-w-6xl mx-auto pt-8 border-t border-white/25 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/90">
-      <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-[#a8db91]"></span>
-        <span class="mono">Zero-Leak Desktop Auth &bull; Caldrexa Cloud Broker</span>
-      </div>
+    <div class="max-w-5xl mx-auto py-4">
+      <canvas id="footerWordmark" width="1200" height="190" class="w-full max-w-4xl mx-auto h-auto"></canvas>
+    </div>
+
+    <div class="max-w-6xl mx-auto pt-6 border-t border-white/25 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/95">
       <div>&copy; 2026 Caldrexa. All rights reserved.</div>
+      <div class="flex items-center gap-5 font-medium">
+        <a href="/privacy" class="hover:underline">Privacy Policy</a>
+        <a href="/terms" class="hover:underline">Terms of Service</a>
+        <a href="/manual" class="hover:underline">User Manual</a>
+        <a href="mailto:official.princesuthar@gmail.com" class="hover:underline">Support</a>
+      </div>
     </div>
   </footer>
 
   <script>
+    // Sticky navbar
     const nav = document.getElementById('topNav');
     window.addEventListener('scroll', () => {
       if (window.scrollY > 40) nav.classList.add('nav-scrolled');
       else nav.classList.remove('nav-scrolled');
     });
 
-    const DEMO_VIEWS = {
-      canvas: `
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold">Good morning, Builder</h3>
-            <span class="mono text-xs text-[#527d29] font-semibold">● 26/26 Completed</span>
-          </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[11px] text-[#65685e]">Nodes</div><div class="text-xl font-extrabold mt-1">26</div><div class="mono text-[11px] text-[#527d29]">+53 edges</div></div>
-            <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[11px] text-[#65685e]">Runtime</div><div class="text-xl font-extrabold mt-1">5.65ms</div><div class="mono text-[11px] text-[#527d29]">638.8&times; faster</div></div>
-            <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[11px] text-[#65685e]">Dashboard</div><div class="text-xl font-extrabold mt-1">LIVE</div><div class="mono text-[11px] text-[#527d29]">Every 5m</div></div>
-          </div>
-          <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-2">
-            <div class="mono text-[11px] uppercase text-[#65685e]">Pipeline Graph</div>
-            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-              <span class="px-3 py-1.5 rounded-lg bg-white border border-[#dedfdb]">Trigger</span> &rarr;
-              <span class="px-3 py-1.5 rounded-lg bg-white border border-[#dedfdb]">16 Inputs</span> &rarr;
-              <span class="px-3 py-1.5 rounded-lg bg-white border border-[#dedfdb]">BNN + PGNN</span> &rarr;
-              <span class="px-3 py-1.5 rounded-lg bg-[#d7edd0] text-[#527d29]">Live Dashboard</span>
-            </div>
-          </div>
-        </div>`,
-      python: `
-        <div class="space-y-3">
-          <div class="flex items-center justify-between"><h3 class="text-lg font-bold">Python &amp; AI Node</h3><span class="mono text-xs text-[#65685e]">NumPy + Pandas</span></div>
-          <pre class="p-4 rounded-2xl bg-[#171717] text-[#f5f5f2] mono text-xs overflow-auto leading-relaxed">def run(inputs, config, ctx):
-    up = inputs["_upstream"]
-    x_mat = build_16_features(up)
-    post = bnn_mc(x_norm, weights, n_mc=250)
-    return {
-        "outputs": {"result": {"metrics": post}},
-        "summary": "27-Cell BNN OK"
-    }</pre>
-        </div>`,
-      designer: `
-        <div class="space-y-3">
-          <div class="flex items-center justify-between"><h3 class="text-lg font-bold">Visual + Code Designer</h3><span class="mono text-xs text-[#65685e]">12-Col Grid</span></div>
-          <div class="grid grid-cols-12 gap-2 p-3 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]">
-            <div class="col-span-12 p-2.5 rounded-lg bg-white border border-[#dedfdb] text-xs font-bold">Header Banner (12 cols)</div>
-            <div class="col-span-4 p-3 rounded-lg bg-white border border-[#dedfdb] text-xs">KPI 1</div>
-            <div class="col-span-4 p-3 rounded-lg bg-white border border-[#dedfdb] text-xs">KPI 2</div>
-            <div class="col-span-4 p-3 rounded-lg bg-white border border-[#dedfdb] text-xs">KPI 3</div>
-            <div class="col-span-8 p-6 rounded-lg bg-[#1d3a2f] text-white text-xs">Satellite Map (8 cols)</div>
-            <div class="col-span-4 p-6 rounded-lg bg-white border border-[#dedfdb] text-xs">Bar Chart</div>
-          </div>
-        </div>`,
-      dashboard: `
-        <div class="space-y-3">
-          <div class="flex items-center justify-between"><h3 class="text-lg font-bold">6-KPI Live Observatory</h3><span class="mono text-xs text-[#527d29]">HTTP 200 OK</span></div>
-          <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-2 text-xs">
-            <div class="flex justify-between"><span>Gepang Gath P(Y)</span><span class="mono font-bold text-[#527d29]">0.0508 (Normal)</span></div>
-            <div class="flex justify-between"><span>Samudra Tapu P(Y)</span><span class="mono font-bold">0.1505</span></div>
-            <div class="flex justify-between"><span>Sissu Max Depth (PGNN)</span><span class="mono font-bold">6.56 m (17.5 min)</span></div>
-          </div>
-        </div>`,
-      auth: `
-        <div class="space-y-3">
-          <div class="flex items-center justify-between"><h3 class="text-lg font-bold">Zero-Leak Cloud Auth Broker</h3><span class="mono text-xs text-[#527d29]">HMAC Signed</span></div>
-          <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-2 text-xs text-[#262323]">
-            <div>1. User clicks <b>Continue with Google</b> inside <code>CaldrexaStudio.exe</code></div>
-            <div>2. Redirects to <code>caldrexa.onrender.com</code> (where secrets live safely)</div>
-            <div>3. Returns signed session token to <code>127.0.0.1</code> — zero secrets in <code>.exe</code></div>
-          </div>
-        </div>`
-    };
-
-    function switchDemoTab(key, btn) {
-      document.getElementById('demoPane').innerHTML = DEMO_VIEWS[key] || DEMO_VIEWS.canvas;
-      document.querySelectorAll('.demo-tab').forEach(b => {
-        b.className = 'demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left text-[#262323] hover:bg-white cursor-pointer';
-      });
-      if (btn) btn.className = 'demo-tab px-3 py-2 rounded-xl text-xs font-semibold text-left bg-[#262323] text-white cursor-pointer';
+    // OS detection on primary download CTA
+    const ua = navigator.userAgent || '';
+    const osLbl = document.getElementById('osDownloadLabel');
+    if (osLbl) {
+      if (/Mac/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — macOS soon';
+      else if (/Linux/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — Linux soon';
     }
-    switchDemoTab('canvas', document.querySelector('.demo-tab'));
 
+    // Real product media switcher
+    const MEDIA_HTML = {
+      video: `<video controls autoplay muted playsinline class="w-full h-full object-contain"><source src="/media/demo_30s.mp4" type="video/mp4" /></video>`,
+      studio: `<img src="/media/studio.png" alt="Caldrexa 26-Node Canvas" class="w-full h-full object-contain bg-white" />`,
+      code: `<img src="/media/step_code.png" alt="Caldrexa Python Code Editor" class="w-full h-full object-contain bg-white" />`,
+      designer: `<img src="/media/designer.png" alt="Caldrexa Visual Designer" class="w-full h-full object-contain bg-white" />`,
+      dashboard: `<img src="/media/step_custom_dash.png" alt="Caldrexa 6-KPI Observatory" class="w-full h-full object-contain bg-white" />`,
+    };
+    function showMedia(k, btn) {
+      document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.video;
+      document.querySelectorAll('.media-tab').forEach(b => {
+        b.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer';
+      });
+      if (btn) btn.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer';
+    }
+
+    // 3-Stage Accordion with 18.5s timer
+    let curStage = 0;
+    let stageTimerHandle = null;
+    function selectStage(idx) {
+      curStage = idx;
+      for (let i = 0; i < 3; i++) {
+        const p = document.getElementById('stage' + i);
+        const t = document.getElementById('timer' + i);
+        p.style.flexGrow = i === idx ? '3' : '1';
+        p.querySelectorAll('.stage-desc').forEach(d => d.classList.toggle('hidden', i !== idx));
+        t.classList.remove('timer-fill');
+        t.style.width = '0%';
+        if (i === idx) { void t.offsetWidth; t.classList.add('timer-fill'); }
+      }
+      clearTimeout(stageTimerHandle);
+      stageTimerHandle = setTimeout(() => selectStage((idx + 1) % 3), 18500);
+    }
+    selectStage(0);
+
+    // Interactive 14-bar Bento chart
+    const barsEl = document.getElementById('bentoBars');
+    const latencies = [6.1, 5.8, 5.4, 5.9, 5.2, 5.7, 5.5, 6.0, 5.3, 5.65, 5.4, 5.8, 5.5, 5.65];
+    latencies.forEach((ms, i) => {
+      const b = document.createElement('button');
+      b.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (i === 9 ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]');
+      b.style.height = Math.round((ms / 6.5) * 90) + '%';
+      b.title = `Scenario ${i + 1}: ${ms} ms`;
+      b.onclick = () => {
+        document.getElementById('barReadout').textContent = `Scenario ${i + 1}: ${ms} ms`;
+        [...barsEl.children].forEach((c, idx) => c.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (idx === i ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]'));
+      };
+      barsEl.appendChild(b);
+    });
+
+    // Pixelated hero edge canvas
+    (function drawPixelEdge() {
+      const c = document.getElementById('pixelEdgeTop');
+      if (!c) return;
+      c.width = 1150; c.height = 110;
+      const ctx = c.getContext('2d');
+      const sz = 10;
+      for (let y = 0; y < c.height; y += sz) {
+        const prob = Math.pow(y / c.height, 1.35);
+        for (let x = 0; x < c.width; x += sz) {
+          if (((x * 37 + y * 17) % 100) / 100 < prob) {
+            ctx.fillStyle = '#f5f5f2';
+            ctx.fillRect(x, y, sz, sz);
+          }
+        }
+      }
+    })();
+
+    // Stacked canvas footer wordmark
+    (function drawFooterWordmark() {
+      const c = document.getElementById('footerWordmark');
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      ctx.font = 'italic 700 148px "Instrument Serif", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(14, 32, 26, 0.32)';
+      ctx.fillText('Caldrexa', 604, 102);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillText('Caldrexa', 600, 96);
+    })();
+
+    // Copy SHA-256
+    function copyHash(btn) {
+      navigator.clipboard.writeText(document.getElementById('shaBox').textContent.trim());
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy', 1500);
+    }
+
+    // Google Auth status
     async function checkAuth() {
       try {
         const r = await fetch('/api/auth/google/status');
@@ -550,11 +576,10 @@
     }
     checkAuth();
 
-    // Scroll reveal animation
-    document.querySelectorAll('section .bento-card').forEach(el => el.classList.add('reveal'));
+    // Scroll reveal
     const io = new IntersectionObserver((entries) => {
       entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
-    }, { threshold: 0.12 });
+    }, { threshold: 0.1 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   </script>
 </body>
