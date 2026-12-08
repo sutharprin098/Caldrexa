@@ -83,6 +83,15 @@
       background: #262323 !important;
       color: #ffffff !important;
     }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+    .float-1 { animation: floatSlow 5.2s ease-in-out infinite; }
+    .float-2 { animation: floatSlow 6.0s ease-in-out 0.8s infinite; }
+    .float-3 { animation: floatSlow 5.6s ease-in-out 1.6s infinite; }
+    .reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.65s ease, transform 0.65s cubic-bezier(.16,1,.3,1); }
+    .reveal.in { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body class="antialiased selection:bg-[#d7edd0] selection:text-[#171717]">
@@ -105,8 +114,12 @@
     </div>
   </header>
 
-  <!-- 1. FULL-BLEED SCENIC HERO -->
+  <!-- 1. FULL-BLEED SCENIC HERO WITH LOOPING VIDEO BACKGROUND -->
   <section class="hero-bg relative min-h-[820px] pt-28 pb-12 px-6 md:px-12 flex flex-col justify-between overflow-hidden text-white">
+    <video autoplay muted loop playsinline poster="/hero_bg.jpg" class="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none">
+      <source src="/hero_loop.mp4" type="video/mp4" />
+    </video>
+    <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(90deg, rgba(16,28,22,0.72) 0%, rgba(16,28,22,0.40) 55%, rgba(16,28,22,0.14) 100%);"></div>
     <!-- Subtle Illustrated Horizon SVG -->
     <svg class="absolute inset-x-0 bottom-0 w-full h-[380px] opacity-30 pointer-events-none" viewBox="0 0 1440 380" preserveAspectRatio="none">
       <path fill="#132a22" d="M0,220 L180,140 L340,210 L520,110 L740,200 L960,95 L1180,190 L1440,120 L1440,380 L0,380 Z"/>
@@ -158,7 +171,7 @@
 
       <!-- Floating Translucent Glass Notifications (Cofounder Signature) -->
       <div class="lg:col-span-5 flex flex-col gap-3.5 items-end">
-        <div class="glass-notif text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
+        <div class="glass-notif float-1 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
           <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between text-xs">
@@ -168,7 +181,7 @@
             <div class="text-xs text-[#65685e] mt-0.5 truncate">Open-Meteo, USGS Seismic &amp; GLO-30 DEM</div>
           </div>
         </div>
-        <div class="glass-notif text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5 mr-4">
+        <div class="glass-notif float-2 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5 mr-4">
           <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between text-xs">
@@ -178,7 +191,7 @@
             <div class="text-xs text-[#65685e] mt-0.5 truncate">301 reaches simulated in 5.65 ms locally</div>
           </div>
         </div>
-        <div class="glass-notif text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
+        <div class="glass-notif float-3 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
           <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between text-xs">
@@ -536,6 +549,13 @@
       window.location.reload();
     }
     checkAuth();
+
+    // Scroll reveal animation
+    document.querySelectorAll('section .bento-card').forEach(el => el.classList.add('reveal'));
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   </script>
 </body>
 </html>
