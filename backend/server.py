@@ -10,7 +10,7 @@ import logging
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1306,10 +1306,35 @@ async def upload_geo_or_data_file(file: UploadFile = File(...)):
     os.makedirs(uploads_dir, exist_ok=True)
     safe_name = os.path.basename(file.filename or "upload.geojson")
     dest = os.path.join(uploads_dir, f"{int(time.time())}_{safe_name}")
-    content = await file.read()
+    total_bytes = 0
     with open(dest, "wb") as f:
-        f.write(content)
-    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": len(content)}
+        while True:
+            chunk = await file.read(4 * 1024 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            total_bytes += len(chunk)
+    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": total_bytes}
+
+
+@app.get("/api/raster/preview")
+def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_dim: int = 1024):
+    from core.raster_renderer import render_raster_preview_png
+    fp = (path or "").strip().strip('"')
+    if not fp or not os.path.exists(fp):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    png = render_raster_preview_png(fp, band=band, cmap=cmap, max_dim=max_dim)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/api/raster/tiles/{z}/{x}/{y}.png")
+def get_raster_tile(z: int, x: int, y: int, path: str = "", band: str = "1", cmap: str = "viridis"):
+    from core.raster_renderer import render_raster_tile_png
+    fp = (path or "").strip().strip('"')
+    if not fp or not os.path.exists(fp):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    png = render_raster_tile_png(fp, z=z, x=x, y=y, band=band, cmap=cmap)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.post("/api/nodes/inspect-python")
@@ -1895,7 +1920,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         pointToLayer: (f, ll) => L.circleMarker(ll, {{ radius: 7, color: mc, fillColor: mc, fillOpacity: 0.65, weight: 2 }}),
         onEachFeature: (f, l) => l.bindPopup(`<pre class="text-xs">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(m);
-      maps.push({{ m, gl, fitted: false }});
+      maps.push({{ m, gl, rl: null, rkey: '', fitted: false }});
     }});
     const charts = [];
     document.querySelectorAll('.designer-chart').forEach(el => {{
@@ -1932,6 +1957,25 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
             c.data.datasets[0].label = d.chart.label || 'Telemetry';
             c.data.datasets[0].data = d.chart.values || [];
             c.update('none');
+          }});
+        }}
+        if (d.raster_layer && (d.raster_layer.url || d.raster_layer.tile_url)) {{
+          const rlInfo = d.raster_layer;
+          const rKey = (rlInfo.tile_url || rlInfo.url) + '|' + JSON.stringify(rlInfo.bounds || []);
+          maps.forEach(obj => {{
+            if (obj.rkey !== rKey) {{
+              obj.rkey = rKey;
+              if (obj.rl) {{ try {{ obj.m.removeLayer(obj.rl); }} catch (_) {{}} obj.rl = null; }}
+              const useTiles = rlInfo.tile_url && ((rlInfo.width || 0) * (rlInfo.height || 0) > 4000000);
+              if (useTiles) {{
+                obj.rl = L.tileLayer(rlInfo.tile_url, {{ opacity: rlInfo.opacity || 0.85, maxZoom: 20 }}).addTo(obj.m);
+              }} else if (rlInfo.url && rlInfo.bounds) {{
+                obj.rl = L.imageOverlay(rlInfo.url, rlInfo.bounds, {{ opacity: rlInfo.opacity || 0.85 }}).addTo(obj.m);
+              }}
+              if (!obj.fitted && rlInfo.bounds) {{
+                try {{ obj.m.fitBounds(rlInfo.bounds, {{ padding: [25, 25], maxZoom: 14 }}); obj.fitted = true; }} catch (_) {{}}
+              }}
+            }}
           }});
         }}
         if (d.geojson && Array.isArray(d.geojson.features)) {{
