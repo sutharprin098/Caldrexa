@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Download — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+  </style>
+</head>
+<body class="antialiased">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-6 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5">
+      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+    </a>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/blog" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Blog</a>
+      <a href="/download" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Download</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
+    </nav>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-6 py-14 space-y-8">
+    <div class="space-y-3">
+      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">CALDREXA STUDIO &bull; v1.0.0</span>
+      <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Download Caldrexa</h1>
+      <p class="text-base text-[#65685e]">Install the standalone desktop workspace — free during launch, no Python setup required.</p>
+    </div>
+
+    <div class="bg-white border border-[#dedfdb] rounded-2xl p-8 space-y-6 shadow-sm">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-2xl font-bold">Windows 10 / 11 (64-bit)</h2>
+          <p class="text-xs mono text-[#65685e] mt-1">Version 1.0.0 &bull; 192.0 MB &bull; Standalone installer</p>
+        </div>
+        <a href="https://github.com/sutharprin098/Caldrexa/releases/latest" target="_blank"
+           class="px-6 py-3.5 rounded-xl bg-[#262323] text-white font-semibold text-sm hover:bg-[#383838] transition text-center">
+          Download CaldrexaStudio.exe &rsaquo;
+        </a>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-2 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="mono font-semibold">SHA-256 Checksum</span>
+          <button onclick="copyHash(this)" class="mono px-2.5 py-0.5 rounded bg-white border border-[#dedfdb] cursor-pointer">Copy</button>
+        </div>
+        <code id="shaBox" class="block mono text-[11px] text-[#527d29] break-all">cc9fd4f4c2e0b86b63c3ca860e7750e0c6b850507472073f0b102b53738bac7c</code>
+      </div>
+
+      <details class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] text-xs">
+        <summary class="font-semibold cursor-pointer">Windows SmartScreen prompt help</summary>
+        <p class="mt-2 text-[#65685e] leading-relaxed">
+          If Windows Defender SmartScreen displays a prompt on a new release, click <strong>More info</strong> &rarr; <strong>Run anyway</strong> after verifying the SHA-256 checksum above.
+        </p>
+      </details>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div class="p-3.5 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">OS</div><div class="font-semibold mt-0.5">Windows 10 / 11 x64</div></div>
+        <div class="p-3.5 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">MEMORY</div><div class="font-semibold mt-0.5">4 GB min (8 GB rec)</div></div>
+        <div class="p-3.5 rounded-xl bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">STORAGE</div><div class="font-semibold mt-0.5">500 MB free space</div></div>
+      </div>
+    </div>
+
+    <div class="bg-[#fafaf8] border border-[#dedfdb] rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm">
+      <div>
+        <div class="font-bold">macOS &amp; Linux builds coming soon</div>
+        <div class="text-xs text-[#65685e]">Sign in with Google on your Account page to get notified when cross-platform builds ship.</div>
+      </div>
+      <a href="/account" class="px-4 py-2 rounded-xl bg-white border border-[#dedfdb] text-xs font-semibold">Manage Account</a>
+    </div>
+  </main>
+
+  <script>
+    function copyHash(btn) {
+      navigator.clipboard.writeText(document.getElementById('shaBox').textContent.trim());
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy', 1500);
+    }
+  </script>
+</body>
+</html>
