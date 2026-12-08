@@ -521,7 +521,7 @@
             </select>
           </div>
         </div>
-        <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account to Supabase</button>
+        <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account</button>
         <div class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1.5 text-[11px]">
           <div>Terms Accepted: <b id="deskTermsAt">&mdash;</b></div>
           <div>Cookie Preference: <b id="deskCookiePref">&mdash;</b></div>
@@ -3887,7 +3887,7 @@ if __name__ == '__main__':
         })
       });
       const m = document.getElementById('deskAccMsg');
-      if (m) { m.classList.remove('hidden'); m.textContent = r.ok ? 'Account synced to Supabase!' : 'Error saving.'; }
+      if (m) { m.classList.remove('hidden'); m.textContent = r.ok ? 'Account saved!' : 'Error saving.'; }
       await loadDesktopAccount();
     }
     async function recordDesktopConsent(choice) {
@@ -3897,7 +3897,7 @@ if __name__ == '__main__':
         body: JSON.stringify({ consent_type: choice, accept_terms: true })
       });
       const m = document.getElementById('deskAccMsg');
-      if (m) { m.classList.remove('hidden'); m.textContent = `Recorded (${choice}) in Supabase.`; }
+      if (m) { m.classList.remove('hidden'); m.textContent = `Preferences saved (${choice}).`; }
       await loadDesktopAccount();
     }
     async function desktopLogout() {
