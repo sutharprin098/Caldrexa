@@ -2100,7 +2100,8 @@
       if (!out) {
         previewEl.innerHTML = `<div class="p-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] text-[#71717A] font-mono text-[11px]">Run the workflow to see live map, metrics, or artifact previews.</div>`;
       } else {
-        const geojson = out.preview?.geojson || out.outputs?.aoi || out.outputs?.layer;
+        const geojson = out.preview?.geojson || out.outputs?.aoi || out.outputs?.layer || out.outputs?.data?.geojson;
+        const rasterLayer = out.preview?.raster_layer || out.outputs?.data?.raster_layer || out.outputs?.raster_layer;
         const metrics = out.metrics || {};
         const exportUrl = out.outputs?.url;
         let html = '';
@@ -2115,7 +2116,7 @@
               <div class="font-semibold text-sm mt-0.5">${v}</div>
             </div>`).join('') + `</div>`;
         }
-        if (geojson && geojson.type) {
+        if ((geojson && geojson.type) || rasterLayer) {
           html += `<div id="inspectorLeafletMap" class="h-56 w-full rounded-xl border border-[#E4E4E7] dark:border-[#27272A] overflow-hidden"></div>`;
         }
         if (exportUrl) {
@@ -2124,14 +2125,29 @@
         html += `<pre class="p-2.5 rounded-xl bg-[#F4F4F5] dark:bg-[#18181B] font-mono text-[10px] overflow-auto max-h-52">${JSON.stringify(out, null, 2)}</pre>`;
         previewEl.innerHTML = html;
 
-        if (geojson && geojson.type && typeof L !== 'undefined') {
+        if (((geojson && geojson.type) || rasterLayer) && typeof L !== 'undefined') {
           setTimeout(() => {
             const mapDiv = document.getElementById('inspectorLeafletMap');
             if (!mapDiv) return;
             _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(_inspectorMap);
-            const layer = L.geoJSON(geojson, { style: { color: out.preview?.color || '#ec4899', weight: 2 } }).addTo(_inspectorMap);
-            try { _inspectorMap.fitBounds(layer.getBounds(), { padding: [15, 15] }); } catch (_) {}
+            if (rasterLayer && (rasterLayer.tile_url || rasterLayer.url)) {
+              const useTiles = rasterLayer.tile_url && ((rasterLayer.width || 0) * (rasterLayer.height || 0) > 4000000);
+              if (useTiles) {
+                L.tileLayer(API_BASE + rasterLayer.tile_url, { opacity: rasterLayer.opacity || 0.85, maxZoom: 20 }).addTo(_inspectorMap);
+              } else if (rasterLayer.url && rasterLayer.bounds) {
+                L.imageOverlay(API_BASE + rasterLayer.url, rasterLayer.bounds, { opacity: rasterLayer.opacity || 0.85 }).addTo(_inspectorMap);
+              }
+              if (rasterLayer.bounds) {
+                try { _inspectorMap.fitBounds(rasterLayer.bounds, { padding: [15, 15] }); } catch (_) {}
+              }
+            }
+            if (geojson && geojson.type) {
+              const layer = L.geoJSON(geojson, { style: { color: out.preview?.color || '#ec4899', weight: 2, fillOpacity: rasterLayer ? 0.05 : 0.25 } }).addTo(_inspectorMap);
+              if (!rasterLayer) {
+                try { _inspectorMap.fitBounds(layer.getBounds(), { padding: [15, 15] }); } catch (_) {}
+              }
+            }
           }, 60);
         }
       }
