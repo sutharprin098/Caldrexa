@@ -248,6 +248,11 @@ def cookies_page():
     return _serve_html("cookies.html")
 
 
+@app.get("/auth", response_class=HTMLResponse)
+def auth_page():
+    return _serve_html("auth.html")
+
+
 @app.get("/account", response_class=HTMLResponse)
 @app.get("/profile", response_class=HTMLResponse)
 def account_page():
@@ -447,8 +452,13 @@ def get_desktop_code(request: Request):
     email = (user.get("email") or "").strip().lower()
     rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
     if isinstance(rows, list) and rows:
-        return {"code": rows[0]["code"], "email": email}
+        rec = rows[0]
+        if rec.get("viewed_at"):
+            return {"code": None, "already_shown": True, "email": email}
+        _sb_request("PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", payload={"viewed_at": _now_iso()})
+        return {"code": rec["code"], "email": email}
     code = _gen_desktop_code()
+    now = _now_iso()
     _sb_request(
         "POST",
         "caldrexa_desktop_codes",
@@ -458,7 +468,8 @@ def get_desktop_code(request: Request):
             "name": user.get("name") or email.split("@")[0],
             "picture": user.get("picture") or "",
             "plan": "free",
-            "created_at": _now_iso(),
+            "created_at": now,
+            "viewed_at": now,
         }],
         extra_headers={"Prefer": "return=representation"},
     )
@@ -473,6 +484,7 @@ def regenerate_desktop_code(request: Request):
     email = (user.get("email") or "").strip().lower()
     _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
     code = _gen_desktop_code()
+    now = _now_iso()
     _sb_request(
         "POST",
         "caldrexa_desktop_codes",
@@ -482,7 +494,8 @@ def regenerate_desktop_code(request: Request):
             "name": user.get("name") or email.split("@")[0],
             "picture": user.get("picture") or "",
             "plan": "free",
-            "created_at": _now_iso(),
+            "created_at": now,
+            "viewed_at": now,
         }],
         extra_headers={"Prefer": "return=representation"},
     )
@@ -500,9 +513,10 @@ async def verify_desktop_code(request: Request):
         return JSONResponse({"valid": False, "detail": "Invalid code format (expected CLX-XXXX-XXXX)."}, status_code=400)
     rows = _sb_request("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
     if not isinstance(rows, list) or not rows:
-        return JSONResponse({"valid": False, "detail": "Invalid or expired activation code."}, status_code=404)
+        return JSONResponse({"valid": False, "detail": "Invalid, expired, or already-used activation code."}, status_code=404)
     rec = rows[0]
-    _sb_request("PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}", payload={"last_used_at": _now_iso()})
+    # Single-use: consume/delete immediately after verification
+    _sb_request("DELETE", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}")
     return {
         "valid": True,
         "user": {
@@ -521,7 +535,7 @@ def google_status(request: Request):
 
 
 @app.get("/api/auth/google/login")
-def google_login(request: Request, desktop_redirect: str = ""):
+def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
     cid, csec = _google_cfg()
     if not cid or not csec:
         return RedirectResponse(url="/?oauth=not_configured")
@@ -543,7 +557,10 @@ def google_login(request: Request, desktop_redirect: str = ""):
     }
     if state_val:
         params["state"] = state_val
-    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
+    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
+    if next in ("/auth", "/account"):
+        resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+    return resp
 
 
 @app.get("/api/auth/google/callback")
@@ -597,7 +614,11 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         except Exception:
             pass
 
-    resp = RedirectResponse(url="/account")
+    next_url = request.cookies.get("caldrexa_next")
+    if next_url not in ("/auth", "/account"):
+        next_url = "/account"
+    resp = RedirectResponse(url=next_url)
+    resp.delete_cookie("caldrexa_next")
     resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
