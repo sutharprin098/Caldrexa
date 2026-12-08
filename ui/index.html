@@ -726,6 +726,9 @@
           <button type="button" onclick="addCatalogNodeToCanvas('data_source')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
             + Data Block
           </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('local_data')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#10B981] text-xs font-mono font-semibold cursor-pointer transition">
+            + Local Data / Raster
+          </button>
           <button type="button" onclick="addCatalogNodeToCanvas('python_process')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
             + Python Block
           </button>
@@ -2075,7 +2078,7 @@
                 <input type="text" data-cfg-key="${f.name}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="Path or upload .geojson / .shp / .kmz"
                        class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
                 <label class="px-2.5 py-1.5 rounded-lg bg-[#0EA5E9] hover:opacity-90 text-white font-mono text-[10px] font-semibold cursor-pointer shrink-0">
-                  Upload<input type="file" accept=".geojson,.json,.shp,.zip,.kmz,.kml,.csv" class="hidden" onchange="uploadInspectorFile(this, '${f.name}')" />
+                  Upload<input type="file" accept=".tif,.tiff,.img,.jp2,.vrt,.asc,.geojson,.json,.shp,.zip,.gpkg,.kmz,.kml,.csv,.tsv,.xlsx,.xls,.parquet" class="hidden" onchange="uploadInspectorFile(this, '${f.name}')" />
                 </label>
               </div>
             </div>`;
