@@ -497,8 +497,8 @@
         <button onclick="closeAccountModal()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div id="deskSignedOut" class="hidden space-y-3 py-2 text-center">
-        <p class="text-[#71717A]">Sign in with Google to sync your profile, plan, and consent history.</p>
-        <a href="/api/auth/google/login" class="inline-block px-4 py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold">Continue with Google &rsaquo;</a>
+        <p class="text-[#71717A]">Get your unique code from your web account to link this desktop app.</p>
+        <button onclick="openWebAccountForCode()" class="inline-block px-4 py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold cursor-pointer">Open caldrexa.vercel.app/account &nearr;</button>
       </div>
       <div id="deskSignedIn" class="hidden space-y-3">
         <div class="flex items-center gap-3 p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A]">
@@ -532,6 +532,37 @@
         </div>
         <div id="deskAccMsg" class="text-[11px] font-mono text-[#10B981] hidden"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- MANDATORY DESKTOP ACTIVATION GATE (CANNOT USE STUDIO WITHOUT WEB ACCOUNT CODE) -->
+  <div id="desktopLoginGate" class="hidden fixed inset-0 z-[100] bg-[#132a22]/95 backdrop-blur-md items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-3xl bg-white dark:bg-[#18181B] border border-[#dedfdb] dark:border-[#27272A] shadow-2xl p-7 space-y-5 text-xs">
+      <div class="flex items-center gap-3">
+        <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shadow-sm" />
+        <div>
+          <h2 class="text-lg font-bold text-[#171717] dark:text-[#FAFAFA]">Sign in to Caldrexa Studio</h2>
+          <p class="text-[11px] text-[#71717A]">Enter your unique activation code from your Caldrexa account.</p>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-[#f5f5f2] dark:bg-[#09090B] border border-[#dedfdb] dark:border-[#27272A] space-y-2.5">
+        <div class="font-semibold text-[#171717] dark:text-[#FAFAFA]">Step 1: Sign in on Caldrexa Web &amp; copy your code</div>
+        <button onclick="openWebAccountForCode()" class="w-full py-2.5 rounded-xl bg-[#262323] text-white font-semibold hover:bg-[#383838] transition cursor-pointer">
+          Get Login Code on caldrexa.vercel.app &nearr;
+        </button>
+      </div>
+
+      <form onsubmit="redeemDesktopCode(event)" class="space-y-3">
+        <div class="space-y-1">
+          <label class="block font-mono text-[10px] text-[#71717A] uppercase">Step 2: Paste Activation Code</label>
+          <input id="gateCodeInput" required placeholder="CLX-XXXX-XXXX" class="w-full px-3.5 py-3 rounded-xl border border-[#dedfdb] dark:border-[#27272A] bg-[#fafaf8] dark:bg-[#09090B] font-mono text-sm tracking-wider uppercase outline-none" />
+        </div>
+        <button id="gateSubmitBtn" type="submit" class="w-full py-3 rounded-xl bg-[#527d29] hover:opacity-95 text-white font-semibold text-xs cursor-pointer">
+          Activate &amp; Unlock Studio &rsaquo;
+        </button>
+        <div id="gateErrMsg" class="hidden text-[11px] text-red-600 font-medium"></div>
+      </form>
     </div>
   </div>
 
@@ -3851,17 +3882,61 @@ if __name__ == '__main__':
       const m = document.getElementById('accountModal');
       if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
     }
+    async function openWebAccountForCode() {
+      try {
+        await fetch('/api/open-external', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: 'https://caldrexa.vercel.app/account' })
+        });
+      } catch (e) {
+        window.open('https://caldrexa.vercel.app/account', '_blank');
+      }
+    }
+
+    async function redeemDesktopCode(ev) {
+      ev.preventDefault();
+      const inp = document.getElementById('gateCodeInput');
+      const btn = document.getElementById('gateSubmitBtn');
+      const err = document.getElementById('gateErrMsg');
+      const code = (inp?.value || '').trim().toUpperCase();
+      if (!code) return;
+      if (btn) btn.textContent = 'Verifying code...';
+      if (err) err.classList.add('hidden');
+      try {
+        const r = await fetch('/api/auth/redeem-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        const d = await r.json();
+        if (r.ok && d.user) {
+          const gate = document.getElementById('desktopLoginGate');
+          if (gate) { gate.classList.add('hidden'); gate.classList.remove('flex'); }
+          await loadDesktopAccount();
+        } else {
+          if (err) { err.textContent = d.detail || 'Invalid code.'; err.classList.remove('hidden'); }
+        }
+      } catch (e) {
+        if (err) { err.textContent = 'Connection failed. Check internet and retry.'; err.classList.remove('hidden'); }
+      }
+      if (btn) btn.textContent = 'Activate & Unlock Studio ›';
+    }
+
     async function loadDesktopAccount() {
       try {
         const r = await fetch('/api/account');
         const d = await r.json();
         const so = document.getElementById('deskSignedOut');
         const si = document.getElementById('deskSignedIn');
+        const gate = document.getElementById('desktopLoginGate');
         if (!d.signed_in) {
           if (so) so.classList.remove('hidden');
           if (si) si.classList.add('hidden');
+          if (gate) { gate.classList.remove('hidden'); gate.classList.add('flex'); }
           return;
         }
+        if (gate) { gate.classList.add('hidden'); gate.classList.remove('flex'); }
         if (so) so.classList.add('hidden');
         if (si) si.classList.remove('hidden');
         const p = d.profile || {};
