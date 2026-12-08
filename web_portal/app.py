@@ -45,6 +45,21 @@ def logo_png():
     return FileResponse(BASE_DIR / "logo.png")
 
 
+@app.get("/hero_bg.jpg")
+def hero_bg():
+    return FileResponse(BASE_DIR / "hero_bg.jpg")
+
+
+@app.get("/bento_sky.jpg")
+def bento_sky():
+    return FileResponse(BASE_DIR / "bento_sky.jpg")
+
+
+@app.get("/footer_bg.jpg")
+def footer_bg():
+    return FileResponse(BASE_DIR / "footer_bg.jpg")
+
+
 @app.get("/favicon.ico")
 def favicon():
     return FileResponse(BASE_DIR / "favicon.ico")
