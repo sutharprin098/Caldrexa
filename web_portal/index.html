@@ -378,28 +378,31 @@
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
       <!-- Free -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-white">
+      <div class="bento-card p-6 flex flex-col justify-between bg-white border-2 border-[#527d29]">
         <div class="space-y-3">
-          <div class="mono text-xs font-bold text-[#527d29]">FREE</div>
+          <div class="flex items-center justify-between">
+            <span class="mono text-xs font-bold text-[#527d29]">FREE</span>
+            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">ACTIVE</span>
+          </div>
           <div class="text-3xl font-extrabold">$0 <span class="text-xs font-normal text-[#65685e]">/ month</span></div>
           <p class="text-xs text-[#65685e]">For individuals building local data, Python &amp; AI workflows.</p>
           <ul class="space-y-2 text-xs text-[#262323] pt-2">
             <li>&bull; Unlimited local nodes &amp; workflows</li>
             <li>&bull; Visual Designer &amp; live dashboards</li>
-            <li>&bull; Google sign-in &amp; profile sync</li>
+            <li>&bull; Google sign-in &amp; Render cloud push</li>
           </ul>
         </div>
-        <a href="/download" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838]">Get Started Free</a>
+        <a href="/download" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838]">Pre-Register Free</a>
       </div>
 
-      <!-- Pro -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-[#fafaf8] border-2 border-[#527d29]">
+      <!-- Pro (Coming Soon) -->
+      <div class="bento-card p-6 flex flex-col justify-between bg-[#fafaf8]">
         <div class="space-y-3">
           <div class="flex items-center justify-between">
-            <span class="mono text-xs font-bold text-[#527d29]">PRO</span>
-            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">FREE AT LAUNCH</span>
+            <span class="mono text-xs font-bold text-[#262323]">PRO</span>
+            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#f3f3ef] text-[#65685e] font-semibold">COMING SOON</span>
           </div>
-          <div class="text-3xl font-extrabold">$0 <span class="text-xs line-through text-[#65685e]">$29/mo</span></div>
+          <div class="text-3xl font-extrabold">Soon</div>
           <p class="text-xs text-[#65685e]">For power builders deploying scheduled &amp; AI-assisted pipelines.</p>
           <ul class="space-y-2 text-xs text-[#262323] pt-2">
             <li>&bull; Everything in Free</li>
@@ -407,7 +410,7 @@
             <li>&bull; Custom domain &amp; cloud export</li>
           </ul>
         </div>
-        <a href="/pricing" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold hover:opacity-95">Claim Launch Pro</a>
+        <button disabled class="mt-6 block w-full text-center px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#f3f3ef] text-[#65685e] text-xs font-semibold cursor-not-allowed">Coming Soon</button>
       </div>
 
       <!-- Team (Coming Soon) -->
@@ -428,11 +431,14 @@
         <button disabled class="mt-6 block w-full text-center px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#f3f3ef] text-[#65685e] text-xs font-semibold cursor-not-allowed">Coming Soon</button>
       </div>
 
-      <!-- Enterprise -->
+      <!-- Enterprise (Coming Soon) -->
       <div class="bento-card p-6 flex flex-col justify-between bg-[#182921] text-white">
         <div class="space-y-3">
-          <div class="mono text-xs font-bold text-[#a8db91]">ENTERPRISE</div>
-          <div class="text-3xl font-extrabold">Custom</div>
+          <div class="flex items-center justify-between">
+            <span class="mono text-xs font-bold text-[#a8db91]">ENTERPRISE</span>
+            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-[#a8db91] font-semibold">COMING SOON</span>
+          </div>
+          <div class="text-3xl font-extrabold">Soon</div>
           <p class="text-xs text-white/75">Dedicated deployment, SLA, custom connectors &amp; security reviews.</p>
           <ul class="space-y-2 text-xs text-white/90 pt-2">
             <li>&bull; On-prem or private VPC hosting</li>
@@ -499,41 +505,75 @@
       </div>`;
 
     const LIVE_DASH_HTML = `
-      <div class="w-full h-full bg-white">
-        <img src="/media/real_observatory_3d.png" alt="Chandra Basin GLOF EWS 3D Terrain & Lake Dossier" class="w-full h-full object-cover object-top block" />
+      <div class="w-full h-full flex flex-col bg-white">
+        <div class="h-9 bg-[#fafaf8] border-b border-[#dedfdb] px-4 flex items-center justify-between text-[11px]">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
+            <span class="font-semibold text-[#171717]">Chandra Basin GLOF Observatory</span>
+            <span class="mono text-[#65685e] hidden sm:inline">https://chandra-basin-glof-twin.onrender.com/</span>
+          </div>
+          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white hover:bg-[#383838]">Open Live Twin &nearr;</a>
+        </div>
+        <iframe src="https://chandra-basin-glof-twin.onrender.com/" title="Chandra Basin GLOF Observatory" class="w-full flex-1 border-0 bg-white" loading="lazy"></iframe>
       </div>`;
 
     const LIVE_DESIGNER_HTML = `
-      <div class="w-full flex flex-col bg-[#f5f5f2] min-h-[460px]">
-        <div class="h-10 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between">
-          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 rounded"/><span class="font-bold text-xs">Caldrexa Visual &amp; Code Designer</span></div>
+      <div class="w-full h-full flex flex-col bg-[#f5f5f2]">
+        <div class="h-10 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 rounded"/><span class="font-bold text-xs">Caldrexa Visual &amp; Code Designer &bull; chandra-basin-glof-twin</span></div>
           <div class="flex items-center gap-1.5 mono text-[10px]">
             <span class="px-2.5 py-0.5 rounded-full bg-[#18181B] text-white">Visual</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#f3f3ef]">Code</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#FBCFE8] font-bold">PUBLISH &amp; OPEN</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#f3f3ef]">HTML / JS</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">RENDER READY</span>
+            <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 rounded-full bg-[#FBCFE8] text-[#18181B] font-bold">PUBLISH &amp; OPEN &nearr;</a>
           </div>
         </div>
-        <div class="grid grid-cols-12 flex-1">
-          <div class="col-span-3 bg-white border-r border-[#dedfdb] p-3 space-y-2 text-[11px]">
-            <div class="mono text-[9px] text-[#65685e] uppercase">Components</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Header Banner</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">KPI Metric Card</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Interactive Map</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Chart Widget</div>
+        <div class="grid grid-cols-12 flex-1 min-h-0">
+          <div class="col-span-3 bg-white border-r border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
+            <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Observatory Blocks</div>
+            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">3D Satellite Terrain</div>
+            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Lake Dossier KPIs</div>
+            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Decadal Trend Chart</div>
+            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Wave Routing Player</div>
             <div class="p-2 rounded-lg border border-[#EC4899] bg-[#fdf2f8] font-semibold text-[#db2777]">Custom HTML / JS</div>
           </div>
-          <div class="col-span-6 p-4 flex items-center justify-center">
+          <div class="col-span-6 p-3 flex flex-col justify-center overflow-hidden">
             <div class="w-full bg-white rounded-xl border border-[#dedfdb] p-3 shadow-sm space-y-2.5 text-[11px]">
-              <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb] font-bold">PC Desktop &bull; 1280px (12-Col Grid)</div>
-              <div class="grid grid-cols-3 gap-2"><div class="p-2 rounded border border-[#dedfdb]">KPI 1</div><div class="p-2 rounded border border-[#dedfdb]">KPI 2</div><div class="p-2 rounded border border-[#dedfdb]">KPI 3</div></div>
-              <div class="grid grid-cols-12 gap-2"><div class="col-span-7 p-6 rounded bg-[#142c24] text-white">Leaflet Map</div><div class="col-span-5 p-6 rounded border border-[#dedfdb]">Bar Chart</div></div>
+              <div class="flex items-center justify-between p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]">
+                <span class="font-bold">Chandra Basin GLOF EWS &bull; Himachal Pradesh</span>
+                <span class="mono text-[10px] text-[#527d29] font-semibold">NORMAL &bull; 12-Col</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1.5 text-[10px]">
+                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">GEPANG P(Y)</div><div class="font-bold text-[#0ea5e9]">4.0%</div></div>
+                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">AREA (2024)</div><div class="font-bold">104.47 ha</div></div>
+                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">VOLUME</div><div class="font-bold">35.94 Mm&sup3;</div></div>
+                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">BREACH Qp</div><div class="font-bold text-[#ec4899]">8,518 m&sup3;/s</div></div>
+              </div>
+              <div class="grid grid-cols-12 gap-2">
+                <div class="col-span-7 rounded-lg overflow-hidden border border-[#dedfdb] relative h-40">
+                  <img src="/media/real_observatory_3d.png" alt="3D Terrain Preview" class="w-full h-full object-cover object-center" />
+                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-white mono text-[9px]">3D Terrain &bull; Gepang 4069m</span>
+                </div>
+                <div class="col-span-5 p-2.5 rounded-lg border border-[#dedfdb] bg-[#fafaf8] flex flex-col justify-between h-40">
+                  <div class="font-bold text-[10px]">1990&ndash;2024 Expansion</div>
+                  <div class="flex items-end gap-1.5 h-20 pt-2">
+                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[40%]"></div>
+                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[56%]"></div>
+                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[72%]"></div>
+                    <div class="flex-1 bg-[#10b981] rounded-t h-[86%]"></div>
+                    <div class="flex-1 bg-[#527d29] rounded-t h-[100%]"></div>
+                  </div>
+                  <div class="mono text-[9px] text-[#527d29] font-semibold">+90.6% Net Growth</div>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="col-span-3 bg-white border-l border-[#dedfdb] p-3 space-y-2 text-[11px]">
-            <div class="mono text-[9px] text-[#65685e] uppercase">Style &amp; Properties</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Width: 12 cols</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Theme: Light Clean</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Basemap: Satellite</div>
+          <div class="col-span-3 bg-white border-l border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
+            <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Inspector &amp; Deploy</div>
+            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Layout: 12-Col Grid</div>
+            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Map: Esri 3D Terrain</div>
+            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Route: /glof_chandra</div>
+            <div class="p-2 rounded border border-[#d7edd0] bg-[#f4faf2] mono text-[10px] text-[#527d29]">Target: Render Web</div>
           </div>
         </div>
       </div>`;
