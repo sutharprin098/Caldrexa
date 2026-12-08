@@ -238,16 +238,28 @@ def terms_of_service():
     return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Terms of Service — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Terms of Service</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Acceptance of Terms</h2><p>By using Caldrexa Studio or the Caldrexa web portal, you agree to these Terms of Service. Your acceptance timestamp is recorded in your account settings.</p><h2 class="font-bold text-lg">2. Plans &amp; Launch Access</h2><p>Caldrexa is free during our launch period. Pro, Team, and Enterprise tiers are designed for growing teams and organizations; enterprise inquiries can contact our team directly.</p><h2 class="font-bold text-lg">3. Ownership of Your Work</h2><p>You retain 100% ownership of your workflows, Python scripts, datasets, and dashboards created in Caldrexa.</p><h2 class="font-bold text-lg">4. Disclaimer</h2><p>Caldrexa is provided &ldquo;as is&rdquo; without warranty of any kind. Critical hazard or operational decisions should be independently verified.</p></div></div></body></html>""")
 
 
+_ADMIN_EMAILS = {"sutharprince098@gmail.com", "official.princesuthar@gmail.com"}
+
+
+def _is_admin(request: Request) -> bool:
+    u = _current_user(request)
+    email = ((u.get("email") if u else "") or "").strip().lower()
+    return email in _ADMIN_EMAILS
+
+
 @app.get("/api/blog")
-def list_blog_posts():
+def list_blog_posts(request: Request):
     rows = _sb_request("GET", "caldrexa_blog_posts?select=*&order=published_at.desc")
+    can_pub = _is_admin(request)
     if isinstance(rows, list) and rows:
-        return {"posts": rows, "source": "supabase"}
-    return {"posts": _FALLBACK_POSTS, "source": "builtin"}
+        return {"posts": rows, "source": "supabase", "can_publish": can_pub}
+    return {"posts": _FALLBACK_POSTS, "source": "builtin", "can_publish": can_pub}
 
 
 @app.post("/api/blog")
 async def create_blog_post(request: Request):
+    if not _is_admin(request):
+        return JSONResponse({"detail": "Only the Caldrexa owner can publish blog posts."}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -256,7 +268,7 @@ async def create_blog_post(request: Request):
     summary = (body.get("summary") or "").strip()
     content = (body.get("content") or "").strip()
     category = (body.get("category") or "Use Case").strip()
-    author = (body.get("author") or "Caldrexa User").strip()
+    author = (body.get("author") or "Caldrexa Team").strip()
     if not title or not summary or not content:
         return JSONResponse({"detail": "Title, summary, and content are required."}, status_code=400)
     slug_base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "use-case"
@@ -279,6 +291,30 @@ async def create_blog_post(request: Request):
     if res is None:
         return JSONResponse({"detail": "Supabase unavailable"}, status_code=503)
     return {"status": "created", "post": res[0] if isinstance(res, list) and res else row}
+
+
+@app.post("/api/preregister")
+async def preregister(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "").strip().lower()
+    name = (body.get("name") or (user.get("name") if user else "") or "").strip()
+    os_pref = (body.get("os_preference") or "Windows").strip()
+    if not email or "@" not in email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    now = _now_iso()
+    res = _sb_request(
+        "POST",
+        "caldrexa_preregistrations?on_conflict=email",
+        payload=[{"email": email, "name": name or email.split("@")[0], "os_preference": os_pref, "registered_at": now}],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": "Could not save pre-registration."}, status_code=503)
+    return {"status": "registered", "email": email, "registered_at": now}
 
 
 @app.post("/api/consent")
