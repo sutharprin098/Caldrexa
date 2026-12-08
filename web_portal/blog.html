@@ -34,7 +34,7 @@
         <h1 class="text-4xl md:text-5xl font-bold tracking-tight">What teams build with Caldrexa</h1>
         <p class="text-sm text-[#65685e]">Real-world workflows, AI pipelines, and live observatories — plus publish your own use case below.</p>
       </div>
-      <button onclick="document.getElementById('newPostBox').classList.toggle('hidden')" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] cursor-pointer shrink-0">
+      <button id="addPostBtn" onclick="document.getElementById('newPostBox').classList.toggle('hidden')" class="hidden px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] cursor-pointer shrink-0">
         + Add Use Case / Post
       </button>
     </div>
@@ -80,6 +80,9 @@
       try {
         const r = await fetch('/api/blog');
         const d = await r.json();
+        if (d.can_publish) {
+          document.getElementById('addPostBtn').classList.remove('hidden');
+        }
         const posts = d.posts || [];
         if (!posts.length) {
           grid.innerHTML = '<div class="text-sm text-[#65685e]">No posts yet.</div>';
