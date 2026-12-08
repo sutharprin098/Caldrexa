@@ -80,9 +80,10 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None):
         return None
     headers = {
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
     if extra_headers:
         headers.update(extra_headers)
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
