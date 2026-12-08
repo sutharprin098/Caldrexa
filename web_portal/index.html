@@ -216,8 +216,6 @@
           <button onclick="showMedia('pc', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer">Live Nodes</button>
           <button onclick="showMedia('live_dash', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Live Dashboard</button>
           <button onclick="showMedia('live_designer', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Live Designer</button>
-          <button onclick="showMedia('studio', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">26-Node Shot</button>
-          <button onclick="showMedia('code', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Python Shot</button>
         </div>
         <span class="mono text-[11px] text-[#527d29] font-semibold flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-[#527d29] animate-pulse"></span>
@@ -656,8 +654,6 @@
       pc: PC_STUDIO_HTML,
       live_dash: LIVE_DASH_HTML,
       live_designer: LIVE_DESIGNER_HTML,
-      studio: `<img src="/media/studio.png" alt="Caldrexa 26-Node Canvas" class="w-full h-full object-contain bg-white" />`,
-      code: `<img src="/media/step_code.png" alt="Caldrexa Python Code Editor" class="w-full h-full object-contain bg-white" />`,
     };
     function showMedia(k, btn) {
       document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.pc;
