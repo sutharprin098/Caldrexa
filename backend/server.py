@@ -2527,10 +2527,17 @@ async def api_open_external(request: Request):
     if not url.startswith(("https://caldrexa.vercel.app", "https://caldrexa.onrender.com", "http://127.0.0.1")):
         url = "https://caldrexa.vercel.app/account"
     try:
-        webbrowser.open(url)
+        if sys.platform == "win32":
+            os.startfile(url)
+        else:
+            webbrowser.open(url)
         return {"opened": True, "url": url}
     except Exception as e:
-        return {"opened": False, "detail": str(e)}
+        try:
+            webbrowser.open(url)
+            return {"opened": True, "url": url}
+        except Exception:
+            return {"opened": False, "detail": str(e)}
 
 
 @app.post("/api/auth/redeem-code")
