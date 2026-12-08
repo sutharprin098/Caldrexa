@@ -1,7 +1,7 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -18,153 +18,398 @@ using Microsoft.Win32;
 
 namespace CaldrexaSetup
 {
+    public class RoundedProgressBar : Control
+    {
+        private int _value = 0;
+        public int Value
+        {
+            get { return _value; }
+            set { _value = Math.Max(0, Math.Min(100, value)); Invalidate(); }
+        }
+
+        public RoundedProgressBar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            int r = Height - 2;
+
+            using (var bgPath = CreateRoundRect(rect, r))
+            using (var bgBrush = new SolidBrush(Color.FromArgb(228, 232, 223)))
+            {
+                g.FillPath(bgBrush, bgPath);
+            }
+
+            if (_value > 0)
+            {
+                int fillW = Math.Max(Height, (int)((Width - 1) * (_value / 100.0)));
+                var fillRect = new Rectangle(0, 0, Math.Min(Width - 1, fillW), Height - 1);
+                using (var fillPath = CreateRoundRect(fillRect, r))
+                using (var grad = new LinearGradientBrush(fillRect, Color.FromArgb(22, 54, 35), Color.FromArgb(82, 125, 41), LinearGradientMode.Horizontal))
+                {
+                    g.FillPath(grad, fillPath);
+                }
+            }
+        }
+
+        private static GraphicsPath CreateRoundRect(Rectangle b, int r)
+        {
+            var p = new GraphicsPath();
+            int d = Math.Max(2, r);
+            p.AddArc(b.X, b.Y, d, d, 180, 90);
+            p.AddArc(b.Right - d, b.Y, d, d, 270, 90);
+            p.AddArc(b.Right - d, b.Bottom - d, d, d, 0, 90);
+            p.AddArc(b.X, b.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
+    public class ModernButton : Button
+    {
+        private bool _hover = false;
+        public Color NormalBack { get; set; }
+        public Color HoverBack { get; set; }
+        public Color DisabledBack { get; set; }
+        public Color DisabledFore { get; set; }
+        public Color BorderCol { get; set; }
+        public int Radius { get; set; }
+
+        public ModernButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Radius = 10;
+            NormalBack = Color.FromArgb(19, 42, 28);
+            HoverBack = Color.FromArgb(30, 65, 44);
+            DisabledBack = Color.FromArgb(215, 220, 211);
+            DisabledFore = Color.FromArgb(95, 105, 92);
+            BorderCol = Color.Transparent;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Color.White);
+
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color bg = !Enabled ? DisabledBack : (_hover ? HoverBack : NormalBack);
+            Color fg = !Enabled ? DisabledFore : ForeColor;
+
+            using (var path = new GraphicsPath())
+            {
+                int d = Radius * 2;
+                path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+                path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+                path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+                path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+
+                using (var br = new SolidBrush(bg)) g.FillPath(br, path);
+                if (BorderCol != Color.Transparent)
+                {
+                    using (var pen = new Pen(BorderCol, 1f)) g.DrawPath(pen, path);
+                }
+            }
+
+            TextRenderer.DrawText(g, Text, Font, rect, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+
     public class SetupForm : Form
     {
         private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio-win64.zip";
-        private readonly string _installDir = Path.Combine(
+        private string _installDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CaldrexaStudio"
         );
 
-        private ProgressBar _progress;
+        private RoundedProgressBar _progress;
         private Label _statusLbl;
+        private Label _pctLbl;
+        private Label _pathValLbl;
         private CheckBox _chkDesktop;
         private CheckBox _chkStartMenu;
         private CheckBox _chkLaunch;
-        private Button _btnInstall;
-        private Button _btnCancel;
+        private ModernButton _btnInstall;
+        private ModernButton _btnCancel;
+        private ModernButton _btnBrowse;
         private WebClient _wc;
         private bool _isInstalling = false;
         private readonly bool _silent;
+        private Point _dragStart;
+        private bool _dragging = false;
 
         public SetupForm(bool silent = false)
         {
             _silent = silent;
             Text = "Caldrexa Studio Setup";
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(520, 340);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
+            ClientSize = new Size(560, 410);
+            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(247, 248, 245);
+            BackColor = Color.FromArgb(245, 246, 242);
             Font = new Font("Segoe UI", 9.5f);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
 
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            Icon appIcon = null;
+            try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = appIcon; } catch { }
 
+            // Outer subtle border
+            Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(208, 214, 202), 1))
+                {
+                    e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+                }
+            };
+
+            // Top hero header
             var header = new Panel
             {
-                Dock = DockStyle.Top,
-                Height = 82,
-                BackColor = Color.FromArgb(19, 42, 28),
-                Padding = new Padding(20, 14, 20, 12)
+                Location = new Point(1, 1),
+                Size = new Size(558, 104),
+                BackColor = Color.FromArgb(16, 36, 24)
             };
+            header.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var grad = new LinearGradientBrush(header.ClientRectangle, Color.FromArgb(14, 34, 22), Color.FromArgb(26, 60, 39), 15f))
+                {
+                    g.FillRectangle(grad, header.ClientRectangle);
+                }
+                if (appIcon != null)
+                {
+                    g.DrawIcon(appIcon, new Rectangle(24, 28, 44, 44));
+                }
+            };
+            header.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { _dragging = true; _dragStart = e.Location; } };
+            header.MouseMove += (s, e) => { if (_dragging) { Location = new Point(Left + e.X - _dragStart.X, Top + e.Y - _dragStart.Y); } };
+            header.MouseUp += (s, e) => { _dragging = false; };
 
             var title = new Label
             {
                 Text = "Caldrexa Studio",
+                BackColor = Color.Transparent,
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 16.5f, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(22, 14)
+                Location = new Point(82, 24)
             };
             var sub = new Label
             {
-                Text = "Fast Desktop GIS & Geospatial AI Studio  •  v1.0.0",
+                Text = "Geospatial AI & Real-Time GIS Studio  •  v1.0.0",
                 UseMnemonic = false,
+                BackColor = Color.Transparent,
                 ForeColor = Color.FromArgb(168, 219, 145),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = true,
-                Location = new Point(24, 48)
+                Location = new Point(84, 56)
             };
+
+            var btnMin = new Label
+            {
+                Text = "—",
+                BackColor = Color.Transparent,
+                ForeColor = Color.FromArgb(180, 198, 184),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(32, 28),
+                Location = new Point(490, 8),
+                Cursor = Cursors.Hand
+            };
+            btnMin.Click += (s, e) => { WindowState = FormWindowState.Minimized; };
+            btnMin.MouseEnter += (s, e) => { btnMin.ForeColor = Color.White; };
+            btnMin.MouseLeave += (s, e) => { btnMin.ForeColor = Color.FromArgb(180, 198, 184); };
+
+            var btnClose = new Label
+            {
+                Text = "✕",
+                BackColor = Color.Transparent,
+                ForeColor = Color.FromArgb(180, 198, 184),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(32, 28),
+                Location = new Point(522, 8),
+                Cursor = Cursors.Hand
+            };
+            btnClose.Click += (s, e) =>
+            {
+                if (_wc != null && _wc.IsBusy) _wc.CancelAsync();
+                Close();
+            };
+            btnClose.MouseEnter += (s, e) => { btnClose.ForeColor = Color.FromArgb(255, 140, 140); };
+            btnClose.MouseLeave += (s, e) => { btnClose.ForeColor = Color.FromArgb(180, 198, 184); };
+
             header.Controls.Add(title);
             header.Controls.Add(sub);
+            header.Controls.Add(btnMin);
+            header.Controls.Add(btnClose);
             Controls.Add(header);
 
-            var pathLbl = new Label
+            // Install path card
+            var pathCard = new Panel
             {
-                Text = "Install folder: " + _installDir,
+                Location = new Point(26, 124),
+                Size = new Size(508, 54),
+                BackColor = Color.White
+            };
+            pathCard.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(222, 226, 217), 1))
+                {
+                    e.Graphics.DrawRectangle(pen, 0, 0, pathCard.Width - 1, pathCard.Height - 1);
+                }
+            };
+            var pathHead = new Label
+            {
+                Text = "INSTALL LOCATION",
+                ForeColor = Color.FromArgb(115, 122, 110),
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(14, 9)
+            };
+            _pathValLbl = new Label
+            {
+                Text = _installDir,
                 UseMnemonic = false,
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(90, 95, 88),
-                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = Color.FromArgb(35, 39, 34),
+                Font = new Font("Segoe UI", 9f),
                 AutoSize = false,
-                Size = new Size(472, 20),
-                Location = new Point(24, 98)
+                Size = new Size(392, 20),
+                Location = new Point(14, 27)
             };
-            Controls.Add(pathLbl);
+            _btnBrowse = new ModernButton
+            {
+                Text = "Change",
+                Size = new Size(78, 28),
+                Location = new Point(416, 13),
+                NormalBack = Color.FromArgb(242, 244, 239),
+                HoverBack = Color.FromArgb(228, 232, 223),
+                ForeColor = Color.FromArgb(38, 42, 36),
+                BorderCol = Color.FromArgb(210, 215, 205),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Radius = 6
+            };
+            _btnBrowse.Click += (s, e) =>
+            {
+                using (var fbd = new FolderBrowserDialog { Description = "Select installation folder for Caldrexa Studio", SelectedPath = _installDir })
+                {
+                    if (fbd.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
+                    {
+                        _installDir = fbd.SelectedPath.EndsWith("CaldrexaStudio", StringComparison.OrdinalIgnoreCase)
+                            ? fbd.SelectedPath
+                            : Path.Combine(fbd.SelectedPath, "CaldrexaStudio");
+                        _pathValLbl.Text = _installDir;
+                    }
+                }
+            };
+            pathCard.Controls.Add(pathHead);
+            pathCard.Controls.Add(_pathValLbl);
+            pathCard.Controls.Add(_btnBrowse);
+            Controls.Add(pathCard);
 
+            // Options
             _chkDesktop = new CheckBox
             {
-                Text = "Create Desktop Shortcut (with Caldrexa Icon)",
+                Text = "Create Desktop shortcut icon",
                 Checked = true,
+                ForeColor = Color.FromArgb(40, 44, 38),
                 AutoSize = true,
-                Location = new Point(24, 126)
+                Location = new Point(28, 194)
             };
             _chkStartMenu = new CheckBox
             {
-                Text = "Create Start Menu Shortcut",
+                Text = "Add to Windows Start Menu",
                 Checked = true,
+                ForeColor = Color.FromArgb(40, 44, 38),
                 AutoSize = true,
-                Location = new Point(24, 152)
+                Location = new Point(28, 222)
             };
             _chkLaunch = new CheckBox
             {
-                Text = "Launch Caldrexa Studio when setup finishes",
+                Text = "Launch Caldrexa Studio automatically after setup",
                 Checked = true,
+                ForeColor = Color.FromArgb(40, 44, 38),
                 AutoSize = true,
-                Location = new Point(24, 178)
+                Location = new Point(28, 250)
             };
             Controls.Add(_chkDesktop);
             Controls.Add(_chkStartMenu);
             Controls.Add(_chkLaunch);
 
+            // Status & Percentage row
             _statusLbl = new Label
             {
-                Text = "Click Install Now to download & set up Caldrexa Studio (~220 MB).",
+                Text = "Ready to install Caldrexa Studio (~222 MB).",
                 UseMnemonic = false,
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(38, 35, 35),
+                ForeColor = Color.FromArgb(62, 68, 59),
+                Font = new Font("Segoe UI", 9f),
                 AutoSize = false,
-                Size = new Size(472, 22),
-                Location = new Point(24, 214)
+                Size = new Size(430, 20),
+                Location = new Point(26, 290)
+            };
+            _pctLbl = new Label
+            {
+                Text = "0%",
+                ForeColor = Color.FromArgb(25, 67, 43),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleRight,
+                AutoSize = false,
+                Size = new Size(70, 20),
+                Location = new Point(464, 290)
             };
             Controls.Add(_statusLbl);
+            Controls.Add(_pctLbl);
 
-            _progress = new ProgressBar
+            _progress = new RoundedProgressBar
             {
-                Location = new Point(24, 242),
-                Size = new Size(472, 22),
-                Minimum = 0,
-                Maximum = 100,
-                Style = ProgressBarStyle.Continuous
+                Location = new Point(26, 316),
+                Size = new Size(508, 12),
+                Value = 0
             };
             Controls.Add(_progress);
 
-            _btnInstall = new Button
+            // Action Buttons
+            _btnInstall = new ModernButton
             {
-                Text = "Install Now",
-                Size = new Size(135, 36),
-                Location = new Point(250, 282),
-                BackColor = Color.FromArgb(19, 42, 28),
+                Text = "Install Caldrexa Studio",
+                Size = new Size(190, 38),
+                Location = new Point(234, 350),
+                NormalBack = Color.FromArgb(19, 42, 28),
+                HoverBack = Color.FromArgb(30, 68, 45),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand
+                Radius = 9
             };
-            _btnInstall.FlatAppearance.BorderSize = 0;
             _btnInstall.Click += OnInstallClick;
 
-            _btnCancel = new Button
+            _btnCancel = new ModernButton
             {
                 Text = "Cancel",
-                Size = new Size(100, 36),
-                Location = new Point(396, 282),
-                BackColor = Color.FromArgb(228, 230, 225),
-                ForeColor = Color.FromArgb(38, 35, 35),
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
+                Size = new Size(100, 38),
+                Location = new Point(434, 350),
+                NormalBack = Color.White,
+                HoverBack = Color.FromArgb(236, 238, 232),
+                ForeColor = Color.FromArgb(50, 54, 48),
+                BorderCol = Color.FromArgb(210, 215, 205),
+                Font = new Font("Segoe UI", 9.5f),
+                Radius = 9
             };
-            _btnCancel.FlatAppearance.BorderSize = 0;
             _btnCancel.Click += (s, e) =>
             {
                 if (_wc != null && _wc.IsBusy) _wc.CancelAsync();
@@ -185,6 +430,8 @@ namespace CaldrexaSetup
             if (_isInstalling) return;
             _isInstalling = true;
             _btnInstall.Enabled = false;
+            _btnInstall.Text = "Installing...";
+            _btnBrowse.Enabled = false;
             _chkDesktop.Enabled = false;
             _chkStartMenu.Enabled = false;
 
@@ -201,16 +448,19 @@ namespace CaldrexaSetup
                     {
                         double mbDone = ev.BytesReceived / (1024.0 * 1024.0);
                         double mbTotal = ev.TotalBytesToReceive > 0 ? ev.TotalBytesToReceive / (1024.0 * 1024.0) : 0;
-                        _progress.Value = Math.Min(85, (int)(ev.ProgressPercentage * 0.85));
+                        int pct = Math.Min(85, (int)(ev.ProgressPercentage * 0.85));
+                        _progress.Value = pct;
+                        _pctLbl.Text = pct + "%";
                         _statusLbl.Text = mbTotal > 0
-                            ? string.Format("Downloading Caldrexa Studio... {0:F1} MB / {1:F1} MB ({2}%)", mbDone, mbTotal, ev.ProgressPercentage)
+                            ? string.Format("Downloading Caldrexa Studio... {0:F1} MB / {1:F1} MB", mbDone, mbTotal)
                             : string.Format("Downloading Caldrexa Studio... {0:F1} MB", mbDone);
                     };
                     await _wc.DownloadFileTaskAsync(new Uri(DownloadUrl), zipPath);
                 }
 
-                _statusLbl.Text = "Preparing fast installation folder...";
+                _statusLbl.Text = "Extracting fast desktop runtime...";
                 _progress.Value = 88;
+                _pctLbl.Text = "88%";
 
                 await Task.Run(() =>
                 {
@@ -228,7 +478,8 @@ namespace CaldrexaSetup
                 });
 
                 _progress.Value = 96;
-                _statusLbl.Text = "Adding Desktop & Start Menu icons...";
+                _pctLbl.Text = "96%";
+                _statusLbl.Text = "Creating Desktop & Start Menu shortcuts...";
 
                 string exePath = Path.Combine(_installDir, "CaldrexaStudio.exe");
                 if (!File.Exists(exePath))
@@ -252,6 +503,7 @@ namespace CaldrexaSetup
                 try { File.Delete(zipPath); } catch { }
 
                 _progress.Value = 100;
+                _pctLbl.Text = "100%";
                 _statusLbl.Text = "Installation complete! Launching Caldrexa Studio...";
 
                 if (_silent)
@@ -273,6 +525,8 @@ namespace CaldrexaSetup
                 try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "CaldrexaSetup.log"), "ERR: " + ex.ToString()); } catch { }
                 _isInstalling = false;
                 _btnInstall.Enabled = true;
+                _btnInstall.Text = "Install Caldrexa Studio";
+                _btnBrowse.Enabled = true;
                 _chkDesktop.Enabled = true;
                 _chkStartMenu.Enabled = true;
                 _statusLbl.Text = "Setup failed: " + ex.Message;
