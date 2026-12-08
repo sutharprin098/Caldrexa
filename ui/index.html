@@ -515,11 +515,9 @@
             <input id="deskEditName" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]" />
           </div>
           <div>
-            <label class="block text-[10px] font-mono text-[#71717A] mb-1">PLAN (LAUNCH FREE)</label>
+            <label class="block text-[10px] font-mono text-[#71717A] mb-1">PLAN (PRO &amp; TEAM SOON)</label>
             <select id="deskEditPlan" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]">
-              <option value="free">Free ($0)</option>
-              <option value="pro">Pro (Launch Free)</option>
-              <option value="team">Team (Launch Free)</option>
+              <option value="free">Free ($0 / mo)</option>
             </select>
           </div>
         </div>
@@ -605,12 +603,13 @@
               <button onclick="connectRenderAccount()" id="btnConnectRender" class="px-2 py-1 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">Login</button>
             </div>
             <div id="renderAccountBadge" class="hidden text-[10px] font-mono text-emerald-600 dark:text-emerald-400 truncate"></div>
+            <button onclick="autoProvisionRenderAndPush()" id="btnProvisionRender" class="w-full py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-mono text-[10px] font-semibold cursor-pointer">Auto-Create &amp; Deploy on Render</button>
             <div class="flex gap-1">
-              <input type="text" id="cloudServerUrlInput" placeholder="https://caldrexa-os.onrender.com"
+              <input type="text" id="cloudServerUrlInput" placeholder="https://your-caldrexa.onrender.com"
                      class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
               <button onclick="pushToUserCloudServer()" id="btnPushCloud" class="px-2.5 py-1 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white font-mono text-[10px] font-semibold cursor-pointer">Push</button>
             </div>
-            <div id="cloudPushResult" class="hidden text-[10px] font-mono text-[#0EA5E9] truncate"></div>
+            <div id="cloudPushResult" class="hidden text-[10px] font-mono text-[#0EA5E9] break-all"></div>
           </div>
         </div>
       </div>
@@ -3481,11 +3480,39 @@ if __name__ == '__main__':
         });
         const d = await r.json();
         if (d.cloud_dashboard_url && out) {
-          out.innerHTML = `<a href="${d.cloud_dashboard_url}" target="_blank" class="underline">Live 24x7: ${d.cloud_dashboard_url}</a>`;
+          out.innerHTML = `<div class="p-1.5 rounded-lg bg-[#ECFDF5] dark:bg-[#09090B] border border-[#10B981]/30 space-y-1"><div class="text-[#10B981] font-semibold">Final Live URL:</div><a href="${d.cloud_dashboard_url}" target="_blank" class="underline text-[#0EA5E9]">${d.cloud_dashboard_url}</a></div>`;
           out.classList.remove('hidden');
         }
       } catch (e) {}
       if (btn) btn.textContent = 'Push';
+    }
+
+    async function autoProvisionRenderAndPush() {
+      const btn = document.getElementById('btnProvisionRender');
+      const out = document.getElementById('cloudPushResult');
+      const key = (document.getElementById('renderApiKeyInput')?.value || '').trim();
+      if (btn) btn.textContent = 'Provisioning on Render...';
+      try {
+        const r = await fetch(`${API_BASE}/api/cloud/render/provision`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: key })
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          if (out) { out.textContent = d.detail || 'Connect Render API Key first.'; out.classList.remove('hidden'); }
+        } else if (d.service_url) {
+          const urlInp = document.getElementById('cloudServerUrlInput');
+          if (urlInp) urlInp.value = d.service_url;
+          if (d.status === 'existing') {
+            await pushToUserCloudServer();
+          } else if (out) {
+            out.innerHTML = `<div class="p-1.5 rounded-lg bg-[#EFF6FF] border border-[#0EA5E9]/30 space-y-1"><div>Render service building (~2 min):</div><a href="${d.service_url}" target="_blank" class="underline">${d.service_url}</a><div>Click Push once live!</div></div>`;
+            out.classList.remove('hidden');
+          }
+        }
+      } catch (e) {}
+      if (btn) btn.textContent = 'Auto-Create & Deploy on Render';
     }
 
     function renderUnifiedDashboard() {
