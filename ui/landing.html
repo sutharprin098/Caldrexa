@@ -93,6 +93,9 @@
     .reveal-delay-2 { transition-delay: 0.16s; }
     .reveal-delay-3 { transition-delay: 0.24s; }
     .pc-tilt-wrap { transform-style: preserve-3d; will-change: transform; transition: transform 0.12s ease-out; }
+    @keyframes scrollRTL { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+    .rtl-track { display: flex; width: max-content; animation: scrollRTL 38s linear infinite; }
+    .rtl-wrap:hover .rtl-track { animation-play-state: paused; }
 
     /* Workflow accordion timer */
     .stage-panel { transition: flex-grow 0.8s cubic-bezier(.65,0,.25,1); }
@@ -309,57 +312,92 @@
     </div>
   </section>
 
-  <!-- 4. BENTO GRID WITH INTERACTIVE TELEMETRY -->
-  <section id="features" class="max-w-6xl mx-auto px-6 py-16 space-y-10">
-    <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight max-w-3xl">
-      Everything a pipeline runs on, <span class="text-[#65685e]">wired and verified.</span>
-    </h2>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
-        <div class="space-y-3">
-          <div class="flex flex-wrap gap-2"><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Open-Meteo</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">USGS</span><span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">GLO-30 DEM</span></div>
-          <h3 class="text-2xl font-bold">16 modular inputs. <span class="text-[#65685e]">Inspect every node.</span></h3>
-        </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 grid grid-cols-3 gap-2 text-xs">
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x4 PDD</div><div class="font-bold">15-Day Thaw</div></div>
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x10 Q_in</div><div class="font-bold">0.692 m&sup3;/s</div></div>
-          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x16 PGA</div><div class="font-bold">USGS Live</div></div>
-        </div>
+  <!-- 4. RIGHT-TO-LEFT SCROLLING GIS USE CASES SHOWCASE -->
+  <section id="features" class="py-16 space-y-8 overflow-hidden">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 reveal">
+      <div class="space-y-2 max-w-2xl">
+        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">REAL-TIME GIS USE CASES</span>
+        <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
+          What you can automate <span class="text-[#65685e]">with Caldrexa.</span>
+        </h2>
       </div>
+      <a href="/use-cases" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] shrink-0">Explore All Use Cases &rsaquo;</a>
+    </div>
 
-      <!-- Interactive 14-Bar Surrogate Runtime Chart Card -->
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[320px] reveal">
-        <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Interactive Telemetry</span>
-          <h3 class="text-2xl font-bold">638.8&times; faster routing. <span class="text-[#65685e]" id="barReadout">Click a bar: 5.65 ms</span></h3>
-        </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 space-y-2">
-          <div class="flex items-end gap-1.5 h-24" id="bentoBars"></div>
-          <div class="flex justify-between mono text-[10px] text-[#65685e]"><span>Scenario 1</span><span>PGNN Surrogate (R&sup2; = 0.9878)</span><span>Scenario 14</span></div>
-        </div>
-      </div>
+    <div class="rtl-wrap overflow-hidden py-2">
+      <div class="rtl-track gap-6 px-6">
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">CARBON MONITORING</span>
+            <h3 class="text-xl font-bold">Forest &amp; Blue-Carbon MRV</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Stream Sentinel-2 optical bands and DEMs into Python biomass models to measure carbon stock, mangroves, and sequestration deltas.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Connect &rarr; Compute &rarr; Audit &rsaquo;</div>
+        </a>
 
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[300px] reveal">
-        <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Visual + Code Hybrid</span>
-          <h3 class="text-2xl font-bold">Design dashboards visually. <span class="text-[#65685e]">Edit code anytime.</span></h3>
-        </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
-          <span class="mono">12-Col Grid &bull; 3D Maps &bull; Charts</span>
-          <span class="px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] mono font-semibold">Live Preview</span>
-        </div>
-      </div>
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white border-2 border-[#527d29]">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white font-semibold">EARLY WARNING SYSTEMS</span>
+            <h3 class="text-xl font-bold">GLOF, Floods &amp; Landslides</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Wire GLO-30 DEM, Open-Meteo weather, and USGS seismic feeds into fast BNN/PGNN routing models with 3D terrain and instant alerts.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Live Telemetry &rarr; 3D EWS &rsaquo;</div>
+        </a>
 
-      <div class="bento-card bento-scenic p-7 flex flex-col justify-between min-h-[300px] reveal">
-        <div class="space-y-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb]">Local-First &amp; Cloud</span>
-          <h3 class="text-2xl font-bold">Your workspace, your rules. <span class="text-[#65685e]">1-click publish.</span></h3>
-        </div>
-        <div class="bg-white/95 rounded-2xl border border-[#dedfdb] p-4 flex items-center justify-between text-xs">
-          <span class="mono">Local Python &amp; AI Execution</span>
-          <span class="px-2.5 py-1 rounded-full bg-[#262323] text-white mono">24&times;7 Ready</span>
-        </div>
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#eaf3ff] text-[#173e66] font-semibold">ENVIRONMENTAL MODELING</span>
+            <h3 class="text-xl font-bold">Hydrology, Glaciers &amp; Climate</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Model multi-decadal Landsat/Sentinel-2 trends, basin water balance, urban heat islands, and crop drought stress visually.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Physics + AI Surrogates &rsaquo;</div>
+        </a>
+
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-[#182921] text-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/15 text-[#a8db91] font-semibold">CUSTOM GIS AUTOMATION</span>
+            <h3 class="text-xl font-bold">Automate Any GIS Workflow</h3>
+            <p class="text-xs text-white/80 leading-relaxed">Combine REST APIs, SQL/PostGIS, Python spatial nodes, and Visual Dashboards to automate your own custom GIS pipeline 24&times;7.</p>
+          </div>
+          <div class="mono text-[11px] text-[#a8db91] font-semibold">Build Custom Pipelines &rsaquo;</div>
+        </a>
+
+        <!-- Duplicate for seamless infinite R->L scroll -->
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">CARBON MONITORING</span>
+            <h3 class="text-xl font-bold">Forest &amp; Blue-Carbon MRV</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Stream Sentinel-2 optical bands and DEMs into Python biomass models to measure carbon stock, mangroves, and sequestration deltas.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Connect &rarr; Compute &rarr; Audit &rsaquo;</div>
+        </a>
+
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white border-2 border-[#527d29]">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white font-semibold">EARLY WARNING SYSTEMS</span>
+            <h3 class="text-xl font-bold">GLOF, Floods &amp; Landslides</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Wire GLO-30 DEM, Open-Meteo weather, and USGS seismic feeds into fast BNN/PGNN routing models with 3D terrain and instant alerts.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Live Telemetry &rarr; 3D EWS &rsaquo;</div>
+        </a>
+
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#eaf3ff] text-[#173e66] font-semibold">ENVIRONMENTAL MODELING</span>
+            <h3 class="text-xl font-bold">Hydrology, Glaciers &amp; Climate</h3>
+            <p class="text-xs text-[#65685e] leading-relaxed">Model multi-decadal Landsat/Sentinel-2 trends, basin water balance, urban heat islands, and crop drought stress visually.</p>
+          </div>
+          <div class="mono text-[11px] text-[#527d29] font-semibold">Physics + AI Surrogates &rsaquo;</div>
+        </a>
+
+        <a href="/use-cases" class="bento-card w-[340px] md:w-[390px] shrink-0 p-7 flex flex-col justify-between space-y-4 bg-[#182921] text-white">
+          <div class="space-y-2">
+            <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/15 text-[#a8db91] font-semibold">CUSTOM GIS AUTOMATION</span>
+            <h3 class="text-xl font-bold">Automate Any GIS Workflow</h3>
+            <p class="text-xs text-white/80 leading-relaxed">Combine REST APIs, SQL/PostGIS, Python spatial nodes, and Visual Dashboards to automate your own custom GIS pipeline 24&times;7.</p>
+          </div>
+          <div class="mono text-[11px] text-[#a8db91] font-semibold">Build Custom Pipelines &rsaquo;</div>
+        </a>
       </div>
     </div>
   </section>
