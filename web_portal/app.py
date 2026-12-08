@@ -1,10 +1,14 @@
 # Copyright (c) 2026 Caldrexa. All rights reserved.
 import base64
+import datetime as dt
 import hashlib
 import hmac
 import json
 import os
+import re
+import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -15,12 +19,118 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
 
+_FALLBACK_POSTS = [
+    {
+        "slug": "glof-early-warning-observatory",
+        "title": "Real-Time Glacial Lake Outburst Flood (GLOF) Observatory",
+        "category": "Hydrology & Earth",
+        "summary": "Connecting live weather, seismic telemetry, and 27-cell DEM feeds into a 6-KPI warning dashboard.",
+        "content": "Caldrexa orchestrates live Open-Meteo forecasts, USGS seismic feeds, and physics-guided neural network surrogates on a single visual canvas. Teams monitor basin water levels, breach probability, and downstream alert thresholds in real time without writing brittle cron scripts.",
+        "author": "Caldrexa Research",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+    {
+        "slug": "hydro-pgnn-surrogate",
+        "title": "Physics-Guided Neural Surrogates in 5.65ms",
+        "category": "AI & Simulation",
+        "summary": "Replacing slow 2D hydrodynamic runs with a local PGNN node that preserves physical conservation laws.",
+        "content": "By combining Python AI nodes with visual pipeline execution, Caldrexa runs 301 river reaches in milliseconds on your desktop while keeping every parameter inspectable in the node graph.",
+        "author": "Caldrexa Engineering",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+    {
+        "slug": "zero-boilerplate-data-pipelines",
+        "title": "From Raw Data Feeds to Interactive Dashboards in Minutes",
+        "category": "Workflow",
+        "summary": "Design, test, and publish custom operator interfaces alongside your Python and API nodes.",
+        "content": "Instead of stitching together separate notebooks, schedulers, and frontend frameworks, Caldrexa gives you a unified workspace: connect sources visually, transform with Python or AI, and arrange live KPIs in the built-in Designer.",
+        "author": "Caldrexa Team",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+]
+
+
+def _get_cfg(key: str) -> str:
+    val = (os.environ.get(key) or "").strip()
+    if val:
+        return val
+    try:
+        root_str = str(BASE_DIR.parent)
+        if root_str not in sys.path:
+            sys.path.insert(0, root_str)
+        from core import secrets_vault
+        return (secrets_vault.get_secret(key) or "").strip()
+    except Exception:
+        return ""
+
 
 def _google_cfg():
-    return (
-        (os.environ.get("GOOGLE_CLIENT_ID") or "").strip(),
-        (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip(),
+    return _get_cfg("GOOGLE_CLIENT_ID"), _get_cfg("GOOGLE_CLIENT_SECRET")
+
+
+def _supabase_cfg():
+    url = _get_cfg("SUPABASE_URL").rstrip("/")
+    key = _get_cfg("SUPABASE_SERVICE_ROLE_KEY") or _get_cfg("SUPABASE_ANON_KEY")
+    return url, key
+
+
+def _sb_request(method: str, path: str, payload=None, extra_headers=None):
+    url, key = _supabase_cfg()
+    if not url or not key:
+        return None
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else []
+    except Exception:
+        return None
+
+
+def _now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool = False):
+    email = (user_obj.get("email") or "").strip().lower()
+    if not email:
+        return
+    now = _now_iso()
+    row = {
+        "email": email,
+        "name": user_obj.get("name") or email.split("@")[0],
+        "picture": user_obj.get("picture") or "",
+        "last_login_at": now,
+    }
+    if cookie_consent:
+        row["cookie_consent"] = cookie_consent
+        row["cookie_consent_at"] = now
+    if terms_accepted:
+        row["terms_accepted_at"] = now
+    _sb_request(
+        "POST",
+        "caldrexa_users?on_conflict=email",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
     )
+
+
+def _current_user(request: Request):
+    raw = request.cookies.get("caldrexa_user")
+    if not raw:
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+    except Exception:
+        return None
 
 
 def _is_safe_local_callback(url: str) -> bool:
@@ -35,9 +145,17 @@ def _sign(raw_b64: str, secret: str) -> str:
     return hmac.new(secret.encode("utf-8"), raw_b64.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
 
 
+def _serve_html(filename: str) -> HTMLResponse:
+    p = BASE_DIR / filename
+    if p.exists():
+        return HTMLResponse(content=p.read_text(encoding="utf-8"))
+    return HTMLResponse(content=(BASE_DIR / "index.html").read_text(encoding="utf-8"))
+
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "caldrexa-web-auth"}
+    url, key = _supabase_cfg()
+    return {"status": "ok", "service": "caldrexa-web-auth", "supabase_configured": bool(url and key)}
 
 
 @app.get("/logo.png")
@@ -60,25 +178,6 @@ def hero_loop_webm():
     return FileResponse(BASE_DIR / "hero_loop.webm", media_type="video/webm")
 
 
-@app.get("/media/{filename}")
-def serve_media(filename: str):
-    safe = os.path.basename(filename)
-    p = BASE_DIR / "media" / safe
-    if p.exists() and p.is_file():
-        return FileResponse(p)
-    return JSONResponse({"detail": "Not found"}, status_code=404)
-
-
-@app.get("/privacy", response_class=HTMLResponse)
-def privacy_policy():
-    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Privacy Policy</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Google User Data &amp; OAuth Scope</h2><p>When you click <strong>Continue with Google</strong>, Caldrexa requests only basic identity scopes (<code>openid</code>, <code>email</code>, and <code>profile</code>) to display your name, email address, and profile avatar inside Caldrexa. We do not access your Gmail, Google Drive, Calendar, or Contacts.</p><h2 class="font-bold text-lg">2. Local-First Execution &amp; Zero-Leak Architecture</h2><p>All workflows, Python nodes, AI models, and project files inside <strong>CaldrexaStudio.exe</strong> execute locally on your Windows PC. Your API keys and secrets are stored locally in an encrypted vault on your machine and are never uploaded to our auth server.</p><h2 class="font-bold text-lg">3. Data Sharing &amp; Retention</h2><p>We do not sell, rent, or share your Google profile data with third parties. Your session cookie is stored only in your browser/desktop session and can be cleared anytime by clicking <strong>Logout</strong>.</p><h2 class="font-bold text-lg">4. Contact</h2><p>For privacy questions or data deletion requests, contact <a href="mailto:official.princesuthar@gmail.com" class="underline text-[#4087f2]">official.princesuthar@gmail.com</a>.</p></div></div></body></html>""")
-
-
-@app.get("/terms", response_class=HTMLResponse)
-def terms_of_service():
-    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Terms of Service — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Terms of Service</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Acceptance of Terms</h2><p>By downloading or using Caldrexa Studio (.exe) or the Caldrexa web portal, you agree to these Terms of Service.</p><h2 class="font-bold text-lg">2. License &amp; Permitted Use</h2><p>Caldrexa Studio is provided free during the New Year Launch period for building local data, GIS, Python, and AI automation workflows. You retain 100% ownership of your workflows, code, and outputs.</p><h2 class="font-bold text-lg">3. Third-Party Services &amp; APIs</h2><p>Workflows that connect to third-party APIs (e.g., Open-Meteo, USGS, Render, OpenRouter) are subject to those providers' terms and rate limits.</p><h2 class="font-bold text-lg">4. Disclaimer</h2><p>Caldrexa is provided &ldquo;as is&rdquo; without warranty of any kind. Critical hazard or operational decisions should be independently verified.</p></div></div></body></html>""")
-
-
 @app.get("/bento_sky.jpg")
 def bento_sky():
     return FileResponse(BASE_DIR / "bento_sky.jpg")
@@ -94,17 +193,186 @@ def favicon():
     return FileResponse(BASE_DIR / "favicon.ico")
 
 
+@app.get("/media/{filename}")
+def serve_media(filename: str):
+    safe = os.path.basename(filename)
+    p = BASE_DIR / "media" / safe
+    if p.exists() and p.is_file():
+        return FileResponse(p)
+    return JSONResponse({"detail": "Not found"}, status_code=404)
+
+
+@app.get("/blog", response_class=HTMLResponse)
+def blog_page():
+    return _serve_html("blog.html")
+
+
+@app.get("/download", response_class=HTMLResponse)
+def download_page():
+    return _serve_html("download.html")
+
+
+@app.get("/pricing", response_class=HTMLResponse)
+def pricing_page():
+    return _serve_html("pricing.html")
+
+
+@app.get("/cookies", response_class=HTMLResponse)
+def cookies_page():
+    return _serve_html("cookies.html")
+
+
+@app.get("/account", response_class=HTMLResponse)
+@app.get("/profile", response_class=HTMLResponse)
+def account_page():
+    return _serve_html("account.html")
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy_policy():
+    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Privacy Policy</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Google User Data &amp; OAuth Scope</h2><p>When you sign in with Google, Caldrexa requests only basic identity scopes (<code>openid</code>, <code>email</code>, and <code>profile</code>) to display your name, email address, and profile avatar inside Caldrexa. We do not access your Gmail, Google Drive, Calendar, or Contacts.</p><h2 class="font-bold text-lg">2. Local Execution &amp; Account Records</h2><p>Your workflows, Python nodes, AI models, and project files run locally on your machine. Your account profile, plan status, and consent timestamps (when you accept cookies and terms) are recorded securely in our database so you can manage your account across web and desktop.</p><h2 class="font-bold text-lg">3. Data Sharing &amp; Deletion</h2><p>We do not sell or rent your personal data to third parties. You can inspect your consent history and sign out anytime from your <a href="/account" class="underline text-[#4087f2]">Account page</a>.</p><h2 class="font-bold text-lg">4. Contact</h2><p>For privacy questions or data deletion requests, contact <a href="mailto:official.princesuthar@gmail.com" class="underline text-[#4087f2]">official.princesuthar@gmail.com</a>.</p></div></div></body></html>""")
+
+
+@app.get("/terms", response_class=HTMLResponse)
+def terms_of_service():
+    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Terms of Service — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Terms of Service</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Acceptance of Terms</h2><p>By using Caldrexa Studio or the Caldrexa web portal, you agree to these Terms of Service. Your acceptance timestamp is recorded in your account settings.</p><h2 class="font-bold text-lg">2. Plans &amp; Launch Access</h2><p>Caldrexa is free during our launch period. Pro, Team, and Enterprise tiers are designed for growing teams and organizations; enterprise inquiries can contact our team directly.</p><h2 class="font-bold text-lg">3. Ownership of Your Work</h2><p>You retain 100% ownership of your workflows, Python scripts, datasets, and dashboards created in Caldrexa.</p><h2 class="font-bold text-lg">4. Disclaimer</h2><p>Caldrexa is provided &ldquo;as is&rdquo; without warranty of any kind. Critical hazard or operational decisions should be independently verified.</p></div></div></body></html>""")
+
+
+@app.get("/api/blog")
+def list_blog_posts():
+    rows = _sb_request("GET", "caldrexa_blog_posts?select=*&order=published_at.desc")
+    if isinstance(rows, list) and rows:
+        return {"posts": rows, "source": "supabase"}
+    return {"posts": _FALLBACK_POSTS, "source": "builtin"}
+
+
+@app.post("/api/blog")
+async def create_blog_post(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+    title = (body.get("title") or "").strip()
+    summary = (body.get("summary") or "").strip()
+    content = (body.get("content") or "").strip()
+    category = (body.get("category") or "Use Case").strip()
+    author = (body.get("author") or "Caldrexa User").strip()
+    if not title or not summary or not content:
+        return JSONResponse({"detail": "Title, summary, and content are required."}, status_code=400)
+    slug_base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "use-case"
+    slug = f"{slug_base}-{int(time.time())}"
+    row = {
+        "slug": slug,
+        "title": title,
+        "category": category,
+        "summary": summary,
+        "content": content,
+        "author": author,
+        "published_at": _now_iso(),
+    }
+    res = _sb_request(
+        "POST",
+        "caldrexa_blog_posts",
+        payload=[row],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": "Supabase unavailable"}, status_code=503)
+    return {"status": "created", "post": res[0] if isinstance(res, list) and res else row}
+
+
+@app.post("/api/consent")
+async def record_consent(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    consent_type = (body.get("consent_type") or "accepted_all").strip()
+    accept_terms = bool(body.get("accept_terms", True))
+    policy_version = (body.get("policy_version") or "2026-01").strip()
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "").strip().lower()
+    ua = (request.headers.get("user-agent") or "")[:300]
+    now = _now_iso()
+
+    _sb_request(
+        "POST",
+        "caldrexa_consent_logs",
+        payload=[{
+            "email": email or None,
+            "consent_type": consent_type,
+            "policy_version": policy_version,
+            "accepted_at": now,
+            "user_agent": ua,
+        }],
+    )
+    if email:
+        _upsert_user(
+            {"email": email, "name": user.get("name") if user else "", "picture": user.get("picture") if user else ""},
+            cookie_consent=consent_type,
+            terms_accepted=accept_terms,
+        )
+
+    resp = JSONResponse({"status": "recorded", "consent_type": consent_type, "accepted_at": now, "email": email or None})
+    resp.set_cookie("caldrexa_consent", consent_type, max_age=86400 * 365, samesite="lax")
+    return resp
+
+
+@app.get("/api/account")
+def get_account(request: Request):
+    user = _current_user(request)
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    if not user:
+        return {"signed_in": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
+    email = (user.get("email") or "").strip().lower()
+    profile_rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=*") or []
+    logs = _sb_request("GET", f"caldrexa_consent_logs?email=eq.{urllib.parse.quote(email)}&order=accepted_at.desc&limit=10") or []
+    profile = profile_rows[0] if isinstance(profile_rows, list) and profile_rows else {
+        "email": email,
+        "name": user.get("name"),
+        "picture": user.get("picture"),
+        "plan": "free",
+    }
+    return {
+        "signed_in": True,
+        "user": user,
+        "profile": profile,
+        "consent_cookie": consent_cookie,
+        "consent_logs": logs if isinstance(logs, list) else [],
+    }
+
+
+@app.post("/api/account")
+async def update_account(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (user.get("email") or "").strip().lower()
+    patch = {}
+    if body.get("name"):
+        patch["name"] = str(body["name"]).strip()[:120]
+    if body.get("accept_terms"):
+        patch["terms_accepted_at"] = _now_iso()
+    if body.get("plan") in ("free", "pro", "team"):
+        patch["plan"] = body["plan"]
+    if not patch:
+        return {"status": "no_changes"}
+    _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(email)}",
+        payload=patch,
+    )
+    return {"status": "updated", "patch": patch}
+
+
 @app.get("/api/auth/google/status")
 def google_status(request: Request):
     cid, csec = _google_cfg()
-    user = None
-    raw = request.cookies.get("caldrexa_user")
-    if raw:
-        try:
-            user = json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
-        except Exception:
-            user = None
-    return {"configured": bool(cid and csec), "mode": "cloud_broker", "user": user}
+    return {"configured": bool(cid and csec), "mode": "cloud_broker", "user": _current_user(request)}
 
 
 @app.get("/api/auth/google/login")
@@ -113,7 +381,6 @@ def google_login(request: Request, desktop_redirect: str = ""):
     if not cid or not csec:
         return RedirectResponse(url="/?oauth=not_configured")
     origin = str(request.base_url).rstrip("/")
-    # Render terminates TLS at proxy; ensure https for non-localhost
     if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
         origin = "https://" + origin[len("http://"):]
     redirect_uri = f"{origin}/api/auth/google/callback"
@@ -169,6 +436,9 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         "picture": uinfo.get("picture"),
         "exp": int(time.time()) + 86400 * 7,
     }
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
+
     b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
 
     if state and "." in state:
@@ -182,7 +452,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         except Exception:
             pass
 
-    resp = RedirectResponse(url="/")
+    resp = RedirectResponse(url="/account")
     resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
