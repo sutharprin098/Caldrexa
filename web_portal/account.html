@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Account &amp; Profile — Caldrexa</title>
+  <title>Account — Caldrexa</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -13,85 +13,98 @@
     .mono { font-family: 'IBM Plex Mono', monospace; }
   </style>
 </head>
-<body class="antialiased">
-  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-6 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5">
+<body class="antialiased min-h-screen flex flex-col">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-5 md:px-10 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5 shrink-0">
       <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
       <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
     </a>
-    <nav class="flex items-center gap-3 text-xs font-medium">
-      <a href="/blog" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Blog</a>
+    <nav class="flex items-center gap-2 text-xs font-medium shrink-0">
       <a href="/download" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Download</a>
       <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
       <a href="/account" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Account</a>
     </nav>
   </header>
 
-  <main class="max-w-4xl mx-auto px-6 py-14 space-y-6">
-    <div id="signedOutView" class="hidden bg-white border border-[#dedfdb] rounded-2xl p-10 text-center space-y-4">
-      <h1 class="text-3xl font-bold">Sign in to manage your Caldrexa account</h1>
-      <p class="text-sm text-[#65685e]">View your profile, active plan, and recorded cookie &amp; terms consent history.</p>
-      <a href="/api/auth/google/login" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold">Continue with Google &rsaquo;</a>
+  <main class="max-w-4xl w-full mx-auto px-6 py-14 space-y-6 flex-1">
+    <div id="signedOutView" class="hidden bg-white border border-[#dedfdb] rounded-3xl p-12 text-center space-y-4 shadow-sm">
+      <img src="/logo.png" alt="Caldrexa" class="w-12 h-12 rounded-xl mx-auto shadow-sm" />
+      <h1 class="text-3xl font-bold tracking-tight">Sign in to your Caldrexa account</h1>
+      <p class="text-sm text-[#65685e] max-w-md mx-auto">Manage your profile, active plan, and desktop studio preferences in one place.</p>
+      <a href="/api/auth/google/login" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold hover:bg-[#383838] transition">Continue with Google &rsaquo;</a>
     </div>
 
     <div id="signedInView" class="hidden space-y-6">
       <!-- Profile Header -->
-      <div class="bg-white border border-[#dedfdb] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div class="flex items-center gap-4">
-          <img id="accAvatar" src="/logo.png" class="w-14 h-14 rounded-full object-cover border border-[#dedfdb]" />
-          <div>
-            <h1 id="accName" class="text-2xl font-bold"></h1>
-            <div id="accEmail" class="text-xs mono text-[#527d29]"></div>
+      <div class="bg-white border border-[#dedfdb] rounded-3xl p-6 md:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div class="flex items-center gap-4 min-w-0">
+          <img id="accAvatar" src="/logo.png" class="w-14 h-14 rounded-full object-cover border border-[#dedfdb] shrink-0" />
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 id="accName" class="text-2xl font-bold truncate"></h1>
+              <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">FREE PLAN</span>
+            </div>
+            <div id="accEmail" class="text-xs mono text-[#65685e] truncate mt-0.5"></div>
           </div>
         </div>
-        <button onclick="logout()" class="px-4 py-2 rounded-xl bg-[#262323] text-white text-xs font-semibold cursor-pointer">Logout</button>
+        <button onclick="logout()" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] transition cursor-pointer shrink-0">Logout</button>
       </div>
 
-      <!-- Plan & Profile Settings -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div class="bg-white border border-[#dedfdb] rounded-2xl p-6 space-y-4">
-          <h2 class="font-bold text-lg">Plan &amp; Profile</h2>
-          <div class="space-y-2 text-xs">
-            <label class="block text-[#65685e] mono">Display Name</label>
-            <input id="editName" class="w-full px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8]" />
+      <!-- Profile Settings + Quick Actions -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+        <div class="md:col-span-7 bg-white border border-[#dedfdb] rounded-3xl p-7 space-y-5 shadow-sm">
+          <div>
+            <h2 class="font-bold text-lg">Profile &amp; Plan</h2>
+            <p class="text-xs text-[#65685e]">Update your display name and review your current subscription tier.</p>
           </div>
-          <div class="space-y-2 text-xs">
-            <label class="block text-[#65685e] mono">Active Plan (Pro &amp; Team — Coming Soon)</label>
-            <select id="editPlan" class="w-full px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8]">
+          <div class="space-y-1.5 text-xs">
+            <label class="block text-[#65685e] mono">DISPLAY NAME</label>
+            <input id="editName" class="w-full px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] focus:bg-white outline-none" />
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <label class="block text-[#65685e] mono">ACTIVE PLAN (PRO &amp; TEAM &mdash; COMING SOON)</label>
+            <select id="editPlan" class="w-full px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] outline-none">
               <option value="free">Free ($0 / mo)</option>
             </select>
           </div>
-          <button onclick="saveProfile()" class="px-5 py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold cursor-pointer">Save Changes</button>
-          <div id="saveMsg" class="text-xs mono text-[#527d29] hidden"></div>
-        </div>
-
-        <!-- Consent & Terms Record -->
-        <div class="bg-white border border-[#dedfdb] rounded-2xl p-6 space-y-4">
-          <h2 class="font-bold text-lg">Consent &amp; Legal Record</h2>
-          <div class="text-xs space-y-2">
-            <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]">
-              <div class="mono text-[10px] text-[#65685e]">TERMS ACCEPTED AT</div>
-              <div id="termsAt" class="font-semibold mt-0.5">&mdash;</div>
-            </div>
-            <div class="p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb]">
-              <div class="mono text-[10px] text-[#65685e]">COOKIE PREFERENCE</div>
-              <div id="cookiePref" class="font-semibold mt-0.5">&mdash;</div>
-            </div>
-          </div>
-          <div class="flex gap-2">
-            <button onclick="recordConsent('accepted_all')" class="px-3.5 py-2 rounded-xl bg-[#262323] text-white text-xs font-semibold cursor-pointer">Accept All &amp; Terms</button>
-            <button onclick="recordConsent('essential_only')" class="px-3.5 py-2 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-xs font-semibold cursor-pointer">Essential Only</button>
+          <div class="flex items-center gap-3 pt-1">
+            <button onclick="saveProfile()" class="px-5 py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold hover:opacity-95 cursor-pointer">Save Changes</button>
+            <span id="saveMsg" class="text-xs mono text-[#527d29] hidden"></span>
           </div>
         </div>
-      </div>
 
-      <!-- Supabase Consent Audit Log -->
-      <div class="bg-white border border-[#dedfdb] rounded-2xl p-6 space-y-3">
-        <h2 class="font-bold text-lg">Consent Activity Log</h2>
-        <div id="consentLogs" class="space-y-2 text-xs text-[#65685e]">Loading...</div>
+        <div class="md:col-span-5 bg-white border border-[#dedfdb] rounded-3xl p-7 flex flex-col justify-between space-y-5 shadow-sm">
+          <div class="space-y-3">
+            <h2 class="font-bold text-lg">Workspace &amp; Access</h2>
+            <p class="text-xs text-[#65685e]">Quick links for your Caldrexa Studio setup and account settings.</p>
+            <div class="space-y-2 pt-1 text-xs">
+              <a href="/download" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Launch Pre-Registration</span><span>&rsaquo;</span>
+              </a>
+              <a href="/pricing" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Compare Plans</span><span>&rsaquo;</span>
+              </a>
+              <a href="/cookies" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Cookie Preferences</span><span>&rsaquo;</span>
+              </a>
+            </div>
+          </div>
+          <div class="text-[11px] text-[#65685e]">
+            Need enterprise onboarding? <a href="mailto:official.princesuthar@gmail.com" class="underline text-[#527d29] font-medium">Contact support</a>
+          </div>
+        </div>
       </div>
     </div>
   </main>
+
+  <footer class="max-w-4xl w-full mx-auto px-6 py-8 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
+    <span>&copy; 2026 Caldrexa</span>
+    <div class="flex gap-5">
+      <a href="/privacy" class="hover:underline">Privacy Policy</a>
+      <a href="/terms" class="hover:underline">Terms</a>
+      <a href="/cookies" class="hover:underline">Cookies</a>
+    </div>
+  </footer>
 
   <script>
     async function loadAccount() {
@@ -107,14 +120,7 @@
       document.getElementById('accName').textContent = p.name || d.user.name || 'Caldrexa User';
       document.getElementById('accEmail').textContent = p.email || d.user.email || '';
       document.getElementById('editName').value = p.name || d.user.name || '';
-      document.getElementById('editPlan').value = p.plan || 'free';
-      document.getElementById('termsAt').textContent = p.terms_accepted_at ? new Date(p.terms_accepted_at).toLocaleString() : 'Recorded on sign-in';
-      document.getElementById('cookiePref').textContent = (p.cookie_consent || d.consent_cookie || 'Not set') + (p.cookie_consent_at ? ' (' + new Date(p.cookie_consent_at).toLocaleString() + ')' : '');
-
-      const logs = d.consent_logs || [];
-      document.getElementById('consentLogs').innerHTML = logs.length
-        ? logs.map(l => `<div class="p-2.5 rounded-xl bg-[#fafaf8] border border-[#dedfdb] flex justify-between"><span><b>${l.consent_type}</b> (v${l.policy_version || '2026-01'})</span><span class="mono">${new Date(l.accepted_at).toLocaleString()}</span></div>`).join('')
-        : '<div>No consent events recorded yet.</div>';
+      document.getElementById('editPlan').value = 'free';
     }
 
     async function saveProfile() {
@@ -128,18 +134,8 @@
       });
       const m = document.getElementById('saveMsg');
       m.classList.remove('hidden');
-      m.textContent = r.ok ? 'Saved to Supabase!' : 'Error saving.';
-      loadAccount();
-    }
-
-    async function recordConsent(choice) {
-      localStorage.setItem('caldrexa_cookie_consent', choice);
-      await fetch('/api/consent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ consent_type: choice, accept_terms: true, policy_version: '2026-01' })
-      });
-      loadAccount();
+      m.textContent = r.ok ? 'Profile saved!' : 'Could not save.';
+      if (r.ok) loadAccount();
     }
 
     async function logout() {
