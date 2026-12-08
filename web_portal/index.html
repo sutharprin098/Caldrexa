@@ -193,40 +193,39 @@
         </div>
       </div>
 
-      <!-- Pixelated edge transition canvas into #f5f5f2 -->
-      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-[-2px] w-full h-[110px] z-20 pointer-events-none"></canvas>
+      <!-- Scroll-reactive pixelated edge transition canvas into #f5f5f2 -->
+      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-[-2px] w-full h-[220px] z-20 pointer-events-none"></canvas>
     </div>
   </section>
 
-  <!-- 2. REAL PRODUCT SHOWCASE (30s Demo Video + Real Browser Screenshots) -->
+  <!-- 2. REAL PC DESKTOP STUDIO SHOWCASE (Live Animated Nodes + Real Browser Screenshots) -->
   <section id="workspace" class="relative z-30 bg-[#f5f5f2] max-w-6xl mx-auto px-6 py-20 space-y-10">
     <div class="max-w-3xl space-y-3">
       <div class="mono text-xs uppercase tracking-wider text-[#527d29] font-semibold">See the real desktop software</div>
       <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-        Watch Caldrexa build, execute, and <span class="text-[#65685e]">publish live in 30 seconds.</span>
+        Caldrexa builds your pipeline, runs Python &amp; AI, and <span class="text-[#65685e]">publishes live.</span>
       </h2>
       <p class="text-base text-[#65685e]">
-        Switch between the 30-second product walkthrough video and real screenshots captured directly from Caldrexa Studio.
+        Watch nodes execute live inside the PC Studio below, or switch tabs to inspect real screenshots of Caldrexa v1.0.0.
       </p>
     </div>
 
     <div class="bento-card p-3 md:p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#dedfdb]">
         <div class="flex flex-wrap gap-1.5">
-          <button onclick="showMedia('video', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer">30s Launch Video</button>
+          <button onclick="showMedia('pc', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer">Live PC Studio</button>
           <button onclick="showMedia('studio', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">26-Node Canvas</button>
           <button onclick="showMedia('code', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Python Editor</button>
           <button onclick="showMedia('designer', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Visual Designer</button>
           <button onclick="showMedia('dashboard', this)" class="media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">6-KPI Observatory</button>
         </div>
-        <span class="mono text-[11px] text-[#527d29] font-semibold">Captured from Caldrexa v1.0.0</span>
+        <span class="mono text-[11px] text-[#527d29] font-semibold flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#527d29] animate-pulse"></span>
+          <span>Live Execution Preview</span>
+        </span>
       </div>
 
-      <div id="mediaStage" class="rounded-2xl overflow-hidden border border-[#dedfdb] bg-[#171717] aspect-video flex items-center justify-center">
-        <video controls playsinline preload="metadata" poster="/media/studio.png" class="w-full h-full object-contain">
-          <source src="/media/demo_30s.mp4" type="video/mp4" />
-        </video>
-      </div>
+      <div id="mediaStage" class="rounded-2xl overflow-hidden border border-[#dedfdb] bg-[#fafaf8] min-h-[470px]"></div>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
@@ -466,21 +465,129 @@
       else if (/Linux/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — Linux soon';
     }
 
-    // Real product media switcher
+    // Live Animated PC Studio Window + Real Product Screenshots
+    const PC_STUDIO_HTML = `
+      <div class="w-full h-full flex flex-col bg-[#f5f5f2]">
+        <!-- PC Window Chrome -->
+        <div class="h-11 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-[#ff5f56]"></span>
+            <span class="w-3 h-3 rounded-full bg-[#ffbd2e]"></span>
+            <span class="w-3 h-3 rounded-full bg-[#27c93f]"></span>
+            <img src="/logo.png" alt="Caldrexa" class="w-5 h-5 rounded ml-2" />
+            <span class="font-bold text-xs">Caldrexa Studio &bull; glof_chandra</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="pcExecStatus" class="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">Running Pipeline...</span>
+            <span class="px-3 py-1 rounded-full bg-[#FBCFE8] text-[#18181B] mono text-[10px] font-bold">EXECUTE</span>
+          </div>
+        </div>
+        <!-- Animated Node Graph Canvas -->
+        <div class="relative flex-1 p-6 overflow-hidden" style="background-image: radial-gradient(#d4d4d0 1px, transparent 1px); background-size: 20px 20px; min-height: 420px;">
+          <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1000 380" preserveAspectRatio="none">
+            <path id="w1" d="M 185 190 C 245 190, 245 85, 310 85" stroke="#a1a1aa" stroke-width="2" fill="none"/>
+            <path id="w2" d="M 185 190 C 245 190, 245 190, 310 190" stroke="#a1a1aa" stroke-width="2" fill="none"/>
+            <path id="w3" d="M 185 190 C 245 190, 245 295, 310 295" stroke="#a1a1aa" stroke-width="2" fill="none"/>
+            <path id="w4" d="M 505 85 C 555 85, 555 190, 610 190" stroke="#10b981" stroke-width="2.5" fill="none" stroke-dasharray="6 6">
+              <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.1s" repeatCount="indefinite"/>
+            </path>
+            <path id="w5" d="M 505 190 C 555 190, 555 190, 610 190" stroke="#10b981" stroke-width="2.5" fill="none" stroke-dasharray="6 6">
+              <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.1s" repeatCount="indefinite"/>
+            </path>
+            <path id="w6" d="M 505 295 C 555 295, 555 190, 610 190" stroke="#10b981" stroke-width="2.5" fill="none" stroke-dasharray="6 6">
+              <animate attributeName="stroke-dashoffset" from="24" to="0" dur="1.1s" repeatCount="indefinite"/>
+            </path>
+            <path id="w7" d="M 790 190 C 825 190, 825 130, 860 130" stroke="#ec4899" stroke-width="2.5" fill="none" stroke-dasharray="6 6">
+              <animate attributeName="stroke-dashoffset" from="24" to="0" dur="0.9s" repeatCount="indefinite"/>
+            </path>
+            <path id="w8" d="M 790 190 C 825 190, 825 255, 860 255" stroke="#0ea5e9" stroke-width="2.5" fill="none" stroke-dasharray="6 6">
+              <animate attributeName="stroke-dashoffset" from="24" to="0" dur="0.9s" repeatCount="indefinite"/>
+            </path>
+          </svg>
+
+          <!-- Node Cards -->
+          <div class="relative z-10 grid grid-cols-4 gap-5 items-center h-full">
+            <!-- Col 1: Trigger -->
+            <div class="bg-white border border-[#dedfdb] rounded-2xl p-3.5 shadow-sm">
+              <div class="mono text-[10px] text-[#f59e0b] font-bold">EVENT &bull; TRIGGER</div>
+              <div class="font-bold text-xs mt-1">180s Telemetry</div>
+              <div id="nd_n1" class="mt-2 inline-block px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[10px] font-semibold">Done (0.1s)</div>
+            </div>
+
+            <!-- Col 2: 3 Data + Python Input Feeds -->
+            <div class="space-y-3">
+              <div class="bg-white border border-[#dedfdb] rounded-2xl p-3 shadow-sm">
+                <div class="mono text-[10px] text-[#0ea5e9] font-bold">DATA &bull; GLO-30</div>
+                <div class="font-bold text-xs mt-0.5">27-Cell DEM</div>
+                <div id="nd_dem" class="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[10px]">Done (27 cells)</div>
+              </div>
+              <div class="bg-white border border-[#dedfdb] rounded-2xl p-3 shadow-sm">
+                <div class="mono text-[10px] text-[#0ea5e9] font-bold">DATA &bull; WEATHER</div>
+                <div class="font-bold text-xs mt-0.5">Open-Meteo 16d</div>
+                <div id="nd_wx" class="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[10px]">Done (16 inputs)</div>
+              </div>
+              <div class="bg-white border border-[#dedfdb] rounded-2xl p-3 shadow-sm">
+                <div class="mono text-[10px] text-[#0ea5e9] font-bold">DATA &bull; SEISMIC</div>
+                <div class="font-bold text-xs mt-0.5">USGS ComCat</div>
+                <div id="nd_seis" class="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[10px]">Done (0.0006g)</div>
+              </div>
+            </div>
+
+            <!-- Col 3: BNN + PGNN Compute -->
+            <div class="bg-white border-2 border-[#10b981] rounded-2xl p-3.5 shadow-md">
+              <div class="mono text-[10px] text-[#10b981] font-bold">PYTHON &bull; AI</div>
+              <div class="font-bold text-xs mt-1">16-Feat BNN + PGNN</div>
+              <div class="text-[11px] text-[#65685e] mt-1">P(Y)=0.0514 &bull; 5.65ms</div>
+              <div id="nd_bnn" class="mt-2 inline-block px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[10px] font-semibold">Done (26/26)</div>
+            </div>
+
+            <!-- Col 4: Dashboard + Alert -->
+            <div class="space-y-4">
+              <div class="bg-white border border-[#dedfdb] rounded-2xl p-3.5 shadow-sm">
+                <div class="mono text-[10px] text-[#ec4899] font-bold">DASHBOARD</div>
+                <div class="font-bold text-xs mt-1">6-KPI Observatory</div>
+                <div id="nd_dash" class="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-[#fdf2f8] text-[#db2777] mono text-[10px] font-semibold">Live 200 OK</div>
+              </div>
+              <div class="bg-white border border-[#dedfdb] rounded-2xl p-3.5 shadow-sm">
+                <div class="mono text-[10px] text-[#6366f1] font-bold">ALERT</div>
+                <div class="font-bold text-xs mt-1">Watch / Warning</div>
+                <div class="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-[#f3f3ef] text-[#262323] mono text-[10px]">Normal (&lt;0.3767)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    let pcAnimTimer = null;
+    function startPcLoop() {
+      clearInterval(pcAnimTimer);
+      let step = 0;
+      const steps = ['Triggering 180s Telemetry...', 'Fetching 16 Hazard Inputs...', 'Running BNN + PGNN (5.65ms)...', 'Live 26/26 Completed'];
+      pcAnimTimer = setInterval(() => {
+        const el = document.getElementById('pcExecStatus');
+        if (!el) return;
+        el.textContent = steps[step % steps.length];
+        step++;
+      }, 1600);
+    }
+
     const MEDIA_HTML = {
-      video: `<video controls autoplay muted playsinline class="w-full h-full object-contain"><source src="/media/demo_30s.mp4" type="video/mp4" /></video>`,
+      pc: PC_STUDIO_HTML,
       studio: `<img src="/media/studio.png" alt="Caldrexa 26-Node Canvas" class="w-full h-full object-contain bg-white" />`,
       code: `<img src="/media/step_code.png" alt="Caldrexa Python Code Editor" class="w-full h-full object-contain bg-white" />`,
       designer: `<img src="/media/designer.png" alt="Caldrexa Visual Designer" class="w-full h-full object-contain bg-white" />`,
       dashboard: `<img src="/media/step_custom_dash.png" alt="Caldrexa 6-KPI Observatory" class="w-full h-full object-contain bg-white" />`,
     };
     function showMedia(k, btn) {
-      document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.video;
+      document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.pc;
+      if (k === 'pc') startPcLoop();
+      else clearInterval(pcAnimTimer);
       document.querySelectorAll('.media-tab').forEach(b => {
         b.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer';
       });
       if (btn) btn.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer';
     }
+    showMedia('pc', document.querySelector('.media-tab'));
 
     // 3-Stage Accordion with 18.5s timer
     let curStage = 0;
@@ -516,22 +623,32 @@
       barsEl.appendChild(b);
     });
 
-    // Pixelated hero edge canvas
-    (function drawPixelEdge() {
+    // Scroll-reactive Cofounder-style multi-tone pixelated edge canvas
+    (function initPixelEdge() {
       const c = document.getElementById('pixelEdgeTop');
       if (!c) return;
-      c.width = 1150; c.height = 110;
+      c.width = 1440; c.height = 220;
       const ctx = c.getContext('2d');
-      const sz = 10;
-      for (let y = 0; y < c.height; y += sz) {
-        const prob = Math.pow(y / c.height, 1.35);
-        for (let x = 0; x < c.width; x += sz) {
-          if (((x * 37 + y * 17) % 100) / 100 < prob) {
-            ctx.fillStyle = '#f5f5f2';
-            ctx.fillRect(x, y, sz, sz);
+      const sz = 28;
+      function draw(scrollShift) {
+        ctx.clearRect(0, 0, c.width, c.height);
+        for (let y = 0; y < c.height; y += sz) {
+          const rowFrac = y / c.height;
+          const prob = Math.pow(Math.min(1, rowFrac + scrollShift * 0.45), 1.25);
+          for (let x = 0; x < c.width; x += sz) {
+            const h = ((x * 37 + y * 17 + Math.round(scrollShift * 12) * 7) % 100) / 100;
+            if (rowFrac > 0.78 || h < prob) {
+              ctx.fillStyle = rowFrac > 0.72 ? '#f5f5f2' : (h < prob * 0.65 ? '#f5f5f2' : 'rgba(245,245,242,0.72)');
+              ctx.fillRect(x, y, sz, sz);
+            }
           }
         }
       }
+      draw(0);
+      window.addEventListener('scroll', () => {
+        const shift = Math.min(1, window.scrollY / 520);
+        requestAnimationFrame(() => draw(shift));
+      }, { passive: true });
     })();
 
     // Stacked canvas footer wordmark
