@@ -396,17 +396,11 @@
 </head>
 <body class="h-screen w-screen flex flex-col overflow-hidden select-none bg-[#FAFAFA] text-[#18181B] dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-150 font-sans">
 
-  <!-- MINIMALIST FLOATING PILL TOP BAR -->
-  <header class="h-16 px-3 sm:px-5 flex items-center justify-center bg-[#FAFAFA] dark:bg-[#09090B] border-b border-[#E4E4E7] dark:border-[#27272A] z-30 flex-shrink-0">
-    <div class="w-full max-w-[1400px] h-11 bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-full px-4 sm:px-5 shadow-[0_2px_10px_rgba(24,24,27,0.04)] flex items-center justify-between gap-2">
+  <!-- FULL-BLEED TOP BAR -->
+  <header class="h-14 w-full px-4 flex items-center justify-between gap-2 bg-white dark:bg-[#18181B] border-b border-[#E4E4E7] dark:border-[#27272A] z-30 flex-shrink-0">
 
       <div class="flex items-center gap-2.5 min-w-0">
-        <svg class="w-7 h-7 flex-shrink-0 text-[#09090B] dark:text-[#FAFAFA]" viewBox="0 0 64 64" fill="none" aria-label="Caldrexa Logo">
-          <title>Caldrexa</title>
-          <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
-          <polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/>
-          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
-        </svg>
+        <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-7 h-7 rounded-lg flex-shrink-0 object-cover" />
         <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
         <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
           <select id="projectSwitcher" onchange="switchProjectWorkspace(this.value)" class="font-mono text-xs bg-transparent text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer max-w-[180px]" title="Switch Isolated Project">
@@ -433,6 +427,21 @@
           <span class="hidden sm:inline">Project</span>
         </button>
 
+        <a href="/manual" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Documentation & User Manual">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Docs</span>
+        </a>
+
+        <a href="/portal" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Google Login & Render Cloud Portal">
+          <i data-lucide="cloud" class="w-4 h-4 text-[#0EA5E9]"></i>
+          <span class="hidden sm:inline">Cloud</span>
+        </a>
+
+        <button onclick="openAccountModal()" id="btnAccountModal" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Account & Consent Settings">
+          <i data-lucide="user-circle" class="w-4 h-4 text-[#10B981]"></i>
+          <span id="topAccountLabel" class="hidden sm:inline">Account</span>
+        </button>
+
         <button onclick="toggleAiDrawer()" id="btnToggleAiDrawer" class="hidden p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Toggle Chat">
           <i data-lucide="message-square" class="w-4 h-4"></i>
           <span class="hidden md:inline">Chat</span>
@@ -456,7 +465,6 @@
           <span id="execBtnText">Execute</span>
         </button>
       </div>
-    </div>
   </header>
 
   <!-- ENCRYPTED SECRETS VAULT MODAL -->
@@ -475,6 +483,57 @@
         <button onclick="saveSecretToVault()" class="w-full py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
       </div>
       <div id="secretsListBox" class="max-h-48 overflow-y-auto space-y-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] pt-3"></div>
+    </div>
+  </div>
+
+  <!-- ACCOUNT & CONSENT MANAGEMENT MODAL (DESKTOP .EXE) -->
+  <div id="accountModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl p-5 space-y-4 text-xs">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Caldrexa Account &amp; Consent</h3>
+          <p class="text-[11px] text-[#71717A]">Manage your profile, plan, and cookie/terms records.</p>
+        </div>
+        <button onclick="closeAccountModal()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="deskSignedOut" class="hidden space-y-3 py-2 text-center">
+        <p class="text-[#71717A]">Sign in with Google to sync your profile, plan, and consent history.</p>
+        <a href="/api/auth/google/login" class="inline-block px-4 py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold">Continue with Google &rsaquo;</a>
+      </div>
+      <div id="deskSignedIn" class="hidden space-y-3">
+        <div class="flex items-center gap-3 p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A]">
+          <img id="deskAccAvatar" src="/assets/brand/04-folded-prism-app-icon-256.png" class="w-9 h-9 rounded-full object-cover" />
+          <div class="min-w-0 flex-1">
+            <div id="deskAccName" class="font-semibold truncate"></div>
+            <div id="deskAccEmail" class="font-mono text-[11px] text-[#10B981] truncate"></div>
+          </div>
+          <button onclick="desktopLogout()" class="px-2.5 py-1 rounded-lg bg-[#18181B] text-white font-mono text-[10px] cursor-pointer">Logout</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-mono text-[#71717A] mb-1">DISPLAY NAME</label>
+            <input id="deskEditName" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-mono text-[#71717A] mb-1">PLAN (LAUNCH FREE)</label>
+            <select id="deskEditPlan" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]">
+              <option value="free">Free ($0)</option>
+              <option value="pro">Pro (Launch Free)</option>
+              <option value="team">Team (Launch Free)</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account to Supabase</button>
+        <div class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1.5 text-[11px]">
+          <div>Terms Accepted: <b id="deskTermsAt">&mdash;</b></div>
+          <div>Cookie Preference: <b id="deskCookiePref">&mdash;</b></div>
+          <div class="flex gap-2 pt-1">
+            <button onclick="recordDesktopConsent('accepted_all')" class="flex-1 py-1.5 rounded-lg bg-[#18181B] text-white text-[10px] font-semibold cursor-pointer">Accept All &amp; Terms</button>
+            <button onclick="recordDesktopConsent('essential_only')" class="flex-1 py-1.5 rounded-lg border border-[#E4E4E7] text-[10px] font-semibold cursor-pointer">Essential Only</button>
+          </div>
+        </div>
+        <div id="deskAccMsg" class="text-[11px] font-mono text-[#10B981] hidden"></div>
+      </div>
     </div>
   </div>
 
@@ -511,6 +570,49 @@
           </button>
         </div>
         <div id="projectTestBadge" class="hidden text-[10px] font-mono px-2 py-1 rounded-lg bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]"></div>
+        <div class="pt-2 mt-1 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1.5">
+          <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Save Folder &amp; Cloud Shift</div>
+          <div class="flex gap-1">
+            <input type="text" id="workspaceDirInput" placeholder="D:\Caldrexa\projects"
+                   class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
+            <button onclick="browseWorkspaceDir()" class="px-2 py-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] font-mono text-[10px] cursor-pointer" title="Pick Save Folder">Browse</button>
+          </div>
+          <div class="flex gap-1.5">
+            <button onclick="saveWorkspaceDir()" class="flex-1 py-1 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">Save Folder</button>
+            <button onclick="exportProjectBundleZip()" class="flex-1 py-1 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-mono text-[10px] uppercase cursor-pointer" title="Download .zip for Cloud Deploy">Cloud .ZIP</button>
+          </div>
+          <div class="pt-1 space-y-1">
+            <button onclick="startOneClickLiveHost()" id="btnGoLiveHost" class="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10px] uppercase font-semibold cursor-pointer">
+              1-Click Go Live (Public URL)
+            </button>
+            <div id="liveHostResult" class="hidden p-2 rounded-lg bg-[#ECFDF5] dark:bg-[#064E3B]/40 border border-[#A7F3D0] dark:border-[#065F46] space-y-1">
+              <div class="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 truncate" id="liveHostUrlText"></div>
+              <div class="flex gap-1">
+                <a id="liveHostOpenLink" href="#" target="_blank" class="flex-1 text-center py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px]">Open</a>
+                <button onclick="copyLiveHostUrl()" class="flex-1 py-0.5 rounded border border-emerald-500 text-emerald-700 dark:text-emerald-300 font-mono text-[10px] cursor-pointer">Copy</button>
+                <button onclick="stopOneClickLiveHost()" class="px-2 py-0.5 rounded border border-rose-400 text-rose-600 font-mono text-[10px] cursor-pointer">Stop</button>
+              </div>
+            </div>
+          </div>
+          <div class="pt-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">Render Account (24x7)</span>
+              <a href="https://dashboard.render.com/u/settings#api-keys" target="_blank" class="font-mono text-[10px] text-[#EC4899] hover:underline">Get Key</a>
+            </div>
+            <div class="flex gap-1">
+              <input type="password" id="renderApiKeyInput" placeholder="rnd_... (Render API Key)"
+                     class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
+              <button onclick="connectRenderAccount()" id="btnConnectRender" class="px-2 py-1 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">Login</button>
+            </div>
+            <div id="renderAccountBadge" class="hidden text-[10px] font-mono text-emerald-600 dark:text-emerald-400 truncate"></div>
+            <div class="flex gap-1">
+              <input type="text" id="cloudServerUrlInput" placeholder="https://caldrexa-os.onrender.com"
+                     class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
+              <button onclick="pushToUserCloudServer()" id="btnPushCloud" class="px-2.5 py-1 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white font-mono text-[10px] font-semibold cursor-pointer">Push</button>
+            </div>
+            <div id="cloudPushResult" class="hidden text-[10px] font-mono text-[#0EA5E9] truncate"></div>
+          </div>
+        </div>
       </div>
       <div class="flex-1 overflow-y-auto p-2 space-y-0.5" id="projectFileTree">
         <div class="p-3 text-[11px] text-[#71717A] font-mono">Select or create a local folder to manage project code.</div>
@@ -1483,7 +1585,7 @@
 
     function openVisualDesigner() {
       const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
-      window.open(`${API_BASE}/${encodeURIComponent(pid)}/designer`, '_blank');
+      window.location.href = `${API_BASE}/${encodeURIComponent(pid)}/designer`;
     }
 
     function openMainDashboard() {
@@ -1495,7 +1597,7 @@
         body: JSON.stringify({ flow_title: workflowTitle, nodes, edges })
       }).catch(() => {});
       const url = `${API_BASE}/${pid}/dashboard`;
-      window.open(url, '_blank');
+      window.location.href = url;
     }
 
     async function refreshProjectSwitcher() {
@@ -3254,7 +3356,136 @@ if __name__ == '__main__':
         btnCanvas.className = "px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 transition";
         renderUnifiedDashboard();
       }
+      if (sb.classList.contains('flex')) loadWorkspaceDirUI();
       lucide.createIcons();
+    }
+
+    async function loadWorkspaceDirUI() {
+      const inp = document.getElementById('workspaceDirInput');
+      if (!inp) return;
+      try {
+        const r = await fetch(`${API_BASE}/api/system/workspace-dir`);
+        const d = await r.json();
+        if (d.workspace_dir) inp.value = d.workspace_dir;
+      } catch (e) {}
+    }
+
+    async function browseWorkspaceDir() {
+      try {
+        const r = await fetch(`${API_BASE}/api/system/pick-folder`, { method: 'POST' });
+        const d = await r.json();
+        if (d.selected) {
+          const inp = document.getElementById('workspaceDirInput');
+          if (inp) inp.value = d.selected;
+        }
+      } catch (e) {}
+    }
+
+    async function saveWorkspaceDir() {
+      const inp = document.getElementById('workspaceDirInput');
+      const val = (inp?.value || '').trim();
+      if (!val) return;
+      try {
+        const r = await fetch(`${API_BASE}/api/system/workspace-dir`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspace_dir: val, copy_existing: true })
+        });
+        const d = await r.json();
+        if (d.workspace_dir) {
+          if (typeof showToast === 'function') showToast(`Saved projects folder: ${d.workspace_dir}`);
+          if (typeof refreshProjectSwitcher === 'function') refreshProjectSwitcher();
+        }
+      } catch (e) {}
+    }
+
+    function exportProjectBundleZip() {
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      window.location.href = `${API_BASE}/api/projects/${encodeURIComponent(pid)}/export-zip`;
+    }
+
+    async function startOneClickLiveHost() {
+      const btn = document.getElementById('btnGoLiveHost');
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      if (btn) btn.textContent = 'Starting Public Tunnel...';
+      try {
+        const r = await fetch(`${API_BASE}/api/system/share-live`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid })
+        });
+        const d = await r.json();
+        if (d.dashboard_url) {
+          document.getElementById('liveHostUrlText').textContent = d.dashboard_url;
+          document.getElementById('liveHostOpenLink').href = d.dashboard_url;
+          document.getElementById('liveHostResult').classList.remove('hidden');
+          if (btn) btn.textContent = 'Live Public URL Active';
+        } else {
+          if (btn) btn.textContent = '1-Click Go Live (Public URL)';
+        }
+      } catch (e) {
+        if (btn) btn.textContent = '1-Click Go Live (Public URL)';
+      }
+    }
+
+    function copyLiveHostUrl() {
+      const txt = document.getElementById('liveHostUrlText')?.textContent || '';
+      if (txt) navigator.clipboard.writeText(txt);
+    }
+
+    async function stopOneClickLiveHost() {
+      await fetch(`${API_BASE}/api/system/share-stop`, { method: 'POST' });
+      document.getElementById('liveHostResult').classList.add('hidden');
+      const btn = document.getElementById('btnGoLiveHost');
+      if (btn) btn.textContent = '1-Click Go Live (Public URL)';
+    }
+
+    async function connectRenderAccount() {
+      const key = (document.getElementById('renderApiKeyInput')?.value || '').trim();
+      const btn = document.getElementById('btnConnectRender');
+      const badge = document.getElementById('renderAccountBadge');
+      if (!key) return;
+      if (btn) btn.textContent = '...';
+      try {
+        const r = await fetch(`${API_BASE}/api/cloud/render/connect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: key })
+        });
+        const d = await r.json();
+        if (d.connected && badge) {
+          badge.textContent = `Connected: ${d.owner_name} (${(d.services || []).length} services)`;
+          badge.classList.remove('hidden');
+          const calSvc = (d.services || []).find(s => (s.name || '').toLowerCase().includes('caldrexa')) || (d.services || [])[0];
+          if (calSvc && calSvc.url) {
+            const urlInp = document.getElementById('cloudServerUrlInput');
+            if (urlInp) urlInp.value = calSvc.url;
+          }
+        }
+      } catch (e) {}
+      if (btn) btn.textContent = 'Login';
+    }
+
+    async function pushToUserCloudServer() {
+      const url = (document.getElementById('cloudServerUrlInput')?.value || '').trim();
+      const btn = document.getElementById('btnPushCloud');
+      const out = document.getElementById('cloudPushResult');
+      if (!url) return;
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      if (btn) btn.textContent = '...';
+      try {
+        const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/push-to-cloud`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cloud_url: url })
+        });
+        const d = await r.json();
+        if (d.cloud_dashboard_url && out) {
+          out.innerHTML = `<a href="${d.cloud_dashboard_url}" target="_blank" class="underline">Live 24x7: ${d.cloud_dashboard_url}</a>`;
+          out.classList.remove('hidden');
+        }
+      } catch (e) {}
+      if (btn) btn.textContent = 'Push';
     }
 
     function renderUnifiedDashboard() {
@@ -3584,6 +3815,69 @@ if __name__ == '__main__':
       }
     }
 
+    async function openAccountModal() {
+      const m = document.getElementById('accountModal');
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      await loadDesktopAccount();
+    }
+    function closeAccountModal() {
+      const m = document.getElementById('accountModal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+    async function loadDesktopAccount() {
+      try {
+        const r = await fetch('/api/account');
+        const d = await r.json();
+        const so = document.getElementById('deskSignedOut');
+        const si = document.getElementById('deskSignedIn');
+        if (!d.signed_in) {
+          if (so) so.classList.remove('hidden');
+          if (si) si.classList.add('hidden');
+          return;
+        }
+        if (so) so.classList.add('hidden');
+        if (si) si.classList.remove('hidden');
+        const p = d.profile || {};
+        document.getElementById('deskAccAvatar').src = p.picture || d.user.picture || '/assets/brand/04-folded-prism-app-icon-256.png';
+        document.getElementById('deskAccName').textContent = p.name || d.user.name || 'User';
+        document.getElementById('deskAccEmail').textContent = p.email || d.user.email || '';
+        document.getElementById('deskEditName').value = p.name || d.user.name || '';
+        document.getElementById('deskEditPlan').value = p.plan || 'free';
+        document.getElementById('deskTermsAt').textContent = p.terms_accepted_at ? new Date(p.terms_accepted_at).toLocaleString() : 'Recorded';
+        document.getElementById('deskCookiePref').textContent = p.cookie_consent || 'Not set';
+        const lbl = document.getElementById('topAccountLabel');
+        if (lbl && d.user.name) lbl.textContent = d.user.name.split(' ')[0];
+      } catch (e) {}
+    }
+    async function saveDesktopAccount() {
+      const r = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('deskEditName').value,
+          plan: document.getElementById('deskEditPlan').value,
+          accept_terms: true
+        })
+      });
+      const m = document.getElementById('deskAccMsg');
+      if (m) { m.classList.remove('hidden'); m.textContent = r.ok ? 'Account synced to Supabase!' : 'Error saving.'; }
+      await loadDesktopAccount();
+    }
+    async function recordDesktopConsent(choice) {
+      await fetch('/api/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ consent_type: choice, accept_terms: true })
+      });
+      const m = document.getElementById('deskAccMsg');
+      if (m) { m.classList.remove('hidden'); m.textContent = `Recorded (${choice}) in Supabase.`; }
+      await loadDesktopAccount();
+    }
+    async function desktopLogout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.reload();
+    }
+
     // INITIALIZATION ON LOAD (CLEAN BLANK SLATE — NOTHING PRE-FIXED)
     window.onload = () => {
       lucide.createIcons();
@@ -3591,6 +3885,7 @@ if __name__ == '__main__':
       edges = [];
       renderCanvasGraph();
       loadOpenRouterConfig();
+      loadDesktopAccount();
     };
   </script>
 </body>
