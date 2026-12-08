@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Blog &amp; Use Cases — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+  </style>
+</head>
+<body class="antialiased">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-6 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5">
+      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+    </a>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/blog" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Blog</a>
+      <a href="/download" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Download</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
+    </nav>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-6 py-14 space-y-10">
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div class="space-y-2 max-w-2xl">
+        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">BLOG &amp; USE CASES</span>
+        <h1 class="text-4xl md:text-5xl font-bold tracking-tight">What teams build with Caldrexa</h1>
+        <p class="text-sm text-[#65685e]">Real-world workflows, AI pipelines, and live observatories — plus publish your own use case below.</p>
+      </div>
+      <button onclick="document.getElementById('newPostBox').classList.toggle('hidden')" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] cursor-pointer shrink-0">
+        + Add Use Case / Post
+      </button>
+    </div>
+
+    <!-- Add Post Form -->
+    <form id="newPostBox" onsubmit="submitPost(event)" class="hidden bg-white border border-[#dedfdb] rounded-2xl p-6 space-y-4 shadow-sm">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-lg">Publish New Use Case</h2>
+        <span class="mono text-[11px] text-[#65685e]">Saved to Supabase</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <input id="postTitle" required placeholder="Title (e.g. Automated Satellite Flood Monitor)" class="px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8]" />
+        <input id="postCategory" value="Use Case" placeholder="Category (e.g. Hydrology, AI, ETL)" class="px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8]" />
+      </div>
+      <input id="postSummary" required placeholder="Short 1-line summary..." class="w-full px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm" />
+      <textarea id="postContent" required rows="4" placeholder="Describe the workflow, data sources, and results..." class="w-full px-3.5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm"></textarea>
+      <div class="flex items-center justify-between">
+        <input id="postAuthor" placeholder="Author name (optional)" class="px-3.5 py-2 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-xs w-56" />
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold cursor-pointer hover:opacity-95">Publish Post</button>
+      </div>
+      <div id="postStatus" class="text-xs mono text-[#527d29] hidden"></div>
+    </form>
+
+    <!-- Posts Grid -->
+    <div id="postsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="text-sm text-[#65685e]">Loading use cases...</div>
+    </div>
+  </main>
+
+  <footer class="max-w-5xl mx-auto px-6 py-10 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
+    <span>&copy; 2026 Caldrexa</span>
+    <div class="flex gap-5">
+      <a href="/privacy" class="hover:underline">Privacy</a>
+      <a href="/terms" class="hover:underline">Terms</a>
+      <a href="/cookies" class="hover:underline">Cookies</a>
+      <a href="/account" class="hover:underline">Account</a>
+    </div>
+  </footer>
+
+  <script>
+    async function loadPosts() {
+      const grid = document.getElementById('postsGrid');
+      try {
+        const r = await fetch('/api/blog');
+        const d = await r.json();
+        const posts = d.posts || [];
+        if (!posts.length) {
+          grid.innerHTML = '<div class="text-sm text-[#65685e]">No posts yet.</div>';
+          return;
+        }
+        grid.innerHTML = posts.map(p => `
+          <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-sm">
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between text-[11px] mono">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">${esc(p.category || 'Use Case')}</span>
+                <span class="text-[#65685e]">${(p.published_at || '').slice(0, 10)}</span>
+              </div>
+              <h2 class="text-xl font-bold leading-snug">${esc(p.title)}</h2>
+              <p class="text-sm font-medium text-[#262323]">${esc(p.summary)}</p>
+              <p class="text-xs text-[#65685e] leading-relaxed">${esc(p.content)}</p>
+            </div>
+            <div class="pt-3 border-t border-[#f0efe9] flex items-center justify-between text-xs text-[#65685e]">
+              <span>By ${esc(p.author || 'Caldrexa Team')}</span>
+              <a href="/download" class="font-semibold text-[#527d29] hover:underline">Try in Caldrexa &rsaquo;</a>
+            </div>
+          </article>
+        `).join('');
+      } catch (e) {
+        grid.innerHTML = '<div class="text-sm text-red-600">Failed to load posts.</div>';
+      }
+    }
+
+    async function submitPost(ev) {
+      ev.preventDefault();
+      const st = document.getElementById('postStatus');
+      st.classList.remove('hidden');
+      st.textContent = 'Publishing...';
+      const r = await fetch('/api/blog', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: document.getElementById('postTitle').value,
+          category: document.getElementById('postCategory').value,
+          summary: document.getElementById('postSummary').value,
+          content: document.getElementById('postContent').value,
+          author: document.getElementById('postAuthor').value || 'Caldrexa User'
+        })
+      });
+      if (r.ok) {
+        st.textContent = 'Published!';
+        ev.target.reset();
+        loadPosts();
+      } else {
+        st.textContent = 'Could not publish post.';
+      }
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    loadPosts();
+  </script>
+</body>
+</html>
