@@ -431,6 +431,89 @@ async def update_account(request: Request):
     return {"status": "updated", "patch": patch}
 
 
+def _gen_desktop_code() -> str:
+    import secrets
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    p1 = "".join(secrets.choice(alphabet) for _ in range(4))
+    p2 = "".join(secrets.choice(alphabet) for _ in range(4))
+    return f"CLX-{p1}-{p2}"
+
+
+@app.get("/api/desktop-code")
+def get_desktop_code(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
+    if isinstance(rows, list) and rows:
+        return {"code": rows[0]["code"], "email": email}
+    code = _gen_desktop_code()
+    _sb_request(
+        "POST",
+        "caldrexa_desktop_codes",
+        payload=[{
+            "code": code,
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "plan": "free",
+            "created_at": _now_iso(),
+        }],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    return {"code": code, "email": email}
+
+
+@app.post("/api/desktop-code/regenerate")
+def regenerate_desktop_code(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
+    code = _gen_desktop_code()
+    _sb_request(
+        "POST",
+        "caldrexa_desktop_codes",
+        payload=[{
+            "code": code,
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "plan": "free",
+            "created_at": _now_iso(),
+        }],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    return {"code": code, "email": email}
+
+
+@app.post("/api/desktop-code/verify")
+async def verify_desktop_code(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    code = (body.get("code") or "").strip().upper()
+    if not code or not code.startswith("CLX-"):
+        return JSONResponse({"valid": False, "detail": "Invalid code format (expected CLX-XXXX-XXXX)."}, status_code=400)
+    rows = _sb_request("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
+    if not isinstance(rows, list) or not rows:
+        return JSONResponse({"valid": False, "detail": "Invalid or expired activation code."}, status_code=404)
+    rec = rows[0]
+    _sb_request("PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}", payload={"last_used_at": _now_iso()})
+    return {
+        "valid": True,
+        "user": {
+            "email": rec.get("email"),
+            "name": rec.get("name"),
+            "picture": rec.get("picture"),
+            "plan": rec.get("plan") or "free",
+        },
+    }
+
+
 @app.get("/api/auth/google/status")
 def google_status(request: Request):
     cid, csec = _google_cfg()
