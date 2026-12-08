@@ -55,6 +55,30 @@ def hero_loop():
     return FileResponse(BASE_DIR / "hero_loop.mp4", media_type="video/mp4")
 
 
+@app.get("/hero_loop.webm")
+def hero_loop_webm():
+    return FileResponse(BASE_DIR / "hero_loop.webm", media_type="video/webm")
+
+
+@app.get("/media/{filename}")
+def serve_media(filename: str):
+    safe = os.path.basename(filename)
+    p = BASE_DIR / "media" / safe
+    if p.exists() and p.is_file():
+        return FileResponse(p)
+    return JSONResponse({"detail": "Not found"}, status_code=404)
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy_policy():
+    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Privacy Policy</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Google User Data &amp; OAuth Scope</h2><p>When you click <strong>Continue with Google</strong>, Caldrexa requests only basic identity scopes (<code>openid</code>, <code>email</code>, and <code>profile</code>) to display your name, email address, and profile avatar inside Caldrexa. We do not access your Gmail, Google Drive, Calendar, or Contacts.</p><h2 class="font-bold text-lg">2. Local-First Execution &amp; Zero-Leak Architecture</h2><p>All workflows, Python nodes, AI models, and project files inside <strong>CaldrexaStudio.exe</strong> execute locally on your Windows PC. Your API keys and secrets are stored locally in an encrypted vault on your machine and are never uploaded to our auth server.</p><h2 class="font-bold text-lg">3. Data Sharing &amp; Retention</h2><p>We do not sell, rent, or share your Google profile data with third parties. Your session cookie is stored only in your browser/desktop session and can be cleared anytime by clicking <strong>Logout</strong>.</p><h2 class="font-bold text-lg">4. Contact</h2><p>For privacy questions or data deletion requests, contact <a href="mailto:official.princesuthar@gmail.com" class="underline text-[#4087f2]">official.princesuthar@gmail.com</a>.</p></div></div></body></html>""")
+
+
+@app.get("/terms", response_class=HTMLResponse)
+def terms_of_service():
+    return HTMLResponse("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Terms of Service — Caldrexa</title><link rel="icon" href="/favicon.ico"/><script src="https://cdn.tailwindcss.com"></script></head><body class="bg-[#f5f5f2] text-[#171717] antialiased"><div class="max-w-3xl mx-auto px-6 py-14 space-y-6"><a href="/" class="inline-flex items-center gap-2 text-sm font-semibold text-[#527d29]">&larr; Back to Caldrexa</a><h1 class="text-4xl font-bold tracking-tight">Terms of Service</h1><p class="text-sm text-[#65685e]">Effective Date: December 8, 2026</p><div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-4 text-sm leading-relaxed text-[#262323]"><h2 class="font-bold text-lg">1. Acceptance of Terms</h2><p>By downloading or using Caldrexa Studio (.exe) or the Caldrexa web portal, you agree to these Terms of Service.</p><h2 class="font-bold text-lg">2. License &amp; Permitted Use</h2><p>Caldrexa Studio is provided free during the New Year Launch period for building local data, GIS, Python, and AI automation workflows. You retain 100% ownership of your workflows, code, and outputs.</p><h2 class="font-bold text-lg">3. Third-Party Services &amp; APIs</h2><p>Workflows that connect to third-party APIs (e.g., Open-Meteo, USGS, Render, OpenRouter) are subject to those providers' terms and rate limits.</p><h2 class="font-bold text-lg">4. Disclaimer</h2><p>Caldrexa is provided &ldquo;as is&rdquo; without warranty of any kind. Critical hazard or operational decisions should be independently verified.</p></div></div></body></html>""")
+
+
 @app.get("/bento_sky.jpg")
 def bento_sky():
     return FileResponse(BASE_DIR / "bento_sky.jpg")
