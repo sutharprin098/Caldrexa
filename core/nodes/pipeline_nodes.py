@@ -1005,6 +1005,8 @@ def _build_instant_manual_dashboard(
         onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(map);
     }}
+    let rasterLayer = null;
+    let lastRasterKey = '';
     window.setBasemap = (k) => {{ if (map && tiles[k]) {{ map.removeLayer(activeTile); activeTile = tiles[k].addTo(map); }} }};
 
     let chart = null;
@@ -1046,6 +1048,23 @@ def _build_instant_manual_dashboard(
           chart.update('none');
         }}
         const recEl = document.getElementById('records-list');
+        if (map && d.raster_layer && (d.raster_layer.url || d.raster_layer.tile_url)) {{
+          const rl = d.raster_layer;
+          const rKey = (rl.tile_url || rl.url) + '|' + JSON.stringify(rl.bounds || []);
+          if (rKey !== lastRasterKey) {{
+            lastRasterKey = rKey;
+            if (rasterLayer) {{ try {{ map.removeLayer(rasterLayer); }} catch (_) {{}} rasterLayer = null; }}
+            const useTiles = rl.tile_url && ((rl.width || 0) * (rl.height || 0) > 4000000);
+            if (useTiles) {{
+              rasterLayer = L.tileLayer(rl.tile_url, {{ opacity: rl.opacity || 0.85, maxZoom: 20 }}).addTo(map);
+            }} else if (rl.url && rl.bounds) {{
+              rasterLayer = L.imageOverlay(rl.url, rl.bounds, {{ opacity: rl.opacity || 0.85 }}).addTo(map);
+            }}
+            if (!didFit && rl.bounds) {{
+              try {{ map.fitBounds(rl.bounds, {{ padding: [25, 25], maxZoom: 14 }}); didFit = true; }} catch (_) {{}}
+            }}
+          }}
+        }}
         if (d.geojson && Array.isArray(d.geojson.features)) {{
           if (geoLayer) {{
             geoLayer.clearLayers();
@@ -1128,6 +1147,8 @@ class OutputDashboardNode(BaseNode):
             "title": title,
             "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
             "geojson": geojson,
+            "raster_layer": res.get("raster_layer"),
+            "raster_meta": res.get("raster_meta"),
             "chart": chart,
             "table": res.get("table") or [],
             "metrics": metrics,
@@ -1182,7 +1203,7 @@ class OutputDashboardNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
-            preview={"type": "geojson", "geojson": geojson} if geojson else None,
+            preview={"type": "geojson", "geojson": geojson, "raster_layer": res.get("raster_layer")} if (geojson or res.get("raster_layer")) else None,
             metrics=metrics,
             summary=f"Live app: /{project_id}/dashboard",
         )
@@ -1670,12 +1691,15 @@ class LocalDataRasterNode(BaseNode):
     config_schema = [
         NodeConfigField(name="file_path", label="Local File Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
         NodeConfigField(name="data_type", label="Format Mode", field_type="select", default="auto", options=["auto", "raster", "vector", "table"]),
-        NodeConfigField(name="band", label="Raster Band (1-based)", field_type="text", default="1"),
+        NodeConfigField(name="band", label="Raster Band (1-based or 'rgb')", field_type="text", default="1"),
+        NodeConfigField(name="colormap", label="Raster Colormap", field_type="select", default="viridis", options=["viridis", "terrain", "rdylgn", "inferno", "blues", "grayscale"]),
         NodeConfigField(name="lat_col", label="Latitude Column (Optional for CSV)", field_type="text", default=""),
         NodeConfigField(name="lon_col", label="Longitude Column (Optional for CSV)", field_type="text", default=""),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        import urllib.parse
+
         fp = (config.get("file_path") or "").strip().strip('"')
         if not fp or not os.path.exists(fp):
             return NodeResult(status="failed", error=f"Local file not found: {fp or '(empty)'}")
@@ -1691,85 +1715,71 @@ class LocalDataRasterNode(BaseNode):
                 mode = "table"
 
         if mode == "raster":
-            import numpy as np
-            import rasterio
-            from rasterio.warp import transform_bounds
+            from core.raster_renderer import inspect_raster_lightweight
 
-            try:
-                band_idx = max(1, int(config.get("band") or 1))
-            except Exception:
-                band_idx = 1
+            band_val = str(config.get("band") or "1").strip() or "1"
+            cmap_val = (config.get("colormap") or "viridis").strip().lower()
+            info = inspect_raster_lightweight(fp, band=band_val, max_sample_dim=512)
+            raster_meta = info["raster_meta"]
+            chart = info["chart"]
 
-            with rasterio.open(fp) as src:
-                b_idx = min(band_idx, src.count)
-                arr = src.read(b_idx, masked=True)
-                valid = arr.compressed() if hasattr(arr, "compressed") else arr.ravel()
-                valid = valid[np.isfinite(valid)]
-                r_min = float(np.min(valid)) if valid.size else 0.0
-                r_max = float(np.max(valid)) if valid.size else 0.0
-                r_mean = float(np.mean(valid)) if valid.size else 0.0
-                r_std = float(np.std(valid)) if valid.size else 0.0
+            minx, miny, maxx, maxy = raster_meta["bounds_4326"]
+            poly_coords = [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]]
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": poly_coords},
+                    "properties": raster_meta,
+                }],
+            }
 
-                hist_vals, hist_edges = (np.histogram(valid, bins=10) if valid.size else (np.zeros(10), np.linspace(0, 1, 11)))
-                chart = {
-                    "label": f"Band {b_idx} Distribution",
-                    "labels": [f"{hist_edges[i]:.2f}" for i in range(len(hist_vals))],
-                    "values": [int(v) for v in hist_vals],
-                }
+            q_path = urllib.parse.quote(fp, safe="")
+            q_band = urllib.parse.quote(band_val, safe="")
+            q_cmap = urllib.parse.quote(cmap_val, safe="")
+            raster_layer = {
+                "type": "raster",
+                "url": f"/api/raster/preview?path={q_path}&band={q_band}&cmap={q_cmap}&max_dim=1024",
+                "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band={q_band}&cmap={q_cmap}",
+                "bounds": [[miny, minx], [maxy, maxx]],
+                "bounds_4326": [minx, miny, maxx, maxy],
+                "colormap": cmap_val,
+                "band": band_val,
+                "opacity": 0.85,
+                "filename": raster_meta["filename"],
+                "width": raster_meta["width"],
+                "height": raster_meta["height"],
+                "file_size_mb": raster_meta["file_size_mb"],
+            }
 
-                bounds = src.bounds
-                crs_str = str(src.crs) if src.crs else "EPSG:4326"
-                try:
-                    if src.crs:
-                        b4326 = transform_bounds(src.crs, "EPSG:4326", bounds.left, bounds.bottom, bounds.right, bounds.top)
-                    else:
-                        b4326 = (bounds.left, bounds.bottom, bounds.right, bounds.top)
-                except Exception:
-                    b4326 = (bounds.left, bounds.bottom, bounds.right, bounds.top)
-
-                minx, miny, maxx, maxy = [float(v) for v in b4326]
-                poly_coords = [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]]
-                raster_meta = {
-                    "file_path": fp,
-                    "filename": os.path.basename(fp),
-                    "width": int(src.width),
-                    "height": int(src.height),
-                    "bands": int(src.count),
-                    "band_read": int(b_idx),
-                    "crs": crs_str,
-                    "dtype": str(src.dtypes[b_idx - 1]),
-                    "bounds_4326": [minx, miny, maxx, maxy],
-                    "min": round(r_min, 4),
-                    "max": round(r_max, 4),
-                    "mean": round(r_mean, 4),
-                    "std": round(r_std, 4),
-                    "valid_pixels": int(valid.size),
-                }
-                fc = {
-                    "type": "FeatureCollection",
-                    "features": [{
-                        "type": "Feature",
-                        "geometry": {"type": "Polygon", "coordinates": poly_coords},
-                        "properties": raster_meta,
-                    }],
-                }
-                metrics = {
-                    "width": raster_meta["width"],
-                    "height": raster_meta["height"],
-                    "bands": raster_meta["bands"],
-                    "min": raster_meta["min"],
-                    "max": raster_meta["max"],
-                    "mean": raster_meta["mean"],
-                }
-                ctx.log(f"Loaded Raster {os.path.basename(fp)} ({src.width}x{src.height}, {src.count} bands, CRS {crs_str})")
-                out = {"file_path": fp, "raster_meta": raster_meta, "geojson": fc, "chart": chart, "metrics": metrics}
-                return NodeResult(
-                    status="success",
-                    outputs={"data": out},
-                    preview={"type": "geojson", "geojson": fc},
-                    metrics=metrics,
-                    summary=f"Raster: {os.path.basename(fp)} ({src.width}x{src.height}, mean {r_mean:.2f})",
-                )
+            metrics = {
+                "width": raster_meta["width"],
+                "height": raster_meta["height"],
+                "bands": raster_meta["bands"],
+                "size_mb": raster_meta["file_size_mb"],
+                "min": raster_meta["min"],
+                "max": raster_meta["max"],
+                "mean": raster_meta["mean"],
+            }
+            ctx.log(
+                f"Loaded Raster {raster_meta['filename']} ({raster_meta['width']}x{raster_meta['height']}, "
+                f"{raster_meta['file_size_mb']} MB, sampled {raster_meta['sample_shape']}, CRS {raster_meta['crs']})"
+            )
+            out = {
+                "file_path": fp,
+                "raster_meta": raster_meta,
+                "raster_layer": raster_layer,
+                "geojson": fc,
+                "chart": chart,
+                "metrics": metrics,
+            }
+            return NodeResult(
+                status="success",
+                outputs={"data": out},
+                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layer},
+                metrics=metrics,
+                summary=f"Raster: {raster_meta['filename']} ({raster_meta['width']}x{raster_meta['height']}, {raster_meta['file_size_mb']} MB, mean {raster_meta['mean']:.2f})",
+            )
 
         if mode == "vector":
             if ext in (".geojson", ".json"):
@@ -1785,6 +1795,8 @@ class LocalDataRasterNode(BaseNode):
                 fc = json.loads(gdf.to_json())
 
             feats = fc.get("features") or []
+            total_feats = len(feats)
+            fc_preview = {"type": "FeatureCollection", "features": feats[:2500]} if total_feats > 2500 else fc
             chart = None
             if feats and isinstance(feats[0].get("properties"), dict):
                 props0 = feats[0]["properties"]
@@ -1796,27 +1808,31 @@ class LocalDataRasterNode(BaseNode):
                         "labels": [str((ft.get("properties") or {}).get(lbl_k, i + 1))[:16] for i, ft in enumerate(feats[:15])],
                         "values": [float((ft.get("properties") or {}).get(num_k) or 0) for ft in feats[:15]],
                     }
-            metrics = {"feature_count": len(feats)}
-            ctx.log(f"Loaded Vector {os.path.basename(fp)} ({len(feats)} features)")
-            out = {"file_path": fp, "geojson": fc, "chart": chart, "metrics": metrics}
+            metrics = {"feature_count": total_feats, "preview_count": len(fc_preview.get("features") or [])}
+            ctx.log(f"Loaded Vector {os.path.basename(fp)} ({total_feats} features)")
+            out = {"file_path": fp, "geojson": fc_preview, "chart": chart, "metrics": metrics}
             return NodeResult(
                 status="success",
                 outputs={"data": out},
-                preview={"type": "geojson", "geojson": fc},
+                preview={"type": "geojson", "geojson": fc_preview},
                 metrics=metrics,
-                summary=f"Vector: {os.path.basename(fp)} ({len(feats)} features)",
+                summary=f"Vector: {os.path.basename(fp)} ({total_feats} features)",
             )
 
         # Table mode (.csv, .tsv, .xlsx, .xls, .parquet)
         import pandas as pd
+        file_mb = os.path.getsize(fp) / (1024 * 1024)
+        row_limit = 10000 if file_mb > 50 else None
         if ext in (".xlsx", ".xls"):
-            df = pd.read_excel(fp)
+            df = pd.read_excel(fp, nrows=row_limit)
         elif ext == ".parquet":
             df = pd.read_parquet(fp)
+            if row_limit and len(df) > row_limit:
+                df = df.head(row_limit)
         elif ext == ".tsv":
-            df = pd.read_csv(fp, sep="\t")
+            df = pd.read_csv(fp, sep="\t", nrows=row_limit)
         else:
-            df = pd.read_csv(fp)
+            df = pd.read_csv(fp, nrows=row_limit)
 
         rows = df.head(200).fillna("").to_dict(orient="records")
         cols = list(df.columns)
