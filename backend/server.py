@@ -2045,10 +2045,86 @@ def api_connect_render_account(payload: Dict[str, Any]):
         pass
     return {
         "connected": True,
+        "owner_id": owner_info.get("id"),
         "owner_name": owner_info.get("name") or owner_info.get("email") or "Render Account",
         "owner_email": owner_info.get("email"),
         "services": services,
     }
+
+
+@app.post("/api/cloud/render/provision")
+def api_provision_render_service(payload: Dict[str, Any]):
+    import urllib.request
+    import random, string
+    from core.secrets_vault import get_secret, set_secret
+
+    api_key = (payload.get("api_key") or get_secret("RENDER_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Connect your Render API Key first.")
+    set_secret("RENDER_API_KEY", api_key)
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    try:
+        req_o = urllib.request.Request("https://api.render.com/v1/owners?limit=5", headers=headers)
+        with urllib.request.urlopen(req_o, timeout=15) as ro:
+            owners = json.loads(ro.read().decode("utf-8"))
+        owner_id = ((owners[0].get("owner") or {}).get("id") if isinstance(owners, list) and owners else "") or ""
+        req_s = urllib.request.Request("https://api.render.com/v1/services?limit=25", headers=headers)
+        with urllib.request.urlopen(req_s, timeout=15) as rs:
+            services_raw = json.loads(rs.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Render API error: {e}")
+
+    for item in (services_raw if isinstance(services_raw, list) else []):
+        svc = item.get("service") or item
+        sd = svc.get("serviceDetails") or {}
+        url = (sd.get("url") or "").rstrip("/")
+        name = (svc.get("name") or "").lower()
+        if url and "caldrexa" in name:
+            return {"status": "existing", "service_id": svc.get("id"), "name": svc.get("name"), "service_url": url}
+
+    if not owner_id:
+        raise HTTPException(status_code=400, detail="Could not resolve Render ownerId.")
+
+    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
+    svc_name = f"caldrexa-cloud-{suffix}"
+    create_body = {
+        "type": "web_service",
+        "name": svc_name,
+        "ownerId": owner_id,
+        "repo": "https://github.com/sutharprin098/Caldrexa",
+        "branch": "main",
+        "autoDeploy": "yes",
+        "serviceDetails": {
+            "env": "docker",
+            "plan": "free",
+            "region": "oregon",
+            "dockerfilePath": "./Dockerfile",
+            "dockerContext": ".",
+            "healthCheckPath": "/api/health",
+            "envVars": [
+                {"key": "CALDREXA_SITE_MODE", "value": "studio"},
+            ],
+        },
+    }
+    try:
+        req_c = urllib.request.Request(
+            "https://api.render.com/v1/services",
+            data=json.dumps(create_body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_c, timeout=25) as rc:
+            created = json.loads(rc.read().decode("utf-8"))
+        svc = created.get("service") or created
+        sd = svc.get("serviceDetails") or {}
+        url = (sd.get("url") or f"https://{svc_name}.onrender.com").rstrip("/")
+        return {"status": "creating", "service_id": svc.get("id"), "name": svc.get("name") or svc_name, "service_url": url}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to create Render service: {e}")
 
 
 @app.post("/api/projects/{project_id}/import-bundle")
