@@ -503,104 +503,15 @@
       else if (/Linux/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — Linux soon';
     }
 
-    // Live Animated PC Studio Window (Exact port-to-port SVG wires) + Live Dashboard + Live Designer
+    // Real Caldrexa Studio Screenshots inside Apple Studio Display
     const PC_STUDIO_HTML = `
-      <div class="w-full flex flex-col bg-[#f5f5f2]">
-        <div class="h-10 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <img src="/logo.png" alt="Caldrexa" class="w-5 h-5 rounded" />
-            <span class="font-bold text-xs">Caldrexa Studio &bull; glof_chandra</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span id="pcExecStatus" class="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">Running Pipeline...</span>
-            <span class="px-3 py-1 rounded-full bg-[#FBCFE8] text-[#18181B] mono text-[10px] font-bold">EXECUTE</span>
-          </div>
-        </div>
-        <div id="pcCanvas" class="relative p-8 overflow-hidden" style="background-image: radial-gradient(#d4d4d0 1px, transparent 1px); background-size: 22px 22px; min-height: 540px;">
-          <svg id="pcWiresSvg" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
-          <div class="relative z-10 grid grid-cols-4 gap-8 items-center" style="min-height: 476px;">
-            <div id="nc_n1" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-              <div class="mono text-[11px] text-[#f59e0b] font-bold">EVENT &bull; TRIGGER</div>
-              <div class="font-bold text-sm mt-1">180s Telemetry</div>
-              <div class="mt-2.5 inline-block px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[11px] font-semibold">Done (0.1s)</div>
-            </div>
-            <div class="space-y-4">
-              <div id="nc_dem" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-                <div class="mono text-[11px] text-[#0ea5e9] font-bold">DATA &bull; GLO-30</div>
-                <div class="font-bold text-sm mt-0.5">27-Cell DEM</div>
-                <div class="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[11px]">Done (27 cells)</div>
-              </div>
-              <div id="nc_wx" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-                <div class="mono text-[11px] text-[#0ea5e9] font-bold">DATA &bull; WEATHER</div>
-                <div class="font-bold text-sm mt-0.5">Open-Meteo 16d</div>
-                <div class="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[11px]">Done (16 inputs)</div>
-              </div>
-              <div id="nc_seis" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-                <div class="mono text-[11px] text-[#0ea5e9] font-bold">DATA &bull; SEISMIC</div>
-                <div class="font-bold text-sm mt-0.5">USGS ComCat</div>
-                <div class="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[11px]">Done (0.0006g)</div>
-              </div>
-            </div>
-            <div id="nc_bnn" class="bg-white border-2 border-[#10b981] rounded-2xl p-4 shadow-md">
-              <div class="mono text-[11px] text-[#10b981] font-bold">PYTHON &bull; AI</div>
-              <div class="font-bold text-sm mt-1">16-Feat BNN + PGNN</div>
-              <div class="text-xs text-[#65685e] mt-1">P(Y)=0.0514 &bull; 5.65ms</div>
-              <div class="mt-2.5 inline-block px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] mono text-[11px] font-semibold">Done (26/26)</div>
-            </div>
-            <div class="space-y-5">
-              <div id="nc_dash" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-                <div class="mono text-[11px] text-[#ec4899] font-bold">DASHBOARD</div>
-                <div class="font-bold text-sm mt-1">6-KPI Observatory</div>
-                <div class="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-[#fdf2f8] text-[#db2777] mono text-[11px] font-semibold">Live 200 OK</div>
-              </div>
-              <div id="nc_alert" class="bg-white border border-[#dedfdb] rounded-2xl p-4 shadow-sm">
-                <div class="mono text-[11px] text-[#6366F1] font-bold">ALERT</div>
-                <div class="font-bold text-sm mt-1">Watch / Warning</div>
-                <div class="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-[#f3f3ef] text-[#262323] mono text-[11px]">Normal (&lt;0.3767)</div>
-              </div>
-            </div>
-          </div>
-        </div>
+      <div class="w-full flex flex-col bg-white">
+        <img src="/media/real_studio_nodes.jpg" alt="Caldrexa Studio 26-Node Chandra Basin Pipeline" class="w-full h-auto block object-cover" />
       </div>`;
 
     const LIVE_DASH_HTML = `
-      <div class="w-full flex flex-col bg-[#FAFAFA] min-h-[460px]">
-        <div class="h-10 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between">
-          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 rounded"/><span class="font-bold text-xs">Chandra&ndash;Bhaga GLOF &amp; PGNN Observatory</span></div>
-          <span class="px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#059669] mono text-[10px] font-semibold">LIVE &bull; glof_chandra</span>
-        </div>
-        <div class="p-4 space-y-3">
-          <div class="grid grid-cols-3 md:grid-cols-6 gap-2.5 text-xs">
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">Gepang P(Y)</div><div class="text-lg font-extrabold text-[#0EA5E9]">0.0508</div></div>
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">Samudra P(Y)</div><div class="text-lg font-extrabold text-[#10B981]">0.1505</div></div>
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">Chandra P(Y)</div><div class="text-lg font-extrabold text-[#6366F1]">0.0368</div></div>
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">Gepang &rarr; Sissu</div><div class="text-lg font-extrabold text-[#F59E0B]">17.5m</div></div>
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">Sissu Depth</div><div class="text-lg font-extrabold text-[#EC4899]">6.56 m</div></div>
-            <div class="bg-white border border-[#dedfdb] rounded-xl p-3"><div class="mono text-[10px] text-[#65685e]">PGNN R&sup2;</div><div class="text-lg font-extrabold">0.9878</div></div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div class="md:col-span-7 bg-[#142c24] rounded-xl p-4 text-white flex flex-col justify-between min-h-[260px]" style="background-image:url('/bento_sky.jpg');background-size:cover;">
-              <div class="flex justify-between items-center"><span class="bg-black/60 px-2.5 py-1 rounded-full mono text-[10px]">Esri Satellite &bull; 41 GeoJSON Features</span><span class="bg-[#EC4899] px-2.5 py-1 rounded-full mono text-[10px]">3 Lakes + 8 Towns</span></div>
-              <div class="bg-white/95 text-[#171717] rounded-xl p-3 text-xs flex justify-between items-center">
-                <span><b>Sissu Settlement</b> (Chainage 12.0 km)</span><span class="mono text-[#527d29] font-bold">Depth 6.56 m &bull; 90% CI</span>
-              </div>
-            </div>
-            <div class="md:col-span-5 bg-white border border-[#dedfdb] rounded-xl p-4 flex flex-col justify-between min-h-[260px]">
-              <div class="text-xs font-bold">Downstream Flood Depth (m)</div>
-              <div class="flex items-end gap-2 h-40 pt-4">
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[52%]" title="Batal 4.0m"></div>
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[55%]" title="Chhatru 4.1m"></div>
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[72%]" title="Gramphoo 5.1m"></div>
-                <div class="flex-1 bg-[#EC4899] rounded-t h-[95%]" title="Koksar 6.77m"></div>
-                <div class="flex-1 bg-[#EC4899] rounded-t h-[92%]" title="Sissu 6.56m"></div>
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[64%]" title="Gondhla"></div>
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[45%]" title="Tandi"></div>
-                <div class="flex-1 bg-[#0EA5E9] rounded-t h-[58%]" title="Udaipur"></div>
-              </div>
-              <div class="flex justify-between mono text-[9px] text-[#65685e]"><span>Batal</span><span>Koksar</span><span>Sissu</span><span>Udaipur</span></div>
-            </div>
-          </div>
-        </div>
+      <div class="w-full flex flex-col bg-white">
+        <img src="/media/real_observatory_3d.jpg" alt="Chandra Basin GLOF EWS 3D Terrain & Lake Dossier" class="w-full h-auto block object-cover" />
       </div>`;
 
     const LIVE_DESIGNER_HTML = `
