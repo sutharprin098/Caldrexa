@@ -602,20 +602,23 @@
     }
     selectStage(0);
 
-    // Interactive 14-bar Bento chart
+    // Interactive 14-bar Bento chart (guarded if removed)
     const barsEl = document.getElementById('bentoBars');
-    const latencies = [6.1, 5.8, 5.4, 5.9, 5.2, 5.7, 5.5, 6.0, 5.3, 5.65, 5.4, 5.8, 5.5, 5.65];
-    latencies.forEach((ms, i) => {
-      const b = document.createElement('button');
-      b.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (i === 9 ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]');
-      b.style.height = Math.round((ms / 6.5) * 90) + '%';
-      b.title = `Scenario ${i + 1}: ${ms} ms`;
-      b.onclick = () => {
-        document.getElementById('barReadout').textContent = `Scenario ${i + 1}: ${ms} ms`;
-        [...barsEl.children].forEach((c, idx) => c.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (idx === i ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]'));
-      };
-      barsEl.appendChild(b);
-    });
+    if (barsEl) {
+      const latencies = [6.1, 5.8, 5.4, 5.9, 5.2, 5.7, 5.5, 6.0, 5.3, 5.65, 5.4, 5.8, 5.5, 5.65];
+      latencies.forEach((ms, i) => {
+        const b = document.createElement('button');
+        b.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (i === 9 ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]');
+        b.style.height = Math.round((ms / 6.5) * 90) + '%';
+        b.title = `Scenario ${i + 1}: ${ms} ms`;
+        b.onclick = () => {
+          const ro = document.getElementById('barReadout');
+          if (ro) ro.textContent = `Scenario ${i + 1}: ${ms} ms`;
+          [...barsEl.children].forEach((c, idx) => c.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (idx === i ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]'));
+        };
+        barsEl.appendChild(b);
+      });
+    }
 
     // Upward scroll-reactive Cofounder-style pixel edge canvas (anchored at bottom-0, zero gap)
     (function initPixelEdge() {
@@ -727,10 +730,10 @@
       entries.forEach(e => {
         if (e.isIntersecting) {
           e.target.classList.add('in');
-          setTimeout(drawPcWires, 820);
+          if (typeof drawPcWires === 'function') setTimeout(drawPcWires, 820);
         }
       });
-    }, { threshold: 0.08 });
+    }, { threshold: 0.02 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
     // Cookie & Terms Consent Banner (persisted to Supabase)
