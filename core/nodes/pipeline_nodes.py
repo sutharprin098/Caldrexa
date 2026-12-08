@@ -1651,3 +1651,204 @@ class DatabaseQueryNode(BaseNode):
             metrics={"row_count": len(rows)},
             summary=f"SQL ({db_type}): {len(rows)} rows",
         )
+
+
+@register_node
+class LocalDataRasterNode(BaseNode):
+    node_type = "local_data"
+    title = "Local Data & Raster"
+    category = "input"
+    description = "Load any local Raster (.tif/.tiff), Vector (.geojson/.shp/.gpkg/.kml), or Table (.csv/.xlsx/.parquet) with auto stats, map bounds & chart."
+    icon = "hard-drive"
+    worker_tag = "gis"
+    inputs = [
+        NodePort(name="event", port_type=PortType.ANY, required=False, description="Optional trigger event"),
+    ]
+    outputs = [
+        NodePort(name="data", port_type=PortType.ANY, description="Loaded raster metadata, GeoJSON, table rows, chart & metrics"),
+    ]
+    config_schema = [
+        NodeConfigField(name="file_path", label="Local File Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
+        NodeConfigField(name="data_type", label="Format Mode", field_type="select", default="auto", options=["auto", "raster", "vector", "table"]),
+        NodeConfigField(name="band", label="Raster Band (1-based)", field_type="text", default="1"),
+        NodeConfigField(name="lat_col", label="Latitude Column (Optional for CSV)", field_type="text", default=""),
+        NodeConfigField(name="lon_col", label="Longitude Column (Optional for CSV)", field_type="text", default=""),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        fp = (config.get("file_path") or "").strip().strip('"')
+        if not fp or not os.path.exists(fp):
+            return NodeResult(status="failed", error=f"Local file not found: {fp or '(empty)'}")
+
+        ext = os.path.splitext(fp)[1].lower()
+        mode = (config.get("data_type") or "auto").lower()
+        if mode == "auto":
+            if ext in (".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc"):
+                mode = "raster"
+            elif ext in (".geojson", ".json", ".shp", ".zip", ".gpkg", ".kml", ".kmz"):
+                mode = "vector"
+            else:
+                mode = "table"
+
+        if mode == "raster":
+            import numpy as np
+            import rasterio
+            from rasterio.warp import transform_bounds
+
+            try:
+                band_idx = max(1, int(config.get("band") or 1))
+            except Exception:
+                band_idx = 1
+
+            with rasterio.open(fp) as src:
+                b_idx = min(band_idx, src.count)
+                arr = src.read(b_idx, masked=True)
+                valid = arr.compressed() if hasattr(arr, "compressed") else arr.ravel()
+                valid = valid[np.isfinite(valid)]
+                r_min = float(np.min(valid)) if valid.size else 0.0
+                r_max = float(np.max(valid)) if valid.size else 0.0
+                r_mean = float(np.mean(valid)) if valid.size else 0.0
+                r_std = float(np.std(valid)) if valid.size else 0.0
+
+                hist_vals, hist_edges = (np.histogram(valid, bins=10) if valid.size else (np.zeros(10), np.linspace(0, 1, 11)))
+                chart = {
+                    "label": f"Band {b_idx} Distribution",
+                    "labels": [f"{hist_edges[i]:.2f}" for i in range(len(hist_vals))],
+                    "values": [int(v) for v in hist_vals],
+                }
+
+                bounds = src.bounds
+                crs_str = str(src.crs) if src.crs else "EPSG:4326"
+                try:
+                    if src.crs:
+                        b4326 = transform_bounds(src.crs, "EPSG:4326", bounds.left, bounds.bottom, bounds.right, bounds.top)
+                    else:
+                        b4326 = (bounds.left, bounds.bottom, bounds.right, bounds.top)
+                except Exception:
+                    b4326 = (bounds.left, bounds.bottom, bounds.right, bounds.top)
+
+                minx, miny, maxx, maxy = [float(v) for v in b4326]
+                poly_coords = [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]]
+                raster_meta = {
+                    "file_path": fp,
+                    "filename": os.path.basename(fp),
+                    "width": int(src.width),
+                    "height": int(src.height),
+                    "bands": int(src.count),
+                    "band_read": int(b_idx),
+                    "crs": crs_str,
+                    "dtype": str(src.dtypes[b_idx - 1]),
+                    "bounds_4326": [minx, miny, maxx, maxy],
+                    "min": round(r_min, 4),
+                    "max": round(r_max, 4),
+                    "mean": round(r_mean, 4),
+                    "std": round(r_std, 4),
+                    "valid_pixels": int(valid.size),
+                }
+                fc = {
+                    "type": "FeatureCollection",
+                    "features": [{
+                        "type": "Feature",
+                        "geometry": {"type": "Polygon", "coordinates": poly_coords},
+                        "properties": raster_meta,
+                    }],
+                }
+                metrics = {
+                    "width": raster_meta["width"],
+                    "height": raster_meta["height"],
+                    "bands": raster_meta["bands"],
+                    "min": raster_meta["min"],
+                    "max": raster_meta["max"],
+                    "mean": raster_meta["mean"],
+                }
+                ctx.log(f"Loaded Raster {os.path.basename(fp)} ({src.width}x{src.height}, {src.count} bands, CRS {crs_str})")
+                out = {"file_path": fp, "raster_meta": raster_meta, "geojson": fc, "chart": chart, "metrics": metrics}
+                return NodeResult(
+                    status="success",
+                    outputs={"data": out},
+                    preview={"type": "geojson", "geojson": fc},
+                    metrics=metrics,
+                    summary=f"Raster: {os.path.basename(fp)} ({src.width}x{src.height}, mean {r_mean:.2f})",
+                )
+
+        if mode == "vector":
+            if ext in (".geojson", ".json"):
+                with open(fp, "r", encoding="utf-8") as f:
+                    fc = json.load(f)
+                if not isinstance(fc, dict) or "features" not in fc:
+                    fc = {"type": "FeatureCollection", "features": fc if isinstance(fc, list) else []}
+            else:
+                import geopandas as gpd
+                gdf = gpd.read_file(fp)
+                if gdf.crs and gdf.crs.to_epsg() != 4326:
+                    gdf = gdf.to_crs(epsg=4326)
+                fc = json.loads(gdf.to_json())
+
+            feats = fc.get("features") or []
+            chart = None
+            if feats and isinstance(feats[0].get("properties"), dict):
+                props0 = feats[0]["properties"]
+                num_k = next((k for k, v in props0.items() if isinstance(v, (int, float)) and not isinstance(v, bool)), None)
+                lbl_k = next((k for k in props0.keys() if k != num_k), num_k)
+                if num_k:
+                    chart = {
+                        "label": num_k,
+                        "labels": [str((ft.get("properties") or {}).get(lbl_k, i + 1))[:16] for i, ft in enumerate(feats[:15])],
+                        "values": [float((ft.get("properties") or {}).get(num_k) or 0) for ft in feats[:15]],
+                    }
+            metrics = {"feature_count": len(feats)}
+            ctx.log(f"Loaded Vector {os.path.basename(fp)} ({len(feats)} features)")
+            out = {"file_path": fp, "geojson": fc, "chart": chart, "metrics": metrics}
+            return NodeResult(
+                status="success",
+                outputs={"data": out},
+                preview={"type": "geojson", "geojson": fc},
+                metrics=metrics,
+                summary=f"Vector: {os.path.basename(fp)} ({len(feats)} features)",
+            )
+
+        # Table mode (.csv, .tsv, .xlsx, .xls, .parquet)
+        import pandas as pd
+        if ext in (".xlsx", ".xls"):
+            df = pd.read_excel(fp)
+        elif ext == ".parquet":
+            df = pd.read_parquet(fp)
+        elif ext == ".tsv":
+            df = pd.read_csv(fp, sep="\t")
+        else:
+            df = pd.read_csv(fp)
+
+        rows = df.head(200).fillna("").to_dict(orient="records")
+        cols = list(df.columns)
+        lat_c = (config.get("lat_col") or "").strip() or next((c for c in cols if c.lower() in ("lat", "latitude", "y")), "")
+        lon_c = (config.get("lon_col") or "").strip() or next((c for c in cols if c.lower() in ("lon", "lng", "longitude", "x")), "")
+        features = []
+        if lat_c and lon_c and lat_c in cols and lon_c in cols:
+            for r in rows:
+                try:
+                    la, lo = float(r[lat_c]), float(r[lon_c])
+                    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lo, la]}, "properties": r})
+                except Exception:
+                    pass
+        fc = {"type": "FeatureCollection", "features": features} if features else None
+
+        chart = None
+        num_cols = [c for c in cols if pd.api.types.is_numeric_dtype(df[c])]
+        if num_cols:
+            nk = num_cols[0]
+            lk = next((c for c in cols if c != nk), nk)
+            chart = {
+                "label": str(nk),
+                "labels": [str(r.get(lk, i + 1))[:16] for i, r in enumerate(rows[:15])],
+                "values": [float(r.get(nk) or 0) if str(r.get(nk, "")).strip() != "" else 0.0 for r in rows[:15]],
+            }
+        metrics = {"row_count": int(len(df)), "column_count": int(len(cols))}
+        ctx.log(f"Loaded Table {os.path.basename(fp)} ({len(df)} rows, {len(cols)} cols)")
+        out = {"file_path": fp, "rows": rows, "table": rows[:50], "columns": [str(c) for c in cols], "geojson": fc, "chart": chart, "metrics": metrics}
+        return NodeResult(
+            status="success",
+            outputs={"data": out},
+            preview={"type": "geojson", "geojson": fc} if fc else None,
+            metrics=metrics,
+            summary=f"Table: {os.path.basename(fp)} ({len(df)} rows)",
+        )
