@@ -51,6 +51,20 @@
         <button onclick="logout()" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] transition cursor-pointer shrink-0">Logout</button>
       </div>
 
+      <!-- Desktop Studio Activation Code -->
+      <div class="bg-[#182921] text-white rounded-3xl p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div class="space-y-1">
+          <div class="mono text-[10px] text-[#a8db91] uppercase font-semibold">Desktop App Sign-In Code</div>
+          <h2 class="text-xl font-bold">Connect Caldrexa Studio (.exe)</h2>
+          <p class="text-xs text-white/75">Paste this unique code inside Caldrexa Studio on your PC to sign in instantly.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <code id="desktopCodeBox" class="mono text-lg font-bold tracking-wider px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#a8db91]">CLX-....-....</code>
+          <button onclick="copyDesktopCode(this)" class="px-4 py-2.5 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8] cursor-pointer">Copy Code</button>
+          <button onclick="regenDesktopCode()" class="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-semibold hover:bg-white/20 cursor-pointer">New Code</button>
+        </div>
+      </div>
+
       <!-- Profile Settings + Quick Actions -->
       <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
         <div class="md:col-span-7 bg-white border border-[#dedfdb] rounded-3xl p-7 space-y-5 shadow-sm">
@@ -122,6 +136,27 @@
       document.getElementById('accEmail').textContent = p.email || d.user.email || '';
       document.getElementById('editName').value = p.name || d.user.name || '';
       document.getElementById('editPlan').value = 'free';
+      loadDesktopCode();
+    }
+
+    async function loadDesktopCode() {
+      try {
+        const r = await fetch('/api/desktop-code');
+        const d = await r.json();
+        if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+      } catch (e) {}
+    }
+
+    async function regenDesktopCode() {
+      const r = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
+      const d = await r.json();
+      if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+    }
+
+    function copyDesktopCode(btn) {
+      navigator.clipboard.writeText(document.getElementById('desktopCodeBox').textContent.trim());
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy Code', 1500);
     }
 
     async function saveProfile() {
