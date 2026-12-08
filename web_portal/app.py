@@ -50,6 +50,11 @@ def hero_bg():
     return FileResponse(BASE_DIR / "hero_bg.jpg")
 
 
+@app.get("/hero_loop.mp4")
+def hero_loop():
+    return FileResponse(BASE_DIR / "hero_loop.mp4", media_type="video/mp4")
+
+
 @app.get("/bento_sky.jpg")
 def bento_sky():
     return FileResponse(BASE_DIR / "bento_sky.jpg")
