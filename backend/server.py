@@ -2519,19 +2519,8 @@ async def api_redeem_desktop_code(request: Request):
         except Exception:
             pass
 
-    if not verified_user:
-        rows = _desktop_sb_req("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
-        if isinstance(rows, list) and rows:
-            rec = rows[0]
-            verified_user = {
-                "email": rec.get("email"),
-                "name": rec.get("name"),
-                "picture": rec.get("picture"),
-                "plan": rec.get("plan") or "free",
-            }
-
     if not verified_user or not verified_user.get("email"):
-        raise HTTPException(status_code=401, detail="Invalid or expired login code. Get a fresh code on caldrexa.vercel.app/account.")
+        raise HTTPException(status_code=401, detail="Invalid or already-used login code. Get a fresh code at caldrexa.vercel.app/auth.")
 
     user_obj = {
         "email": verified_user["email"],
