@@ -3902,14 +3902,19 @@ if __name__ == '__main__':
       if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
     }
     async function openWebAccountForCode() {
+      const authUrl = 'https://caldrexa.vercel.app/auth';
       try {
-        await fetch('/api/open-external', {
+        const r = await fetch('/api/open-external', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: 'https://caldrexa.vercel.app/auth' })
+          body: JSON.stringify({ url: authUrl })
         });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.opened === false) {
+          window.open(authUrl, '_blank');
+        }
       } catch (e) {
-        window.open('https://caldrexa.vercel.app/auth', '_blank');
+        window.open(authUrl, '_blank');
       }
     }
 
