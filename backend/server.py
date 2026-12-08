@@ -2465,8 +2465,90 @@ def api_desktop_broker_callback(token: str = ""):
 
 @app.post("/api/auth/logout")
 def api_auth_logout():
+    try:
+        from core.secrets_vault import set_secret
+        set_secret("CALDREXA_DESKTOP_SESSION", "")
+    except Exception:
+        pass
     resp = JSONResponse({"status": "logged_out"})
     resp.delete_cookie("caldrexa_user")
+    return resp
+
+
+@app.post("/api/open-external")
+async def api_open_external(request: Request):
+    import webbrowser
+    body = await request.json()
+    url = str(body.get("url") or "https://caldrexa.vercel.app/account").strip()
+    if not url.startswith(("https://caldrexa.vercel.app", "https://caldrexa.onrender.com", "http://127.0.0.1")):
+        url = "https://caldrexa.vercel.app/account"
+    try:
+        webbrowser.open(url)
+        return {"opened": True, "url": url}
+    except Exception as e:
+        return {"opened": False, "detail": str(e)}
+
+
+@app.post("/api/auth/redeem-code")
+async def api_redeem_desktop_code(request: Request):
+    import base64
+    import urllib.request
+    import urllib.parse
+    body = await request.json()
+    code = str(body.get("code") or "").strip().upper()
+    if not code.startswith("CLX-"):
+        raise HTTPException(status_code=400, detail="Enter a valid code (e.g. CLX-XXXX-XXXX).")
+
+    verified_user = None
+    for endpoint in (
+        "https://caldrexa.vercel.app/api/desktop-code/verify",
+        "https://caldrexa.onrender.com/api/desktop-code/verify",
+    ):
+        try:
+            req = urllib.request.Request(
+                endpoint,
+                data=json.dumps({"code": code}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "CaldrexaStudio/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.loads(r.read().decode("utf-8"))
+                if res.get("valid") and res.get("user"):
+                    verified_user = res["user"]
+                    break
+        except Exception:
+            pass
+
+    if not verified_user:
+        rows = _desktop_sb_req("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
+        if isinstance(rows, list) and rows:
+            rec = rows[0]
+            verified_user = {
+                "email": rec.get("email"),
+                "name": rec.get("name"),
+                "picture": rec.get("picture"),
+                "plan": rec.get("plan") or "free",
+            }
+
+    if not verified_user or not verified_user.get("email"):
+        raise HTTPException(status_code=401, detail="Invalid or expired login code. Get a fresh code on caldrexa.vercel.app/account.")
+
+    user_obj = {
+        "email": verified_user["email"],
+        "name": verified_user.get("name") or verified_user["email"].split("@")[0],
+        "picture": verified_user.get("picture") or "",
+        "plan": verified_user.get("plan") or "free",
+        "exp": int(time.time()) + 86400 * 30,
+    }
+    try:
+        from core.secrets_vault import set_secret
+        set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user_obj))
+    except Exception:
+        pass
+
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    resp = JSONResponse({"status": "authenticated", "user": user_obj})
+    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 30)
     return resp
 
 
@@ -2504,12 +2586,21 @@ def _desktop_sb_req(method: str, path: str, payload=None, extra_headers=None):
 def _desktop_cookie_user(request: Request):
     import base64
     raw = request.cookies.get("caldrexa_user")
-    if not raw:
-        return None
+    if raw:
+        try:
+            return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        except Exception:
+            pass
     try:
-        return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        from core.secrets_vault import get_secret
+        saved = get_secret("CALDREXA_DESKTOP_SESSION")
+        if saved:
+            u = json.loads(saved)
+            if u.get("email") and int(u.get("exp", 0)) > int(time.time()):
+                return u
     except Exception:
-        return None
+        pass
+    return None
 
 
 @app.get("/api/account")
