@@ -52,12 +52,21 @@
       overflow: hidden;
     }
     .hero-bg {
-      background:
-        radial-gradient(circle at 75% 22%, rgba(255,255,255,0.35), transparent 36%),
-        linear-gradient(180deg, #4b78b8 0%, #6a95c6 38%, #4d7b5c 72%, #1d3a2f 100%);
+      background-image:
+        linear-gradient(90deg, rgba(16,28,22,0.74) 0%, rgba(16,28,22,0.42) 55%, rgba(16,28,22,0.14) 100%),
+        url('/hero_bg.jpg');
+      background-size: cover;
+      background-position: center;
+    }
+    .bento-scenic {
+      background-image: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.65) 45%, rgba(255,255,255,0.15) 100%), url('/bento_sky.jpg');
+      background-size: cover;
+      background-position: center bottom;
     }
     .footer-scenic {
-      background: linear-gradient(180deg, #f5f5f2 0%, #dcecff 38%, #6a95c6 72%, #1d3a2f 100%);
+      background-image: url('/footer_bg.jpg');
+      background-size: cover;
+      background-position: center bottom;
     }
     .nav-scrolled {
       background: rgba(245, 245, 242, 0.90) !important;
@@ -317,42 +326,67 @@
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <div class="bento-card p-7 space-y-4">
-        <div class="flex flex-wrap gap-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">Open-Meteo</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">USGS</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">STAC</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">REST</span>
+      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Open-Meteo</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">USGS</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">STAC</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">REST</span>
+          </div>
+          <h3 class="text-2xl font-bold">Modular 16-input pipelines. <span class="text-[#65685e]">Inspect every node.</span></h3>
+          <p class="text-sm text-[#65685e]">Every hazard or business metric runs as its own inspectable node feeding downstream ML &amp; physics models.</p>
         </div>
-        <h3 class="text-2xl font-bold">Modular 16-input pipelines. <span class="text-[#65685e]">Inspect every node.</span></h3>
-        <p class="text-sm text-[#65685e]">Every hazard or business metric runs as its own inspectable node feeding downstream ML &amp; physics models.</p>
+        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md grid grid-cols-3 gap-2 text-xs">
+          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x4 PDD</div><div class="font-bold">15-Day Thaw</div></div>
+          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x10 Q_in</div><div class="font-bold">0.692 m&sup3;/s</div></div>
+          <div class="p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]"><div class="mono text-[10px] text-[#65685e]">x16 PGA</div><div class="font-bold">USGS Live</div></div>
+        </div>
       </div>
 
-      <div class="bento-card p-7 space-y-4">
-        <div class="flex flex-wrap gap-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Encrypted Vault</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Cloud Broker</span>
+      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">Encrypted Vault</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">Cloud Broker</span>
+          </div>
+          <h3 class="text-2xl font-bold">Zero-leak Google Login. <span class="text-[#65685e]">Secrets never ship in .exe.</span></h3>
+          <p class="text-sm text-[#65685e]">OAuth client secrets stay exclusively on <code>caldrexa.onrender.com</code> while local keys stay encrypted on the user's disk.</p>
         </div>
-        <h3 class="text-2xl font-bold">Zero-leak Google Login. <span class="text-[#65685e]">Secrets never ship in .exe.</span></h3>
-        <p class="text-sm text-[#65685e]">OAuth client secrets stay exclusively on <code>caldrexa.onrender.com</code> while local keys stay encrypted on the user's disk.</p>
+        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
+          <div><div class="font-bold">caldrexa.onrender.com</div><div class="mono text-[11px] text-[#527d29]">HMAC-SHA256 Token &rarr; 127.0.0.1</div></div>
+          <span class="px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] mono font-semibold">0 Secrets in .EXE</span>
+        </div>
       </div>
 
-      <div class="bento-card p-7 space-y-4">
-        <div class="flex flex-wrap gap-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">12-Col Grid</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">Custom HTML/JS</span>
+      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">12-Col Grid</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Custom HTML/JS</span>
+          </div>
+          <h3 class="text-2xl font-bold">Built, designed, and live. <span class="text-[#65685e]">Visual or Code mode.</span></h3>
+          <p class="text-sm text-[#65685e]">Arrange KPIs, Leaflet satellite maps, Chart.js graphs, and tables visually — or switch to full HTML/JS code.</p>
         </div>
-        <h3 class="text-2xl font-bold">Built, designed, and live. <span class="text-[#65685e]">Visual or Code mode.</span></h3>
-        <p class="text-sm text-[#65685e]">Arrange KPIs, Leaflet satellite maps, Chart.js graphs, and tables visually — or switch to full HTML/JS code.</p>
+        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
+          <span class="font-semibold">PC (1280px) &bull; Satellite Map &bull; 6 KPIs</span>
+          <span class="mono text-[#527d29] font-bold">200 OK</span>
+        </div>
       </div>
 
-      <div class="bento-card p-7 space-y-4">
-        <div class="flex flex-wrap gap-2">
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">Custom Save Folder</span>
-          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">Cloud .ZIP</span>
+      <div class="bento-card bento-scenic p-7 space-y-5 flex flex-col justify-between min-h-[340px]">
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Custom Save Folder</span>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-white/90 border border-[#dedfdb] text-[#262323]">Cloud .ZIP</span>
+          </div>
+          <h3 class="text-2xl font-bold">Your folder, your server. <span class="text-[#65685e]">1-click cloud push.</span></h3>
+          <p class="text-sm text-[#65685e]">Pick any local save directory with native Windows Browse, or push projects 24&times;7 to your own Render instance.</p>
         </div>
-        <h3 class="text-2xl font-bold">Your folder, your server. <span class="text-[#65685e]">1-click cloud push.</span></h3>
-        <p class="text-sm text-[#65685e]">Pick any local save directory with native Windows Browse, or push projects 24&times;7 to your own Render instance.</p>
+        <div class="bg-white/95 backdrop-blur rounded-2xl border border-[#dedfdb] p-4 shadow-md flex items-center justify-between text-xs">
+          <span class="mono">D:\Caldrexa\projects &rarr; Push 24&times;7</span>
+          <span class="px-2.5 py-1 rounded-full bg-[#262323] text-white mono">Ready</span>
+        </div>
       </div>
     </div>
   </section>
