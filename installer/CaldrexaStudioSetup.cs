@@ -35,9 +35,11 @@ namespace CaldrexaSetup
         private Button _btnCancel;
         private WebClient _wc;
         private bool _isInstalling = false;
+        private readonly bool _silent;
 
-        public SetupForm()
+        public SetupForm(bool silent = false)
         {
+            _silent = silent;
             Text = "Caldrexa Studio Setup";
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(520, 340);
@@ -171,6 +173,11 @@ namespace CaldrexaSetup
 
             Controls.Add(_btnInstall);
             Controls.Add(_btnCancel);
+
+            if (_silent)
+            {
+                Shown += (s, e) => OnInstallClick(this, EventArgs.Empty);
+            }
         }
 
         private async void OnInstallClick(object sender, EventArgs e)
@@ -247,7 +254,11 @@ namespace CaldrexaSetup
                 _progress.Value = 100;
                 _statusLbl.Text = "Installation complete! Launching Caldrexa Studio...";
 
-                if (_chkLaunch.Checked)
+                if (_silent)
+                {
+                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "CaldrexaSetup.log"), "OK: Installed to " + _installDir);
+                }
+                else if (_chkLaunch.Checked)
                 {
                     Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = _installDir, UseShellExecute = true });
                 }
@@ -259,12 +270,21 @@ namespace CaldrexaSetup
             }
             catch (Exception ex)
             {
+                try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "CaldrexaSetup.log"), "ERR: " + ex.ToString()); } catch { }
                 _isInstalling = false;
                 _btnInstall.Enabled = true;
                 _chkDesktop.Enabled = true;
                 _chkStartMenu.Enabled = true;
                 _statusLbl.Text = "Setup failed: " + ex.Message;
-                MessageBox.Show("Installation error:\n" + ex.Message, "Caldrexa Studio Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (_silent)
+                {
+                    Environment.ExitCode = 1;
+                    Close();
+                }
+                else
+                {
+                    MessageBox.Show("Installation error:\n" + ex.Message, "Caldrexa Studio Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -312,11 +332,21 @@ namespace CaldrexaSetup
         }
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            bool silent = false;
+            if (args != null)
+            {
+                foreach (var a in args)
+                {
+                    if (string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase))
+                        silent = true;
+                }
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            Application.Run(new SetupForm(silent));
         }
     }
 }
