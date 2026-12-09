@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Download &amp; Pre-Register — Caldrexa</title>
+  <title>Download Caldrexa Studio 1.0.0</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -14,139 +14,54 @@
   </style>
 </head>
 <body class="antialiased">
-  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-6 h-16 flex items-center justify-between">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-4 sm:px-6 h-16 flex items-center justify-between">
     <a href="/" class="flex items-center gap-2.5">
       <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
       <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
     </a>
-    <nav class="flex items-center gap-3 text-xs font-medium">
+    <nav class="hidden sm:flex items-center gap-3 text-xs font-medium">
       <a href="/use-cases" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Use Cases</a>
       <a href="/download" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Download</a>
       <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
       <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
     </nav>
+    <a href="/download" class="sm:hidden px-3 py-2 rounded-xl bg-[#262323] text-white text-xs font-semibold">Download</a>
   </header>
 
-  <main class="max-w-4xl mx-auto px-6 py-14 space-y-8">
+  <main class="max-w-5xl mx-auto px-6 py-14 space-y-8">
     <div class="space-y-3 text-center max-w-2xl mx-auto">
-      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">NEW YEAR LAUNCH &bull; JAN 1, 2027</span>
-      <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Pre-Register for Caldrexa</h1>
-      <p class="text-base text-[#65685e]">Public download unlocks right after the New Year countdown ends. Pre-register now to reserve your free launch access.</p>
+      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">WINDOWS 10/11 &bull; 64-BIT</span>
+      <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Download Caldrexa Studio 1.0.0</h1>
+      <p class="text-base text-[#65685e]">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
     </div>
 
-    <!-- Live New Year Countdown Timer -->
-    <div class="bg-[#182921] text-white rounded-3xl p-8 shadow-lg space-y-5 text-center">
-      <div class="mono text-xs uppercase tracking-widest text-[#a8db91]">Download Unlocks In</div>
-      <div class="grid grid-cols-4 gap-3 max-w-lg mx-auto">
-        <div class="bg-white/10 border border-white/15 rounded-2xl p-4">
-          <div id="cdDays" class="text-3xl md:text-5xl font-extrabold mono">00</div>
-          <div class="text-[11px] mono text-white/70 mt-1">DAYS</div>
-        </div>
-        <div class="bg-white/10 border border-white/15 rounded-2xl p-4">
-          <div id="cdHours" class="text-3xl md:text-5xl font-extrabold mono">00</div>
-          <div class="text-[11px] mono text-white/70 mt-1">HOURS</div>
-        </div>
-        <div class="bg-white/10 border border-white/15 rounded-2xl p-4">
-          <div id="cdMins" class="text-3xl md:text-5xl font-extrabold mono">00</div>
-          <div class="text-[11px] mono text-white/70 mt-1">MINS</div>
-        </div>
-        <div class="bg-white/10 border border-white/15 rounded-2xl p-4">
-          <div id="cdSecs" class="text-3xl md:text-5xl font-extrabold mono text-[#a8db91]">00</div>
-          <div class="text-[11px] mono text-white/70 mt-1">SECS</div>
-        </div>
-      </div>
-      <p id="unlockMsg" class="text-xs text-white/75">Downloads open automatically on January 1, 2027 at 00:00.</p>
-    </div>
-
-    <!-- Pre-Registration Card -->
-    <div class="bg-white border border-[#dedfdb] rounded-2xl p-8 space-y-6 shadow-sm">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
         <div>
-          <h2 class="text-2xl font-bold">Reserve Your Launch Download</h2>
-          <p class="text-xs text-[#65685e] mt-1">Free during launch &bull; Get notified the moment the installer goes live.</p>
+          <h2 class="text-xl font-bold">Setup installer</h2>
+          <p class="text-sm text-[#65685e] mt-2">Recommended. Downloads the app bundle, installs it, and can add desktop and Start Menu shortcuts.</p>
         </div>
-        <a href="/api/auth/google/login" class="px-4 py-2 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-xs font-semibold hover:bg-white text-center">Quick Fill with Google</a>
-      </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudioSetup.exe" class="mt-auto text-center px-4 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold hover:bg-[#383838]">Download Setup (.exe)</a>
+      </article>
 
-      <form onsubmit="submitPreReg(event)" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-        <input id="regName" placeholder="Your Name" class="px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8]" />
-        <input id="regEmail" type="email" required placeholder="you@example.com" class="px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8]" />
-        <select id="regOs" class="px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8]">
-          <option value="Windows">Windows 10/11 (64-bit)</option>
-          <option value="macOS">macOS (Planned)</option>
-          <option value="Linux">Linux (Planned)</option>
-        </select>
-        <button type="submit" class="md:col-span-3 py-3.5 rounded-xl bg-[#262323] text-white font-semibold hover:bg-[#383838] transition cursor-pointer">
-          Pre-Register for Free Launch Access &rsaquo;
-        </button>
-      </form>
-      <div id="regMsg" class="hidden p-3.5 rounded-xl bg-[#d7edd0] text-[#527d29] text-xs font-semibold"></div>
-
-      <!-- Locked Download Preview (unlocks Jan 1, 2027) -->
-      <div id="lockedBox" class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
         <div>
-          <div class="font-bold">Caldrexa Studio v1.0.0 (Windows 64-bit)</div>
-          <div class="text-[#65685e] mt-0.5">Locked until New Year Launch &bull; SHA-256 verified release</div>
+          <h2 class="text-xl font-bold">Standalone app</h2>
+          <p class="text-sm text-[#65685e] mt-2">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
         </div>
-        <button disabled class="px-5 py-2.5 rounded-xl bg-[#e9e8e3] text-[#65685e] font-semibold cursor-not-allowed">Unlocks Jan 1, 2027</button>
-      </div>
-    </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio.exe" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download EXE</a>
+      </article>
+
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+        <div>
+          <h2 class="text-xl font-bold">Portable ZIP</h2>
+          <p class="text-sm text-[#65685e] mt-2">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
+        </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio-win64.zip" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download ZIP</a>
+      </article>
+    </section>
+
+    <p class="text-center text-xs text-[#65685e]">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
   </main>
-
-  <script>
-    const TARGET = new Date('2027-01-01T00:00:00').getTime();
-    function tick() {
-      const diff = TARGET - Date.now();
-      if (diff <= 0) {
-        document.getElementById('cdDays').textContent = '00';
-        document.getElementById('cdHours').textContent = '00';
-        document.getElementById('cdMins').textContent = '00';
-        document.getElementById('cdSecs').textContent = '00';
-        document.getElementById('unlockMsg').textContent = 'New Year Launch is live!';
-        document.getElementById('lockedBox').innerHTML = `
-          <div><div class="font-bold">Caldrexa Studio v1.0.0 (Windows 64-bit Setup)</div><div class="text-[#527d29] mt-0.5">20 KB Installer &bull; Auto-downloads &amp; adds Desktop icon</div></div>
-          <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudioSetup.exe" target="_blank" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white font-semibold">Download Setup (.exe) &rsaquo;</a>`;
-        return;
-      }
-      const d = Math.floor(diff / 86400000);
-      const h = Math.floor((diff % 86400000) / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      const s = Math.floor((diff % 60000) / 1000);
-      document.getElementById('cdDays').textContent = String(d).padStart(2, '0');
-      document.getElementById('cdHours').textContent = String(h).padStart(2, '0');
-      document.getElementById('cdMins').textContent = String(m).padStart(2, '0');
-      document.getElementById('cdSecs').textContent = String(s).padStart(2, '0');
-    }
-    tick();
-    setInterval(tick, 1000);
-
-    (async function prefillUser() {
-      try {
-        const r = await fetch('/api/auth/google/status');
-        const d = await r.json();
-        if (d.user) {
-          document.getElementById('regName').value = d.user.name || '';
-          document.getElementById('regEmail').value = d.user.email || '';
-        }
-      } catch (e) {}
-    })();
-
-    async function submitPreReg(ev) {
-      ev.preventDefault();
-      const r = await fetch('/api/preregister', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('regName').value,
-          email: document.getElementById('regEmail').value,
-          os_preference: document.getElementById('regOs').value
-        })
-      });
-      const d = await r.json();
-      const m = document.getElementById('regMsg');
-      m.classList.remove('hidden');
-      m.textContent = r.ok ? `You're pre-registered (${d.email})! We'll notify you on Jan 1, 2027.` : (d.detail || 'Could not pre-register.');
-    }
-  </script>
 </body>
 </html>
