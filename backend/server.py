@@ -1837,11 +1837,19 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         if wtype == "header":
             sub = _html.escape(str(w.get("subtitle") or ""))
             logo_url = _html.escape(str(w.get("logo_url") or ""))
-            logo_html = f'<img src="{logo_url}" alt="Logo" class="w-9 h-9 rounded-lg object-cover shrink-0" />' if logo_url else ""
+            logo_html = (
+                f'<img src="{logo_url}" alt="Logo" class="w-9 h-9 rounded-lg object-cover shrink-0" />'
+                if logo_url else
+                '<img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-9 h-9 rounded-lg object-cover shrink-0" />'
+            )
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-4 flex items-center gap-3" style="{card_style};min-height:{h}px">'
                 f'<div class="flex items-center gap-3 min-w-0">{logo_html}<div class="min-w-0"><h1 class="font-bold truncate" style="font-size:{fsize + 4}px">{title}</h1><p class="text-xs truncate" style="color:{th["muted"]}">{sub}</p></div></div>'
-                f'</div>'
+                f'<div class="flex items-center gap-2 shrink-0">'
+                f'<a href="/{_html.escape(project_id)}" class="px-2.5 py-1 rounded-full text-[11px] font-mono border" style="border-color:{th["border"]};color:{th["text"]};text-decoration:none">&larr; Studio</a>'
+                f'<a href="/{_html.escape(project_id)}/designer" class="px-2.5 py-1 rounded-full text-[11px] font-mono border" style="border-color:{th["border"]};color:{th["text"]};text-decoration:none">Designer</a>'
+                f'<span class="px-2.5 py-1 rounded-full text-[11px] font-mono" style="background:{color}22;color:{color}">LIVE &bull; {_html.escape(project_id)}</span>'
+                f'</div></div>'
             )
         elif wtype == "kpi":
             metric_key = str(w.get("metric_key") or "").strip()
@@ -1994,6 +2002,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         const r = await fetch(`/api/apps/${{PID}}/live`, {{ cache: 'no-store' }});
         if (!r.ok) return;
         const payload = await r.json();
+        const d = payload.dashboard || payload;
         document.querySelectorAll('.kpi-slot').forEach(el => {{
           el.textContent = displayOutputValue(resolveOutputPath(payload, el.dataset.kpiKey));
         }});
@@ -2003,7 +2012,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
           el.style.width = `${{percent}}%`;
         }});
         charts.forEach(({{ chart, el }}) => {{
-          const chartData = resolveOutputPath(payload, el.dataset.chartKey);
+          const chartData = resolveOutputPath(payload, el.dataset.chartKey) || d.chart;
           const values = Array.isArray(chartData) ? chartData : (Array.isArray(chartData?.values) ? chartData.values : []);
           const labels = Array.isArray(chartData?.labels) ? chartData.labels : values.map((_, i) => String(i + 1));
           chart.data.labels = labels;
@@ -2012,7 +2021,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
           chart.update('none');
         }});
         maps.forEach(obj => {{
-          const geojson = resolveOutputPath(payload, obj.el.dataset.geojsonKey);
+          const geojson = resolveOutputPath(payload, obj.el.dataset.geojsonKey) || d.geojson;
           obj.gl.clearLayers();
           if (geojson && Array.isArray(geojson.features)) {{
             obj.gl.addData(geojson);
@@ -2020,7 +2029,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
               try {{ obj.m.fitBounds(obj.gl.getBounds(), {{ padding: [25, 25], maxZoom: 12 }}); obj.fitted = true; }} catch (_) {{}}
             }}
           }}
-          const rlInfo = resolveOutputPath(payload, obj.el.dataset.rasterKey);
+          const rlInfo = resolveOutputPath(payload, obj.el.dataset.rasterKey) || d.raster_layer;
           const hasRaster = rlInfo && (rlInfo.url || rlInfo.tile_url);
           const rKey = hasRaster ? (rlInfo.tile_url || rlInfo.url) + '|' + JSON.stringify(rlInfo.bounds || []) : '';
           if (obj.rkey !== rKey) {{
