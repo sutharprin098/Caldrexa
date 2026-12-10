@@ -11,6 +11,7 @@
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
     .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
     .mono { font-family: 'IBM Plex Mono', monospace; }
+    .countdown-cell { min-width: 74px; }
   </style>
 </head>
 <body class="antialiased">
@@ -34,6 +35,16 @@
       <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Download Caldrexa Studio 1.0.0</h1>
       <p class="text-base text-[#65685e]">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
     </div>
+
+    <section class="max-w-2xl mx-auto rounded-2xl border border-[#dedfdb] bg-white px-5 py-4 text-center shadow-sm" aria-label="New Year launch countdown">
+      <p class="mono text-[11px] uppercase tracking-[0.18em] text-[#65685e]">New Year launch</p>
+      <div id="launchCountdown" class="mt-3 flex justify-center gap-2 sm:gap-3" role="timer" aria-live="polite">
+        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countDays" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Days</div></div>
+        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countHours" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Hours</div></div>
+        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countMinutes" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Minutes</div></div>
+        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countSeconds" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Seconds</div></div>
+      </div>
+    </section>
 
     <section class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
       <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
@@ -64,6 +75,22 @@
     <p class="text-center text-xs text-[#65685e]">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
   </main>
 <script>
+  const launchTarget = new Date('2027-01-01T00:00:00');
+  function updateLaunchCountdown() {
+    const remaining = Math.max(0, launchTarget.getTime() - Date.now());
+    if (!remaining) {
+      document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold">Caldrexa Studio 1.0.0 is live</div>';
+      return;
+    }
+    const total = Math.floor(remaining / 1000);
+    document.getElementById('countDays').textContent = String(Math.floor(total / 86400)).padStart(2, '0');
+    document.getElementById('countHours').textContent = String(Math.floor(total % 86400 / 3600)).padStart(2, '0');
+    document.getElementById('countMinutes').textContent = String(Math.floor(total % 3600 / 60)).padStart(2, '0');
+    document.getElementById('countSeconds').textContent = String(total % 60).padStart(2, '0');
+  }
+  updateLaunchCountdown();
+  setInterval(updateLaunchCountdown, 1000);
+
   document.querySelectorAll('a[href*="CaldrexaStudio"]').forEach((link) => {
     link.addEventListener('click', () => {
       const ua = navigator.userAgent;
