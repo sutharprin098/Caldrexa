@@ -443,7 +443,7 @@
           <span id="topAccountLabel" class="hidden sm:inline">Account</span>
         </button>
 
-        <button onclick="toggleAiDrawer()" id="btnToggleAiDrawer" class="hidden p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Toggle Chat">
+        <button onclick="toggleAiDrawer()" id="btnToggleAiDrawer" class="flex p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Toggle AI Chat">
           <i data-lucide="message-square" class="w-4 h-4"></i>
           <span class="hidden md:inline">Chat</span>
         </button>
@@ -747,7 +747,7 @@
     </main>
 
     <!-- AI COPILOT CHAT -->
-    <aside id="aiChatDrawer" class="hidden">
+    <aside id="aiChatDrawer" class="chat-mode-side" data-open="true">
 
       <!-- Console Header (visible when docked to side) -->
       <div class="chat-header-bar h-11 px-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between bg-[#FAFAFA] dark:bg-[#18181B]">
@@ -1691,6 +1691,16 @@
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
+      // Keep the AI copilot available on every new workspace. It can be hidden
+      // with the Chat button, but must never be silently removed from the UI.
+      const aiDrawer = document.getElementById('aiChatDrawer');
+      const aiToggle = document.getElementById('btnToggleAiDrawer');
+      if (aiDrawer) {
+        aiDrawer.classList.remove('hidden');
+        aiDrawer.classList.add('chat-mode-side');
+        aiDrawer.dataset.open = 'true';
+      }
+      if (aiToggle) aiToggle.classList.replace('hidden', 'flex');
       try {
         const resp = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(currentProjectId)}/flow`);
         if (resp.ok) {
