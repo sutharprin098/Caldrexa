@@ -4,6 +4,8 @@
 import os
 import sys
 import subprocess
+import importlib.util
+from pathlib import Path
 
 
 def build():
@@ -13,15 +15,19 @@ def build():
     assets_dir = os.path.join(base_dir, "assets")
     skills_dir = os.path.join(base_dir, "skills")
     dist_dir = os.environ.get("CALDREXA_DIST_DIR", os.path.join(base_dir, "dist"))
+    build_dir = os.environ.get("CALDREXA_BUILD_DIR", os.path.join(base_dir, "build"))
     icon_file = os.path.join(assets_dir, "app_icon.ico")
     splash_file = os.path.join(assets_dir, "splash.png")
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
+        "--noconfirm",
         "--name=CaldrexaStudio",
         "--onefile",
         "--noconsole",
         f"--distpath={dist_dir}",
+        f"--workpath={os.path.join(build_dir, 'work')}",
+        f"--specpath={os.path.join(build_dir, 'spec')}",
         f"--icon={icon_file}",
         f"--splash={splash_file}",
         f"--add-data={ui_dir};ui",
@@ -58,9 +64,37 @@ def build():
         "--hidden-import=rasterio.enums",
         "--hidden-import=rasterio.transform",
         "--hidden-import=core.raster_renderer",
-        launcher,
     ]
 
+    try:
+        import geopandas
+        import pyogrio
+        import rasterio
+        import pyproj
+        import shapely
+    except (ImportError, OSError) as exc:
+        raise SystemExit(
+            "GIS build dependencies are missing or cannot load. Run "
+            "`python -m pip install -r requirements.txt` and retry."
+        ) from exc
+
+    for package in ("geopandas", "pyogrio", "rasterio", "pyproj", "shapely"):
+        cmd.append(f"--collect-all={package}")
+
+    for package in ("pyogrio", "rasterio", "pyproj", "shapely"):
+        spec = importlib.util.find_spec(package)
+        if not spec or not spec.origin:
+            raise SystemExit(f"Cannot locate the installed {package} package.")
+        libs_dir = Path(spec.origin).parent.parent / f"{package}.libs"
+        if package == "pyogrio" and not libs_dir.is_dir():
+            raise SystemExit(
+                "The Pyogrio wheel libraries are missing. Reinstall dependencies with "
+                "`python -m pip install -r requirements.txt` before building."
+            )
+        if libs_dir.is_dir():
+            cmd.append(f"--add-binary={libs_dir};{libs_dir.name}")
+
+    cmd.append(launcher)
     print("[System] Compiling Caldrexa Studio Standalone Native Executable (Windowed + Splash)...")
     res = subprocess.run(cmd, cwd=base_dir)
     if res.returncode == 0:

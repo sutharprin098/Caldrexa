@@ -41,16 +41,30 @@ class OpenRouterClient:
             self.api_key = api_key.strip()
         if model:
             self.model = model.strip()
+        # Keep the legacy model file non-secret; API keys belong in the
+        # encrypted vault and are loaded transparently by _load_env_key.
+        try:
+            from core.secrets_vault import set_secret
+            if self.api_key:
+                set_secret("OPENROUTER_API_KEY", self.api_key)
+        except Exception:
+            pass
         os.makedirs(os.path.dirname(self.CONFIG_FILE), exist_ok=True)
         with open(self.CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump({
-                "api_key": self.api_key,
                 "model": self.model
             }, f, indent=2)
 
     def _load_env_key(self) -> str:
         if self.api_key:
             return self.api_key
+        try:
+            from core.secrets_vault import get_secret
+            saved = get_secret("OPENROUTER_API_KEY")
+            if saved:
+                return saved
+        except Exception:
+            pass
         env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
         if env_key:
             return env_key

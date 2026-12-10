@@ -43,6 +43,19 @@ def inspect_python_parameters(code: str) -> List[Dict[str, Any]]:
     return []
 
 
+def _read_vector_file(fp: str):
+    try:
+        import geopandas as gpd
+        import pyogrio
+    except (ImportError, OSError) as exc:
+        raise RuntimeError(
+            "Reading Shapefile, GeoPackage, or KML files requires the Pyogrio/GDAL GIS libraries. "
+            "For a source install, run `python -m pip install -r requirements.txt`; "
+            "for the standalone app, install a build that includes the GIS libraries."
+        ) from exc
+    return gpd.read_file(fp, engine="pyogrio")
+
+
 # ============================================================
 # 1. TRIGGER NODE (Fires only on new data / webhook / event)
 # ============================================================
@@ -207,8 +220,7 @@ class DataSourceNode(BaseNode):
                 data = json.load(f)
             return data if isinstance(data, dict) else {"type": "FeatureCollection", "features": []}
         if ext in (".shp", ".zip"):
-            import geopandas as gpd
-            gdf = gpd.read_file(fp)
+            gdf = _read_vector_file(fp)
             if gdf.crs and gdf.crs.to_epsg() != 4326:
                 gdf = gdf.to_crs(epsg=4326)
             return json.loads(gdf.to_json())
@@ -856,21 +868,22 @@ class PythonProcessNode(BaseNode):
             "os": os,
             "time": time,
         }
-        with contextlib.redirect_stdout(stdout_buf):
-            exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
-            if callable(namespace.get("run")):
-                raw = namespace["run"](inputs, config, ctx)
-            elif callable(namespace.get("main")):
-                params = inspect_python_parameters(code)
-                kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
-                raw = namespace["main"](**kwargs)
-            else:
-                raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
-
-        printed = stdout_buf.getvalue().strip()
-        if printed:
-            for line in printed.splitlines()[:20]:
-                ctx.log(line)
+        try:
+            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
+                exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
+                if callable(namespace.get("run")):
+                    raw = namespace["run"](inputs, config, ctx)
+                elif callable(namespace.get("main")):
+                    params = inspect_python_parameters(code)
+                    kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
+                    raw = namespace["main"](**kwargs)
+                else:
+                    raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
+        finally:
+            printed = stdout_buf.getvalue().strip()
+            if printed:
+                for line in printed.splitlines():
+                    ctx.log(line)
 
         if isinstance(raw, NodeResult):
             return raw
@@ -1436,6 +1449,9 @@ class HttpRequestNode(BaseNode):
         NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default="https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"),
         NodeConfigField(name="headers_json", label="Headers (JSON)", field_type="code", default="{}"),
         NodeConfigField(name="body_json", label="Body (JSON for POST/PUT)", field_type="code", default=""),
+        NodeConfigField(name="secret_name", label="Saved API Secret (optional)", field_type="text", default="", placeholder="e.g. WEATHER_API_KEY"),
+        NodeConfigField(name="secret_auth", label="Saved Secret Auth", field_type="select", default="none", options=["none", "bearer", "api_key"]),
+        NodeConfigField(name="secret_header", label="API-Key Header", field_type="text", default="X-API-Key"),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
@@ -1454,6 +1470,20 @@ class HttpRequestNode(BaseNode):
                 headers.update({str(k): str(v) for k, v in extra_h.items()})
         except Exception as exc:
             return NodeResult(status="failed", error=f"Invalid headers JSON: {exc}")
+
+        # A saved vault secret can be attached to any REST node without ever
+        # putting the credential into the workflow JSON or asking again.
+        secret_name = (cfg.get("secret_name") or "").strip()
+        if secret_name:
+            from core.secrets_vault import get_secret
+            secret = get_secret(secret_name)
+            if not secret:
+                return NodeResult(status="failed", error=f"Saved secret '{secret_name}' was not found")
+            auth = (cfg.get("secret_auth") or "none").lower()
+            if auth == "bearer":
+                headers["Authorization"] = f"Bearer {secret}"
+            elif auth == "api_key":
+                headers[cfg.get("secret_header") or "X-API-Key"] = secret
 
         body_bytes = None
         body_str = (cfg.get("body_json") or "").strip()
@@ -1824,8 +1854,7 @@ class LocalDataRasterNode(BaseNode):
                 if not isinstance(fc, dict) or "features" not in fc:
                     fc = {"type": "FeatureCollection", "features": fc if isinstance(fc, list) else []}
             else:
-                import geopandas as gpd
-                gdf = gpd.read_file(fp)
+                gdf = _read_vector_file(fp)
                 if gdf.crs and gdf.crs.to_epsg() != 4326:
                     gdf = gdf.to_crs(epsg=4326)
                 fc = json.loads(gdf.to_json())

@@ -63,5 +63,16 @@
 
     <p class="text-center text-xs text-[#65685e]">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
   </main>
+<script>
+  document.querySelectorAll('a[href*="CaldrexaStudio"]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const ua = navigator.userAgent;
+      const platform = /Windows/i.test(ua) ? 'windows' : /Mac/i.test(ua) ? 'macos' : /Linux/i.test(ua) ? 'linux' : 'other';
+      const body = JSON.stringify({ asset: link.textContent.trim().replace(/\s+/g, ' '), platform, source: document.referrer || 'download-page', version: '1.0.0' });
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/analytics/download', new Blob([body], {type:'application/json'}));
+      else fetch('/api/analytics/download', {method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true});
+    });
+  });
+</script>
 </body>
 </html>

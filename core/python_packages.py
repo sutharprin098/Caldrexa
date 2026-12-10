@@ -1,0 +1,287 @@
+import importlib
+import ipaddress
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
+
+
+_PACKAGE_SPEC_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9][A-Za-z0-9._,-]*\])?"
+    r"(?:(?:===|==|!=|~=|<=|>=|<|>)[A-Za-z0-9][A-Za-z0-9.*+!_-]*)?$"
+)
+_INSTALL_TIMEOUT_SECONDS = 15 * 60
+_MAX_LOG_BYTES = 4 * 1024 * 1024
+_jobs: Dict[str, Dict[str, Any]] = {}
+_jobs_lock = threading.Lock()
+_install_lock = threading.Lock()
+_dll_directory_handles = []
+_registered_dll_dirs = set()
+
+
+def validate_package_spec(package: str) -> str:
+    value = str(package or "").strip()
+    if len(value) > 128 or not _PACKAGE_SPEC_RE.fullmatch(value):
+        raise ValueError(
+            "Enter one PyPI package name with an optional version, such as `pyogrio>=0.9.0`."
+        )
+    return value
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%", 1)[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_local_package_request(
+    client_host: Optional[str],
+    origin: Optional[str],
+    referer: Optional[str] = None,
+    request_host: Optional[str] = None,
+) -> None:
+    if (
+        not client_host
+        or not _is_loopback_host(client_host)
+        or not request_host
+        or not _is_loopback_host(request_host)
+    ):
+        raise PermissionError("Python packages can only be installed from this computer.")
+    source_url = origin or referer
+    if not source_url:
+        raise PermissionError("Package installation requests must come from the local Caldrexa app.")
+    try:
+        source = urlsplit(source_url)
+    except ValueError as exc:
+        raise PermissionError(
+            "Package installation requests must come from the local Caldrexa app."
+        ) from exc
+    if source.scheme not in ("http", "https") or not _is_loopback_host(source.hostname or ""):
+        raise PermissionError("Package installation requests must come from the local Caldrexa app.")
+
+
+def _user_package_dir() -> Path:
+    root = os.environ.get("LOCALAPPDATA") or os.path.join(
+        os.path.expanduser("~"), ".local", "share"
+    )
+    return Path(root) / "Caldrexa" / "python-packages"
+
+
+def load_user_packages() -> None:
+    if not getattr(sys, "frozen", False):
+        importlib.invalidate_caches()
+        return
+    package_dir = _user_package_dir()
+    if not package_dir.is_dir():
+        return
+    package_dir_str = str(package_dir)
+    if package_dir_str not in sys.path:
+        sys.path.append(package_dir_str)
+    if os.name == "nt" and hasattr(os, "add_dll_directory"):
+        for dll_dir in package_dir.glob("*.libs"):
+            dll_path = str(dll_dir)
+            if dll_path not in _registered_dll_dirs:
+                _dll_directory_handles.append(os.add_dll_directory(dll_path))
+                _registered_dll_dirs.add(dll_path)
+    importlib.invalidate_caches()
+
+
+def _compatible_python_command():
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    candidates = []
+    if os.name == "nt":
+        launcher = shutil.which("py")
+        if launcher:
+            candidates.append([launcher, f"-{version}"])
+    for executable in (f"python{version}", "python", "python3"):
+        resolved = shutil.which(executable)
+        if resolved:
+            candidates.append([resolved])
+
+    probe = "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+    for candidate in candidates:
+        try:
+            result = subprocess.run(
+                [*candidate, "-c", probe],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.stdout.strip() == version:
+            return candidate
+    raise RuntimeError(
+        f"Install Python {version} and make its `py` or `python` command available, then retry."
+    )
+
+
+def _install_command(package: str):
+    if getattr(sys, "frozen", False):
+        python_command = _compatible_python_command()
+        return [
+            *python_command,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-input",
+            "--progress-bar",
+            "off",
+            "--upgrade",
+            "--target",
+            str(_user_package_dir()),
+            "--index-url",
+            "https://pypi.org/simple",
+            package,
+        ]
+    return [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--disable-pip-version-check",
+        "--no-input",
+        "--progress-bar",
+        "off",
+        "--upgrade",
+        "--index-url",
+        "https://pypi.org/simple",
+        package,
+    ]
+
+
+def _append_log(job_id: str, message: str) -> None:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if not job:
+            return
+        size = len(message.encode("utf-8", errors="replace")) + 1
+        if job["log_bytes"] + size > _MAX_LOG_BYTES:
+            if not job["logs_truncated"]:
+                job["logs"].append("[Output truncated after 4 MiB]")
+                job["logs_truncated"] = True
+            return
+        job["logs"].append(message)
+        job["log_bytes"] += size
+
+
+def _run_install(job_id: str, package: str) -> None:
+    with _jobs_lock:
+        _jobs[job_id]["status"] = "running"
+    process = None
+    timed_out = threading.Event()
+    timeout_timer = None
+    try:
+        command = _install_command(package)
+        _append_log(job_id, f"$ {shlex.join(command)}")
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=env,
+            creationflags=creationflags,
+        )
+
+        def terminate_on_timeout():
+            if process and process.poll() is None:
+                timed_out.set()
+                process.kill()
+
+        timeout_timer = threading.Timer(_INSTALL_TIMEOUT_SECONDS, terminate_on_timeout)
+        timeout_timer.daemon = True
+        timeout_timer.start()
+        if process.stdout:
+            for line in process.stdout:
+                _append_log(job_id, line.rstrip("\r\n"))
+        exit_code = process.wait()
+        if timed_out.is_set():
+            _append_log(job_id, "Installation stopped after the 15-minute timeout.")
+            status = "failed"
+        elif exit_code == 0:
+            load_user_packages()
+            status = "succeeded"
+        else:
+            status = "failed"
+    except Exception as exc:
+        _append_log(job_id, f"Installer error: {type(exc).__name__}: {exc}")
+        exit_code = process.poll() if process else None
+        status = "failed"
+    finally:
+        if timeout_timer:
+            timeout_timer.cancel()
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job:
+                job["status"] = status
+                job["exit_code"] = exit_code
+                job["completed_at"] = time.time()
+            completed = [
+                (key, value["created_at"])
+                for key, value in _jobs.items()
+                if value["status"] in ("succeeded", "failed")
+            ]
+            for key, _ in sorted(completed, key=lambda item: item[1])[:-20]:
+                _jobs.pop(key, None)
+        _install_lock.release()
+
+
+def start_package_install(package: str) -> Dict[str, str]:
+    validated = validate_package_spec(package)
+    if not _install_lock.acquire(blocking=False):
+        raise RuntimeError("Another package installation is already running.")
+    job_id = uuid.uuid4().hex
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "install_id": job_id,
+            "package": validated,
+            "status": "queued",
+            "logs": [],
+            "log_bytes": 0,
+            "logs_truncated": False,
+            "exit_code": None,
+            "created_at": time.time(),
+            "completed_at": None,
+        }
+    try:
+        thread = threading.Thread(target=_run_install, args=(job_id, validated), daemon=True)
+        thread.start()
+    except Exception:
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+        _install_lock.release()
+        raise
+    return {"install_id": job_id, "package": validated, "status": "queued"}
+
+
+def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
+    with _jobs_lock:
+        job = _jobs.get(install_id)
+        if not job:
+            return None
+        return {
+            "install_id": job["install_id"],
+            "package": job["package"],
+            "status": job["status"],
+            "logs": list(job["logs"]),
+            "exit_code": job["exit_code"],
+        }

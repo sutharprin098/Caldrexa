@@ -1,12 +1,50 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import importlib.util
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all
+
+datas = [
+    ('D:/Caldrexa/ui', 'ui'),
+    ('D:/Caldrexa/assets', 'assets'),
+    ('D:/Caldrexa/skills', 'skills'),
+    ('D:/Caldrexa/core', 'core'),
+    ('D:/Caldrexa/backend', 'backend'),
+]
+binaries = []
+hiddenimports = [
+    'webview', 'webview.platforms.winforms', 'clr', 'pythonnet',
+    'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto',
+    'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto',
+    'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto',
+    'uvicorn.lifespan', 'uvicorn.lifespan.on', 'PIL', 'PIL.Image',
+    'rasterio', 'rasterio.vrt', 'rasterio.warp', 'rasterio.enums',
+    'rasterio.transform', 'core.raster_renderer',
+]
+
+for package in ('geopandas', 'pyogrio', 'rasterio', 'pyproj', 'shapely'):
+    package_datas, package_binaries, package_hiddenimports = collect_all(package)
+    datas.extend(package_datas)
+    binaries.extend(package_binaries)
+    hiddenimports.extend(package_hiddenimports)
+
+for package in ('pyogrio', 'rasterio', 'pyproj', 'shapely'):
+    package_spec = importlib.util.find_spec(package)
+    if not package_spec or not package_spec.origin:
+        raise RuntimeError(f'Cannot locate the installed {package} package.')
+    libs_dir = Path(package_spec.origin).parent.parent / f'{package}.libs'
+    if package == 'pyogrio' and not libs_dir.is_dir():
+        raise RuntimeError('The Pyogrio wheel libraries are missing; install requirements.txt first.')
+    if libs_dir.is_dir():
+        binaries.extend((str(library), libs_dir.name) for library in libs_dir.glob('*.dll'))
 
 a = Analysis(
     ['D:/Caldrexa/desktop_launcher.py'],
     pathex=[],
-    binaries=[],
-    datas=[('D:/Caldrexa/ui', 'ui'), ('D:/Caldrexa/assets', 'assets'), ('D:/Caldrexa/skills', 'skills'), ('D:/Caldrexa/core', 'core'), ('D:/Caldrexa/backend', 'backend')],
-    hiddenimports=['webview', 'webview.platforms.winforms', 'clr', 'pythonnet', 'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan', 'uvicorn.lifespan.on', 'PIL', 'PIL.Image', 'rasterio', 'rasterio.vrt', 'rasterio.warp', 'rasterio.enums', 'rasterio.transform', 'core.raster_renderer'],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

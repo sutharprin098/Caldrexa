@@ -16,6 +16,15 @@ from pydantic import BaseModel
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from core.python_packages import (
+    get_package_install,
+    load_user_packages,
+    start_package_install,
+    validate_local_package_request,
+)
+
+load_user_packages()
+
 from core.dynamic_compiler import DynamicCompilerEngine
 from core.pipeline_engine import CaldrexaPipelineExecutor
 from core.nodes.base import NodeRegistry
@@ -89,6 +98,9 @@ class PipelineExecutionRequest(BaseModel):
 class TestStepRequest(BaseModel):
     node: Dict[str, Any]
     input_data: Optional[Dict[str, Any]] = None
+
+class PythonPackageInstallRequest(BaseModel):
+    package: str
 
 class TrainModelRequest(BaseModel):
     node_id: str
@@ -179,6 +191,7 @@ def execute_test_step(req: TestStepRequest):
     py_code = node_data.get("generated_code")
     config = node_data.get("config", {})
     start = time.time()
+    logs: List[str] = []
     try:
         gas_agent_id = node_data.get('gas_agent') or node.get('gas_agent')
         if gas_agent_id or node.get('type') == 'gas_agent' or node_data.get('category') == 'GAS':
@@ -201,7 +214,6 @@ def execute_test_step(req: TestStepRequest):
         base_node_cls = NodeRegistry._nodes.get(node_type) if node_type else None
         if base_node_cls is not None:
             base_node = base_node_cls()
-            logs: List[str] = []
             ctx = ExecutionContext(
                 job_id="test_step",
                 run_id=f"test_{int(time.time())}",
@@ -244,12 +256,49 @@ def execute_test_step(req: TestStepRequest):
             "error": res.get("error")
         }
     except Exception as e:
+        import traceback
+        logs.extend(traceback.format_exc().rstrip().splitlines())
         return {
             "status": "error",
             "duration_ms": round((time.time() - start) * 1000, 1),
             "error": str(e),
-            "output": {}
+            "output": {},
+            "logs": logs,
         }
+
+
+def _require_local_package_request(request: Request) -> None:
+    client_host = request.client.host if request.client else None
+    try:
+        validate_local_package_request(
+            client_host,
+            request.headers.get("origin"),
+            request.headers.get("referer"),
+            request.url.hostname,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@app.post("/api/python-packages/install")
+def install_python_package(req: PythonPackageInstallRequest, request: Request):
+    _require_local_package_request(request)
+    try:
+        return start_package_install(req.package)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/python-packages/install/{install_id}")
+def get_python_package_install(install_id: str, request: Request):
+    _require_local_package_request(request)
+    job = get_package_install(install_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Package installation job not found.")
+    return job
+
 
 @app.post("/api/substudio/upload-image")
 async def upload_custom_image(file: UploadFile = File(...), node_id: str = Form(...)):
@@ -480,6 +529,34 @@ class OpenRouterChatRequest(BaseModel):
     model: Optional[str] = None
     max_tokens: int = 1500
 
+class AiProviderConfigRequest(BaseModel):
+    provider: str
+    api_key: str
+    model: Optional[str] = None
+
+class AiProviderChatRequest(BaseModel):
+    provider: str
+    messages: List[Dict[str, str]]
+    model: Optional[str] = None
+    max_tokens: int = 1500
+
+@app.get("/api/ai/providers")
+def get_ai_providers():
+    from core.ai_providers import provider_status
+    return {"providers": provider_status()}
+
+@app.post("/api/ai/providers")
+def save_ai_provider(req: AiProviderConfigRequest):
+    from core.ai_providers import save_provider_key
+    try: return {"status": "saved", **save_provider_key(req.provider, req.api_key, req.model)}
+    except ValueError as exc: raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/ai/chat")
+def ai_provider_chat(req: AiProviderChatRequest):
+    from core.ai_providers import chat
+    try: return {"status": "success", "provider": req.provider, "reply": chat(req.provider, req.messages, req.model, req.max_tokens)}
+    except Exception as exc: raise HTTPException(status_code=502, detail=str(exc))
+
 @app.get("/api/openrouter/config")
 def get_openrouter_config():
     return {
@@ -530,11 +607,11 @@ class ChatMessageRequest(BaseModel):
 
 @app.post("/api/chat/upload")
 async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
-    allowed_exts = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff"}
+    allowed_exts = {".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff"}
     orig_name = os.path.basename(file.filename or "upload")
     _, ext = os.path.splitext(orig_name.lower())
     if ext not in allowed_exts:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Allowed: PDF and Images.")
+        raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Allowed: PDF, DOC/DOCX, TXT, MD, CSV, JSON and images.")
 
     if project_id:
         from core.project_store import get_project_subdir
@@ -553,7 +630,7 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
         "filename": orig_name,
         "saved_name": safe_name,
         "saved_path": dest_path,
-        "file_type": "pdf" if ext == ".pdf" else "image",
+        "file_type": "pdf" if ext == ".pdf" else ("document" if ext in {".doc", ".docx", ".txt", ".md", ".csv", ".json"} else "image"),
         "size_bytes": len(content),
     }
 
@@ -571,8 +648,8 @@ def chat_message_handler(req: ChatMessageRequest):
         attach_names = ", ".join(f"{a.get('filename', 'file')} ({a.get('file_type', 'file')})" for a in attachments)
         attach_note = f"\n[Attached files: {attach_names}]"
 
-    memory_store.append_chat("user", prompt + attach_note)
-    memory_store.extract_and_save_from_prompt(prompt)
+    memory_store.append_chat("user", prompt + attach_note, project_id=req.project_id)
+    memory_store.extract_and_save_from_prompt(prompt, project_id=req.project_id)
 
     # Extract attachment context once for both Ask and Action modes
     extracted_details = []
@@ -590,6 +667,21 @@ def chat_message_handler(req: ChatMessageRequest):
                 w, h = struct.unpack(">II", raw[16:24])
                 dims = f"{w}x{h}px"
             extracted_details.append(f"Image '{fname}' ({dims or 'image'}, {round(len(raw)/1024, 1)} KB) saved at {fpath}")
+        elif ftype == "document" and fpath and os.path.exists(fpath):
+            pdf_text = ""
+            try:
+                ext = os.path.splitext(fpath)[1].lower()
+                if ext == ".docx":
+                    import zipfile, xml.etree.ElementTree as ET
+                    with zipfile.ZipFile(fpath) as zf:
+                        root = ET.fromstring(zf.read("word/document.xml"))
+                    pdf_text = " ".join(x.text or "" for x in root.iter() if x.tag.endswith("}t"))
+                else:
+                    pdf_text = open(fpath, "r", encoding="utf-8", errors="replace").read()
+            except Exception:
+                pdf_text = ""
+            snippet = (pdf_text[:3000] + "...") if len(pdf_text) > 3000 else pdf_text
+            extracted_details.append(f"Document '{fname}': {snippet or 'Uploaded'}")
         elif ftype == "pdf" and fpath and os.path.exists(fpath):
             pdf_text = ""
             try:
@@ -770,7 +862,7 @@ def chat_message_handler(req: ChatMessageRequest):
 
     # 3. Workflow Synthesis with Local Ollama + Persistent Memory
     llm_reply = ""
-    mem_ctx = memory_store.build_system_context()
+    mem_ctx = memory_store.build_system_context(project_id=req.project_id)
     system_prompt = (
         "You are Caldrexa OS, an autonomous geospatial AI operating system and workflow synthesizer. "
         "CRITICAL: Do NOT output thoughts, notes, sentence counts, or drafting steps. Output ONLY your final direct response to the user. "
@@ -2309,6 +2401,27 @@ def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
     }
 
 
+@app.post("/api/projects/{project_id}/publish-online")
+def api_publish_project_online(project_id: str, payload: Dict[str, Any]):
+    """One-click cloud publish orchestration.
+
+    Existing Render services are reused. A newly provisioned service is reported
+    as ``provisioning`` until Render exposes its URL; we never claim a project
+    is live before the bundle upload succeeds.
+    """
+    cloud_url = (payload.get("cloud_url") or "").strip().rstrip("/")
+    if not cloud_url:
+        provisioned = api_provision_render_service(payload)
+        cloud_url = (provisioned.get("service_url") or "").strip().rstrip("/")
+        if provisioned.get("status") == "creating":
+            return {"status": "provisioning", "service_id": provisioned.get("service_id"),
+                    "service_url": cloud_url, "message": "Cloud service is being created. Retry publish when it is ready."}
+    if not cloud_url:
+        raise HTTPException(status_code=502, detail="Cloud service URL was not returned by the provider.")
+    result = api_push_project_to_cloud(project_id, {"cloud_url": cloud_url})
+    return {**result, "status": "published", "service_url": cloud_url}
+
+
 @app.get("/api/projects/{project_id}/export-zip")
 def api_export_project_zip(project_id: str):
     import io, zipfile
@@ -2646,13 +2759,18 @@ async def api_redeem_desktop_code(request: Request):
         "name": verified_user.get("name") or verified_user["email"].split("@")[0],
         "picture": verified_user.get("picture") or "",
         "plan": verified_user.get("plan") or "free",
-        "exp": int(time.time()) + 86400 * 30,
+        # The device vault is the durable credential.  Keep the legacy expiry
+        # field only for clients that expect it, but do not expire local login.
+        "exp": int(time.time()) + 86400 * 3650,
     }
     try:
         from core.secrets_vault import set_secret
         set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user_obj))
-    except Exception:
-        pass
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Activation was verified, but this device could not save the sign-in session. Check app-data permissions and try a fresh code.",
+        ) from exc
 
     b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
     resp = JSONResponse({"status": "authenticated", "user": user_obj})
@@ -2696,7 +2814,9 @@ def _desktop_cookie_user(request: Request):
     raw = request.cookies.get("caldrexa_user")
     if raw:
         try:
-            return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+            user = json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+            if user.get("email") and int(user.get("exp", 0)) > int(time.time()):
+                return user
         except Exception:
             pass
     try:
@@ -2704,7 +2824,7 @@ def _desktop_cookie_user(request: Request):
         saved = get_secret("CALDREXA_DESKTOP_SESSION")
         if saved:
             u = json.loads(saved)
-            if u.get("email") and int(u.get("exp", 0)) > int(time.time()):
+            if u.get("email") and (not u.get("exp") or int(u.get("exp", 0)) > int(time.time())):
                 return u
     except Exception:
         pass

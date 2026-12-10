@@ -237,6 +237,21 @@ def blog_page():
 def download_page():
     return _serve_html("download.html")
 
+@app.post("/api/analytics/download")
+async def record_download_event(request: Request):
+    from core.download_analytics import record_download
+    body = await request.json()
+    record_download(str(body.get("asset") or "unknown"), str(body.get("platform") or "unknown"), str(body.get("source") or request.headers.get("referer") or "direct"), str(body.get("version") or ""))
+    return {"status": "recorded"}
+
+@app.get("/api/analytics/downloads")
+def download_analytics(request: Request):
+    expected = os.environ.get("CALDREXA_ANALYTICS_ADMIN_TOKEN", "").strip()
+    if not expected or request.headers.get("X-Analytics-Token", "") != expected:
+        raise HTTPException(status_code=401, detail="Analytics token required")
+    from core.download_analytics import summary
+    return summary()
+
 
 @app.get("/pricing", response_class=HTMLResponse)
 def pricing_page():

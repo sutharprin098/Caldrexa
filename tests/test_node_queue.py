@@ -6,12 +6,19 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.dynamic_compiler import DynamicCompilerEngine
-from core.nodes.base import NodeRegistry
-from core.nodes.pipeline_nodes import LIVE_DASHBOARD_FILE, inspect_python_parameters
+from core.nodes.base import ExecutionContext, NodeRegistry
+import core.nodes.pipeline_nodes as pipeline_nodes
+from core.nodes.pipeline_nodes import (
+    DataSourceNode,
+    OutputDashboardNode,
+    PythonProcessNode,
+    inspect_python_parameters,
+)
 from core.queue.job_store import JobStore
 from core.queue.worker import CaldrexaWorker
 
@@ -19,6 +26,14 @@ from core.queue.worker import CaldrexaWorker
 class TestSixNodeArchitecture(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
+        test_projects_dir = os.path.join(self.tmp_dir.name, "projects")
+        for patcher in (
+            patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": test_projects_dir}),
+            patch.object(pipeline_nodes, "LIVE_DASHBOARD_FILE", os.path.join(self.tmp_dir.name, "live_dashboard.json")),
+            patch.object(pipeline_nodes, "STORAGE_DIR", os.path.join(self.tmp_dir.name, "storage")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.db_path = os.path.join(self.tmp_dir.name, "test_jobs.db")
         self.work_dir = os.path.join(self.tmp_dir.name, "exports")
         self.store = JobStore(db_path=self.db_path)
@@ -42,6 +57,43 @@ class TestSixNodeArchitecture(unittest.TestCase):
         code = "def main(data: dict, threshold: float = 0.3):\n    return data\n"
         params = inspect_python_parameters(code)
         self.assertEqual(params, [{"name": "data", "type": "dict"}, {"name": "threshold", "type": "float"}])
+
+    def test_data_source_template_requires_explicit_bbox_unless_input_provides_one(self):
+        node = DataSourceNode()
+        with self.assertRaisesRegex(ValueError, "Set a bounding box"):
+            node._parse_bbox({}, {"require_explicit_bbox": True, "bbox": ""})
+
+        self.assertEqual(
+            node._parse_bbox({"event": {"bbox": [-122.5, 37.5, -122.0, 38.0]}}, {"require_explicit_bbox": True, "bbox": ""}),
+            [-122.5, 37.5, -122.0, 38.0],
+        )
+
+    def test_dashboard_outputs_only_real_metrics_and_chart_values(self):
+        ctx = ExecutionContext(job_id="j-real-output", run_id="r-real-output", node_id="python", work_dir=self.work_dir)
+        input_data = {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "id": "observed-1", "properties": {"name": "Observed feature"}}],
+        }
+        processed = PythonProcessNode().run({"data": input_data}, {}, ctx)
+        result = processed.outputs["result"]
+        self.assertEqual(result["chart"]["values"], [])
+        self.assertEqual(result["metrics"], {"feature_count": 1})
+
+        dashboard_path = os.path.join(self.tmp_dir.name, "live_dashboard.json")
+        project_path = os.path.join(self.tmp_dir.name, "project")
+        with patch("core.nodes.pipeline_nodes.LIVE_DASHBOARD_FILE", dashboard_path), patch(
+            "core.dashboard_synthesizer.get_project_dir", return_value=project_path
+        ):
+            OutputDashboardNode().run(
+                {},
+                {"project_id": "empty-output-test", "title": "Empty Output Test", "render_mode": "instant_no_ai"},
+                ctx,
+            )
+
+        with open(dashboard_path, "r", encoding="utf-8") as dashboard_file:
+            snapshot = json.load(dashboard_file)
+        self.assertEqual(snapshot["chart"]["labels"], [])
+        self.assertEqual(snapshot["chart"]["values"], [])
 
     def test_ai_synthesizer_builds_6_node_pipeline(self):
         from unittest.mock import patch
@@ -175,8 +227,8 @@ class TestSixNodeArchitecture(unittest.TestCase):
         self.assertTrue(all(j["status"] == "completed" for j in status["jobs"]))
 
         # Verify live dashboard snapshot written
-        self.assertTrue(os.path.exists(LIVE_DASHBOARD_FILE))
-        with open(LIVE_DASHBOARD_FILE, "r", encoding="utf-8") as f:
+        self.assertTrue(os.path.exists(pipeline_nodes.LIVE_DASHBOARD_FILE))
+        with open(pipeline_nodes.LIVE_DASHBOARD_FILE, "r", encoding="utf-8") as f:
             snap = json.load(f)
         self.assertEqual(snap["title"], "E2E Test Dashboard")
         self.assertEqual(snap["metrics"]["features"], 1)

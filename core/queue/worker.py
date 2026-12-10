@@ -83,6 +83,10 @@ class CaldrexaWorker:
             bindings = json.loads(job["input_bindings_json"])
             config = json.loads(job["config_json"])
             node_data = json.loads(job["node_data_json"])
+            # Resolve encrypted {{SECRET_NAME}} references at the last possible
+            # moment, so saved workflows never contain plaintext credentials.
+            from core.secrets_vault import resolve_secrets
+            config = resolve_secrets(config)
 
             upstream = self.store.get_upstream_outputs(run_id, deps)
             resolved_inputs: Dict[str, Any] = {}
@@ -108,7 +112,7 @@ class CaldrexaWorker:
             with redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
                 if node_instance is not None:
                     # Merge legacy node_data fields (like generated_code) into config if absent
-                    merged_config = {**node_data, **config}
+                    merged_config = resolve_secrets({**node_data, **config})
                     result = node_instance.run(resolved_inputs, merged_config, ctx)
                     result_dict = result.model_dump()
                 else:

@@ -1,0 +1,8 @@
+/* Shared restrained theme: neutral surfaces, one accent, readable density. */
+:root { --cx-ink:#18181b; --cx-muted:#71717a; --cx-line:#e4e4e7; --cx-surface:#fafafa; --cx-accent:#52525b; }
+body { color:var(--cx-ink); background:#f7f7f5; }
+button, a, input, textarea, select { border-radius:10px; }
+button { transition:background-color .15s ease, border-color .15s ease, color .15s ease; }
+button.bg-pink-200, button.bg-pink-300, button.bg-sky-500, button.bg-blue-600 { background:#27272a !important; color:#fff !important; }
+[class*="text-pink-"], [class*="text-sky-"], [class*="text-blue-"] { color:#3f3f46 !important; }
+[class*="bg-pink-"], [class*="bg-sky-"], [class*="bg-blue-"] { background-color:#f4f4f5 !important; }

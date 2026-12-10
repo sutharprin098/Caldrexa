@@ -2,6 +2,9 @@
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
 import time
+import os
+import tempfile
+import uuid
 import logging
 from typing import Dict, List, Any, Optional
 
@@ -16,6 +19,9 @@ class CaldrexaPipelineExecutor:
         self.execution_cache = {}
 
     def execute_graph(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        context = dict(context or {})
+        cancel_check = context.get("cancel_check")
+        max_retries = max(0, int(context.get("max_retries", 0) or 0))
         node_map = {n['id']: n for n in nodes}
         results = {}
         execution_order = self._topological_sort(nodes, edges)
@@ -23,7 +29,12 @@ class CaldrexaPipelineExecutor:
         execution_logs = []
         start_time = time.time()
         
+        failed = False
         for node_id in execution_order:
+            if callable(cancel_check) and cancel_check():
+                execution_logs.append({"node_id": node_id, "status": "cancelled", "timestamp": time.strftime("%H:%M:%S")})
+                failed = True
+                break
             node = node_map.get(node_id)
             if not node:
                 continue
@@ -32,6 +43,8 @@ class CaldrexaPipelineExecutor:
             node_title = node_data.get('title') or node_data.get('label') or node.get('type', 'Custom Node')
             py_code = node_data.get('generated_code')
             node_config = node_data.get('config', {})
+            from core.secrets_vault import resolve_secrets
+            node_config = resolve_secrets(node_config)
             user_files = node_data.get('user_files', [])
             
             input_data = self._gather_inputs(node_id, edges, results)
@@ -44,7 +57,27 @@ class CaldrexaPipelineExecutor:
             }
             execution_logs.append(log_entry)
             
+            registered = None
+            ctx = None
             try:
+                from core.nodes.base import ExecutionContext, NodeRegistry
+                import core.nodes.pipeline_nodes  # register built-ins
+                node_type = node.get("type") or node_data.get("node_type")
+                registered = NodeRegistry.create(node_type) if node_type else None
+                if registered is not None and not py_code:
+                    work_dir = context.get("work_dir") or os.path.join(os.getcwd(), "data", "runs")
+                    os.makedirs(work_dir, exist_ok=True)
+                    ctx = ExecutionContext(
+                        job_id=context.get("job_id", "sync"), run_id=context.get("run_id", uuid.uuid4().hex),
+                        node_id=node_id, work_dir=work_dir, cancel_check=cancel_check,
+                        log_fn=lambda level, message: log_entry.setdefault("logs", []).append({"level": level, "message": message}),
+                    )
+                    node_res = registered.run(input_data, node_config, ctx)
+                    if node_res.status != "success":
+                        raise RuntimeError(node_res.error or f"Node '{node_title}' failed")
+                    results[node_id] = node_res.outputs
+                    log_entry.update({"status": "completed", "summary": node_res.summary, "metrics": node_res.metrics})
+                    continue
                 gas_agent_id = node_data.get('gas_agent') or node.get('gas_agent')
                 if gas_agent_id or node.get('type') == 'gas_agent':
                     from core.gas_bridge import CaldrexaGasBridge
@@ -81,14 +114,31 @@ class CaldrexaPipelineExecutor:
                     log_entry["summary"] = node_result.get("summary", "OK")
 
             except Exception as e:
+                if max_retries > 0:
+                    for attempt in range(1, max_retries + 1):
+                        if callable(cancel_check) and cancel_check():
+                            break
+                        log_entry.setdefault("retries", []).append(attempt)
+                        try:
+                            if registered is not None and not py_code:
+                                node_res = registered.run(input_data, node_config, ctx)
+                                if node_res.status == "success":
+                                    results[node_id] = node_res.outputs
+                                    log_entry.update({"status": "completed", "summary": node_res.summary, "metrics": node_res.metrics})
+                                    break
+                        except Exception as retry_error:
+                            e = retry_error
+                    if log_entry.get("status") == "completed":
+                        continue
                 logger.error(f"Error executing dynamic node {node_id} ({node_title}): {str(e)}")
                 log_entry["status"] = "failed"
                 log_entry["error"] = str(e)
                 results[node_id] = {"error": str(e)}
+                failed = True
 
         total_time = round(time.time() - start_time, 2)
         return {
-            "status": "success",
+            "status": "failed" if failed else "success",
             "execution_time_seconds": total_time,
             "logs": execution_logs,
             "results": results

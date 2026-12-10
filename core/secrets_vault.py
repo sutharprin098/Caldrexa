@@ -13,11 +13,26 @@ import json
 import os
 import re
 import secrets as _secrets
+import sys
 import time
 from typing import Any, Dict, List
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+
+
+def _resolve_data_dir() -> str:
+    configured = os.environ.get("CALDREXA_DATA_DIR", "").strip()
+    if configured:
+        return os.path.abspath(os.path.expandvars(os.path.expanduser(configured)))
+    if getattr(sys, "frozen", False):
+        user_data_root = os.environ.get("LOCALAPPDATA") or os.path.join(
+            os.path.expanduser("~"), ".local", "share"
+        )
+        return os.path.join(user_data_root, "Caldrexa", "data")
+    return os.path.join(PROJECT_ROOT, "data")
+
+
+DATA_DIR = _resolve_data_dir()
 VAULT_FILE = os.path.join(DATA_DIR, "secrets.vault.json")
 KEY_FILE = os.path.join(DATA_DIR, ".vault.key")
 

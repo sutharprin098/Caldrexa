@@ -93,9 +93,19 @@ def run(inputs, config, ctx):
 - **Automated Schedules:** Configure `every_1_min`, `every_5_min`, `hourly`, or `daily` on a `trigger` node; the background daemon runs the DAG and updates `/<project_id>/dashboard`.
 - **Secrets Vault:** Store OpenRouter API keys, Telegram bot tokens, SMTP credentials, and webhook URLs via the top bar **SECRETS** button (`/api/secrets`).
 
+## 6. Local GIS File Support
+
+The `Local Data & Raster` node reads GeoJSON directly. Shapefiles, GeoPackages, and KML use Pyogrio/GDAL; GeoTIFF and other rasters use Rasterio.
+
+- **Source installation:** install all supported libraries with `python -m pip install -r requirements.txt`. To install only the vector reader, use `python -m pip install pyogrio geopandas`.
+- **Standalone Windows app:** use a build that bundles Pyogrio and its GDAL DLLs. Installing packages into a separate system Python does not modify an already-built standalone executable.
+- If a vector file still fails, confirm that a shapefile includes its `.shp`, `.shx`, `.dbf`, and `.prj` companions, or use a `.zip` containing those files.
+
+The **Geospatial & AI Python** node also has a PyPI package installer. Enter one package name or version requirement (for example, `pyogrio>=0.9.0`) and select **Install**; live pip output is shown in the node's **Logs** tab. The installer accepts localhost requests only. Source installs use the active Python environment. Standalone installs use a matching external Python and the app's local package directory. Only use packages you trust: installation can execute third-party code.
+
 ---
 
-## 6. Reference Pipeline: `glof_chandra`
+## 7. Reference Pipeline: `glof_chandra`
 
 - **Canvas:** `/glof_chandra`
 - **Live Dashboard:** `/glof_chandra/dashboard`
@@ -103,7 +113,7 @@ def run(inputs, config, ctx):
 
 ---
 
-## 7. Key REST API Endpoints
+## 8. Key REST API Endpoints
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -112,6 +122,8 @@ def run(inputs, config, ctx):
 | `POST` | `/api/projects/{id}/flow` | Save workflow DAG |
 | `POST` | `/api/apps/{id}/run` | Queue full pipeline execution (returns `run_id`) |
 | `GET` | `/api/jobs/run/{run_id}` | Inspect per-node status, logs, metrics, and errors |
+| `POST` | `/api/python-packages/install` | Install one PyPI package in the local Python environment |
+| `GET` | `/api/python-packages/install/{install_id}` | Poll package installation status and terminal output |
 | `GET` | `/api/apps/{id}/live` | Fetch latest live dashboard snapshot and alerts |
 | `POST` | `/api/projects/{id}/designer/publish` | Publish Visual Designer layout to `/{id}/dashboard` |
 | `POST` | `/api/webhooks/{flow_name}` | Trigger a workflow externally via webhook |
