@@ -768,6 +768,13 @@
         </button>
       </div>
 
+      <div class="chat-model-bar px-3 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex items-center gap-2">
+        <button type="button" onclick="startNewAiChat()" class="px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] whitespace-nowrap cursor-pointer">New Chat</button>
+        <select id="chatModelSelect" onchange="selectChatModel(this.value)" class="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer" title="Select AI model">
+          <option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>
+        </select>
+      </div>
+
       <!-- Chat History (empty on start; fills after first message) -->
       <div id="aiChatHistory" class="flex-1 p-3 overflow-y-auto space-y-3"></div>
 
@@ -1701,6 +1708,7 @@
         aiDrawer.dataset.open = 'true';
       }
       if (aiToggle) aiToggle.classList.replace('hidden', 'flex');
+      loadChatModels();
       try {
         const resp = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(currentProjectId)}/flow`);
         if (resp.ok) {
@@ -2708,6 +2716,46 @@ def execute_node(input_data=None, config=None):
 
     // AI CO-PILOT CHAT
     let chatHistory = [];
+    let selectedChatModel = '';
+
+    async function loadChatModels() {
+      const select = document.getElementById('chatModelSelect');
+      if (!select) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/openrouter/models`);
+        const data = await resp.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        const current = selectedChatModel || 'qwen2.5-coder:3b';
+        select.innerHTML = models.length
+          ? models.map(m => `<option value="${m.id}">${m.name || m.id}${m.is_free ? ' • FREE' : ''}</option>`).join('')
+          : '<option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>';
+        selectedChatModel = current;
+        if ([...select.options].some(o => o.value === current)) select.value = current;
+      } catch (e) {}
+    }
+
+    async function selectChatModel(model) {
+      selectedChatModel = model || '';
+      try {
+        await fetch(`${API_BASE}/api/openrouter/config`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ model: selectedChatModel })
+        });
+      } catch (e) {}
+      showToast(`Chat model selected: ${selectedChatModel}`);
+    }
+
+    function startNewAiChat() {
+      chatHistory = [];
+      chatAttachments = [];
+      const history = document.getElementById('aiChatHistory');
+      const input = document.getElementById('aiPromptInput');
+      if (history) history.innerHTML = '';
+      if (input) input.value = '';
+      renderChatAttachments();
+      appendChatMessage('bot', '<p class="leading-relaxed">New chat started. Ask me to build a GIS workflow, analyze a file, or answer a geospatial question.</p>');
+      showToast('New AI chat started');
+    }
 
     function suggestAiPrompt(text) {
       document.getElementById('aiPromptInput').value = text;
@@ -2851,7 +2899,8 @@ def execute_node(input_data=None, config=None):
             attachments: sentAttachments,
             history: chatHistory.slice(-8),
             current_nodes: nodes,
-            current_edges: edges
+            current_edges: edges,
+            model: selectedChatModel || null
           })
         });
         const data = await resp.json();

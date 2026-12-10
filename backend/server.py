@@ -566,6 +566,13 @@ def get_openrouter_config():
         "recommended_models": openrouter.RECOMMENDED_MODELS
     }
 
+@app.get("/api/openrouter/models")
+def get_openrouter_models():
+    """Return local and OpenRouter free models for the in-app chat selector."""
+    models = openrouter.fetch_available_models()
+    local = [m for m in openrouter.RECOMMENDED_MODELS if m not in models]
+    return {"models": local + [m for m in models if m.get("is_free")], "configured": openrouter.is_configured()}
+
 @app.post("/api/openrouter/config")
 def save_openrouter_config(req: OpenRouterConfigRequest):
     openrouter.save_config(req.api_key or "", req.model or "")
@@ -604,6 +611,7 @@ class ChatMessageRequest(BaseModel):
     current_edges: Optional[List[Dict[str, Any]]] = None
     mode: Optional[str] = "action"
     attachments: Optional[List[Dict[str, Any]]] = None
+    model: Optional[str] = None
 
 @app.post("/api/chat/upload")
 async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
@@ -725,6 +733,7 @@ def chat_message_handler(req: ChatMessageRequest):
                         {"role": "system", "content": "You are Caldrexa Assistant. Answer clearly and concisely using any provided attachment details. Never ask the user to re-upload files already listed in Uploaded attachments."},
                         {"role": "user", "content": prompt + context_block},
                     ],
+                    model=req.model,
                     max_tokens=500,
                 )
             except Exception:
@@ -848,7 +857,7 @@ def chat_message_handler(req: ChatMessageRequest):
                         if h.get("content"):
                             msgs.append({"role": h.get("role", "user"), "content": h["content"]})
                 msgs.append({"role": "user", "content": prompt})
-                reply = openrouter.chat_completion(msgs, max_tokens=120)
+                reply = openrouter.chat_completion(msgs, model=req.model, max_tokens=120)
             except Exception:
                 pass
         from core.project_store import append_project_chat, sanitize_project_id
@@ -883,7 +892,7 @@ def chat_message_handler(req: ChatMessageRequest):
                         messages.append({"role": r, "content": c})
             messages.append({"role": "user", "content": f"{prompt}{context_block}" if context_block else prompt})
             
-            raw_reply = openrouter.chat_completion(messages=messages, max_tokens=180)
+            raw_reply = openrouter.chat_completion(messages=messages, model=req.model, max_tokens=180)
             if raw_reply and raw_reply.strip():
                 # Sanitize out any model chain-of-thought drafting
                 clean_reply = raw_reply.strip()
