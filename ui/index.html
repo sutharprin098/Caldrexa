@@ -746,7 +746,7 @@
       </div>
     </main>
 
-    <!-- AI CHAT REMOVED (HIDDEN) -->
+    <!-- AI COPILOT CHAT -->
     <aside id="aiChatDrawer" class="hidden">
 
       <!-- Console Header (visible when docked to side) -->
@@ -1020,9 +1020,29 @@
       }
     }
 
-    function dockChatToSide() { /* AI chat removed */ }
+    function dockChatToSide() {
+      const drawer = document.getElementById('aiChatDrawer');
+      if (!drawer) return;
+      drawer.classList.remove('hidden');
+      drawer.classList.remove('chat-mode-bottom');
+      drawer.classList.add('chat-mode-side');
+      drawer.dataset.open = 'true';
+      const toggle = document.getElementById('btnToggleAiDrawer');
+      if (toggle) toggle.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
 
-    function toggleAiDrawer() { /* AI chat removed */ }
+    function toggleAiDrawer() {
+      const drawer = document.getElementById('aiChatDrawer');
+      if (!drawer) return;
+      const isOpen = drawer.dataset.open === 'true';
+      if (isOpen) {
+        drawer.classList.add('hidden');
+        drawer.dataset.open = 'false';
+      } else {
+        dockChatToSide();
+      }
+    }
 
     // CANVAS PAN & ZOOM
     function zoomCanvas(delta) {
