@@ -287,7 +287,10 @@ class DataSourceNode(BaseNode):
                     return bb
             except Exception:
                 pass
-        raw = config.get("bbox") or "77.10,28.50,77.35,28.75"
+        bbox = config.get("bbox")
+        if config.get("require_explicit_bbox") and not str(bbox or "").strip():
+            raise ValueError("Set a bounding box before running this workflow.")
+        raw = bbox or "77.10,28.50,77.35,28.75"
         if isinstance(raw, list) and len(raw) == 4:
             return [float(x) for x in raw]
         return [float(x.strip()) for x in str(raw).split(",")]
@@ -606,9 +609,11 @@ class DataSourceNode(BaseNode):
             )
 
         if source == "gee":
-            from core.gee_auth import is_gee_configured
-            if not is_gee_configured():
-                return NodeResult(status="failed", error="GEE credentials not configured in Connections.")
+            from core.gee_auth import initialize_gee
+            try:
+                initialize_gee(raise_errors=True)
+            except RuntimeError as exc:
+                return NodeResult(status="failed", error=str(exc))
             return NodeResult(
                 status="success",
                 outputs={"data": {"type": "FeatureCollection", "features": [], "bbox": bbox, "collection": collection}, "dedup_key": f"gee:{collection}:{bbox}"},
@@ -712,12 +717,12 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     # 1. Open-Meteo Weather Data
     if first_props.get("source") == "open_meteo" and first_props.get("temperatures"):
         times = [t.split("T")[-1] for t in first_props.get("times", [])]
-        temps = [float(x) for x in first_props.get("temperatures", [])]
-        rain = [float(x) for x in first_props.get("rain", [])]
-        cur_temp = temps[0] if temps else 0.0
-        max_temp = max(temps) if temps else 0.0
-        min_temp = min(temps) if temps else 0.0
-        total_rain = round(sum(rain), 2)
+        temps = [float(x) for x in first_props.get("temperatures", []) if x is not None]
+        rain = [float(x) for x in first_props.get("rain", []) if x is not None]
+        cur_temp = temps[0] if temps else None
+        max_temp = max(temps) if temps else None
+        min_temp = min(temps) if temps else None
+        total_rain = round(sum(rain), 2) if rain else None
         rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn} for t, tp, rn in zip(times, temps, rain)]
         metrics = {
             "current_temp_c": cur_temp,
@@ -738,15 +743,30 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
             },
             "preview": {"type": "geojson", "geojson": data},
             "metrics": metrics,
-            "summary": f"Weather: {cur_temp}°C (Max {max_temp}°C, Rain {total_rain}mm)",
+            "summary": f"Weather: {cur_temp if cur_temp is not None else 'No temperature data'}°C",
         }
 
     # 2. USGS Earthquake Feed
     if features and "mag" in first_props:
-        mags = [float(f.get("properties", {}).get("mag") or 0) for f in features]
-        labels = [str(f.get("properties", {}).get("place") or f.get("id"))[:18] for f in features]
-        rows = [{"Place": f.get("properties", {}).get("place"), "Magnitude": f.get("properties", {}).get("mag")} for f in features]
-        metrics = {"events_count": len(features), "max_magnitude": max(mags) if mags else 0, "feature_count": len(features)}
+        measured = []
+        rows = []
+        for feature in features:
+            props = feature.get("properties", {}) if isinstance(feature, dict) else {}
+            magnitude = props.get("mag")
+            try:
+                magnitude = float(magnitude) if magnitude is not None else None
+            except (TypeError, ValueError):
+                magnitude = None
+            rows.append({"Place": props.get("place"), "Magnitude": magnitude})
+            if magnitude is not None:
+                measured.append((str(props.get("place") or feature.get("id") or "Earthquake")[:18], magnitude))
+        mags = [magnitude for _, magnitude in measured]
+        labels = [label for label, _ in measured]
+        metrics = {
+            "events_count": len(features),
+            "max_magnitude": max(mags) if mags else None,
+            "feature_count": len(features),
+        }
         return {
             "outputs": {
                 "result": {
@@ -759,16 +779,30 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
             },
             "preview": {"type": "geojson", "geojson": data},
             "metrics": metrics,
-            "summary": f"USGS: {len(features)} events (Max M{max(mags) if mags else 0})",
+            "summary": f"USGS: {len(features)} events" + (f" (Max M{max(mags)})" if mags else ""),
         }
 
     # 3. Satellite STAC / OSM / General GeoJSON
-    clouds = [float(f.get("properties", {}).get("cloud_cover", 0) or 0) for f in features if isinstance(f, dict)]
-    avg_cloud = round(sum(clouds) / len(clouds), 2) if clouds else 0.0
-    chart_labels = [str(f.get("properties", {}).get("id") or f.get("properties", {}).get("name") or f.get("id") or f"Item {i+1}")[:14] for i, f in enumerate(features)]
-    chart_values = [float(f.get("properties", {}).get("cloud_cover") or 1) for f in features]
+    cloud_items = []
+    for index, feature in enumerate(features):
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties", {})
+        value = props.get("cloud_cover")
+        try:
+            value = float(value) if value is not None else None
+        except (TypeError, ValueError):
+            value = None
+        if value is not None:
+            label = props.get("id") or props.get("name") or feature.get("id") or f"Item {index + 1}"
+            cloud_items.append((str(label)[:14], value))
+    clouds = [value for _, value in cloud_items]
+    chart_labels = [label for label, _ in cloud_items]
+    chart_values = clouds
     rows = [f.get("properties", {}) for f in features[:15] if isinstance(f, dict)]
-    metrics = {"feature_count": len(features), "avg_cloud_pct": avg_cloud}
+    metrics = {"feature_count": len(features)}
+    if clouds:
+        metrics["avg_cloud_pct"] = round(sum(clouds) / len(clouds), 2)
 
     return {
         "outputs": {
@@ -932,13 +966,10 @@ def _build_instant_manual_dashboard(
   <!-- TOP HEADER -->
   <header class="esri-panel h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-30">
     <div class="flex items-center gap-2.5 min-w-0">
-      <svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>
       <h1 class="text-sm font-bold truncate">{safe_title}</h1>
-      <span class="text-[10px] font-mono px-2 py-0.5 rounded border esri-card shrink-0" style="color:var(--muted)">{safe_pid} • LIVE</span>
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
-      <a href="/{safe_pid}/designer" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold border esri-card hover:opacity-80 cursor-pointer">Edit in Designer</a>
       <button id="run-btn" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold text-white cursor-pointer" style="background:var(--accent)">Run</button>
     </div>
   </header>
@@ -1005,6 +1036,8 @@ def _build_instant_manual_dashboard(
         onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(map);
     }}
+    let rasterLayer = null;
+    let lastRasterKey = '';
     window.setBasemap = (k) => {{ if (map && tiles[k]) {{ map.removeLayer(activeTile); activeTile = tiles[k].addTo(map); }} }};
 
     let chart = null;
@@ -1046,6 +1079,23 @@ def _build_instant_manual_dashboard(
           chart.update('none');
         }}
         const recEl = document.getElementById('records-list');
+        if (map && d.raster_layer && (d.raster_layer.url || d.raster_layer.tile_url)) {{
+          const rl = d.raster_layer;
+          const rKey = (rl.tile_url || rl.url) + '|' + JSON.stringify(rl.bounds || []);
+          if (rKey !== lastRasterKey) {{
+            lastRasterKey = rKey;
+            if (rasterLayer) {{ try {{ map.removeLayer(rasterLayer); }} catch (_) {{}} rasterLayer = null; }}
+            const useTiles = rl.tile_url && ((rl.width || 0) * (rl.height || 0) > 4000000);
+            if (useTiles) {{
+              rasterLayer = L.tileLayer(rl.tile_url, {{ opacity: rl.opacity || 0.85, maxZoom: 20 }}).addTo(map);
+            }} else if (rl.url && rl.bounds) {{
+              rasterLayer = L.imageOverlay(rl.url, rl.bounds, {{ opacity: rl.opacity || 0.85 }}).addTo(map);
+            }}
+            if (!didFit && rl.bounds) {{
+              try {{ map.fitBounds(rl.bounds, {{ padding: [25, 25], maxZoom: 14 }}); didFit = true; }} catch (_) {{}}
+            }}
+          }}
+        }}
         if (d.geojson && Array.isArray(d.geojson.features)) {{
           if (geoLayer) {{
             geoLayer.clearLayers();
@@ -1115,9 +1165,14 @@ class OutputDashboardNode(BaseNode):
 
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
-        chart = res.get("chart") or {"label": "Count", "labels": ["Items"], "values": [len(geojson.get("features", [])) if geojson else 1]}
-        metrics = res.get("metrics") or {}
-        if geojson and "features" not in metrics:
+        if isinstance(res.get("chart"), dict):
+            chart = res["chart"]
+        elif isinstance(geojson, dict):
+            chart = {"label": "Feature count", "labels": ["Features"], "values": [len(geojson.get("features", []))]}
+        else:
+            chart = {"label": "Value", "labels": [], "values": []}
+        metrics = dict(res.get("metrics") or {})
+        if isinstance(geojson, dict) and "features" not in metrics:
             metrics["features"] = len(geojson.get("features", []))
 
         title = config.get("title") or "Caldrexa Live Telemetry"
@@ -1128,6 +1183,8 @@ class OutputDashboardNode(BaseNode):
             "title": title,
             "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
             "geojson": geojson,
+            "raster_layer": res.get("raster_layer"),
+            "raster_meta": res.get("raster_meta"),
             "chart": chart,
             "table": res.get("table") or [],
             "metrics": metrics,
@@ -1182,7 +1239,7 @@ class OutputDashboardNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
-            preview={"type": "geojson", "geojson": geojson} if geojson else None,
+            preview={"type": "geojson", "geojson": geojson, "raster_layer": res.get("raster_layer")} if (geojson or res.get("raster_layer")) else None,
             metrics=metrics,
             summary=f"Live app: /{project_id}/dashboard",
         )
@@ -1650,4 +1707,200 @@ class DatabaseQueryNode(BaseNode):
             preview={"type": "geojson", "geojson": fc} if fc else None,
             metrics={"row_count": len(rows)},
             summary=f"SQL ({db_type}): {len(rows)} rows",
+        )
+
+
+@register_node
+class LocalDataRasterNode(BaseNode):
+    node_type = "local_data"
+    title = "Local Data & Raster"
+    category = "input"
+    description = "Load any local Raster (.tif/.tiff), Vector (.geojson/.shp/.gpkg/.kml), or Table (.csv/.xlsx/.parquet) with auto stats, map bounds & chart."
+    icon = "hard-drive"
+    worker_tag = "gis"
+    inputs = [
+        NodePort(name="event", port_type=PortType.ANY, required=False, description="Optional trigger event"),
+    ]
+    outputs = [
+        NodePort(name="data", port_type=PortType.ANY, description="Loaded raster metadata, GeoJSON, table rows, chart & metrics"),
+    ]
+    config_schema = [
+        NodeConfigField(name="file_path", label="Local File Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
+        NodeConfigField(name="data_type", label="Format Mode", field_type="select", default="auto", options=["auto", "raster", "vector", "table"]),
+        NodeConfigField(name="band", label="Raster Band (1-based or 'rgb')", field_type="text", default="1"),
+        NodeConfigField(name="colormap", label="Raster Colormap", field_type="select", default="viridis", options=["viridis", "terrain", "rdylgn", "inferno", "blues", "grayscale"]),
+        NodeConfigField(name="lat_col", label="Latitude Column (Optional for CSV)", field_type="text", default=""),
+        NodeConfigField(name="lon_col", label="Longitude Column (Optional for CSV)", field_type="text", default=""),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        import urllib.parse
+
+        fp = (config.get("file_path") or "").strip().strip('"')
+        if not fp or not os.path.exists(fp):
+            return NodeResult(status="failed", error=f"Local file not found: {fp or '(empty)'}")
+
+        ext = os.path.splitext(fp)[1].lower()
+        mode = (config.get("data_type") or "auto").lower()
+        if mode == "auto":
+            if ext in (".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc"):
+                mode = "raster"
+            elif ext in (".geojson", ".json", ".shp", ".zip", ".gpkg", ".kml", ".kmz"):
+                mode = "vector"
+            else:
+                mode = "table"
+
+        if mode == "raster":
+            from core.raster_renderer import inspect_raster_lightweight
+
+            band_val = str(config.get("band") or "1").strip() or "1"
+            cmap_val = (config.get("colormap") or "viridis").strip().lower()
+            info = inspect_raster_lightweight(fp, band=band_val, max_sample_dim=512)
+            raster_meta = info["raster_meta"]
+            chart = info["chart"]
+
+            minx, miny, maxx, maxy = raster_meta["bounds_4326"]
+            poly_coords = [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]]
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": poly_coords},
+                    "properties": raster_meta,
+                }],
+            }
+
+            q_path = urllib.parse.quote(fp, safe="")
+            q_band = urllib.parse.quote(band_val, safe="")
+            q_cmap = urllib.parse.quote(cmap_val, safe="")
+            raster_layer = {
+                "type": "raster",
+                "url": f"/api/raster/preview?path={q_path}&band={q_band}&cmap={q_cmap}&max_dim=1024",
+                "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band={q_band}&cmap={q_cmap}",
+                "bounds": [[miny, minx], [maxy, maxx]],
+                "bounds_4326": [minx, miny, maxx, maxy],
+                "colormap": cmap_val,
+                "band": band_val,
+                "opacity": 0.85,
+                "filename": raster_meta["filename"],
+                "width": raster_meta["width"],
+                "height": raster_meta["height"],
+                "file_size_mb": raster_meta["file_size_mb"],
+            }
+
+            metrics = {
+                "width": raster_meta["width"],
+                "height": raster_meta["height"],
+                "bands": raster_meta["bands"],
+                "size_mb": raster_meta["file_size_mb"],
+                "min": raster_meta["min"],
+                "max": raster_meta["max"],
+                "mean": raster_meta["mean"],
+            }
+            ctx.log(
+                f"Loaded Raster {raster_meta['filename']} ({raster_meta['width']}x{raster_meta['height']}, "
+                f"{raster_meta['file_size_mb']} MB, sampled {raster_meta['sample_shape']}, CRS {raster_meta['crs']})"
+            )
+            out = {
+                "file_path": fp,
+                "raster_meta": raster_meta,
+                "raster_layer": raster_layer,
+                "geojson": fc,
+                "chart": chart,
+                "metrics": metrics,
+            }
+            return NodeResult(
+                status="success",
+                outputs={"data": out},
+                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layer},
+                metrics=metrics,
+                summary=f"Raster: {raster_meta['filename']} ({raster_meta['width']}x{raster_meta['height']}, {raster_meta['file_size_mb']} MB, mean {raster_meta['mean']:.2f})",
+            )
+
+        if mode == "vector":
+            if ext in (".geojson", ".json"):
+                with open(fp, "r", encoding="utf-8") as f:
+                    fc = json.load(f)
+                if not isinstance(fc, dict) or "features" not in fc:
+                    fc = {"type": "FeatureCollection", "features": fc if isinstance(fc, list) else []}
+            else:
+                import geopandas as gpd
+                gdf = gpd.read_file(fp)
+                if gdf.crs and gdf.crs.to_epsg() != 4326:
+                    gdf = gdf.to_crs(epsg=4326)
+                fc = json.loads(gdf.to_json())
+
+            feats = fc.get("features") or []
+            total_feats = len(feats)
+            fc_preview = {"type": "FeatureCollection", "features": feats[:2500]} if total_feats > 2500 else fc
+            chart = None
+            if feats and isinstance(feats[0].get("properties"), dict):
+                props0 = feats[0]["properties"]
+                num_k = next((k for k, v in props0.items() if isinstance(v, (int, float)) and not isinstance(v, bool)), None)
+                lbl_k = next((k for k in props0.keys() if k != num_k), num_k)
+                if num_k:
+                    chart = {
+                        "label": num_k,
+                        "labels": [str((ft.get("properties") or {}).get(lbl_k, i + 1))[:16] for i, ft in enumerate(feats[:15])],
+                        "values": [float((ft.get("properties") or {}).get(num_k) or 0) for ft in feats[:15]],
+                    }
+            metrics = {"feature_count": total_feats, "preview_count": len(fc_preview.get("features") or [])}
+            ctx.log(f"Loaded Vector {os.path.basename(fp)} ({total_feats} features)")
+            out = {"file_path": fp, "geojson": fc_preview, "chart": chart, "metrics": metrics}
+            return NodeResult(
+                status="success",
+                outputs={"data": out},
+                preview={"type": "geojson", "geojson": fc_preview},
+                metrics=metrics,
+                summary=f"Vector: {os.path.basename(fp)} ({total_feats} features)",
+            )
+
+        # Table mode (.csv, .tsv, .xlsx, .xls, .parquet)
+        import pandas as pd
+        file_mb = os.path.getsize(fp) / (1024 * 1024)
+        row_limit = 10000 if file_mb > 50 else None
+        if ext in (".xlsx", ".xls"):
+            df = pd.read_excel(fp, nrows=row_limit)
+        elif ext == ".parquet":
+            df = pd.read_parquet(fp)
+            if row_limit and len(df) > row_limit:
+                df = df.head(row_limit)
+        elif ext == ".tsv":
+            df = pd.read_csv(fp, sep="\t", nrows=row_limit)
+        else:
+            df = pd.read_csv(fp, nrows=row_limit)
+
+        rows = df.head(200).fillna("").to_dict(orient="records")
+        cols = list(df.columns)
+        lat_c = (config.get("lat_col") or "").strip() or next((c for c in cols if c.lower() in ("lat", "latitude", "y")), "")
+        lon_c = (config.get("lon_col") or "").strip() or next((c for c in cols if c.lower() in ("lon", "lng", "longitude", "x")), "")
+        features = []
+        if lat_c and lon_c and lat_c in cols and lon_c in cols:
+            for r in rows:
+                try:
+                    la, lo = float(r[lat_c]), float(r[lon_c])
+                    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lo, la]}, "properties": r})
+                except Exception:
+                    pass
+        fc = {"type": "FeatureCollection", "features": features} if features else None
+
+        chart = None
+        num_cols = [c for c in cols if pd.api.types.is_numeric_dtype(df[c])]
+        if num_cols:
+            nk = num_cols[0]
+            lk = next((c for c in cols if c != nk), nk)
+            chart = {
+                "label": str(nk),
+                "labels": [str(r.get(lk, i + 1))[:16] for i, r in enumerate(rows[:15])],
+                "values": [float(r.get(nk) or 0) if str(r.get(nk, "")).strip() != "" else 0.0 for r in rows[:15]],
+            }
+        metrics = {"row_count": int(len(df)), "column_count": int(len(cols))}
+        ctx.log(f"Loaded Table {os.path.basename(fp)} ({len(df)} rows, {len(cols)} cols)")
+        out = {"file_path": fp, "rows": rows, "table": rows[:50], "columns": [str(c) for c in cols], "geojson": fc, "chart": chart, "metrics": metrics}
+        return NodeResult(
+            status="success",
+            outputs={"data": out},
+            preview={"type": "geojson", "geojson": fc} if fc else None,
+            metrics=metrics,
+            summary=f"Table: {os.path.basename(fp)} ({len(df)} rows)",
         )

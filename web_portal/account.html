@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Account — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-5 md:px-10 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5 shrink-0">
+      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+    </a>
+    <nav class="flex items-center gap-2 text-xs font-medium shrink-0">
+      <a href="/use-cases" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Use Cases</a>
+      <a href="/download" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Download</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Account</a>
+    </nav>
+  </header>
+
+  <main class="max-w-4xl w-full mx-auto px-6 py-14 space-y-6 flex-1">
+    <div id="signedOutView" class="hidden bg-white border border-[#dedfdb] rounded-3xl p-12 text-center space-y-4 shadow-sm">
+      <img src="/logo.png" alt="Caldrexa" class="w-12 h-12 rounded-xl mx-auto shadow-sm" />
+      <h1 class="text-3xl font-bold tracking-tight">Sign in to your Caldrexa account</h1>
+      <p class="text-sm text-[#65685e] max-w-md mx-auto">Manage your profile, active plan, and desktop studio preferences in one place.</p>
+      <a href="/api/auth/google/login" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold hover:bg-[#383838] transition">Continue with Google &rsaquo;</a>
+    </div>
+
+    <div id="signedInView" class="hidden space-y-6">
+      <!-- Profile Header -->
+      <div class="bg-white border border-[#dedfdb] rounded-3xl p-6 md:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div class="flex items-center gap-4 min-w-0">
+          <img id="accAvatar" src="/logo.png" class="w-14 h-14 rounded-full object-cover border border-[#dedfdb] shrink-0" />
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 id="accName" class="text-2xl font-bold truncate"></h1>
+              <span class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">FREE PLAN</span>
+            </div>
+            <div id="accEmail" class="text-xs mono text-[#65685e] truncate mt-0.5"></div>
+          </div>
+        </div>
+        <button onclick="logout()" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] transition cursor-pointer shrink-0">Logout</button>
+      </div>
+
+      <!-- Desktop Studio Activation Code -->
+      <div class="bg-[#182921] text-white rounded-3xl p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div class="space-y-1">
+          <div class="mono text-[10px] text-[#a8db91] uppercase font-semibold">Desktop App Sign-In Code</div>
+          <h2 class="text-xl font-bold">Connect Caldrexa Studio (.exe)</h2>
+          <p class="text-xs text-white/75">Paste this unique code inside Caldrexa Studio on your PC to sign in instantly.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <code id="desktopCodeBox" class="mono text-lg font-bold tracking-wider px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-[#a8db91]">CLX-....-....</code>
+          <button onclick="copyDesktopCode(this)" class="px-4 py-2.5 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8] cursor-pointer">Copy Code</button>
+          <button onclick="regenDesktopCode()" class="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-semibold hover:bg-white/20 cursor-pointer">New Code</button>
+        </div>
+      </div>
+
+      <!-- Profile Settings + Quick Actions -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+        <div class="md:col-span-7 bg-white border border-[#dedfdb] rounded-3xl p-7 space-y-5 shadow-sm">
+          <div>
+            <h2 class="font-bold text-lg">Profile &amp; Plan</h2>
+            <p class="text-xs text-[#65685e]">Update your display name and review your current subscription tier.</p>
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <label class="block text-[#65685e] mono">DISPLAY NAME</label>
+            <input id="editName" class="w-full px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] focus:bg-white outline-none" />
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <label class="block text-[#65685e] mono">ACTIVE PLAN (PRO &amp; TEAM &mdash; COMING SOON)</label>
+            <select id="editPlan" class="w-full px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] outline-none">
+              <option value="free">Free ($0 / mo)</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-3 pt-1">
+            <button onclick="saveProfile()" class="px-5 py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold hover:opacity-95 cursor-pointer">Save Changes</button>
+            <span id="saveMsg" class="text-xs mono text-[#527d29] hidden"></span>
+          </div>
+        </div>
+
+        <div class="md:col-span-5 bg-white border border-[#dedfdb] rounded-3xl p-7 flex flex-col justify-between space-y-5 shadow-sm">
+          <div class="space-y-3">
+            <h2 class="font-bold text-lg">Workspace &amp; Access</h2>
+            <p class="text-xs text-[#65685e]">Quick links for your Caldrexa Studio setup and account settings.</p>
+            <div class="space-y-2 pt-1 text-xs">
+              <a href="/download" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Launch Pre-Registration</span><span>&rsaquo;</span>
+              </a>
+              <a href="/pricing" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Compare Plans</span><span>&rsaquo;</span>
+              </a>
+              <a href="/cookies" class="flex items-center justify-between p-3 rounded-xl bg-[#fafaf8] border border-[#dedfdb] hover:bg-white font-semibold">
+                <span>Cookie Preferences</span><span>&rsaquo;</span>
+              </a>
+            </div>
+          </div>
+          <div class="text-[11px] text-[#65685e]">
+            Need enterprise onboarding? <a href="mailto:official.princesuthar@gmail.com" class="underline text-[#527d29] font-medium">Contact support</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="max-w-4xl w-full mx-auto px-6 py-8 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
+    <span>&copy; 2026 Caldrexa</span>
+    <div class="flex gap-5">
+      <a href="/privacy" class="hover:underline">Privacy Policy</a>
+      <a href="/terms" class="hover:underline">Terms</a>
+      <a href="/cookies" class="hover:underline">Cookies</a>
+    </div>
+  </footer>
+
+  <script>
+    async function loadAccount() {
+      const r = await fetch('/api/account');
+      const d = await r.json();
+      if (!d.signed_in) {
+        document.getElementById('signedOutView').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('signedInView').classList.remove('hidden');
+      const p = d.profile || {};
+      document.getElementById('accAvatar').src = p.picture || d.user.picture || '/logo.png';
+      document.getElementById('accName').textContent = p.name || d.user.name || 'Caldrexa User';
+      document.getElementById('accEmail').textContent = p.email || d.user.email || '';
+      document.getElementById('editName').value = p.name || d.user.name || '';
+      document.getElementById('editPlan').value = 'free';
+      loadDesktopCode();
+    }
+
+    async function loadDesktopCode() {
+      try {
+        const r = await fetch('/api/desktop-code');
+        const d = await r.json();
+        if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+      } catch (e) {}
+    }
+
+    async function regenDesktopCode() {
+      const r = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
+      const d = await r.json();
+      if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+    }
+
+    function copyDesktopCode(btn) {
+      navigator.clipboard.writeText(document.getElementById('desktopCodeBox').textContent.trim());
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy Code', 1500);
+    }
+
+    async function saveProfile() {
+      const r = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('editName').value,
+          plan: document.getElementById('editPlan').value
+        })
+      });
+      const m = document.getElementById('saveMsg');
+      m.classList.remove('hidden');
+      m.textContent = r.ok ? 'Profile saved!' : 'Could not save.';
+      if (r.ok) loadAccount();
+    }
+
+    async function logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    }
+
+    loadAccount();
+  </script>
+</body>
+</html>

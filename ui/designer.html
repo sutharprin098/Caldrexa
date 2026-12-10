@@ -12,6 +12,13 @@
   <style>
     body { font-family: 'Inter', sans-serif; }
     .font-mono { font-family: 'JetBrains Mono', monospace; }
+    .designer-code-preview {
+      width: 100%;
+      min-height: 0;
+      background: #fff;
+      border: 1px solid #E4E4E7;
+      border-radius: 16px;
+    }
     .canvas-grid {
       background-color: #FAFAFA;
       background-image: radial-gradient(#E4E4E7 1.25px, transparent 1.25px);
@@ -24,30 +31,48 @@
     .widget-card { transition: box-shadow 140ms ease, border-color 140ms ease; }
     .widget-card.drag-over { outline: 2px dashed #F472B6; outline-offset: 2px; }
     [contenteditable="true"]:focus { outline: 2px solid #F472B6; border-radius: 4px; padding: 0 3px; }
+    @media (max-width: 900px) {
+      body { height: auto; min-height: 100dvh; min-width: 0; overflow: auto; }
+      .designer-header { height: auto; min-height: 3.5rem; flex-wrap: wrap; padding-top: .5rem; padding-bottom: .5rem; }
+      .designer-header-controls { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+      .designer-workspace { min-height: calc(100dvh - 3.5rem); height: auto; overflow: visible; flex-direction: column; }
+      .designer-workspace > .designer-palette { width: 100%; max-height: 145px; padding: .65rem; border-right: 0; border-bottom: 1px solid #E4E4E7; }
+      .designer-palette-list { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; }
+      .designer-palette-card { min-width: 165px; }
+      .designer-canvas-area { width: 100%; min-height: 58svh; overflow: auto; }
+      .designer-workspace > .designer-inspector { width: 100%; max-height: 42svh; min-height: 190px; border-left: 0; border-top: 1px solid #E4E4E7; }
+      .designer-code-pane { min-height: 760px; }
+      .designer-code-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 1fr) minmax(320px, 1fr); }
+    }
+    @media (max-width: 520px) {
+      .designer-header { align-items: flex-start; }
+      .designer-header-controls { width: 100%; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; gap: .35rem; scrollbar-width: none; }
+      .designer-header-controls::-webkit-scrollbar { display: none; }
+      .designer-header-controls > select { max-width: 30vw; flex-shrink: 0; }
+      .designer-header-controls > button { padding-left: .5rem; padding-right: .5rem; flex-shrink: 0; }
+      .designer-header-controls > .mobile-hide { display: none; }
+      .designer-canvas-area { padding: .5rem; }
+      .designer-inspector { padding: .75rem; }
+    }
   </style>
 </head>
 <body class="h-screen w-screen overflow-hidden bg-white dark:bg-[#09090B] text-[#18181B] dark:text-[#FAFAFA] flex flex-col select-none">
 
   <!-- TOP BAR WITH BRAND LOGO + UNDO/REDO + PUBLISH -->
-  <header class="h-14 px-4 bg-white/95 dark:bg-[#09090B]/95 backdrop-blur border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-3 shrink-0 z-40">
+  <header class="designer-header min-h-[3.5rem] px-4 bg-white/95 dark:bg-[#09090B]/95 backdrop-blur border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-3 shrink-0 z-40">
     <div class="flex items-center gap-2.5 min-w-0">
       <a id="backLink" href="/001" class="px-3 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] text-xs font-mono flex items-center gap-1.5 transition-colors">
         <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
         <span>Blocks</span>
       </a>
       <div class="flex items-center gap-2 min-w-0">
-        <svg class="w-7 h-7 shrink-0 text-[#09090B] dark:text-[#FAFAFA]" viewBox="0 0 64 64" fill="none" aria-label="Caldrexa Logo">
-          <title>Caldrexa</title>
-          <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
-          <polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/>
-          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
-        </svg>
+        <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-7 h-7 rounded-lg shrink-0 object-cover" />
         <span class="font-bold text-sm tracking-tight truncate">Caldrexa Designer</span>
         <span id="pidBadge" class="px-2 py-0.5 rounded-full bg-[#FBCFE8]/60 dark:bg-[#F472B6]/20 text-[#18181B] dark:text-[#FBCFE8] font-mono text-[11px] font-semibold">001</span>
       </div>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0">
+    <div class="designer-header-controls flex items-center gap-2 shrink-0">
       <div class="flex items-center rounded-full border border-[#E4E4E7] dark:border-[#27272A] p-0.5 bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[10px]">
         <button id="btnModeVisual" onclick="setDesignerMode('visual')" class="px-2.5 py-1 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-semibold cursor-pointer">Visual</button>
         <button id="btnModeCode" onclick="setDesignerMode('code')" class="px-2.5 py-1 rounded-full text-[#71717A] hover:text-[#18181B] dark:hover:text-[#FAFAFA] cursor-pointer">Code</button>
@@ -65,12 +90,12 @@
         <option value="navy_pro">App Theme: Navy Pro</option>
         <option value="amber_tactical">App Theme: Amber Tactical</option>
       </select>
-      <button onclick="toggleStudioTheme()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] cursor-pointer" title="Toggle Studio Light/Dark">
+      <button onclick="toggleStudioTheme()" class="mobile-hide p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] cursor-pointer" title="Toggle Studio Light/Dark">
         <i data-lucide="sun-medium" id="themeIcon" class="w-4 h-4"></i>
       </button>
-      <button onclick="clearDesigner()" class="px-3 py-1.5 rounded-full border border-[#EF4444]/40 text-[#EF4444] hover:bg-[#EF4444]/10 font-mono text-[11px] uppercase cursor-pointer transition-colors">Clear</button>
+      <button onclick="clearDesigner()" class="mobile-hide px-3 py-1.5 rounded-full border border-[#EF4444]/40 text-[#EF4444] hover:bg-[#EF4444]/10 font-mono text-[11px] uppercase cursor-pointer transition-colors">Clear</button>
       <button onclick="publishApp(false)" class="px-3.5 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors">Publish</button>
-      <button onclick="publishApp(true)" class="px-4 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors flex items-center gap-1.5">
+      <button onclick="publishApp(true)" class="mobile-hide px-4 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer transition-colors flex items-center gap-1.5">
         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
         <span>Publish &amp; Open</span>
       </button>
@@ -78,15 +103,19 @@
   </header>
 
   <!-- 3-PANE DESIGNER WORKSPACE -->
-  <div class="flex-1 flex min-h-0 overflow-hidden">
+  <div class="designer-workspace flex-1 flex min-h-0 overflow-hidden">
     <!-- LEFT: COMPONENT PALETTE -->
-    <aside class="w-56 bg-white dark:bg-[#09090B] border-r border-[#E4E4E7] dark:border-[#27272A] p-3 flex flex-col gap-2 overflow-y-auto shrink-0">
-      <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold px-1">Components (Drag / Click)</div>
-      <div id="paletteList" class="space-y-2"></div>
+    <aside class="designer-palette w-56 bg-white dark:bg-[#09090B] border-r border-[#E4E4E7] dark:border-[#27272A] p-3 flex flex-col gap-2 overflow-y-auto shrink-0">
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Components</div>
+        <button onclick="openDashboardTemplates()" class="px-2 py-1 rounded-full bg-[#FBCFE8]/60 dark:bg-[#F472B6]/20 text-[#18181B] dark:text-[#FBCFE8] font-mono text-[9px] uppercase cursor-pointer">Examples</button>
+      </div>
+      <div class="px-1 text-[9px] text-[#71717A]">Drag or click to add</div>
+      <div id="paletteList" class="designer-palette-list space-y-2"></div>
     </aside>
 
     <!-- CENTER: PC-SIZED CANVA DESIGN CANVAS + FULL CODE EDITOR -->
-    <main id="canvasViewportArea" class="flex-1 overflow-auto p-4 canvas-grid flex justify-center items-start" ondragover="event.preventDefault()" ondrop="onCanvasDrop(event)">
+    <main id="canvasViewportArea" class="designer-canvas-area flex-1 min-w-0 overflow-auto p-4 canvas-grid flex justify-center items-start" ondragover="event.preventDefault()" ondrop="onCanvasDrop(event)">
       <div id="pcFrameWrap" class="origin-top transition-transform duration-150" style="width:1280px;">
         <div class="h-7 px-3 rounded-t-2xl border border-b-0 border-[#E4E4E7] dark:border-[#27272A] bg-[#F4F4F5] dark:bg-[#18181B] flex items-center justify-between text-[10px] font-mono text-[#71717A]">
           <div class="flex items-center gap-1.5">
@@ -99,17 +128,21 @@
         </div>
         <div id="designerCanvas" class="w-full min-h-[700px] rounded-b-2xl border border-[#E4E4E7] dark:border-[#27272A] shadow-sm p-4 grid grid-cols-12 gap-3 content-start transition-colors"></div>
       </div>
-      <div id="codeEditorPane" class="hidden w-full max-w-6xl mx-auto h-full flex flex-col gap-2">
+      <div id="codeEditorPane" class="designer-code-pane hidden w-full max-w-6xl mx-auto h-full flex flex-col gap-2">
         <div class="flex items-center justify-between text-xs font-mono text-[#71717A]">
-          <span>Full HTML / CSS / JS Editor (reads <code>/api/apps/${PID}/live</code>)</span>
+          <span>HTML / CSS / JS · edits preview instantly; visual components stay selectable</span>
           <button onclick="loadGeneratedIntoCode()" class="px-2.5 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] text-[10px] cursor-pointer">Sync from Visual</button>
         </div>
-        <textarea id="fullCodeTextarea" class="flex-1 min-h-[560px] w-full p-4 rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-xs outline-none focus:border-[#F472B6] select-text"></textarea>
+        <div id="codeWidgetList" class="flex gap-2 overflow-x-auto py-1" aria-label="Visual components"></div>
+        <div class="designer-code-layout flex-1 min-h-0 grid grid-cols-2 gap-3">
+          <textarea id="fullCodeTextarea" aria-label="HTML, CSS and JavaScript editor" oninput="onCodeInput(this)" spellcheck="false" class="min-h-[560px] w-full p-4 rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-xs outline-none focus:border-[#F472B6] select-text resize-none"></textarea>
+          <iframe id="codePreviewFrame" class="designer-code-preview" title="Live code preview" sandbox="allow-scripts allow-forms allow-popups allow-downloads"></iframe>
+        </div>
       </div>
     </main>
 
     <!-- RIGHT: CANVA-STYLE PROPERTIES INSPECTOR -->
-    <aside class="w-72 bg-white dark:bg-[#09090B] border-l border-[#E4E4E7] dark:border-[#27272A] p-4 flex flex-col gap-3 overflow-y-auto shrink-0">
+    <aside class="designer-inspector w-72 bg-white dark:bg-[#09090B] border-l border-[#E4E4E7] dark:border-[#27272A] p-4 flex flex-col gap-3 overflow-y-auto shrink-0">
       <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-2">
         <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Style &amp; Properties</span>
         <span id="selectedTypeBadge" class="hidden px-2 py-0.5 rounded-full bg-[#FBCFE8]/60 dark:bg-[#F472B6]/20 font-mono text-[10px] font-semibold"></span>
@@ -118,11 +151,55 @@
     </aside>
   </div>
 
+  <div id="dashboardTemplatesModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="dashboardTemplatesTitle">
+    <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p class="text-[10px] font-mono uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Dashboard library</p>
+          <h2 id="dashboardTemplatesTitle" class="mt-1 font-semibold text-lg">Choose a dashboard layout</h2>
+          <p class="mt-1 text-xs leading-relaxed text-[#71717A]">Layouts contain no invented measurements. Connect each widget to fields from your workflow outputs in Properties.</p>
+        </div>
+        <button onclick="closeDashboardTemplates()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A]" aria-label="Close dashboard examples">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <article class="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.03] p-4 space-y-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><i data-lucide="activity" class="w-4 h-4"></i></div>
+          <div><h3 class="font-semibold text-sm">USGS earthquake monitor</h3><p class="mt-1 text-[11px] leading-relaxed text-[#71717A]">Pre-bound event count, maximum magnitude, map, chart, and records. Best with the Live Earthquake Monitor workflow.</p></div>
+          <button onclick="loadDashboardTemplate('earthquakes')" class="w-full py-2 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] text-[11px] font-semibold">Use layout</button>
+        </article>
+        <article class="rounded-xl border border-sky-500/30 bg-sky-500/[0.03] p-4 space-y-3">
+          <div class="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 flex items-center justify-center"><i data-lucide="cloud-sun" class="w-4 h-4"></i></div>
+          <div><h3 class="font-semibold text-sm">Weather forecast</h3><p class="mt-1 text-[11px] leading-relaxed text-[#71717A]">Pre-bound temperature and rainfall KPIs, forecast map, hourly chart, and records.</p></div>
+          <button onclick="loadDashboardTemplate('weather')" class="w-full py-2 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] text-[11px] font-semibold">Use layout</button>
+        </article>
+        <article class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-4 space-y-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><i data-lucide="trees" class="w-4 h-4"></i></div>
+          <div><h3 class="font-semibold text-sm">Environmental monitoring</h3><p class="mt-1 text-[11px] leading-relaxed text-[#71717A]">Area and indicator KPIs, spatial output, time series, records, and alerts.</p></div>
+          <button onclick="loadDashboardTemplate('environment')" class="w-full py-2 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] text-[11px] font-semibold">Use layout</button>
+        </article>
+        <article class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-4 space-y-3">
+          <div class="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 flex items-center justify-center"><i data-lucide="waves" class="w-4 h-4"></i></div>
+          <div><h3 class="font-semibold text-sm">Flood impact overview</h3><p class="mt-1 text-[11px] leading-relaxed text-[#71717A]">Impact indicators, event map, trend chart, affected records, and alert feed.</p></div>
+          <button onclick="loadDashboardTemplate('flood')" class="w-full py-2 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] text-[11px] font-semibold">Use layout</button>
+        </article>
+        <article class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-4 space-y-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center"><i data-lucide="map" class="w-4 h-4"></i></div>
+          <div><h3 class="font-semibold text-sm">Land cover change</h3><p class="mt-1 text-[11px] leading-relaxed text-[#71717A]">Change indicators, comparison map, class chart, and feature table.</p></div>
+          <button onclick="loadDashboardTemplate('landcover')" class="w-full py-2 rounded-full bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] text-[11px] font-semibold">Use layout</button>
+        </article>
+      </div>
+      <p class="text-[10px] leading-relaxed text-[#71717A]">Earthquake and weather layouts are pre-bound to the matching starter workflow fields. Values stay empty until real workflow output is available; other layouts can be mapped to any available output.</p>
+    </div>
+  </div>
+
   <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] text-xs font-mono shadow-lg z-50"></div>
 
   <script>
     const PID = window.location.pathname.split('/').filter(Boolean)[0] || '001';
-    document.getElementById('pidBadge').textContent = PID;
+    let projectName = 'Untitled Project';
+    document.getElementById('pidBadge').textContent = projectName;
     document.getElementById('backLink').href = `/${PID}`;
 
     if (localStorage.getItem('caldrexa_theme') === 'dark') {
@@ -139,16 +216,16 @@
     }
 
     const PALETTE = [
-      { type: 'header', label: 'Header Banner', icon: 'panel-top', color: '#F472B6', cols: 12, height: 68, font_size: 16, border_radius: 14, text_align: 'left', font_weight: '700', title: 'My Live GIS App', subtitle: 'Real-time Spatial Operations', logo_url: '' },
-      { type: 'kpi', label: 'KPI Metric Card', icon: 'gauge', color: '#18181B', cols: 3, height: 100, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '700', title: 'Primary Metric', metric_key: 'auto' },
-      { type: 'map', label: 'Interactive Map', icon: 'map', color: '#F472B6', cols: 8, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Live Spatial Map', basemap: 'dark_gray', marker_color: '#F472B6' },
-      { type: 'chart', label: 'Chart Widget', icon: 'bar-chart-3', color: '#F472B6', cols: 4, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Telemetry Chart', chart_type: 'bar' },
-      { type: 'table', label: 'Records Table', icon: 'table', color: '#18181B', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Processed Records' },
-      { type: 'alerts', label: 'Live Alerts Feed', icon: 'bell-ring', color: '#F472B6', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Active Alerts' },
+      { type: 'header', label: 'Header Banner', icon: 'panel-top', color: '#F472B6', cols: 12, height: 68, font_size: 16, border_radius: 14, text_align: 'left', font_weight: '700', title: 'Environmental Monitoring', subtitle: 'Connect this dashboard to workflow outputs', logo_url: '' },
+      { type: 'kpi', label: 'KPI Metric Card', icon: 'gauge', color: '#18181B', cols: 3, height: 100, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '700', title: 'Primary Metric', metric_key: '' },
+      { type: 'map', label: 'Interactive Map', icon: 'map', color: '#F472B6', cols: 8, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Spatial Output', basemap: 'dark_gray', marker_color: '#F472B6', geojson_key: 'dashboard.geojson', raster_key: 'dashboard.raster_layer' },
+      { type: 'chart', label: 'Chart Widget', icon: 'bar-chart-3', color: '#F472B6', cols: 4, height: 360, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Workflow Series', chart_type: 'bar', chart_key: 'dashboard.chart' },
+      { type: 'table', label: 'Records Table', icon: 'table', color: '#18181B', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Workflow Records', table_key: 'dashboard.table' },
+      { type: 'alerts', label: 'Live Alerts Feed', icon: 'bell-ring', color: '#F472B6', cols: 6, height: 240, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Workflow Alerts', alerts_key: 'alerts' },
       { type: 'button', label: 'Run Pipeline Button', icon: 'play', color: '#18181B', cols: 3, height: 64, font_size: 14, border_radius: 14, text_align: 'center', font_weight: '700', title: 'Run Pipeline' },
       { type: 'text', label: 'Text / Notes Card', icon: 'type', color: '#71717A', cols: 6, height: 110, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '500', title: 'Notes', text: 'Double-click any text on the canvas to edit directly!' },
       { type: 'image', label: 'Image / Logo Card', icon: 'image', color: '#18181B', cols: 4, height: 160, font_size: 14, border_radius: 14, text_align: 'center', font_weight: '600', title: 'Brand Image', image_url: '' },
-      { type: 'progress', label: 'Progress / Gauge', icon: 'activity', color: '#F472B6', cols: 4, height: 96, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Risk Level', metric_key: 'auto' },
+      { type: 'progress', label: 'Progress / Gauge', icon: 'activity', color: '#F472B6', cols: 4, height: 96, font_size: 14, border_radius: 14, text_align: 'left', font_weight: '600', title: 'Progress Metric', metric_key: '' },
       { type: 'divider', label: 'Divider Line', icon: 'minus', color: '#71717A', cols: 12, height: 36, font_size: 12, border_radius: 8, text_align: 'left', font_weight: '400', title: 'Divider' },
       { type: 'custom_code', label: 'Custom HTML / JS', icon: 'code-2', color: '#18181B', cols: 6, height: 180, font_size: 13, border_radius: 14, text_align: 'left', font_weight: '500', title: 'Custom Code Block', code: '<div class="text-xs font-mono">Custom HTML/JS widget ready</div>' },
     ];
@@ -160,6 +237,11 @@
     let historyStack = [];
     let redoStack = [];
     let resizingState = null;
+    let generatedCodeLoaded = false;
+    let codeDirty = false;
+    let codeSyncTimer = null;
+    let codeSyncRevision = 0;
+    let codeSyncRunning = false;
 
     function pushHistory() {
       historyStack.push(JSON.stringify({ widgets, theme: document.getElementById('canvasTheme').value }));
@@ -196,10 +278,32 @@
       setTimeout(() => t.classList.add('hidden'), 2200);
     }
 
+    function escapePreviewText(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[ch]);
+    }
+
+    function resolveOutputPath(root, path) {
+      if (!path) return undefined;
+      return String(path).split('.').filter(Boolean).reduce((value, key) => value == null ? undefined : value[key], root);
+    }
+
+    function getOutputPathSuggestions() {
+      const paths = ['dashboard.geojson', 'dashboard.raster_layer', 'dashboard.chart', 'dashboard.table', 'alerts'];
+      Object.keys(liveSample?.dashboard?.metrics || {}).forEach(key => paths.push(`dashboard.metrics.${key}`));
+      return [...new Set(paths)];
+    }
+
+    function previewValue(value) {
+      if (value === undefined || value === null || value === '') return '--';
+      return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }
+
     function renderPalette() {
       document.getElementById('paletteList').innerHTML = PALETTE.map(p => `
         <div draggable="true" ondragstart="event.dataTransfer.setData('palette_type','${p.type}')" onclick="addWidget('${p.type}')"
-             class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] bg-[#FAFAFA] dark:bg-[#18181B] cursor-pointer p-2.5 flex items-center gap-2.5 transition-colors">
+             class="designer-palette-card rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] bg-[#FAFAFA] dark:bg-[#18181B] cursor-pointer p-2.5 flex items-center gap-2.5 transition-colors">
           <div class="w-7 h-7 rounded-lg bg-[#F4F4F5] dark:bg-[#27272A] border border-[#E4E4E7] dark:border-[#3F3F46] flex items-center justify-center text-[#18181B] dark:text-[#FAFAFA] shrink-0">
             <i data-lucide="${p.icon}" class="w-3.5 h-3.5"></i>
           </div>
@@ -220,6 +324,110 @@
       selectedId = w.id;
       renderCanvas();
       renderProps();
+    }
+
+    const DASHBOARD_TEMPLATES = {
+      earthquakes: {
+        theme: 'navy_pro',
+        widgets: [
+          ['header', { title: 'USGS Earthquake Monitor', subtitle: 'Live all-day feed · values from workflow output' }],
+          ['kpi', { title: 'Events in feed', metric_key: 'events_count', cols: 3 }],
+          ['kpi', { title: 'Maximum magnitude', metric_key: 'max_magnitude', cols: 3 }],
+          ['kpi', { title: 'Mapped features', metric_key: 'features', cols: 3 }],
+          ['kpi', { title: 'Processed features', metric_key: 'feature_count', cols: 3 }],
+          ['map', { title: 'Reported earthquake locations', cols: 8, height: 380 }],
+          ['chart', { title: 'Magnitude by event', cols: 4, height: 380, chart_type: 'bar' }],
+          ['table', { title: 'USGS event records', cols: 8, height: 230 }],
+          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
+        ]
+      },
+      weather: {
+        theme: 'emerald_forest',
+        widgets: [
+          ['header', { title: 'Live Weather Forecast', subtitle: 'Open-Meteo data · values from workflow output' }],
+          ['kpi', { title: 'Current temperature (°C)', metric_key: 'current_temp_c', cols: 3 }],
+          ['kpi', { title: 'Maximum temperature (°C)', metric_key: 'max_temp_c', cols: 3 }],
+          ['kpi', { title: 'Minimum temperature (°C)', metric_key: 'min_temp_c', cols: 3 }],
+          ['kpi', { title: 'Forecast rain (mm)', metric_key: 'total_rain_mm', cols: 3 }],
+          ['map', { title: 'Forecast location', cols: 7, height: 360, basemap: 'osm' }],
+          ['chart', { title: 'Hourly temperature', cols: 5, height: 360, chart_type: 'line' }],
+          ['table', { title: 'Hourly forecast records', cols: 8, height: 230 }],
+          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
+        ]
+      },
+      environment: {
+        theme: 'emerald_forest',
+        widgets: [
+          ['header', { title: 'Environmental Monitoring', subtitle: 'Live workflow outputs' }],
+          ['kpi', { title: 'Area assessed', cols: 3 }],
+          ['kpi', { title: 'Primary indicator', cols: 3 }],
+          ['kpi', { title: 'Observations', cols: 3 }],
+          ['kpi', { title: 'Change detected', cols: 3 }],
+          ['map', { title: 'Spatial results', cols: 7, height: 360 }],
+          ['chart', { title: 'Observation trend', cols: 5, height: 360 }],
+          ['table', { title: 'Processed records', cols: 7, height: 240 }],
+          ['alerts', { title: 'Workflow alerts', cols: 5, height: 240 }]
+        ]
+      },
+      flood: {
+        theme: 'navy_pro',
+        widgets: [
+          ['header', { title: 'Flood Impact Overview', subtitle: 'Connect event data and verified outputs' }],
+          ['kpi', { title: 'Affected area', cols: 3 }],
+          ['kpi', { title: 'Water extent', cols: 3 }],
+          ['kpi', { title: 'Sites assessed', cols: 3 }],
+          ['kpi', { title: 'Observations', cols: 3 }],
+          ['map', { title: 'Event extent and features', cols: 8, height: 380 }],
+          ['chart', { title: 'Event measurements', cols: 4, height: 380 }],
+          ['table', { title: 'Affected records', cols: 7, height: 230 }],
+          ['alerts', { title: 'Data and workflow alerts', cols: 5, height: 230 }]
+        ]
+      },
+      landcover: {
+        theme: 'light_clean',
+        widgets: [
+          ['header', { title: 'Land Cover Change', subtitle: 'Compare outputs from your selected time periods' }],
+          ['kpi', { title: 'Area compared', cols: 3 }],
+          ['kpi', { title: 'Changed area', cols: 3 }],
+          ['kpi', { title: 'Classes detected', cols: 3 }],
+          ['kpi', { title: 'Features analyzed', cols: 3 }],
+          ['map', { title: 'Change features', cols: 7, height: 360 }],
+          ['chart', { title: 'Class comparison', cols: 5, height: 360 }],
+          ['table', { title: 'Change records', cols: 8, height: 230 }],
+          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
+        ]
+      }
+    };
+
+    function openDashboardTemplates() {
+      const modal = document.getElementById('dashboardTemplatesModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeDashboardTemplates() {
+      const modal = document.getElementById('dashboardTemplatesModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function loadDashboardTemplate(templateKey) {
+      const template = DASHBOARD_TEMPLATES[templateKey];
+      if (!template) return;
+      if (widgets.length && !confirm('Replace the current dashboard layout with this example?')) return;
+      pushHistory();
+      document.getElementById('canvasTheme').value = template.theme;
+      const stamp = Date.now();
+      widgets = template.widgets.map(([type, overrides], index) => {
+        const base = PALETTE.find(item => item.type === type);
+        return { ...JSON.parse(JSON.stringify(base)), ...overrides, id: `w_${stamp}_${index}`, visible: true };
+      });
+      selectedId = widgets[0]?.id || null;
+      renderCanvas();
+      renderProps();
+      closeDashboardTemplates();
+      showToast('Layout added. Widgets read real workflow outputs and remain empty until data is available.');
     }
 
     function duplicateWidget(id) {
@@ -254,6 +462,7 @@
       if (!w) return;
       w[key] = el.innerText.trim();
       if (selectedId === id) renderProps();
+      scheduleDesignerCodeSync();
     }
 
     function startCornerResize(id, e) {
@@ -298,29 +507,29 @@
       const muted = isLight ? '#64748b' : '#94a3b8';
       const cardBg = isLight ? '#f1f5f9' : 'rgba(255,255,255,0.03)';
       const metrics = liveSample?.dashboard?.metrics || {};
-      const entries = Object.entries(metrics);
       const fs = w.font_size || 14;
       const ed = (key, txt, cls = '', style = '') =>
-        `<span contenteditable="true" ondblclick="event.stopPropagation()" onclick="event.stopPropagation()" onblur="inlineEdit('${w.id}','${key}',this)" class="${cls} select-text cursor-text" style="${style}">${txt}</span>`;
+        `<span contenteditable="true" ondblclick="event.stopPropagation()" onclick="event.stopPropagation()" onblur="inlineEdit('${w.id}','${key}',this)" class="${cls} select-text cursor-text" style="${style}">${escapePreviewText(txt)}</span>`;
 
       if (w.type === 'header') {
         const logoHtml = w.logo_url
           ? `<img src="${w.logo_url}" class="w-9 h-9 rounded-lg object-cover shrink-0"/>`
           : `<svg class="w-8 h-8 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>`;
+        const live = Boolean(liveSample?.dashboard?.updated_at);
         return `<div class="flex items-center justify-between gap-2 px-1">
           <div class="flex items-center gap-2.5 min-w-0">${logoHtml}<div class="min-w-0 flex flex-col">
             ${ed('title', w.title, 'font-bold truncate', `font-size:${fs + 2}px`)}
-            ${ed('subtitle', w.subtitle || 'Subtitle', 'text-[11px] truncate', `color:${muted}`)}
+            ${ed('subtitle', w.subtitle || 'Connect workflow outputs to populate this dashboard', 'text-[11px] truncate', `color:${muted}`)}
           </div></div>
-          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0" style="background:${w.color}22;color:${w.color}">LIVE • ${PID}</span>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0" style="background:${w.color}22;color:${w.color}">${live ? 'LIVE OUTPUT' : 'WAITING FOR DATA'}</span>
         </div>`;
       }
       if (w.type === 'kpi') {
-        const val = (w.metric_key && w.metric_key !== 'auto' && metrics[w.metric_key] !== undefined)
-          ? metrics[w.metric_key] : (entries[idx % Math.max(1, entries.length)]?.[1] ?? '42.8');
+        const val = w.metric_key && w.metric_key !== 'auto' ? metrics[w.metric_key] : undefined;
         return `<div class="px-1 flex flex-col">
           ${ed('title', w.title, 'text-[10px] font-mono uppercase', `color:${muted}`)}
-          <div class="font-bold mt-1" style="color:${w.color};font-size:${fs + 10}px">${val}</div></div>`;
+          <div class="font-bold mt-1" style="color:${w.color};font-size:${fs + 10}px">${escapePreviewText(previewValue(val))}</div>
+          ${val === undefined ? `<div class="text-[9px] mt-1" style="color:${muted}">${w.metric_key ? 'Run the workflow to load this metric' : 'Select a metric field in Properties'}</div>` : ''}</div>`;
       }
       if (w.type === 'button') {
         return `<div class="h-full flex items-center justify-center"><span class="px-4 py-2 font-mono font-bold text-white shadow-sm" style="background:${w.color};border-radius:${w.border_radius ?? 12}px;font-size:${fs - 1}px">${ed('title', w.title)}</span></div>`;
@@ -331,9 +540,12 @@
           : `<div class="flex-1 rounded-lg border border-dashed border-current/20 flex items-center justify-center text-[11px] font-mono" style="color:${muted}">Upload image in Properties →</div>`;
       }
       if (w.type === 'progress') {
+        const val = w.metric_key && w.metric_key !== 'auto' ? metrics[w.metric_key] : undefined;
+        const numeric = Number(val);
+        const percent = val !== undefined && Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric <= 1 ? numeric * 100 : numeric)) : 0;
         return `<div class="flex-1 flex flex-col justify-center gap-2 px-1">
-          <div class="flex justify-between text-xs">${ed('title', w.title)}<span class="font-mono font-bold" style="color:${w.color}">72%</span></div>
-          <div class="w-full h-2.5 rounded-full overflow-hidden" style="background:${cardBg}"><div class="h-full rounded-full" style="width:72%;background:${w.color}"></div></div></div>`;
+          <div class="flex justify-between text-xs">${ed('title', w.title)}<span class="font-mono font-bold" style="color:${w.color}">${escapePreviewText(previewValue(val))}</span></div>
+          <div class="w-full h-2.5 rounded-full overflow-hidden" style="background:${cardBg}"><div class="h-full rounded-full" style="width:${percent}%;background:${w.color}"></div></div></div>`;
       }
       if (w.type === 'divider') {
         return `<div class="flex-1 flex items-center"><div class="w-full h-px bg-current opacity-20"></div></div>`;
@@ -341,30 +553,38 @@
       if (w.type === 'map') {
         const mc = w.marker_color || w.color;
         const bmLabel = (w.basemap || 'dark_gray').replace('esri_', '').replace('imagery', 'satellite').replace('topo', 'terrain');
+        const geojson = resolveOutputPath(liveSample, w.geojson_key || 'dashboard.geojson');
+        const raster = resolveOutputPath(liveSample, w.raster_key || 'dashboard.raster_layer');
+        const featureCount = Array.isArray(geojson?.features) ? geojson.features.length : 0;
+        const hasRaster = Boolean(raster && (raster.url || raster.tile_url));
         return `<div class="flex-1 rounded-lg relative overflow-hidden flex items-center justify-center" style="background:${bmLabel === 'satellite' ? '#0f2922' : (isLight ? '#e2e8f0' : '#111827')}">
-          <svg viewBox="0 0 240 110" class="w-full h-full opacity-75">
-            <path d="M10,80 Q60,20 120,60 T230,30" fill="none" stroke="${muted}" stroke-width="1" stroke-dasharray="3,3"/>
-            <circle cx="70" cy="48" r="5" fill="${mc}"/><circle cx="130" cy="62" r="7" fill="${mc}" opacity="0.8"/><circle cx="178" cy="40" r="5" fill="${mc}"/>
-          </svg>
+          <span class="px-3 py-2 text-center text-[10px] font-mono" style="color:${muted}">${featureCount ? `${featureCount} real features available` : (hasRaster ? 'Raster output available' : 'Waiting for spatial output')}</span>
           <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded text-[10px] font-mono bg-black/50 text-white">${bmLabel}</span>
         </div>`;
       }
       if (w.type === 'chart') {
-        const vals = (liveSample?.dashboard?.chart?.values || [35, 70, 50, 88, 62]).slice(0, 6);
+        const chartData = resolveOutputPath(liveSample, w.chart_key || 'dashboard.chart');
+        const vals = (Array.isArray(chartData) ? chartData : (chartData?.values || [])).slice(0, 8).map(Number).filter(Number.isFinite);
+        if (!vals.length) return `<div class="flex-1 rounded-lg p-3 flex items-center justify-center text-[10px] font-mono" style="background:${cardBg};color:${muted}">No chart output available</div>`;
         const maxV = Math.max(...vals, 1);
-        const bars = vals.map(v => `<div class="flex-1 rounded-t" style="height:${Math.max(14, Math.round((v / maxV) * 100))}%;background:${w.color}99;border-top:2px solid ${w.color}"></div>`).join('');
+        const bars = vals.map(v => `<div class="flex-1 rounded-t" title="${escapePreviewText(v)}" style="height:${Math.max(4, Math.round((v / maxV) * 100))}%;background:${w.color}99;border-top:2px solid ${w.color}"></div>`).join('');
         return `<div class="flex-1 rounded-lg p-3 flex items-end gap-2" style="background:${cardBg}">${bars}</div>`;
       }
       if (w.type === 'table') {
-        return `<div class="flex-1 rounded-lg p-2 space-y-1.5 font-mono text-[10px]" style="background:${cardBg}">
-          <div class="flex justify-between opacity-60"><span>RECORD</span><span>VALUE</span></div>
-          <div class="flex justify-between border-t border-current/10 pt-1"><span>Station A</span><span style="color:${w.color}">0.82</span></div>
-          <div class="flex justify-between border-t border-current/10 pt-1"><span>Station B</span><span style="color:${w.color}">0.64</span></div>
-        </div>`;
+        const tableData = resolveOutputPath(liveSample, w.table_key || 'dashboard.table');
+        const rows = Array.isArray(tableData) ? tableData : (Array.isArray(tableData?.features) ? tableData.features : []);
+        const rowHtml = rows.slice(0, 3).map(row => {
+          const value = row?.properties || row;
+          return `<div class="border-t border-current/10 pt-1 truncate">${escapePreviewText(previewValue(value))}</div>`;
+        }).join('');
+        return `<div class="flex-1 rounded-lg p-2 space-y-1.5 font-mono text-[10px] overflow-hidden" style="background:${cardBg}">${rowHtml || `<div class="h-full flex items-center justify-center text-center" style="color:${muted}">No table output available</div>`}</div>`;
       }
       if (w.type === 'alerts') {
+        const alertData = resolveOutputPath(liveSample, w.alerts_key || 'alerts');
+        const alerts = Array.isArray(alertData) ? alertData : [];
+        const alertRows = alerts.slice(0, 2).map(alert => `<div class="p-2 rounded border border-rose-500/30 bg-rose-500/5 text-rose-500">${escapePreviewText(alert.message || alert.title || previewValue(alert))}</div>`).join('');
         return `<div class="flex-1 rounded-lg p-2 space-y-1.5 text-[11px]" style="background:${cardBg}">
-          <div class="p-2 rounded border border-rose-500/40 bg-rose-500/10 text-rose-500 font-medium">Live threshold alerts stream here</div>
+          ${alertRows || `<div class="p-2 text-center" style="color:${muted}">${liveSample ? 'No alert output' : 'Run a workflow to load alerts'}</div>`}
         </div>`;
       }
       if (w.type === 'custom_code') {
@@ -384,7 +604,11 @@
       canvas.style.color = isLight ? '#0F172A' : '#F4F4F5';
 
       if (!widgets.length) {
-        canvas.innerHTML = `<div class="col-span-12 py-28 text-center text-[#71717A] font-mono text-xs">Drag or click components from the left palette to design your custom WebApp</div>`;
+        canvas.innerHTML = `<div class="col-span-12 py-28 text-center text-[#71717A] font-mono text-xs space-y-3">
+          <p>Start with a dashboard layout or add components from the palette.</p>
+          <button onclick="openDashboardTemplates()" class="px-4 py-2 rounded-full bg-[#FBCFE8] text-[#18181B] font-semibold cursor-pointer">Browse dashboard examples</button>
+        </div>`;
+        scheduleDesignerCodeSync();
         return;
       }
 
@@ -407,7 +631,8 @@
             <div class="flex items-center justify-between gap-2 mb-1.5">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="w-2 h-2 rounded-full shrink-0" style="background:${w.color}"></span>
-                <span class="font-mono text-[10px] uppercase tracking-wider opacity-60 truncate">${w.label}</span>
+                <span class="font-mono text-[10px] uppercase tracking-wider opacity-60 truncate">${escapePreviewText(w.label)}</span>
+                ${w.visible === false ? '<span class="shrink-0 rounded px-1 py-0.5 bg-amber-500/10 text-amber-600 text-[8px]">HIDDEN ON PUBLISH</span>' : ''}
               </div>
               <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-mono">
                 <button onclick="event.stopPropagation(); moveWidget('${w.id}', -1)" class="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10" title="Move Up">↑</button>
@@ -424,9 +649,33 @@
                  class="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-br-lg border-r-2 border-b-2 border-[#F472B6] opacity-0 group-hover:opacity-100 cursor-nwse-resize"></div>
           </div>`;
       }).join('');
+      scheduleDesignerCodeSync();
     }
 
-    function selectWidget(id) { selectedId = id; renderCanvas(); renderProps(); }
+    function renderCodeWidgetList() {
+      const list = document.getElementById('codeWidgetList');
+      if (!list) return;
+      list.replaceChildren();
+      widgets.forEach((widget, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = `${index + 1}. ${widget.title || widget.label || widget.type}`;
+        button.className = `shrink-0 max-w-48 truncate px-3 py-1.5 rounded-full border font-mono text-[10px] cursor-pointer ${
+          widget.id === selectedId
+            ? 'border-[#F472B6] bg-[#FBCFE8]/40 text-[#18181B]'
+            : 'border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6]'
+        }`;
+        button.onclick = () => selectWidget(widget.id);
+        list.appendChild(button);
+      });
+    }
+
+    function selectWidget(id) {
+      selectedId = id;
+      renderCanvas();
+      renderProps();
+      renderCodeWidgetList();
+    }
     function resizeCols(id, delta) {
       const w = widgets.find(x => x.id === id);
       if (!w) return;
@@ -480,9 +729,15 @@
       const inp = (k, lbl, type = 'text', extraAttr = '') => `
         <div class="space-y-1">
           <label class="block text-[10px] font-mono uppercase text-[#71717A]">${lbl}</label>
-          <input type="${type}" ${extraAttr} value="${String(w[k] ?? '').replace(/"/g, '&quot;')}" oninput="updateProp('${w.id}','${k}',this.value)"
+          <input type="${type}" ${extraAttr} value="${String(type === 'color' ? (w[k] || '#000000') : (w[k] ?? '')).replace(/"/g, '&quot;')}" oninput="updateProp('${w.id}','${k}',this.value)"
                  class="w-full px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
         </div>`;
+      const sourceField = (k, lbl, values, placeholder) => {
+        const listId = `outputs_${w.id}_${k}`;
+        const options = [...new Set(values)].map(value => `<option value="${escapePreviewText(value)}"></option>`).join('');
+        return `${inp(k, lbl, 'text', `list="${listId}" placeholder="${escapePreviewText(placeholder)}"`)}
+          <datalist id="${listId}">${options}</datalist>`;
+      };
       const sel = (k, lbl, opts) => `
         <div class="space-y-1">
           <label class="block text-[10px] font-mono uppercase text-[#71717A]">${lbl}</label>
@@ -506,10 +761,17 @@
       if (w.type === 'map') {
         extra += sel('basemap', 'Map Style', ['dark_gray', 'satellite', 'terrain', 'street', 'osm']);
         extra += inp('marker_color', 'Marker Color', 'color');
+        extra += sourceField('geojson_key', 'Vector / GeoJSON output path', getOutputPathSuggestions(), 'dashboard.geojson');
+        extra += sourceField('raster_key', 'Raster output path', getOutputPathSuggestions(), 'dashboard.raster_layer');
       } else if (w.type === 'chart') {
         extra += sel('chart_type', 'Chart Type', ['bar', 'line', 'doughnut']);
+        extra += sourceField('chart_key', 'Chart output path', getOutputPathSuggestions(), 'dashboard.chart');
       } else if (w.type === 'kpi' || w.type === 'progress') {
-        extra += inp('metric_key', 'Metric Key (or auto)');
+        extra += sourceField('metric_key', 'Metric field', Object.keys(liveSample?.dashboard?.metrics || {}), 'Select a workflow metric');
+      } else if (w.type === 'table') {
+        extra += sourceField('table_key', 'Table / feature output path', getOutputPathSuggestions(), 'dashboard.table');
+      } else if (w.type === 'alerts') {
+        extra += sourceField('alerts_key', 'Alerts output path', getOutputPathSuggestions(), 'alerts');
       } else if (w.type === 'header') {
         extra += inp('subtitle', 'Subtitle');
         extra += uploadBox('logo_url', 'Logo Image');
@@ -540,6 +802,11 @@
             ${inp('bg_color', 'Card BG', 'color')}
             ${inp('text_color', 'Text', 'color')}
           </div>
+          <label class="flex items-center gap-2 text-[10px] font-mono text-[#71717A]">
+            <input type="checkbox" ${w.visible === false ? '' : 'checked'} onchange="updateProp('${w.id}','visible',this.checked)" class="accent-emerald-600" />
+            Show on published dashboard
+          </label>
+          <p class="text-[9px] leading-relaxed text-[#71717A]">Output fields are suggested after a workflow run. Values stay empty until the selected field exists.</p>
           ${extra}
           <div class="flex gap-2 pt-2">
             <button onclick="duplicateWidget('${w.id}')" class="flex-1 py-1.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] cursor-pointer">Duplicate</button>
@@ -589,21 +856,87 @@
       bc.className = designerMode === 'code' ? activeCls : idleCls;
       vc.classList.toggle('hidden', designerMode !== 'visual');
       cp.classList.toggle('hidden', designerMode !== 'code');
-      if (designerMode === 'code' && !document.getElementById('fullCodeTextarea').value.trim()) {
+      if (designerMode === 'code' && !generatedCodeLoaded) {
         await loadGeneratedIntoCode();
       }
+      renderCodeWidgetList();
     }
 
-    async function loadGeneratedIntoCode() {
+    async function compileVisualDashboard() {
       const theme = document.getElementById('canvasTheme').value;
-      await fetch(`/api/projects/${encodeURIComponent(PID)}/designer/publish`, {
+      const publishResponse = await fetch(`/api/projects/${encodeURIComponent(PID)}/designer/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ theme, widgets })
       });
-      const html = await (await fetch(`/${encodeURIComponent(PID)}/dashboard`, { cache: 'no-store' })).text();
-      document.getElementById('fullCodeTextarea').value = html;
-      showToast('Synced Visual layout to Code editor');
+      if (!publishResponse.ok) {
+        const detail = await publishResponse.text();
+        throw new Error(detail || `HTTP ${publishResponse.status}`);
+      }
+      const dashboardResponse = await fetch(`/${encodeURIComponent(PID)}/dashboard`, { cache: 'no-store' });
+      if (!dashboardResponse.ok) {
+        const detail = await dashboardResponse.text();
+        throw new Error(detail || `HTTP ${dashboardResponse.status}`);
+      }
+      return dashboardResponse.text();
+    }
+
+    function updateCodePreview(html) {
+      const preview = document.getElementById('codePreviewFrame');
+      if (preview) preview.srcdoc = html;
+    }
+
+    function onCodeInput(editor) {
+      codeDirty = true;
+      updateCodePreview(editor.value);
+    }
+
+    function scheduleDesignerCodeSync() {
+      renderCodeWidgetList();
+      if (!generatedCodeLoaded || codeDirty) return;
+      codeSyncRevision += 1;
+      const revision = codeSyncRevision;
+      clearTimeout(codeSyncTimer);
+      codeSyncTimer = setTimeout(async () => {
+        if (codeSyncRunning) {
+          scheduleDesignerCodeSync();
+          return;
+        }
+        codeSyncRunning = true;
+        try {
+          const html = await compileVisualDashboard();
+          if (revision === codeSyncRevision && !codeDirty) {
+            document.getElementById('fullCodeTextarea').value = html;
+            updateCodePreview(html);
+          }
+        } catch (error) {
+          if (revision === codeSyncRevision && !codeDirty) {
+            console.error('Unable to sync visual components to code:', error);
+            showToast(`Code sync failed: ${error.message || error}`);
+          }
+        } finally {
+          codeSyncRunning = false;
+          if (revision !== codeSyncRevision && !codeDirty) scheduleDesignerCodeSync();
+        }
+      }, 450);
+    }
+
+    async function loadGeneratedIntoCode() {
+      codeSyncRevision += 1;
+      clearTimeout(codeSyncTimer);
+      try {
+        const html = await compileVisualDashboard();
+        const editor = document.getElementById('fullCodeTextarea');
+        editor.value = html;
+        generatedCodeLoaded = true;
+        codeDirty = false;
+        updateCodePreview(html);
+        renderCodeWidgetList();
+        showToast('Synced Visual layout to Code editor');
+      } catch (error) {
+        console.error('Unable to load generated dashboard code:', error);
+        showToast(`Unable to sync code: ${error.message || error}`);
+      }
     }
 
     async function publishApp(openAfter = false) {
@@ -619,10 +952,11 @@
         body: JSON.stringify(body)
       });
       if (resp.ok) {
-        showToast(`Published /${PID}/dashboard!`);
+        showToast(`Published dashboard for ${projectName}.`);
         if (openAfter) window.open(`/${PID}/dashboard`, '_blank');
       } else {
-        showToast('Publish failed');
+        const detail = await resp.text();
+        showToast(`Publish failed: ${detail || resp.status}`);
       }
     }
 
@@ -633,18 +967,14 @@
           fetch(`/api/projects/${encodeURIComponent(PID)}/designer`).then(r => r.json()).catch(() => ({})),
           fetch(`/api/apps/${encodeURIComponent(PID)}/live`).then(r => r.json()).catch(() => null),
         ]);
+        projectName = d.project_name || 'Untitled Project';
+        const titleBadge = document.getElementById('pidBadge');
+        titleBadge.textContent = projectName;
+        titleBadge.title = projectName;
         liveSample = live;
         if (Array.isArray(d.widgets) && d.widgets.length) {
           widgets = d.widgets.map(w => ({ ...w, label: String(w.label || '').replace(/Esri\s*\/\s*Leaflet/i, 'Interactive') }));
           if (d.theme) document.getElementById('canvasTheme').value = d.theme.replace('esri_navy', 'navy_pro');
-        } else {
-          widgets = [
-            { ...PALETTE[0], id: 'w_1' },
-            { ...PALETTE[1], id: 'w_2', title: 'Primary Metric' },
-            { ...PALETTE[6], id: 'w_3' },
-            { ...PALETTE[2], id: 'w_4' },
-            { ...PALETTE[3], id: 'w_5' },
-          ];
         }
       } catch (_) {}
       renderCanvas();

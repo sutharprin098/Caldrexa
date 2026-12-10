@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Download Caldrexa Studio 1.0.0</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+  </style>
+</head>
+<body class="antialiased">
+  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-4 sm:px-6 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5">
+      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+    </a>
+    <nav class="hidden sm:flex items-center gap-3 text-xs font-medium">
+      <a href="/use-cases" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Use Cases</a>
+      <a href="/download" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Download</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
+    </nav>
+    <a href="/download" class="sm:hidden px-3 py-2 rounded-xl bg-[#262323] text-white text-xs font-semibold">Download</a>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-6 py-14 space-y-8">
+    <div class="space-y-3 text-center max-w-2xl mx-auto">
+      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">WINDOWS 10/11 &bull; 64-BIT</span>
+      <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Download Caldrexa Studio 1.0.0</h1>
+      <p class="text-base text-[#65685e]">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
+    </div>
+
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+        <div>
+          <h2 class="text-xl font-bold">Setup installer</h2>
+          <p class="text-sm text-[#65685e] mt-2">Recommended. Downloads the app bundle, installs it, and can add desktop and Start Menu shortcuts.</p>
+        </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudioSetup.exe" class="mt-auto text-center px-4 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold hover:bg-[#383838]">Download Setup (.exe)</a>
+      </article>
+
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+        <div>
+          <h2 class="text-xl font-bold">Standalone app</h2>
+          <p class="text-sm text-[#65685e] mt-2">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
+        </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio.exe" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download EXE</a>
+      </article>
+
+      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+        <div>
+          <h2 class="text-xl font-bold">Portable ZIP</h2>
+          <p class="text-sm text-[#65685e] mt-2">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
+        </div>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio-win64.zip" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download ZIP</a>
+      </article>
+    </section>
+
+    <p class="text-center text-xs text-[#65685e]">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
+  </main>
+</body>
+</html>

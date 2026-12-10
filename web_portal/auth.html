@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Desktop Sign-In — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #132a22; color: #171717; }
+    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex items-center justify-center p-4">
+  <div class="w-full max-w-md bg-white border border-[#dedfdb] rounded-3xl shadow-2xl p-8 space-y-6">
+    <div class="flex items-center justify-between">
+      <a href="/" class="flex items-center gap-2.5">
+        <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 rounded-xl shadow-sm" />
+        <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+      </a>
+      <span class="mono text-[10px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">DESKTOP AUTH</span>
+    </div>
+
+    <!-- Signed Out -->
+    <div id="authSignedOut" class="hidden space-y-4">
+      <div class="space-y-1.5">
+        <h1 class="text-2xl font-bold tracking-tight">Sign in to link Caldrexa Studio</h1>
+        <p class="text-xs text-[#65685e] leading-relaxed">
+          Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
+        </p>
+      </div>
+      <a href="/api/auth/google/login?next=/auth"
+         class="w-full py-3.5 rounded-xl bg-[#262323] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#383838] transition">
+        <span>Continue with Google</span>
+        <span>&rsaquo;</span>
+      </a>
+    </div>
+
+    <!-- Signed In -->
+    <div id="authSignedIn" class="hidden space-y-5">
+      <div class="flex items-center gap-3 p-3 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]">
+        <img id="authAvatar" src="/logo.png" class="w-10 h-10 rounded-full object-cover border border-[#dedfdb]" />
+        <div class="min-w-0 flex-1">
+          <div id="authName" class="text-sm font-bold truncate"></div>
+          <div id="authEmail" class="text-xs mono text-[#527d29] truncate"></div>
+        </div>
+        <a href="/account" class="text-[11px] font-semibold text-[#65685e] hover:underline">Account</a>
+      </div>
+
+      <div id="codeReadyBox" class="hidden p-5 rounded-2xl bg-[#182921] text-white space-y-3 text-center">
+        <div class="mono text-[10px] text-[#a8db91] uppercase font-semibold">One-Time Activation Code (Shown Once)</div>
+        <div id="oneTimeCode" class="mono text-2xl font-extrabold tracking-widest text-[#a8db91] py-1">CLX-....-....</div>
+        <p class="text-[11px] text-white/75">Copy this code and paste it into Caldrexa Studio. It can only be viewed and used once.</p>
+        <button onclick="copyCode(this)" class="w-full py-2.5 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8] cursor-pointer">
+          Copy Code
+        </button>
+      </div>
+
+      <div id="codeUsedBox" class="hidden p-5 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-3 text-center">
+        <div class="text-sm font-bold">Previous code already shown or used</div>
+        <p class="text-xs text-[#65685e]">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
+        <button onclick="generateFreshCode()" class="w-full py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold hover:opacity-95 cursor-pointer">
+          Generate New One-Time Code
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function initAuthPage() {
+      const r = await fetch('/api/auth/google/status');
+      const d = await r.json();
+      if (!d.user) {
+        document.getElementById('authSignedOut').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('authSignedIn').classList.remove('hidden');
+      document.getElementById('authAvatar').src = d.user.picture || '/logo.png';
+      document.getElementById('authName').textContent = d.user.name || 'Caldrexa User';
+      document.getElementById('authEmail').textContent = d.user.email || '';
+
+      const cr = await fetch('/api/desktop-code');
+      const cd = await cr.json();
+      if (cd.code) {
+        document.getElementById('oneTimeCode').textContent = cd.code;
+        document.getElementById('codeReadyBox').classList.remove('hidden');
+      } else {
+        document.getElementById('codeUsedBox').classList.remove('hidden');
+      }
+    }
+
+    async function generateFreshCode() {
+      const cr = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
+      const cd = await cr.json();
+      if (cd.code) {
+        document.getElementById('codeUsedBox').classList.add('hidden');
+        document.getElementById('oneTimeCode').textContent = cd.code;
+        document.getElementById('codeReadyBox').classList.remove('hidden');
+      }
+    }
+
+    function copyCode(btn) {
+      navigator.clipboard.writeText(document.getElementById('oneTimeCode').textContent.trim());
+      btn.textContent = 'Copied! Paste in Caldrexa Studio';
+      setTimeout(() => btn.textContent = 'Copy Code', 2500);
+    }
+
+    initAuthPage();
+  </script>
+</body>
+</html>

@@ -5,16 +5,29 @@ import os
 import sys
 import time
 import socket
+import tempfile
 import threading
+import subprocess
 import urllib.request
 import webbrowser
 
+
 def get_base_dir():
+    if getattr(sys, "frozen", False):
+        return sys._MEIPASS
     if os.path.exists(r"D:\Caldrexa\ui\index.html"):
         return r"D:\Caldrexa"
-    if getattr(sys, 'frozen', False):
-        return sys._MEIPASS
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def _close_splash():
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
+
 
 def is_engine_running(port=8765):
     try:
@@ -25,103 +38,104 @@ def is_engine_running(port=8765):
     except Exception:
         return False
 
+
 def find_available_port(start_port=8765):
-    for port in range(start_port, start_port + 20):
+    for port in range(start_port, start_port + 30):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(('127.0.0.1', port)) != 0:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
                 return port
     return start_port
+
 
 def start_backend_server(port):
     import uvicorn
     base_dir = get_base_dir()
     if base_dir not in sys.path:
-        sys.path.append(base_dir)
-    
+        sys.path.insert(0, base_dir)
+
     from backend.server import app
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
-def main():
-    print("=" * 60)
-    print("  CALDREXA STUDIO - Autonomous Geospatial AI Operating System")
-    print("  Version: 2.0.0 (Native Desktop Edition)")
-    print("  Copyright (c) 2026 Caldrexa Inc. All rights reserved.")
-    print("=" * 60)
-    
-    target_port = 8765
-    if is_engine_running(target_port):
-        print(f"[System] Caldrexa Engine already active on port {target_port}. Reusing session.")
-    else:
-        target_port = find_available_port(8765)
-        server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
-        server_thread.start()
-        
-        # Wait until port is responsive
-        for _ in range(25):
-            time.sleep(0.2)
-            if is_engine_running(target_port):
-                break
 
-    base_dir = get_base_dir()
+def main():
+    log_dir = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Caldrexa")
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, "launcher.log")
+    try:
+        log_f = open(log_path, "a", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = log_f
+        if sys.stderr is None:
+            sys.stderr = log_f
+    except Exception:
+        pass
+
+    target_port = find_available_port(8765)
+    server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
+    server_thread.start()
+
+    for _ in range(125):
+        if is_engine_running(target_port):
+            break
+        time.sleep(0.2)
+
     app_url = f"http://127.0.0.1:{target_port}/001"
-    icon_path = os.path.join(base_dir, "assets", "app_icon.ico")
-    
-    # Check for native Chromium/Edge App Mode to run as dedicated desktop window
+    _close_splash()
+
+    # Prefer native pywebview window (keeps process alive cleanly until closed)
     app_launched = False
-    browser_candidates = [
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
-    ]
-    for b_path in browser_candidates:
-        if os.path.exists(b_path):
-            try:
-                import subprocess
-                cmd = [
-                    b_path,
-                    f"--app={app_url}",
-                    "--window-size=1440,920",
-                    "--window-position=50,50",
-                    f"--app-id=CaldrexaStudio_{target_port}"
-                ]
-                print(f"[System] Launching Caldrexa in Dedicated Desktop App Window ({b_path})...")
-                proc = subprocess.Popen(cmd)
-                app_launched = True
-                print(f"[System] Caldrexa Studio Desktop App active on http://127.0.0.1:{target_port}")
-                print("[System] Running in background. Press Ctrl+C to terminate.")
-                try:
-                    proc.wait()
-                except KeyboardInterrupt:
-                    print("\nShutting down Caldrexa Studio.")
-                break
-            except Exception as e:
-                print(f"[System] App mode launch fallback: {e}")
-                
+    try:
+        import webview
+        webview.create_window(
+            title="Caldrexa Studio",
+            url=app_url,
+            width=1440,
+            height=920,
+            resizable=True,
+            min_size=(1024, 700),
+            text_select=True,
+        )
+        app_launched = True
+        webview.start(debug=False)
+    except Exception:
+        app_launched = False
+
+    # Fallback: dedicated Edge/Chrome --app process with isolated --user-data-dir so proc.wait() never exits early
     if not app_launched:
+        profile_dir = os.path.join(log_dir, "browser_profile")
+        os.makedirs(profile_dir, exist_ok=True)
+        browser_candidates = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ]
+        for b_path in browser_candidates:
+            if os.path.exists(b_path):
+                try:
+                    cmd = [
+                        b_path,
+                        f"--app={app_url}",
+                        f"--user-data-dir={profile_dir}",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--window-size=1440,920",
+                    ]
+                    proc = subprocess.Popen(cmd)
+                    app_launched = True
+                    proc.wait()
+                    break
+                except Exception:
+                    pass
+
+    if not app_launched:
+        webbrowser.open(app_url)
         try:
-            import webview
-            print(f"[System] Launching Caldrexa in Dedicated Desktop Application Window ({app_url})...")
-            window = webview.create_window(
-                title="Caldrexa Studio - Autonomous Geospatial AI OS",
-                url=app_url,
-                width=1440,
-                height=920,
-                resizable=True,
-                min_size=(1024, 700),
-                text_select=True
-            )
-            webview.start(debug=False)
-        except Exception as e:
-            print(f"[System] Opening Caldrexa in Default Browser Window (Port {target_port})...")
-            webbrowser.open(app_url)
-            print(f"[System] Caldrexa Local Engine running at http://127.0.0.1:{target_port}")
-            print("[System] Press Ctrl+C to terminate.")
-            try:
-                while True:
-                    time.sleep(1)
-            except KeyboardInterrupt:
-                print("\nShutting down Caldrexa Studio.")
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+
 
 if __name__ == "__main__":
     main()

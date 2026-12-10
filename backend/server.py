@@ -8,9 +8,9 @@ import json
 import time
 import logging
 from typing import Dict, List, Any, Optional
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -44,6 +44,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def web_only_auth_guard(request: Request, call_next):
+    if os.environ.get("CALDREXA_WEB_ONLY", "").strip() in ("1", "true", "True"):
+        path = request.url.path
+        allowed_prefixes = ("/api/auth/", "/assets/", "/api/health")
+        allowed_exact = ("/", "/landing", "/favicon.ico")
+        if path not in allowed_exact and not path.startswith(allowed_prefixes):
+            if path.startswith("/api/"):
+                return JSONResponse({"detail": "Available in Caldrexa Desktop (.exe) only"}, status_code=404)
+            return RedirectResponse(url="/")
+    return await call_next(request)
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -984,6 +997,19 @@ def reset_connections():
         os.remove(CONNECTIONS_FILE)
     return {"status": "reset", "message": "All connections cleared"}
 
+
+@app.post("/api/connections/test-gee")
+def test_gee_connection():
+    from core.gee_auth import get_gee_credentials, initialize_gee
+
+    try:
+        initialize_gee(raise_errors=True)
+        service_account, _, project = get_gee_credentials()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"status": "connected", "service_account": service_account, "project_id": project}
+
+
 # ============================================================
 # GAS AGENTS REGISTRY API
 # ============================================================
@@ -1049,6 +1075,9 @@ agent_orchestrator = MultiAgentOrchestrator(project_manager, openrouter)
 
 class ProjectOpenRequest(BaseModel):
     project_dir: str
+    name: Optional[str] = None
+
+class ProjectCreateRequest(BaseModel):
     name: Optional[str] = None
 
 class ProjectFileWriteRequest(BaseModel):
@@ -1293,10 +1322,35 @@ async def upload_geo_or_data_file(file: UploadFile = File(...)):
     os.makedirs(uploads_dir, exist_ok=True)
     safe_name = os.path.basename(file.filename or "upload.geojson")
     dest = os.path.join(uploads_dir, f"{int(time.time())}_{safe_name}")
-    content = await file.read()
+    total_bytes = 0
     with open(dest, "wb") as f:
-        f.write(content)
-    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": len(content)}
+        while True:
+            chunk = await file.read(4 * 1024 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            total_bytes += len(chunk)
+    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": total_bytes}
+
+
+@app.get("/api/raster/preview")
+def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_dim: int = 1024):
+    from core.raster_renderer import render_raster_preview_png
+    fp = (path or "").strip().strip('"')
+    if not fp or not os.path.exists(fp):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    png = render_raster_preview_png(fp, band=band, cmap=cmap, max_dim=max_dim)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/api/raster/tiles/{z}/{x}/{y}.png")
+def get_raster_tile(z: int, x: int, y: int, path: str = "", band: str = "1", cmap: str = "viridis"):
+    from core.raster_renderer import render_raster_tile_png
+    fp = (path or "").strip().strip('"')
+    if not fp or not os.path.exists(fp):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    png = render_raster_tile_png(fp, z=z, x=x, y=y, band=band, cmap=cmap)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.post("/api/nodes/inspect-python")
@@ -1531,12 +1585,14 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
         raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
-        return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
+        dashboard_html = f.read()
+    dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
+    return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
 @app.get("/api/apps/{project_id}/live")
@@ -1561,11 +1617,20 @@ def api_list_isolated_projects():
 
 
 @app.post("/api/projects/create")
-def api_create_isolated_project():
+def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
     from core.dashboard_synthesizer import next_project_id
     from core.project_store import save_project_flow
+    requested_name = req.name if req else None
+    name = (requested_name or "").strip()
+    if requested_name is not None and not name:
+        raise HTTPException(status_code=422, detail="Project name cannot be empty.")
+    if len(name) > 80:
+        raise HTTPException(status_code=422, detail="Project name must be 80 characters or fewer.")
     pid = next_project_id()
-    flow = save_project_flow(pid, {"flow_title": f"Workspace • {pid}", "nodes": [], "edges": []})
+    flow = save_project_flow(
+        pid,
+        {"flow_title": name or f"Workspace • {pid}", "nodes": [], "edges": []},
+    )
     return {"status": "created", "project_id": pid, "url": f"/{pid}", "flow": flow}
 
 
@@ -1705,11 +1770,19 @@ def serve_visual_designer(project_id: str):
 @app.get("/api/projects/{project_id}/designer")
 def get_project_designer_layout(project_id: str):
     from core.dashboard_synthesizer import get_project_dir
+    from core.project_store import load_project_flow
     layout_file = os.path.join(get_project_dir(project_id), "designer_layout.json")
     if os.path.exists(layout_file):
         with open(layout_file, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"project_id": project_id, "theme": "dark_ops", "widgets": []}
+            layout = json.load(f)
+    else:
+        layout = {"project_id": project_id, "theme": "dark_ops", "widgets": []}
+    flow = load_project_flow(project_id) or {}
+    project_name = str(flow.get("flow_title") or "").strip()
+    if not project_name or project_name in (f"Workspace • {project_id}", f"Workspace · {project_id}"):
+        project_name = "Untitled Project"
+    layout["project_name"] = project_name
+    return layout
 
 
 @app.post("/api/projects/{project_id}/designer/publish")
@@ -1725,11 +1798,13 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 
     raw_custom_html = (payload.get("raw_custom_html") or "").strip()
     if raw_custom_html:
+        from core.dashboard_synthesizer import strip_platform_dashboard_chrome
         dash_dir = os.path.join(proj_dir, "dashboard")
         os.makedirs(dash_dir, exist_ok=True)
         build_id = str(time.time_ns())
         with open(os.path.join(dash_dir, "index.html"), "w", encoding="utf-8") as f:
-            f.write(_inject_bridge(raw_custom_html, project_id, build_id))
+            clean_html = strip_platform_dashboard_chrome(raw_custom_html, project_id)
+            f.write(_inject_bridge(clean_html, project_id, build_id))
         with open(os.path.join(dash_dir, "spec.json"), "w", encoding="utf-8") as f:
             json.dump({"project_id": project_id, "generator": "visual_designer_code", "build_id": build_id}, f, indent=2)
         return {"status": "published", "project_id": project_id, "url": f"/{project_id}/dashboard", "build_id": build_id}
@@ -1743,6 +1818,8 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 
     widget_html_parts = []
     for i, w in enumerate(widgets):
+        if w.get("visible", True) is False:
+            continue
         wtype = w.get("type", "text")
         cols = max(2, min(12, int(w.get("cols") or 6)))
         h = max(48, int(w.get("height") or 120))
@@ -1760,49 +1837,57 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         if wtype == "header":
             sub = _html.escape(str(w.get("subtitle") or ""))
             logo_url = _html.escape(str(w.get("logo_url") or ""))
-            logo_html = (
-                f'<img src="{logo_url}" alt="Logo" class="w-9 h-9 rounded-lg object-cover shrink-0" />'
-                if logo_url else
-                '<svg class="w-8 h-8 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>'
-            )
+            logo_html = f'<img src="{logo_url}" alt="Logo" class="w-9 h-9 rounded-lg object-cover shrink-0" />' if logo_url else ""
             widget_html_parts.append(
-                f'<div class="{span_cls} border p-4 flex items-center justify-between gap-3" style="{card_style};min-height:{h}px">'
+                f'<div class="{span_cls} border p-4 flex items-center gap-3" style="{card_style};min-height:{h}px">'
                 f'<div class="flex items-center gap-3 min-w-0">{logo_html}<div class="min-w-0"><h1 class="font-bold truncate" style="font-size:{fsize + 4}px">{title}</h1><p class="text-xs truncate" style="color:{th["muted"]}">{sub}</p></div></div>'
-                f'<span class="px-2.5 py-1 rounded-full text-[11px] font-mono shrink-0" style="background:{color}22;color:{color}">LIVE • {_html.escape(project_id)}</span></div>'
+                f'</div>'
             )
         elif wtype == "kpi":
-            mkey = _html.escape(str(w.get("metric_key") or "auto"))
+            metric_key = str(w.get("metric_key") or "").strip()
+            mkey = _html.escape(
+                str(w.get("metric_path") or (
+                    f"dashboard.metrics.{metric_key}"
+                    if metric_key and metric_key != "auto"
+                    else ""
+                ))
+            )
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-4 flex flex-col justify-center" style="{card_style};min-height:{h}px">'
                 f'<div class="text-[11px] font-mono uppercase" style="color:{th["muted"]}">{title}</div>'
-                f'<div data-kpi-key="{mkey}" data-kpi-idx="{i}" class="kpi-slot font-bold mt-1" style="color:{color};font-size:{fsize + 10}px">--</div></div>'
+                f'<div data-kpi-key="{mkey}" class="kpi-slot font-bold mt-1" style="color:{color};font-size:{fsize + 10}px">--</div></div>'
             )
         elif wtype == "map":
             bm = _html.escape(bm_alias.get(str(w.get("basemap") or "dark_gray"), str(w.get("basemap") or "dark_gray")))
             mc = _html.escape(str(w.get("marker_color") or color))
+            geojson_key = _html.escape(str(w.get("geojson_key") or "dashboard.geojson"))
+            raster_key = _html.escape(str(w.get("raster_key") or "dashboard.raster_layer"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border overflow-hidden flex flex-col" style="{card_style};height:{h}px">'
                 f'<div class="px-3 py-2 border-b font-semibold flex items-center justify-between" style="border-color:{th["border"]};font-size:{fsize - 1}px"><span>{title}</span><span class="font-mono text-[10px]" style="color:{th["muted"]}">{bm}</span></div>'
-                f'<div id="{wid}_map" data-basemap="{bm}" data-marker="{mc}" class="designer-map flex-1 w-full"></div></div>'
+                f'<div id="{wid}_map" data-basemap="{bm}" data-marker="{mc}" data-geojson-key="{geojson_key}" data-raster-key="{raster_key}" class="designer-map flex-1 w-full"></div></div>'
             )
         elif wtype == "chart":
             ct = _html.escape(str(w.get("chart_type") or "bar"))
+            chart_key = _html.escape(str(w.get("chart_key") or "dashboard.chart"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 flex flex-col" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="flex-1 min-h-0"><canvas id="{wid}_chart" data-chart-type="{ct}" data-color="{color}" class="designer-chart"></canvas></div></div>'
+                f'<div class="flex-1 min-h-0"><canvas id="{wid}_chart" data-chart-type="{ct}" data-chart-key="{chart_key}" data-color="{color}" class="designer-chart"></canvas></div></div>'
             )
         elif wtype == "table":
+            table_key = _html.escape(str(w.get("table_key") or "dashboard.table"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 overflow-y-auto" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="designer-table space-y-1 text-xs"></div></div>'
+                f'<div data-table-key="{table_key}" class="designer-table space-y-1 text-xs"></div></div>'
             )
         elif wtype == "alerts":
+            alerts_key = _html.escape(str(w.get("alerts_key") or "alerts"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 overflow-y-auto" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="designer-alerts space-y-1 text-xs"></div></div>'
+                f'<div data-alerts-key="{alerts_key}" class="designer-alerts space-y-1 text-xs"></div></div>'
             )
         elif wtype == "button":
             widget_html_parts.append(
@@ -1816,11 +1901,18 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
                 f'<div class="{span_cls} border overflow-hidden flex items-center justify-center" style="{card_style};height:{h}px">{img_tag}</div>'
             )
         elif wtype == "progress":
-            mkey = _html.escape(str(w.get("metric_key") or "auto"))
+            metric_key = str(w.get("metric_key") or "").strip()
+            mkey = _html.escape(
+                str(w.get("metric_path") or (
+                    f"dashboard.metrics.{metric_key}"
+                    if metric_key and metric_key != "auto"
+                    else ""
+                ))
+            )
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-4 flex flex-col justify-center gap-2" style="{card_style};min-height:{h}px">'
-                f'<div class="flex justify-between text-xs"><span>{title}</span><span data-kpi-key="{mkey}" data-kpi-idx="{i}" class="kpi-slot font-mono font-bold" style="color:{color}">--</span></div>'
-                f'<div class="w-full h-2.5 rounded-full overflow-hidden" style="background:{th["border"]}"><div class="h-full rounded-full" style="width:72%;background:{color}"></div></div></div>'
+                f'<div class="flex justify-between text-xs"><span>{title}</span><span data-kpi-key="{mkey}" class="kpi-slot font-mono font-bold" style="color:{color}">--</span></div>'
+                f'<div class="w-full h-2.5 rounded-full overflow-hidden" style="background:{th["border"]}"><div data-progress-key="{mkey}" class="designer-progress-bar h-full rounded-full" style="width:0%;background:{color}"></div></div></div>'
             )
         elif wtype == "divider":
             widget_html_parts.append(
@@ -1850,13 +1942,6 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
 </head>
 <body class="min-h-screen p-4 font-sans" style="background:{th['bg']};color:{th['text']}">
-  <div class="max-w-7xl mx-auto flex items-center justify-between mb-3">
-    <div class="flex items-center gap-2">
-      <svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>
-      <span class="font-bold text-sm tracking-tight">Caldrexa</span>
-    </div>
-    <a href="/{_html.escape(project_id)}/designer" class="px-3 py-1 rounded-full text-[11px] font-mono font-semibold border hover:opacity-80" style="background:{th['panel']};border-color:{th['border']};color:{th['text']}">Edit in Designer</a>
-  </div>
   <div class="max-w-7xl mx-auto grid grid-cols-12 gap-3">
     {''.join(widget_html_parts)}
   </div>
@@ -1871,24 +1956,35 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
     }};
     const maps = [];
     document.querySelectorAll('.designer-map').forEach(el => {{
-      const m = L.map(el.id, {{ center: [28.6, 77.2], zoom: 4 }});
+      const m = L.map(el.id, {{ center: [0, 0], zoom: 2 }});
       L.tileLayer(TILES[el.dataset.basemap] || TILES.dark_gray).addTo(m);
       const mc = el.dataset.marker || '#10B981';
       const gl = L.geoJSON(null, {{
         pointToLayer: (f, ll) => L.circleMarker(ll, {{ radius: 7, color: mc, fillColor: mc, fillOpacity: 0.65, weight: 2 }}),
         onEachFeature: (f, l) => l.bindPopup(`<pre class="text-xs">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(m);
-      maps.push({{ m, gl, fitted: false }});
+      maps.push({{ m, gl, rl: null, rkey: '', fitted: false, el }});
     }});
     const charts = [];
     document.querySelectorAll('.designer-chart').forEach(el => {{
       const c = new Chart(el, {{
         type: el.dataset.chartType || 'bar',
-        data: {{ labels: [], datasets: [{{ label: 'Telemetry', data: [], borderColor: el.dataset.color || '#10B981', backgroundColor: (el.dataset.color || '#10B981') + '55', borderWidth: 2 }}] }},
+        data: {{ labels: [], datasets: [{{ label: 'Workflow output', data: [], borderColor: el.dataset.color || '#10B981', backgroundColor: (el.dataset.color || '#10B981') + '55', borderWidth: 2 }}] }},
         options: {{ responsive: true, maintainAspectRatio: false }}
       }});
-      charts.push(c);
+      charts.push({{ chart: c, el }});
     }});
+    function resolveOutputPath(root, path) {{
+      if (!path) return undefined;
+      return String(path).split('.').filter(Boolean).reduce((value, key) => value == null ? undefined : value[key], root);
+    }}
+    function displayOutputValue(value) {{
+      if (value === undefined || value === null || value === '') return '--';
+      return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }}
+    function escapeHtml(value) {{
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({{ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }})[ch]);
+    }}
     async function runDesignerPipeline(btn) {{
       const old = btn.textContent; btn.disabled = true; btn.textContent = 'Running...';
       try {{ await fetch(`/api/apps/${{PID}}/run`, {{ method: 'POST' }}); setTimeout(refreshLive, 1500); }} finally {{ btn.disabled = false; btn.textContent = old; }}
@@ -1898,40 +1994,64 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         const r = await fetch(`/api/apps/${{PID}}/live`, {{ cache: 'no-store' }});
         if (!r.ok) return;
         const payload = await r.json();
-        const d = payload.dashboard || {{}};
-        const entries = Object.entries(d.metrics || {{}});
-        document.querySelectorAll('.kpi-slot').forEach((el, idx) => {{
-          const k = el.dataset.kpiKey;
-          if (k && k !== 'auto' && d.metrics && d.metrics[k] !== undefined) {{
-            el.textContent = d.metrics[k];
-          }} else if (entries[idx]) {{
-            el.previousElementSibling.textContent = entries[idx][0].replace(/_/g, ' ');
-            el.textContent = entries[idx][1];
-          }}
+        document.querySelectorAll('.kpi-slot').forEach(el => {{
+          el.textContent = displayOutputValue(resolveOutputPath(payload, el.dataset.kpiKey));
         }});
-        if (d.chart && Array.isArray(d.chart.labels)) {{
-          charts.forEach(c => {{
-            c.data.labels = d.chart.labels;
-            c.data.datasets[0].label = d.chart.label || 'Telemetry';
-            c.data.datasets[0].data = d.chart.values || [];
-            c.update('none');
-          }});
-        }}
-        if (d.geojson && Array.isArray(d.geojson.features)) {{
-          maps.forEach(obj => {{
-            obj.gl.clearLayers();
-            obj.gl.addData(d.geojson);
-            if (!obj.fitted && d.geojson.features.length) {{
+        document.querySelectorAll('.designer-progress-bar').forEach(el => {{
+          const value = Number(resolveOutputPath(payload, el.dataset.progressKey));
+          const percent = Number.isFinite(value) ? Math.max(0, Math.min(100, value <= 1 ? value * 100 : value)) : 0;
+          el.style.width = `${{percent}}%`;
+        }});
+        charts.forEach(({{ chart, el }}) => {{
+          const chartData = resolveOutputPath(payload, el.dataset.chartKey);
+          const values = Array.isArray(chartData) ? chartData : (Array.isArray(chartData?.values) ? chartData.values : []);
+          const labels = Array.isArray(chartData?.labels) ? chartData.labels : values.map((_, i) => String(i + 1));
+          chart.data.labels = labels;
+          chart.data.datasets[0].label = chartData?.label || 'Workflow output';
+          chart.data.datasets[0].data = values;
+          chart.update('none');
+        }});
+        maps.forEach(obj => {{
+          const geojson = resolveOutputPath(payload, obj.el.dataset.geojsonKey);
+          obj.gl.clearLayers();
+          if (geojson && Array.isArray(geojson.features)) {{
+            obj.gl.addData(geojson);
+            if (!obj.fitted && geojson.features.length) {{
               try {{ obj.m.fitBounds(obj.gl.getBounds(), {{ padding: [25, 25], maxZoom: 12 }}); obj.fitted = true; }} catch (_) {{}}
             }}
-          }});
-          document.querySelectorAll('.designer-table').forEach(tb => {{
-            tb.innerHTML = d.geojson.features.slice(0, 15).map((f, i) => `<div class="p-2 rounded border border-zinc-700/50 truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || 'Feature ' + (i + 1)}}</div>`).join('');
-          }});
-        }}
+          }}
+          const rlInfo = resolveOutputPath(payload, obj.el.dataset.rasterKey);
+          const hasRaster = rlInfo && (rlInfo.url || rlInfo.tile_url);
+          const rKey = hasRaster ? (rlInfo.tile_url || rlInfo.url) + '|' + JSON.stringify(rlInfo.bounds || []) : '';
+          if (obj.rkey !== rKey) {{
+            obj.rkey = rKey;
+            if (obj.rl) {{ obj.m.removeLayer(obj.rl); obj.rl = null; }}
+            if (hasRaster) {{
+              const useTiles = rlInfo.tile_url && ((rlInfo.width || 0) * (rlInfo.height || 0) > 4000000);
+              if (useTiles) {{
+                obj.rl = L.tileLayer(rlInfo.tile_url, {{ opacity: rlInfo.opacity || 0.85, maxZoom: 20 }}).addTo(obj.m);
+              }} else if (rlInfo.url && rlInfo.bounds) {{
+                obj.rl = L.imageOverlay(rlInfo.url, rlInfo.bounds, {{ opacity: rlInfo.opacity || 0.85 }}).addTo(obj.m);
+              }}
+              if (!obj.fitted && rlInfo.bounds) {{
+                try {{ obj.m.fitBounds(rlInfo.bounds, {{ padding: [25, 25], maxZoom: 14 }}); obj.fitted = true; }} catch (_) {{}}
+              }}
+            }}
+          }}
+        }});
+        document.querySelectorAll('.designer-table').forEach(tb => {{
+          const value = resolveOutputPath(payload, tb.dataset.tableKey);
+          const rows = Array.isArray(value) ? value : (Array.isArray(value?.features) ? value.features : []);
+          tb.innerHTML = rows.slice(0, 15).map((row, i) => {{
+            const item = row?.properties || row;
+            const text = typeof item === 'object' ? JSON.stringify(item) : String(item ?? `Row ${{i + 1}}`);
+            return `<div class="p-2 rounded border border-zinc-700/50 truncate" title="${{escapeHtml(text)}}">${{escapeHtml(text)}}</div>`;
+          }}).join('') || '<div class="opacity-60">No workflow output</div>';
+        }});
         document.querySelectorAll('.designer-alerts').forEach(ab => {{
-          const als = payload.alerts || [];
-          ab.innerHTML = als.slice(0, 8).map(a => `<div class="p-2 rounded bg-rose-500/10 border border-rose-500/40">${{a.message || a.title || 'Alert'}}</div>`).join('') || '<div class="opacity-60">No alerts</div>';
+          const value = resolveOutputPath(payload, ab.dataset.alertsKey);
+          const als = Array.isArray(value) ? value : [];
+          ab.innerHTML = als.slice(0, 8).map(a => `<div class="p-2 rounded bg-rose-500/10 border border-rose-500/40">${{escapeHtml(a.message || a.title || displayOutputValue(a))}}</div>`).join('') || '<div class="opacity-60">No alert output</div>';
         }});
       }} catch (_) {{}}
     }}
@@ -1955,9 +2075,734 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 # ============================================================
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
 
+@app.get("/api/system/workspace-dir")
+def api_get_workspace_dir():
+    from core.project_store import get_projects_root, PROJECTS_ROOT
+    return {"workspace_dir": get_projects_root(), "default_dir": PROJECTS_ROOT}
+
+
+@app.post("/api/system/workspace-dir")
+def api_set_workspace_dir(payload: Dict[str, Any]):
+    import shutil
+    from core.project_store import get_projects_root, set_projects_root
+    new_dir = (payload.get("workspace_dir") or "").strip()
+    if not new_dir:
+        raise HTTPException(status_code=400, detail="workspace_dir is required")
+    old_dir = get_projects_root()
+    saved = set_projects_root(new_dir)
+    if payload.get("copy_existing", True) and os.path.abspath(old_dir) != os.path.abspath(saved) and os.path.isdir(old_dir):
+        for item in os.listdir(old_dir):
+            src = os.path.join(old_dir, item)
+            dst = os.path.join(saved, item)
+            if os.path.isdir(src) and not os.path.exists(dst):
+                shutil.copytree(src, dst)
+    return {"status": "saved", "workspace_dir": saved}
+
+
+@app.post("/api/system/pick-folder")
+def api_pick_folder():
+    import subprocess
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description = 'Select Caldrexa Save / Workspace Folder'; "
+        "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+    )
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True, timeout=60)
+        picked = (res.stdout or "").strip()
+        return {"selected": picked or None}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/cloud/render/connect")
+def api_connect_render_account(payload: Dict[str, Any]):
+    import urllib.request
+    api_key = (payload.get("api_key") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Render API Key is required")
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    try:
+        req_o = urllib.request.Request("https://api.render.com/v1/owners?limit=5", headers=headers)
+        with urllib.request.urlopen(req_o, timeout=15) as ro:
+            owners = json.loads(ro.read().decode("utf-8"))
+        req_s = urllib.request.Request("https://api.render.com/v1/services?limit=20", headers=headers)
+        with urllib.request.urlopen(req_s, timeout=15) as rs:
+            services_raw = json.loads(rs.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Render API authentication failed: {e}")
+
+    owner_info = (owners[0].get("owner") if isinstance(owners, list) and owners else {}) or {}
+    services = []
+    for item in (services_raw if isinstance(services_raw, list) else []):
+        svc = item.get("service") or item
+        sd = svc.get("serviceDetails") or {}
+        url = sd.get("url")
+        if url:
+            services.append({"id": svc.get("id"), "name": svc.get("name"), "url": url.rstrip("/")})
+    try:
+        from core.secrets_vault import set_secret
+        set_secret("RENDER_API_KEY", api_key)
+    except Exception:
+        pass
+    return {
+        "connected": True,
+        "owner_id": owner_info.get("id"),
+        "owner_name": owner_info.get("name") or owner_info.get("email") or "Render Account",
+        "owner_email": owner_info.get("email"),
+        "services": services,
+    }
+
+
+@app.post("/api/cloud/render/provision")
+def api_provision_render_service(payload: Dict[str, Any]):
+    import urllib.request
+    import random, string
+    from core.secrets_vault import get_secret, set_secret
+
+    api_key = (payload.get("api_key") or get_secret("RENDER_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Connect your Render API Key first.")
+    set_secret("RENDER_API_KEY", api_key)
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    try:
+        req_o = urllib.request.Request("https://api.render.com/v1/owners?limit=5", headers=headers)
+        with urllib.request.urlopen(req_o, timeout=15) as ro:
+            owners = json.loads(ro.read().decode("utf-8"))
+        owner_id = ((owners[0].get("owner") or {}).get("id") if isinstance(owners, list) and owners else "") or ""
+        req_s = urllib.request.Request("https://api.render.com/v1/services?limit=25", headers=headers)
+        with urllib.request.urlopen(req_s, timeout=15) as rs:
+            services_raw = json.loads(rs.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Render API error: {e}")
+
+    for item in (services_raw if isinstance(services_raw, list) else []):
+        svc = item.get("service") or item
+        sd = svc.get("serviceDetails") or {}
+        url = (sd.get("url") or "").rstrip("/")
+        name = (svc.get("name") or "").lower()
+        if url and "caldrexa" in name:
+            return {"status": "existing", "service_id": svc.get("id"), "name": svc.get("name"), "service_url": url}
+
+    if not owner_id:
+        raise HTTPException(status_code=400, detail="Could not resolve Render ownerId.")
+
+    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
+    svc_name = f"caldrexa-cloud-{suffix}"
+    create_body = {
+        "type": "web_service",
+        "name": svc_name,
+        "ownerId": owner_id,
+        "repo": "https://github.com/sutharprin098/Caldrexa",
+        "branch": "main",
+        "autoDeploy": "yes",
+        "serviceDetails": {
+            "env": "docker",
+            "plan": "free",
+            "region": "oregon",
+            "dockerfilePath": "./Dockerfile",
+            "dockerContext": ".",
+            "healthCheckPath": "/api/health",
+            "envVars": [
+                {"key": "CALDREXA_SITE_MODE", "value": "studio"},
+            ],
+        },
+    }
+    try:
+        req_c = urllib.request.Request(
+            "https://api.render.com/v1/services",
+            data=json.dumps(create_body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req_c, timeout=25) as rc:
+            created = json.loads(rc.read().decode("utf-8"))
+        svc = created.get("service") or created
+        sd = svc.get("serviceDetails") or {}
+        url = (sd.get("url") or f"https://{svc_name}.onrender.com").rstrip("/")
+        return {"status": "creating", "service_id": svc.get("id"), "name": svc.get("name") or svc_name, "service_url": url}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to create Render service: {e}")
+
+
+@app.post("/api/projects/{project_id}/import-bundle")
+def api_import_project_bundle(project_id: str, payload: Dict[str, Any]):
+    from core.project_store import get_project_root, sanitize_project_id, save_project_flow
+    pid = sanitize_project_id(project_id)
+    pdir = get_project_root(pid)
+    if isinstance(payload.get("flow"), dict):
+        save_project_flow(pid, payload["flow"])
+    if isinstance(payload.get("designer_layout"), dict):
+        with open(os.path.join(pdir, "designer_layout.json"), "w", encoding="utf-8") as f:
+            json.dump(payload["designer_layout"], f, indent=2)
+    if isinstance(payload.get("live_data"), dict):
+        with open(os.path.join(pdir, "live_data.json"), "w", encoding="utf-8") as f:
+            json.dump(payload["live_data"], f, indent=2)
+    if payload.get("dashboard_html"):
+        ddir = os.path.join(pdir, "dashboard")
+        os.makedirs(ddir, exist_ok=True)
+        with open(os.path.join(ddir, "index.html"), "w", encoding="utf-8") as f:
+            f.write(str(payload["dashboard_html"]))
+        if isinstance(payload.get("dashboard_spec"), dict):
+            with open(os.path.join(ddir, "spec.json"), "w", encoding="utf-8") as f:
+                json.dump(payload["dashboard_spec"], f, indent=2)
+    return {"status": "imported", "project_id": pid, "studio_url": f"/{pid}", "dashboard_url": f"/{pid}/dashboard"}
+
+
+@app.post("/api/projects/{project_id}/push-to-cloud")
+def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
+    import urllib.request
+    from core.project_store import get_project_root, sanitize_project_id, load_project_flow
+    cloud_url = (payload.get("cloud_url") or "").strip().rstrip("/")
+    if not cloud_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Valid cloud_url (https://...) is required")
+    pid = sanitize_project_id(project_id)
+    target_pid = sanitize_project_id(payload.get("target_project_id") or pid, fallback=pid)
+    pdir = get_project_root(pid)
+
+    def _read_json_opt(rel):
+        fp = os.path.join(pdir, rel)
+        if os.path.exists(fp):
+            try:
+                return json.load(open(fp, "r", encoding="utf-8"))
+            except Exception:
+                return None
+        return None
+
+    dash_html_path = os.path.join(pdir, "dashboard", "index.html")
+    bundle = {
+        "flow": load_project_flow(pid),
+        "designer_layout": _read_json_opt("designer_layout.json"),
+        "live_data": _read_json_opt("live_data.json"),
+        "dashboard_spec": _read_json_opt(os.path.join("dashboard", "spec.json")),
+        "dashboard_html": open(dash_html_path, "r", encoding="utf-8").read() if os.path.exists(dash_html_path) else None,
+    }
+    req = urllib.request.Request(
+        f"{cloud_url}/api/projects/{target_pid}/import-bundle",
+        data=json.dumps(bundle).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to push to cloud server: {e}")
+    return {
+        "status": "pushed",
+        "cloud_studio_url": f"{cloud_url}{res.get('studio_url', '/' + target_pid)}",
+        "cloud_dashboard_url": f"{cloud_url}{res.get('dashboard_url', '/' + target_pid + '/dashboard')}",
+    }
+
+
+@app.get("/api/projects/{project_id}/export-zip")
+def api_export_project_zip(project_id: str):
+    import io, zipfile
+    from fastapi.responses import StreamingResponse
+    from core.project_store import get_project_root, sanitize_project_id
+    pid = sanitize_project_id(project_id)
+    pdir = get_project_root(pid)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for root, _, files in os.walk(pdir):
+            for fn in files:
+                full = os.path.join(root, fn)
+                rel = os.path.relpath(full, pdir)
+                zf.write(full, arcname=os.path.join(pid, rel))
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{pid}_caldrexa_bundle.zip"'},
+    )
+
+
+_LIVE_TUNNEL: Dict[str, Any] = {"proc": None, "public_url": None}
+
+
+@app.get("/api/system/share-live")
+def api_get_share_live(project_id: str = "001"):
+    proc = _LIVE_TUNNEL.get("proc")
+    alive = proc is not None and proc.poll() is None
+    url = _LIVE_TUNNEL.get("public_url") if alive else None
+    return {
+        "active": bool(alive and url),
+        "public_url": url,
+        "studio_url": f"{url}/{project_id}" if url else None,
+        "dashboard_url": f"{url}/{project_id}/dashboard" if url else None,
+    }
+
+
+@app.post("/api/system/share-live")
+def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
+    import re, shutil, subprocess
+    pid = ((payload or {}).get("project_id") or "001").strip()
+    proc = _LIVE_TUNNEL.get("proc")
+    if proc is not None and proc.poll() is None and _LIVE_TUNNEL.get("public_url"):
+        u = _LIVE_TUNNEL["public_url"]
+        return {"active": True, "public_url": u, "studio_url": f"{u}/{pid}", "dashboard_url": f"{u}/{pid}/dashboard"}
+
+    cf = shutil.which("cloudflared")
+    if not cf:
+        raise HTTPException(status_code=500, detail="cloudflared not found on PATH")
+    port = int((payload or {}).get("port") or os.environ.get("PORT", "8767"))
+    p = subprocess.Popen(
+        [cf, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+    )
+    _LIVE_TUNNEL["proc"] = p
+    _LIVE_TUNNEL["public_url"] = None
+    found = None
+    deadline = time.time() + 18.0
+    while time.time() < deadline and p.poll() is None:
+        line = p.stdout.readline() if p.stdout else ""
+        m = re.search(r"https://[a-zA-Z0-9.-]+\.trycloudflare\.com", line or "")
+        if m:
+            found = m.group(0)
+            break
+    if not found:
+        raise HTTPException(status_code=504, detail="Timed out waiting for Cloudflare Quick Tunnel URL")
+    _LIVE_TUNNEL["public_url"] = found
+    return {"active": True, "public_url": found, "studio_url": f"{found}/{pid}", "dashboard_url": f"{found}/{pid}/dashboard"}
+
+
+@app.post("/api/system/share-stop")
+def api_stop_share_live():
+    proc = _LIVE_TUNNEL.get("proc")
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+    _LIVE_TUNNEL["proc"] = None
+    _LIVE_TUNNEL["public_url"] = None
+    return {"active": False}
+
+
 @app.get("/")
 def root_redirect():
+    if os.environ.get("RENDER") or os.environ.get("CALDREXA_SITE_MODE") == "landing" or os.environ.get("CALDREXA_WEB_ONLY") in ("1", "true", "True"):
+        landing_file = os.path.join(UI_DIR, "landing.html")
+        if os.path.exists(landing_file):
+            with open(landing_file, "r", encoding="utf-8") as f:
+                return HTMLResponse(content=f.read())
     return RedirectResponse(url="/001")
+
+
+@app.get("/landing", response_class=HTMLResponse)
+def serve_landing_page():
+    landing_file = os.path.join(UI_DIR, "landing.html")
+    if os.path.exists(landing_file):
+        with open(landing_file, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    raise HTTPException(status_code=404, detail="Landing page not found")
+
+@app.get("/portal", response_class=HTMLResponse)
+def serve_cloud_portal():
+    portal_file = os.path.join(UI_DIR, "portal.html")
+    if os.path.exists(portal_file):
+        with open(portal_file, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    raise HTTPException(status_code=404, detail="Portal not found")
+
+
+def _google_oauth_cfg():
+    cid = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+    csec = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+    if not cid or not csec:
+        try:
+            from core.secrets_vault import get_secret
+            cid = cid or (get_secret("GOOGLE_CLIENT_ID") or "").strip()
+            csec = csec or (get_secret("GOOGLE_CLIENT_SECRET") or "").strip()
+        except Exception:
+            pass
+    return cid, csec
+
+
+def _get_auth_broker_url() -> str:
+    return (os.environ.get("CALDREXA_AUTH_BROKER_URL") or "https://caldrexa.onrender.com").strip().rstrip("/")
+
+
+def _is_safe_local_callback(url: str) -> bool:
+    import urllib.parse
+    try:
+        u = urllib.parse.urlparse(url)
+        return u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost") and u.path.startswith("/api/auth/broker-callback")
+    except Exception:
+        return False
+
+
+def _sign_state(raw_b64: str, secret: str) -> str:
+    import hashlib, hmac
+    return hmac.new(secret.encode("utf-8"), raw_b64.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+
+@app.get("/api/auth/google/status")
+def api_google_auth_status(request: Request):
+    cid, csec = _google_oauth_cfg()
+    broker_url = _get_auth_broker_url()
+    user = None
+    raw = request.cookies.get("caldrexa_user")
+    if raw:
+        try:
+            import base64
+            user = json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        except Exception:
+            user = None
+    has_local = bool(cid and csec)
+    return {
+        "configured": has_local or bool(broker_url),
+        "mode": "local_oauth" if has_local else "cloud_broker",
+        "broker_url": broker_url,
+        "user": user,
+    }
+
+
+@app.get("/api/auth/google/login")
+def api_google_login(request: Request, desktop_redirect: str = ""):
+    import base64, urllib.parse
+    cid, csec = _google_oauth_cfg()
+    origin = str(request.base_url).rstrip("/")
+
+    # Desktop .exe mode: zero client_secret locally -> delegate to Cloud Auth Broker
+    if not cid or not csec:
+        broker_url = _get_auth_broker_url()
+        if not broker_url or origin == broker_url:
+            return RedirectResponse(url="/portal?oauth=not_configured")
+        cb = f"{origin}/api/auth/broker-callback"
+        return RedirectResponse(url=f"{broker_url}/api/auth/google/login?{urllib.parse.urlencode({'desktop_redirect': cb})}")
+
+    redirect_uri = f"{origin}/api/auth/google/callback"
+    state_val = ""
+    if desktop_redirect and _is_safe_local_callback(desktop_redirect):
+        payload_b64 = base64.urlsafe_b64encode(json.dumps({"r": desktop_redirect, "ts": int(time.time())}).encode("utf-8")).decode("utf-8")
+        state_val = f"{payload_b64}.{_sign_state(payload_b64, csec)}"
+
+    params = {
+        "client_id": cid,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+    }
+    if state_val:
+        params["state"] = state_val
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
+
+
+@app.get("/api/auth/google/callback")
+def api_google_callback(request: Request, code: str = "", state: str = ""):
+    import base64, hmac, urllib.parse, urllib.request
+    cid, csec = _google_oauth_cfg()
+    if not cid or not csec or not code:
+        return RedirectResponse(url="/portal?oauth=error")
+    origin = str(request.base_url).rstrip("/")
+    redirect_uri = f"{origin}/api/auth/google/callback"
+    body = urllib.parse.urlencode({
+        "code": code,
+        "client_id": cid,
+        "client_secret": csec,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }).encode("utf-8")
+    try:
+        req_tok = urllib.request.Request("https://oauth2.googleapis.com/token", data=body, method="POST")
+        with urllib.request.urlopen(req_tok, timeout=15) as rt:
+            tok = json.loads(rt.read().decode("utf-8"))
+        req_usr = urllib.request.Request(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {tok['access_token']}"},
+        )
+        with urllib.request.urlopen(req_usr, timeout=15) as ru:
+            uinfo = json.loads(ru.read().decode("utf-8"))
+    except Exception:
+        return RedirectResponse(url="/portal?oauth=failed")
+
+    user_obj = {
+        "email": uinfo.get("email"),
+        "name": uinfo.get("name"),
+        "picture": uinfo.get("picture"),
+        "exp": int(time.time()) + 86400 * 7,
+    }
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+
+    # If initiated by a Desktop .exe, hand off signed session token to 127.0.0.1 callback
+    if state and "." in state:
+        try:
+            raw_b64, sig = state.rsplit(".", 1)
+            if hmac.compare_digest(sig, _sign_state(raw_b64, csec)):
+                st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
+                target = st_obj.get("r", "")
+                if _is_safe_local_callback(target):
+                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': b64})}")
+        except Exception:
+            pass
+
+    resp = RedirectResponse(url="/portal")
+    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    return resp
+
+
+@app.get("/api/auth/broker-callback")
+def api_desktop_broker_callback(token: str = ""):
+    import base64
+    if not token:
+        return RedirectResponse(url="/portal?oauth=missing_token")
+    try:
+        uinfo = json.loads(base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8"))
+        if not uinfo.get("email") or int(uinfo.get("exp", 0)) < int(time.time()):
+            return RedirectResponse(url="/portal?oauth=expired")
+    except Exception:
+        return RedirectResponse(url="/portal?oauth=invalid_token")
+    resp = RedirectResponse(url="/portal")
+    resp.set_cookie("caldrexa_user", token, httponly=True, samesite="lax", max_age=86400 * 7)
+    return resp
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout():
+    try:
+        from core.secrets_vault import set_secret
+        set_secret("CALDREXA_DESKTOP_SESSION", "")
+    except Exception:
+        pass
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("caldrexa_user")
+    return resp
+
+
+@app.post("/api/open-external")
+async def api_open_external(request: Request):
+    import webbrowser
+    body = await request.json()
+    url = str(body.get("url") or "https://caldrexa.vercel.app/account").strip()
+    if not url.startswith(("https://caldrexa.vercel.app", "https://caldrexa.onrender.com", "http://127.0.0.1")):
+        url = "https://caldrexa.vercel.app/account"
+    try:
+        if sys.platform == "win32":
+            os.startfile(url)
+        else:
+            webbrowser.open(url)
+        return {"opened": True, "url": url}
+    except Exception as e:
+        try:
+            webbrowser.open(url)
+            return {"opened": True, "url": url}
+        except Exception:
+            return {"opened": False, "detail": str(e)}
+
+
+@app.post("/api/auth/redeem-code")
+async def api_redeem_desktop_code(request: Request):
+    import base64
+    import urllib.request
+    import urllib.parse
+    body = await request.json()
+    code = str(body.get("code") or "").strip().upper()
+    if not code.startswith("CLX-"):
+        raise HTTPException(status_code=400, detail="Enter a valid code (e.g. CLX-XXXX-XXXX).")
+
+    verified_user = None
+    for endpoint in (
+        "https://caldrexa.vercel.app/api/desktop-code/verify",
+        "https://caldrexa.onrender.com/api/desktop-code/verify",
+    ):
+        try:
+            req = urllib.request.Request(
+                endpoint,
+                data=json.dumps({"code": code}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "CaldrexaStudio/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.loads(r.read().decode("utf-8"))
+                if res.get("valid") and res.get("user"):
+                    verified_user = res["user"]
+                    break
+        except Exception:
+            pass
+
+    if not verified_user or not verified_user.get("email"):
+        raise HTTPException(status_code=401, detail="Invalid or already-used login code. Get a fresh code at caldrexa.vercel.app/auth.")
+
+    user_obj = {
+        "email": verified_user["email"],
+        "name": verified_user.get("name") or verified_user["email"].split("@")[0],
+        "picture": verified_user.get("picture") or "",
+        "plan": verified_user.get("plan") or "free",
+        "exp": int(time.time()) + 86400 * 30,
+    }
+    try:
+        from core.secrets_vault import set_secret
+        set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user_obj))
+    except Exception:
+        pass
+
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    resp = JSONResponse({"status": "authenticated", "user": user_obj})
+    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 30)
+    return resp
+
+
+def _desktop_sb_cfg():
+    from core import secrets_vault
+    url = (os.environ.get("SUPABASE_URL") or secrets_vault.get_secret("SUPABASE_URL") or "").strip().rstrip("/")
+    key = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or secrets_vault.get_secret("SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_ANON_KEY")
+        or secrets_vault.get_secret("SUPABASE_ANON_KEY")
+        or ""
+    ).strip()
+    return url, key
+
+
+def _desktop_sb_req(method: str, path: str, payload=None, extra_headers=None):
+    import urllib.request
+    url, key = _desktop_sb_cfg()
+    if not url or not key:
+        return None
+    headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else []
+    except Exception:
+        return None
+
+
+def _desktop_cookie_user(request: Request):
+    import base64
+    raw = request.cookies.get("caldrexa_user")
+    if raw:
+        try:
+            return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        except Exception:
+            pass
+    try:
+        from core.secrets_vault import get_secret
+        saved = get_secret("CALDREXA_DESKTOP_SESSION")
+        if saved:
+            u = json.loads(saved)
+            if u.get("email") and int(u.get("exp", 0)) > int(time.time()):
+                return u
+    except Exception:
+        pass
+    return None
+
+
+@app.get("/api/account")
+def api_desktop_account_get(request: Request):
+    import urllib.parse
+    user = _desktop_cookie_user(request)
+    if not user:
+        return {"signed_in": False, "user": None, "consent_logs": []}
+    email = (user.get("email") or "").strip().lower()
+    rows = _desktop_sb_req("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=*") or []
+    logs = _desktop_sb_req("GET", f"caldrexa_consent_logs?email=eq.{urllib.parse.quote(email)}&order=accepted_at.desc&limit=8") or []
+    profile = rows[0] if isinstance(rows, list) and rows else {
+        "email": email,
+        "name": user.get("name"),
+        "picture": user.get("picture"),
+        "plan": "free",
+    }
+    return {
+        "signed_in": True,
+        "user": user,
+        "profile": profile,
+        "consent_logs": logs if isinstance(logs, list) else [],
+    }
+
+
+@app.post("/api/account")
+async def api_desktop_account_post(request: Request):
+    import datetime as dt
+    import urllib.parse
+    user = _desktop_cookie_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    body = await request.json()
+    email = (user.get("email") or "").strip().lower()
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    row = {
+        "email": email,
+        "name": str(body.get("name") or user.get("name") or email.split("@")[0]).strip()[:120],
+        "picture": user.get("picture") or "",
+        "last_login_at": now,
+    }
+    if body.get("plan") in ("free", "pro", "team"):
+        row["plan"] = body["plan"]
+    if body.get("accept_terms"):
+        row["terms_accepted_at"] = now
+    _desktop_sb_req(
+        "POST",
+        "caldrexa_users?on_conflict=email",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+    return {"status": "updated"}
+
+
+@app.post("/api/consent")
+async def api_desktop_consent(request: Request):
+    import datetime as dt
+    body = await request.json()
+    consent_type = str(body.get("consent_type") or "accepted_all").strip()
+    accept_terms = bool(body.get("accept_terms", True))
+    user = _desktop_cookie_user(request)
+    email = (user.get("email") if user else "") or ""
+    email = email.strip().lower()
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    _desktop_sb_req(
+        "POST",
+        "caldrexa_consent_logs",
+        payload=[{
+            "email": email or None,
+            "consent_type": consent_type,
+            "policy_version": "2026-01",
+            "accepted_at": now,
+            "user_agent": "CaldrexaDesktop",
+        }],
+    )
+    if email:
+        row = {
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "cookie_consent": consent_type,
+            "cookie_consent_at": now,
+            "last_login_at": now,
+        }
+        if accept_terms:
+            row["terms_accepted_at"] = now
+        _desktop_sb_req(
+            "POST",
+            "caldrexa_users?on_conflict=email",
+            payload=[row],
+            extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+        )
+    return {"status": "recorded", "accepted_at": now}
+
+
+@app.get("/manual", response_class=HTMLResponse)
+@app.get("/guide", response_class=HTMLResponse)
+def serve_user_manual():
+    manual_file = os.path.join(UI_DIR, "manual.html")
+    if os.path.exists(manual_file):
+        with open(manual_file, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    raise HTTPException(status_code=404, detail="Manual not found")
 
 @app.get("/{workspace_id}", response_class=HTMLResponse)
 def serve_workspace_ui(workspace_id: str):
@@ -1972,6 +2817,10 @@ def serve_workspace_ui(workspace_id: str):
 UPLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
+
+WEBSITE_MEDIA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web_portal", "media")
+if os.path.isdir(WEBSITE_MEDIA_DIR):
+    app.mount("/media", StaticFiles(directory=WEBSITE_MEDIA_DIR), name="website-media")
 
 if os.path.exists(UI_DIR):
     app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")

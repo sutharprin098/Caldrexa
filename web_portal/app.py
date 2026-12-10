@@ -1,0 +1,638 @@
+# Copyright (c) 2026 Caldrexa. All rights reserved.
+import base64
+import datetime as dt
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+
+BASE_DIR = Path(__file__).resolve().parent
+app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
+
+_FALLBACK_POSTS = [
+    {
+        "slug": "glof-early-warning-observatory",
+        "title": "Real-Time Glacial Lake Outburst Flood (GLOF) Observatory",
+        "category": "Hydrology & Earth",
+        "summary": "Connecting live weather, seismic telemetry, and 27-cell DEM feeds into a 6-KPI warning dashboard.",
+        "content": "Caldrexa orchestrates live Open-Meteo forecasts, USGS seismic feeds, and physics-guided neural network surrogates on a single visual canvas. Teams monitor basin water levels, breach probability, and downstream alert thresholds in real time without writing brittle cron scripts.",
+        "author": "Caldrexa Research",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+    {
+        "slug": "hydro-pgnn-surrogate",
+        "title": "Physics-Guided Neural Surrogates in 5.65ms",
+        "category": "AI & Simulation",
+        "summary": "Replacing slow 2D hydrodynamic runs with a local PGNN node that preserves physical conservation laws.",
+        "content": "By combining Python AI nodes with visual pipeline execution, Caldrexa runs 301 river reaches in milliseconds on your desktop while keeping every parameter inspectable in the node graph.",
+        "author": "Caldrexa Engineering",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+    {
+        "slug": "zero-boilerplate-data-pipelines",
+        "title": "From Raw Data Feeds to Interactive Dashboards in Minutes",
+        "category": "Workflow",
+        "summary": "Design, test, and publish custom operator interfaces alongside your Python and API nodes.",
+        "content": "Instead of stitching together separate notebooks, schedulers, and frontend frameworks, Caldrexa gives you a unified workspace: connect sources visually, transform with Python or AI, and arrange live KPIs in the built-in Designer.",
+        "author": "Caldrexa Team",
+        "published_at": "2026-12-08T00:00:00Z",
+    },
+]
+
+
+def _get_cfg(key: str) -> str:
+    val = (os.environ.get(key) or "").strip()
+    if val:
+        return val
+    try:
+        root_str = str(BASE_DIR.parent)
+        if root_str not in sys.path:
+            sys.path.insert(0, root_str)
+        from core import secrets_vault
+        return (secrets_vault.get_secret(key) or "").strip()
+    except Exception:
+        return ""
+
+
+def _google_cfg():
+    return _get_cfg("GOOGLE_CLIENT_ID"), _get_cfg("GOOGLE_CLIENT_SECRET")
+
+
+def _supabase_cfg():
+    url = _get_cfg("SUPABASE_URL").rstrip("/")
+    key = _get_cfg("SUPABASE_SERVICE_ROLE_KEY") or _get_cfg("SUPABASE_ANON_KEY")
+    return url, key
+
+
+def _sb_request(method: str, path: str, payload=None, extra_headers=None):
+    url, key = _supabase_cfg()
+    if not url or not key:
+        return None
+    headers = {
+        "apikey": key,
+        "Content-Type": "application/json",
+    }
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
+    if extra_headers:
+        headers.update(extra_headers)
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else []
+    except Exception:
+        return None
+
+
+def _now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool = False):
+    email = (user_obj.get("email") or "").strip().lower()
+    if not email:
+        return
+    now = _now_iso()
+    row = {
+        "email": email,
+        "name": user_obj.get("name") or email.split("@")[0],
+        "picture": user_obj.get("picture") or "",
+        "last_login_at": now,
+    }
+    if cookie_consent:
+        row["cookie_consent"] = cookie_consent
+        row["cookie_consent_at"] = now
+    if terms_accepted:
+        row["terms_accepted_at"] = now
+    _sb_request(
+        "POST",
+        "caldrexa_users?on_conflict=email",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+
+
+def _current_user(request: Request):
+    raw = request.cookies.get("caldrexa_user")
+    if not raw:
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _is_safe_local_callback(url: str) -> bool:
+    try:
+        u = urllib.parse.urlparse(url)
+        return u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost") and u.path.startswith("/api/auth/broker-callback")
+    except Exception:
+        return False
+
+
+def _sign(raw_b64: str, secret: str) -> str:
+    return hmac.new(secret.encode("utf-8"), raw_b64.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+
+def _serve_html(filename: str) -> HTMLResponse:
+    p = BASE_DIR / filename
+    if p.exists():
+        return HTMLResponse(content=p.read_text(encoding="utf-8"))
+    return HTMLResponse(content=(BASE_DIR / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/health")
+def health():
+    url, key = _supabase_cfg()
+    return {"status": "ok", "service": "caldrexa-web-auth", "supabase_configured": bool(url and key)}
+
+
+@app.get("/logo.png")
+def logo_png():
+    return FileResponse(BASE_DIR / "logo.png")
+
+
+@app.get("/hero_bg.jpg")
+def hero_bg():
+    return FileResponse(BASE_DIR / "hero_bg.jpg")
+
+
+@app.get("/hero_loop.mp4")
+def hero_loop():
+    return FileResponse(BASE_DIR / "hero_loop.mp4", media_type="video/mp4")
+
+
+@app.get("/hero_loop.webm")
+def hero_loop_webm():
+    return FileResponse(BASE_DIR / "hero_loop.webm", media_type="video/webm")
+
+
+@app.get("/bento_sky.jpg")
+def bento_sky():
+    return FileResponse(BASE_DIR / "bento_sky.jpg")
+
+
+@app.get("/footer_bg.jpg")
+def footer_bg():
+    return FileResponse(BASE_DIR / "footer_bg.jpg")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(BASE_DIR / "favicon.ico")
+
+
+@app.get("/media/{filename}")
+def serve_media(filename: str):
+    safe = os.path.basename(filename)
+    p = BASE_DIR / "media" / safe
+    if p.exists() and p.is_file():
+        return FileResponse(p)
+    return JSONResponse({"detail": "Not found"}, status_code=404)
+
+
+@app.get("/use-cases", response_class=HTMLResponse)
+def use_cases_page():
+    return _serve_html("use_cases.html")
+
+
+@app.get("/use-cases/carbon", response_class=HTMLResponse)
+def uc_carbon_page():
+    return _serve_html("uc_carbon.html")
+
+
+@app.get("/use-cases/ews", response_class=HTMLResponse)
+def uc_ews_page():
+    return _serve_html("uc_ews.html")
+
+
+@app.get("/use-cases/environment", response_class=HTMLResponse)
+def uc_env_page():
+    return _serve_html("uc_environment.html")
+
+
+@app.get("/use-cases/custom", response_class=HTMLResponse)
+def uc_custom_page():
+    return _serve_html("uc_custom.html")
+
+
+@app.get("/blog")
+def blog_page():
+    return RedirectResponse(url="/")
+
+
+@app.get("/download", response_class=HTMLResponse)
+def download_page():
+    return _serve_html("download.html")
+
+
+@app.get("/pricing", response_class=HTMLResponse)
+def pricing_page():
+    return _serve_html("pricing.html")
+
+
+@app.get("/cookies", response_class=HTMLResponse)
+def cookies_page():
+    return _serve_html("cookies.html")
+
+
+@app.get("/auth", response_class=HTMLResponse)
+def auth_page():
+    return _serve_html("auth.html")
+
+
+@app.get("/account", response_class=HTMLResponse)
+@app.get("/profile", response_class=HTMLResponse)
+def account_page():
+    return _serve_html("account.html")
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy_policy():
+    return _serve_html("privacy.html")
+
+
+@app.get("/terms", response_class=HTMLResponse)
+def terms_of_service():
+    return _serve_html("terms.html")
+
+
+_ADMIN_EMAILS = {"sutharprince098@gmail.com", "official.princesuthar@gmail.com"}
+
+
+def _is_admin(request: Request) -> bool:
+    u = _current_user(request)
+    email = ((u.get("email") if u else "") or "").strip().lower()
+    return email in _ADMIN_EMAILS
+
+
+@app.get("/api/blog")
+def list_blog_posts(request: Request):
+    rows = _sb_request("GET", "caldrexa_blog_posts?select=*&order=published_at.desc")
+    can_pub = _is_admin(request)
+    if isinstance(rows, list) and rows:
+        return {"posts": rows, "source": "supabase", "can_publish": can_pub}
+    return {"posts": _FALLBACK_POSTS, "source": "builtin", "can_publish": can_pub}
+
+
+@app.post("/api/blog")
+async def create_blog_post(request: Request):
+    if not _is_admin(request):
+        return JSONResponse({"detail": "Only the Caldrexa owner can publish blog posts."}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+    title = (body.get("title") or "").strip()
+    summary = (body.get("summary") or "").strip()
+    content = (body.get("content") or "").strip()
+    category = (body.get("category") or "Use Case").strip()
+    author = (body.get("author") or "Caldrexa Team").strip()
+    if not title or not summary or not content:
+        return JSONResponse({"detail": "Title, summary, and content are required."}, status_code=400)
+    slug_base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "use-case"
+    slug = f"{slug_base}-{int(time.time())}"
+    row = {
+        "slug": slug,
+        "title": title,
+        "category": category,
+        "summary": summary,
+        "content": content,
+        "author": author,
+        "published_at": _now_iso(),
+    }
+    res = _sb_request(
+        "POST",
+        "caldrexa_blog_posts",
+        payload=[row],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": "Supabase unavailable"}, status_code=503)
+    return {"status": "created", "post": res[0] if isinstance(res, list) and res else row}
+
+
+@app.post("/api/preregister")
+async def preregister(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "").strip().lower()
+    name = (body.get("name") or (user.get("name") if user else "") or "").strip()
+    os_pref = (body.get("os_preference") or "Windows").strip()
+    if not email or "@" not in email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    now = _now_iso()
+    res = _sb_request(
+        "POST",
+        "caldrexa_preregistrations?on_conflict=email",
+        payload=[{"email": email, "name": name or email.split("@")[0], "os_preference": os_pref, "registered_at": now}],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": "Could not save pre-registration."}, status_code=503)
+    return {"status": "registered", "email": email, "registered_at": now}
+
+
+@app.post("/api/consent")
+async def record_consent(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    consent_type = (body.get("consent_type") or "accepted_all").strip()
+    accept_terms = bool(body.get("accept_terms", True))
+    policy_version = (body.get("policy_version") or "2026-01").strip()
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "").strip().lower()
+    ua = (request.headers.get("user-agent") or "")[:300]
+    now = _now_iso()
+
+    _sb_request(
+        "POST",
+        "caldrexa_consent_logs",
+        payload=[{
+            "email": email or None,
+            "consent_type": consent_type,
+            "policy_version": policy_version,
+            "accepted_at": now,
+            "user_agent": ua,
+        }],
+    )
+    if email:
+        _upsert_user(
+            {"email": email, "name": user.get("name") if user else "", "picture": user.get("picture") if user else ""},
+            cookie_consent=consent_type,
+            terms_accepted=accept_terms,
+        )
+
+    resp = JSONResponse({"status": "recorded", "consent_type": consent_type, "accepted_at": now, "email": email or None})
+    resp.set_cookie("caldrexa_consent", consent_type, max_age=86400 * 365, samesite="lax")
+    return resp
+
+
+@app.get("/api/account")
+def get_account(request: Request):
+    user = _current_user(request)
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    if not user:
+        return {"signed_in": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
+    email = (user.get("email") or "").strip().lower()
+    profile_rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=*") or []
+    logs = _sb_request("GET", f"caldrexa_consent_logs?email=eq.{urllib.parse.quote(email)}&order=accepted_at.desc&limit=10") or []
+    profile = profile_rows[0] if isinstance(profile_rows, list) and profile_rows else {
+        "email": email,
+        "name": user.get("name"),
+        "picture": user.get("picture"),
+        "plan": "free",
+    }
+    return {
+        "signed_in": True,
+        "user": user,
+        "profile": profile,
+        "consent_cookie": consent_cookie,
+        "consent_logs": logs if isinstance(logs, list) else [],
+    }
+
+
+@app.post("/api/account")
+async def update_account(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (user.get("email") or "").strip().lower()
+    patch = {}
+    if body.get("name"):
+        patch["name"] = str(body["name"]).strip()[:120]
+    if body.get("accept_terms"):
+        patch["terms_accepted_at"] = _now_iso()
+    if body.get("plan") in ("free", "pro", "team"):
+        patch["plan"] = body["plan"]
+    if not patch:
+        return {"status": "no_changes"}
+    _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(email)}",
+        payload=patch,
+    )
+    return {"status": "updated", "patch": patch}
+
+
+def _gen_desktop_code() -> str:
+    import secrets
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    p1 = "".join(secrets.choice(alphabet) for _ in range(4))
+    p2 = "".join(secrets.choice(alphabet) for _ in range(4))
+    return f"CLX-{p1}-{p2}"
+
+
+@app.get("/api/desktop-code")
+def get_desktop_code(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
+    if isinstance(rows, list) and rows:
+        rec = rows[0]
+        if rec.get("viewed_at"):
+            return {"code": None, "already_shown": True, "email": email}
+        _sb_request("PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", payload={"viewed_at": _now_iso()})
+        return {"code": rec["code"], "email": email}
+    code = _gen_desktop_code()
+    now = _now_iso()
+    _sb_request(
+        "POST",
+        "caldrexa_desktop_codes",
+        payload=[{
+            "code": code,
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "plan": "free",
+            "created_at": now,
+            "viewed_at": now,
+        }],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    return {"code": code, "email": email}
+
+
+@app.post("/api/desktop-code/regenerate")
+def regenerate_desktop_code(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
+    code = _gen_desktop_code()
+    now = _now_iso()
+    _sb_request(
+        "POST",
+        "caldrexa_desktop_codes",
+        payload=[{
+            "code": code,
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "plan": "free",
+            "created_at": now,
+            "viewed_at": now,
+        }],
+        extra_headers={"Prefer": "return=representation"},
+    )
+    return {"code": code, "email": email}
+
+
+@app.post("/api/desktop-code/verify")
+async def verify_desktop_code(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    code = (body.get("code") or "").strip().upper()
+    if not code or not code.startswith("CLX-"):
+        return JSONResponse({"valid": False, "detail": "Invalid code format (expected CLX-XXXX-XXXX)."}, status_code=400)
+    rows = _sb_request("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
+    if not isinstance(rows, list) or not rows:
+        return JSONResponse({"valid": False, "detail": "Invalid, expired, or already-used activation code."}, status_code=404)
+    rec = rows[0]
+    # Single-use: consume/delete immediately after verification
+    _sb_request("DELETE", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}")
+    return {
+        "valid": True,
+        "user": {
+            "email": rec.get("email"),
+            "name": rec.get("name"),
+            "picture": rec.get("picture"),
+            "plan": rec.get("plan") or "free",
+        },
+    }
+
+
+@app.get("/api/auth/google/status")
+def google_status(request: Request):
+    cid, csec = _google_cfg()
+    return {"configured": bool(cid and csec), "mode": "cloud_broker", "user": _current_user(request)}
+
+
+@app.get("/api/auth/google/login")
+def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
+    cid, csec = _google_cfg()
+    if not cid or not csec:
+        return RedirectResponse(url="/?oauth=not_configured")
+    origin = str(request.base_url).rstrip("/")
+    if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
+        origin = "https://" + origin[len("http://"):]
+    redirect_uri = f"{origin}/api/auth/google/callback"
+    state_val = ""
+    if desktop_redirect and _is_safe_local_callback(desktop_redirect):
+        payload_b64 = base64.urlsafe_b64encode(json.dumps({"r": desktop_redirect, "ts": int(time.time())}).encode("utf-8")).decode("utf-8")
+        state_val = f"{payload_b64}.{_sign(payload_b64, csec)}"
+    params = {
+        "client_id": cid,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+    }
+    if state_val:
+        params["state"] = state_val
+    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
+    if next in ("/auth", "/account"):
+        resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = ""):
+    cid, csec = _google_cfg()
+    if not cid or not csec or not code:
+        return RedirectResponse(url="/?oauth=error")
+    origin = str(request.base_url).rstrip("/")
+    if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
+        origin = "https://" + origin[len("http://"):]
+    redirect_uri = f"{origin}/api/auth/google/callback"
+    body = urllib.parse.urlencode({
+        "code": code,
+        "client_id": cid,
+        "client_secret": csec,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }).encode("utf-8")
+    try:
+        req_tok = urllib.request.Request("https://oauth2.googleapis.com/token", data=body, method="POST")
+        with urllib.request.urlopen(req_tok, timeout=15) as rt:
+            tok = json.loads(rt.read().decode("utf-8"))
+        req_usr = urllib.request.Request(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {tok['access_token']}"},
+        )
+        with urllib.request.urlopen(req_usr, timeout=15) as ru:
+            uinfo = json.loads(ru.read().decode("utf-8"))
+    except Exception:
+        return RedirectResponse(url="/?oauth=failed")
+
+    user_obj = {
+        "email": uinfo.get("email"),
+        "name": uinfo.get("name"),
+        "picture": uinfo.get("picture"),
+        "exp": int(time.time()) + 86400 * 7,
+    }
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
+
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+
+    if state and "." in state:
+        try:
+            raw_b64, sig = state.rsplit(".", 1)
+            if hmac.compare_digest(sig, _sign(raw_b64, csec)):
+                st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
+                target = st_obj.get("r", "")
+                if _is_safe_local_callback(target):
+                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': b64})}")
+        except Exception:
+            pass
+
+    next_url = request.cookies.get("caldrexa_next")
+    if next_url not in ("/auth", "/account"):
+        next_url = "/account"
+    resp = RedirectResponse(url=next_url)
+    resp.delete_cookie("caldrexa_next")
+    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    return resp
+
+
+@app.post("/api/auth/logout")
+def logout():
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("caldrexa_user")
+    return resp
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+def landing(full_path: str = ""):
+    if full_path and not full_path.startswith("api/"):
+        return RedirectResponse(url="/")
+    return HTMLResponse(content=(BASE_DIR / "index.html").read_text(encoding="utf-8"))
