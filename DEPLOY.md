@@ -2,6 +2,22 @@
 
 Deploy Caldrexa like **n8n** so your workflows, scheduled pipelines, live dashboards, and alerts run 24/7 even when your PC is turned off.
 
+## Recommended: deploy the full app to Render
+
+Use **Deploy on Render** on the website, or open the [Caldrexa Render Blueprint](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fsutharprin098%2FCaldrexa). Render reads `render.yaml` to provision the Docker service and persistent disk. Choose the repository, review the Blueprint, and apply it. No API credentials are required for the initial deployment; add only the secrets required by integrations you enable in Render’s Environment settings. Render may charge for the service plan and persistent disk; check its current pricing before applying.
+
+Vercel is not a supported full-app host for this deployment: Caldrexa needs a long-running Python API/worker and persistent disk for projects and workflow data. Vercel can host a static frontend, but that still requires a separately deployed backend; use Render for the complete one-click deployment.
+
+## Build an offline Windows installer
+
+On a Windows build machine with the project dependencies and .NET Framework C# compiler installed, run:
+
+```powershell
+python build_installer.py
+```
+
+This builds the standalone app and embeds it in `dist\CaldrexaStudioSetup.exe`; installation does not need to download the app separately.
+
 ---
 
 ## Option 1: Self-Host on Any VPS / Server (1 Command)
@@ -22,9 +38,9 @@ Works on DigitalOcean, AWS EC2, Hetzner, Contabo, or any Linux server with Docke
 
 ## Option 2: Render (1-Click Blueprint)
 1. Push this repo to GitHub.
-2. In Render Dashboard, click **New -> Blueprint** and select this repository (`render.yaml` is auto-detected).
-3. Add your `OPENROUTER_API_KEY` (and optional GEE variables) and click **Apply**.
-4. Persistent disk (`/app/data`) is mounted automatically so pipelines and dashboards stay saved.
+2. Click **Deploy on Render** on the Caldrexa website, or in Render Dashboard click **New -> Blueprint** and select this repository (`render.yaml` is auto-detected).
+3. Review the services and persistent disk, then click **Apply**. Add optional API keys only for the integrations you plan to use.
+4. Persistent disk (`/app/data`) stores projects and workflow data. Render supplies the service port; do not set a fixed `PORT`.
 
 ---
 
@@ -43,6 +59,12 @@ Works on DigitalOcean, AWS EC2, Hetzner, Contabo, or any Linux server with Docke
    fly volumes create caldrexa_data --size 5 --region sin
    fly deploy
    ```
+
+## Google Earth Engine
+Place the service-account JSON key at `data/gee_credentials.json` (or set
+`EE_SERVICE_ACCOUNT_KEY_PATH` in the server environment). Enter the service-account
+email and Earth Engine project ID from the Studio's **GEE** settings, then choose
+**Save & Test**. The account must have Earth Engine access enabled for that project.
 2. Set secrets if needed:
    ```bash
    fly secrets set OPENROUTER_API_KEY=your_key_here

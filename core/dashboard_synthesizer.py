@@ -15,8 +15,10 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from core.project_store import get_projects_root
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROJECTS_ROOT = os.path.join(PROJECT_ROOT, "projects")
+PROJECTS_ROOT = get_projects_root()
 GIS_SKILL_PATH = os.path.join(PROJECT_ROOT, "skills", "gis-dashboard", "SKILL.md")
 
 
@@ -50,8 +52,9 @@ def next_project_id(preferred: Optional[str] = None) -> str:
 
 
 def get_project_dir(project_id: str) -> str:
+    from core.project_store import get_projects_root
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", project_id)
-    return os.path.join(PROJECTS_ROOT, safe_id)
+    return os.path.join(get_projects_root(), safe_id)
 
 
 def _spec_path(project_id: str) -> str:
@@ -99,6 +102,46 @@ def _extract_valid_html(raw: str) -> Optional[str]:
     return None
 
 
+def strip_platform_dashboard_chrome(html: str, project_id: str) -> str:
+    """Remove Caldrexa editor navigation injected into previously generated dashboards."""
+    brand_row = re.compile(
+        r'\s*<div class="max-w-7xl mx-auto flex items-center justify-between mb-3">\s*'
+        r'<div class="flex items-center gap-2">\s*<svg\b[^>]*>.*?</svg>\s*'
+        r'<span class="font-bold text-sm tracking-tight">Caldrexa</span>\s*</div>\s*'
+        r'<a\b[^>]*>\s*Edit in Designer\s*</a>\s*</div>\s*',
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    cleaned = brand_row.sub("\n", html)
+    for label in (r'Edit\s+in\s+Designer', r'Designer', r'(?:&larr;|←)?\s*Studio'):
+        cleaned = re.sub(
+            rf'<a\b[^>]*>(?:(?!</a>).)*?{label}(?:(?!</a>).)*?</a>',
+            "",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+
+    safe_project_id = re.escape(project_id)
+    cleaned = re.sub(
+        rf'<span\b[^>]*>\s*(?:{safe_project_id}\s*(?:•|&bull;)\s*LIVE|LIVE\s*(?:•|&bull;)\s*{safe_project_id})\s*</span>',
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r'<img src="/assets/brand/04-folded-prism-app-icon-256\.png" alt="Caldrexa"[^>]*>',
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r'<svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none">.*?</svg>',
+        "",
+        cleaned,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    return cleaned
+
+
 def _inject_bridge(html: str, project_id: str, build_id: str) -> str:
     bridge = _build_live_bridge_script(project_id, build_id)
     if "CALDREXA_BUILD" in html:
@@ -141,10 +184,13 @@ def _llm_write_dashboard_html(
     sys_prompt = (
         "You are an elite GIS frontend engineer. Write a complete, polished, self-contained HTML5 GIS Operations Dashboard (<!DOCTYPE html>...</html>).\n"
         "Libraries: TailwindCSS CDN, Leaflet 1.9.4 CSS+JS CDN, Chart.js 4.4.0 CDN.\n"
-        "STRICT LAYOUT (100vh desktop app-shell, NO vertical page scroll):\n"
-        "- Root: `flex flex-row h-screen w-screen overflow-hidden`.\n"
-        "- Left Sidebar (`w-[340px] shrink-0 flex flex-col border-r overflow-y-auto p-4 gap-3`): Project title + LIVE status dot + `<button id=\"run-btn\">Run Pipeline</button>` + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`).\n"
-        "- Right Workspace (`flex-1 flex flex-col min-w-0 h-full`): Top full-bleed `<div class=\"relative flex-1 min-h-0\"><div id=\"map\" class=\"w-full h-full\"></div>...</div>` with floating basemap switcher (Dark: Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, Satellite: Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`, Street: OpenStreetMap `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png` — NEVER use cartocdn.com) and floating Legend; Bottom `<div class=\"h-52 shrink-0 border-t p-3\"><canvas id=\"main-chart\"></canvas></div>`.\n"
+        "STRICT LAYOUT (native GIS workbench, fit the viewport, NO page scroll):\n"
+        "- Root CSS: `html,body{width:100%;height:100%;margin:0;overflow:hidden}`. App shell is `display:flex;width:100%;height:100dvh;min-width:0;overflow:hidden`; use `min-width:0;min-height:0;overflow:hidden` on flex/grid children around the map.\n"
+        "- Desktop composition: compact left nav rail + docked left telemetry panel (about 280-320px) + center map (`flex:1;min-width:0;min-height:0;position:relative`) + optional right detail panel (about 300-360px). Both side panels fill viewport height. Only their inner content areas may use `overflow-y:auto`; never let the document or map page scroll.\n"
+        "- The central Leaflet map (`#map`) fills the entire center pane (`position:absolute;inset:0;width:100%;height:100%`). It must be the dominant surface; do not place a page header above it or a full-width chart strip below it. Put project title, live state, filters, basemap switcher, legend, and compact charts in floating map overlays or scrollable side panels.\n"
+        "- Left panel: project title + LIVE status + `<button id=\"run-btn\">Run Pipeline</button>` + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`). Right panel is optional and holds layer/detail controls and compact analytics. Use `min-height:0` so only panel interiors scroll.\n"
+        "- At widths below 1000px, collapse side panels behind accessible toggle buttons or overlay them on the map; do not stack the dashboard into a vertically scrolling page.\n"
+        "- Provide Street (OpenStreetMap `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use cartocdn.com. Include a compact severity legend and map-resize handling when panels open/close.\n"
         "EXACT LIVE DATA CONTRACT (`GET /api/apps/" + project_id + "/live`):\n"
         "Response JSON shape: `{ dashboard: { title, metrics: {key: val}, chart: {label, labels: [], values: []}, geojson: {type:'FeatureCollection', features:[]}, table: [] }, alerts: [{title, severity, message, timestamp}], running: boolean }`.\n"
         "MANDATORY JS RULES:\n"
@@ -152,7 +198,8 @@ def _llm_write_dashboard_html(
         "2. Chart.js reads `d.chart.labels` and `d.chart.values` (and `d.chart.label`), updating with `chart.update('none')`.\n"
         "3. Leaflet GeoJSON MUST use `pointToLayer: (feature, latlng) => L.circleMarker(latlng, ...)` (2 args: feature, latlng!), call `geojsonLayer.clearLayers()` before `addData(d.geojson)`, bind popups from `feature.properties`, and fitBounds ONLY on the first non-empty load.\n"
         "4. `#run-btn` MUST POST to `/api/apps/" + project_id + "/run`, show loading state, then refresh live data. Poll `/api/apps/" + project_id + "/live` every 3000ms.\n"
-        "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the theme/colors requested by the user.\n"
+        "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the user's requested theme; otherwise use the supplied clean cartographic light theme (paper #F6F5F1, white panels, ink #151920, deep teal #1E4E5F) with restrained hairline borders and no fake KPI values.\n"
+        "6. Do not add Caldrexa branding bars, Studio/Designer navigation links, project-ID LIVE badges, or 'Edit in Designer' controls; build only the user's dashboard UI.\n"
         "Keep code concise (no verbose comments or dummy data) so the full document finishes cleanly. Output ONLY valid HTML starting with <!DOCTYPE html> and ending with </html>."
         + (f"\nGIS Design Notes:\n{skill_ctx[:500]}" if skill_ctx else "")
     )
@@ -191,6 +238,7 @@ def synthesize_project_dashboard(
     """Generate a brand-new dashboard HTML completely from AI (zero hardcoded templates)."""
     clean_prompt = (prompt or "").split("\n\nUploaded attachments:")[0].strip()
     html = _llm_write_dashboard_html(project_id, title, clean_prompt, flow=flow, sample_data=sample_data)
+    html = strip_platform_dashboard_chrome(html, project_id)
     build_id = str(time.time_ns())
     html = _inject_bridge(html, project_id, build_id)
 

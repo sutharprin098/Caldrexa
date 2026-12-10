@@ -11,7 +11,35 @@ from typing import Any, Dict, List, Optional
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECTS_ROOT = os.path.join(PROJECT_ROOT, "projects")
+_WORKSPACE_CFG_FILE = os.path.join(PROJECT_ROOT, "data", "workspace_config.json")
 _VALID_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+
+
+def get_projects_root() -> str:
+    env_dir = (os.environ.get("CALDREXA_PROJECTS_DIR") or "").strip()
+    if env_dir:
+        os.makedirs(env_dir, exist_ok=True)
+        return env_dir
+    if os.path.exists(_WORKSPACE_CFG_FILE):
+        try:
+            with open(_WORKSPACE_CFG_FILE, "r", encoding="utf-8") as f:
+                custom = (json.load(f).get("projects_root") or "").strip()
+            if custom:
+                os.makedirs(custom, exist_ok=True)
+                return custom
+        except Exception:
+            pass
+    os.makedirs(PROJECTS_ROOT, exist_ok=True)
+    return PROJECTS_ROOT
+
+
+def set_projects_root(new_dir: str) -> str:
+    clean = os.path.abspath(new_dir.strip())
+    os.makedirs(clean, exist_ok=True)
+    os.makedirs(os.path.dirname(_WORKSPACE_CFG_FILE), exist_ok=True)
+    with open(_WORKSPACE_CFG_FILE, "w", encoding="utf-8") as f:
+        json.dump({"projects_root": clean, "updated_at": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+    return clean
 
 
 def sanitize_project_id(project_id: Optional[str], fallback: str = "001") -> str:
@@ -24,7 +52,7 @@ def sanitize_project_id(project_id: Optional[str], fallback: str = "001") -> str
 
 def get_project_root(project_id: str) -> str:
     pid = sanitize_project_id(project_id)
-    path = os.path.join(PROJECTS_ROOT, pid)
+    path = os.path.join(get_projects_root(), pid)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -114,10 +142,11 @@ def append_project_alert(project_id: str, alert: Dict[str, Any]) -> None:
 
 
 def list_projects() -> List[Dict[str, Any]]:
-    os.makedirs(PROJECTS_ROOT, exist_ok=True)
+    root = get_projects_root()
+    os.makedirs(root, exist_ok=True)
     items: List[Dict[str, Any]] = []
-    for name in sorted(os.listdir(PROJECTS_ROOT)):
-        full = os.path.join(PROJECTS_ROOT, name)
+    for name in sorted(os.listdir(root)):
+        full = os.path.join(root, name)
         if not os.path.isdir(full):
             continue
         flow = _read_json(os.path.join(full, "flow.json"), {})

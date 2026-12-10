@@ -287,7 +287,10 @@ class DataSourceNode(BaseNode):
                     return bb
             except Exception:
                 pass
-        raw = config.get("bbox") or "77.10,28.50,77.35,28.75"
+        bbox = config.get("bbox")
+        if config.get("require_explicit_bbox") and not str(bbox or "").strip():
+            raise ValueError("Set a bounding box before running this workflow.")
+        raw = bbox or "77.10,28.50,77.35,28.75"
         if isinstance(raw, list) and len(raw) == 4:
             return [float(x) for x in raw]
         return [float(x.strip()) for x in str(raw).split(",")]
@@ -606,9 +609,11 @@ class DataSourceNode(BaseNode):
             )
 
         if source == "gee":
-            from core.gee_auth import is_gee_configured
-            if not is_gee_configured():
-                return NodeResult(status="failed", error="GEE credentials not configured in Connections.")
+            from core.gee_auth import initialize_gee
+            try:
+                initialize_gee(raise_errors=True)
+            except RuntimeError as exc:
+                return NodeResult(status="failed", error=str(exc))
             return NodeResult(
                 status="success",
                 outputs={"data": {"type": "FeatureCollection", "features": [], "bbox": bbox, "collection": collection}, "dedup_key": f"gee:{collection}:{bbox}"},
@@ -712,12 +717,12 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     # 1. Open-Meteo Weather Data
     if first_props.get("source") == "open_meteo" and first_props.get("temperatures"):
         times = [t.split("T")[-1] for t in first_props.get("times", [])]
-        temps = [float(x) for x in first_props.get("temperatures", [])]
-        rain = [float(x) for x in first_props.get("rain", [])]
-        cur_temp = temps[0] if temps else 0.0
-        max_temp = max(temps) if temps else 0.0
-        min_temp = min(temps) if temps else 0.0
-        total_rain = round(sum(rain), 2)
+        temps = [float(x) for x in first_props.get("temperatures", []) if x is not None]
+        rain = [float(x) for x in first_props.get("rain", []) if x is not None]
+        cur_temp = temps[0] if temps else None
+        max_temp = max(temps) if temps else None
+        min_temp = min(temps) if temps else None
+        total_rain = round(sum(rain), 2) if rain else None
         rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn} for t, tp, rn in zip(times, temps, rain)]
         metrics = {
             "current_temp_c": cur_temp,
@@ -738,15 +743,30 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
             },
             "preview": {"type": "geojson", "geojson": data},
             "metrics": metrics,
-            "summary": f"Weather: {cur_temp}°C (Max {max_temp}°C, Rain {total_rain}mm)",
+            "summary": f"Weather: {cur_temp if cur_temp is not None else 'No temperature data'}°C",
         }
 
     # 2. USGS Earthquake Feed
     if features and "mag" in first_props:
-        mags = [float(f.get("properties", {}).get("mag") or 0) for f in features]
-        labels = [str(f.get("properties", {}).get("place") or f.get("id"))[:18] for f in features]
-        rows = [{"Place": f.get("properties", {}).get("place"), "Magnitude": f.get("properties", {}).get("mag")} for f in features]
-        metrics = {"events_count": len(features), "max_magnitude": max(mags) if mags else 0, "feature_count": len(features)}
+        measured = []
+        rows = []
+        for feature in features:
+            props = feature.get("properties", {}) if isinstance(feature, dict) else {}
+            magnitude = props.get("mag")
+            try:
+                magnitude = float(magnitude) if magnitude is not None else None
+            except (TypeError, ValueError):
+                magnitude = None
+            rows.append({"Place": props.get("place"), "Magnitude": magnitude})
+            if magnitude is not None:
+                measured.append((str(props.get("place") or feature.get("id") or "Earthquake")[:18], magnitude))
+        mags = [magnitude for _, magnitude in measured]
+        labels = [label for label, _ in measured]
+        metrics = {
+            "events_count": len(features),
+            "max_magnitude": max(mags) if mags else None,
+            "feature_count": len(features),
+        }
         return {
             "outputs": {
                 "result": {
@@ -759,16 +779,30 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
             },
             "preview": {"type": "geojson", "geojson": data},
             "metrics": metrics,
-            "summary": f"USGS: {len(features)} events (Max M{max(mags) if mags else 0})",
+            "summary": f"USGS: {len(features)} events" + (f" (Max M{max(mags)})" if mags else ""),
         }
 
     # 3. Satellite STAC / OSM / General GeoJSON
-    clouds = [float(f.get("properties", {}).get("cloud_cover", 0) or 0) for f in features if isinstance(f, dict)]
-    avg_cloud = round(sum(clouds) / len(clouds), 2) if clouds else 0.0
-    chart_labels = [str(f.get("properties", {}).get("id") or f.get("properties", {}).get("name") or f.get("id") or f"Item {i+1}")[:14] for i, f in enumerate(features)]
-    chart_values = [float(f.get("properties", {}).get("cloud_cover") or 1) for f in features]
+    cloud_items = []
+    for index, feature in enumerate(features):
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties", {})
+        value = props.get("cloud_cover")
+        try:
+            value = float(value) if value is not None else None
+        except (TypeError, ValueError):
+            value = None
+        if value is not None:
+            label = props.get("id") or props.get("name") or feature.get("id") or f"Item {index + 1}"
+            cloud_items.append((str(label)[:14], value))
+    clouds = [value for _, value in cloud_items]
+    chart_labels = [label for label, _ in cloud_items]
+    chart_values = clouds
     rows = [f.get("properties", {}) for f in features[:15] if isinstance(f, dict)]
-    metrics = {"feature_count": len(features), "avg_cloud_pct": avg_cloud}
+    metrics = {"feature_count": len(features)}
+    if clouds:
+        metrics["avg_cloud_pct"] = round(sum(clouds) / len(clouds), 2)
 
     return {
         "outputs": {
@@ -932,13 +966,10 @@ def _build_instant_manual_dashboard(
   <!-- TOP HEADER -->
   <header class="esri-panel h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-30">
     <div class="flex items-center gap-2.5 min-w-0">
-      <svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>
       <h1 class="text-sm font-bold truncate">{safe_title}</h1>
-      <span class="text-[10px] font-mono px-2 py-0.5 rounded border esri-card shrink-0" style="color:var(--muted)">{safe_pid} • LIVE</span>
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
-      <a href="/{safe_pid}/designer" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold border esri-card hover:opacity-80 cursor-pointer">Edit in Designer</a>
       <button id="run-btn" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold text-white cursor-pointer" style="background:var(--accent)">Run</button>
     </div>
   </header>
@@ -1134,9 +1165,14 @@ class OutputDashboardNode(BaseNode):
 
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
-        chart = res.get("chart") or {"label": "Count", "labels": ["Items"], "values": [len(geojson.get("features", [])) if geojson else 1]}
-        metrics = res.get("metrics") or {}
-        if geojson and "features" not in metrics:
+        if isinstance(res.get("chart"), dict):
+            chart = res["chart"]
+        elif isinstance(geojson, dict):
+            chart = {"label": "Feature count", "labels": ["Features"], "values": [len(geojson.get("features", []))]}
+        else:
+            chart = {"label": "Value", "labels": [], "values": []}
+        metrics = dict(res.get("metrics") or {})
+        if isinstance(geojson, dict) and "features" not in metrics:
             metrics["features"] = len(geojson.get("features", []))
 
         title = config.get("title") or "Caldrexa Live Telemetry"

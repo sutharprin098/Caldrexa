@@ -1,0 +1,896 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caldrexa — Documentation &amp; User Manual</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon fill='%2309090B' points='32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20'/%3E%3Cpolygon fill='%236366F1' points='32,22 44,29 32,36 20,29'/%3E%3Cpolygon fill='%2322D3EE' points='32,36 44,29 44,35 32,42'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #fafafa;
+      --bg-elevated: #ffffff;
+      --bg-subtle: #f4f4f5;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --text: #09090b;
+      --text-secondary: #3f3f46;
+      --muted: #52525b;
+      --accent: #6366f1;
+      --accent-soft: #eef2ff;
+      --cyan: #0891b2;
+      --pink: #db2777;
+      --pink-soft: #fdf2f8;
+      --pink-border: #fbcfe8;
+      --code-bg: #111114;
+      --code-border: #27272a;
+      --code-text: #f4f4f5;
+      --inline-code-bg: #f4f4f5;
+      --inline-code-text: #be185d;
+      --header-bg: rgba(250, 250, 250, 0.88);
+      --dot-color: #d4d4d8;
+      --shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.04);
+      --shadow-md: 0 6px 24px rgba(9, 9, 11, 0.06);
+    }
+
+    html.dark {
+      --bg: #09090b;
+      --bg-elevated: #111114;
+      --bg-subtle: #18181b;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #fafafa;
+      --text-secondary: #d4d4d8;
+      --muted: #a1a1aa;
+      --accent: #818cf8;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --cyan: #22d3ee;
+      --pink: #f472b6;
+      --pink-soft: rgba(236, 72, 153, 0.12);
+      --pink-border: rgba(244, 114, 182, 0.28);
+      --code-bg: #050507;
+      --code-border: #27272a;
+      --code-text: #e4e4e7;
+      --inline-code-bg: #18181b;
+      --inline-code-text: #f472b6;
+      --header-bg: rgba(9, 9, 11, 0.85);
+      --dot-color: #27272a;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      background-image: radial-gradient(circle, var(--dot-color) 1px, transparent 1px);
+      background-size: 22px 22px;
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--pink-soft);
+      color: var(--pink);
+      border: 1px solid var(--pink-border);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box {
+      padding: 7px 54px 7px 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-family: inherit;
+      font-size: 13px;
+      width: 260px;
+      outline: none;
+      background: var(--bg-elevated);
+      color: var(--text);
+      transition: border-color 0.15s ease, width 0.2s ease;
+    }
+
+    .search-box::placeholder { color: var(--muted); }
+    .search-box:focus { border-color: var(--accent); width: 300px; }
+
+    .search-icon {
+      position: absolute;
+      left: 11px;
+      color: var(--muted);
+      pointer-events: none;
+      display: flex;
+    }
+
+    .kbd-hint {
+      position: absolute;
+      right: 8px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      pointer-events: none;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--bg-elevated);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { border-color: var(--border-strong); background: var(--bg-subtle); }
+    .btn-primary {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+    .btn-primary:hover { opacity: 0.9; background: var(--text); }
+
+    .icon-btn {
+      padding: 7px 9px;
+    }
+
+    /* Main Layout */
+    .layout {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr);
+      gap: 28px;
+      padding: 28px 24px 72px;
+    }
+
+    aside {
+      position: sticky;
+      top: 76px;
+      align-self: start;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    aside h4 {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 12px 10px 6px;
+    }
+    aside h4:first-child { margin-top: 4px; }
+
+    aside a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 8px;
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    aside a:hover {
+      background: var(--bg-subtle);
+      color: var(--text);
+    }
+
+    aside a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    section {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 28px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .hero-section {
+      background: linear-gradient(135deg, var(--bg-elevated) 0%, var(--bg-subtle) 100%);
+      border-color: var(--border);
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    h2 {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sec-num {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    h3 {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin: 14px 0 6px;
+      color: var(--text);
+    }
+
+    p {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    p:last-child { margin-bottom: 0; }
+
+    ul, ol {
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    li { margin-bottom: 7px; }
+    li strong { color: var(--text); }
+
+    /* Grids & Cards */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .mini-card, .node-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: var(--bg);
+      transition: border-color 0.15s ease;
+    }
+
+    .node-card:hover { border-color: var(--border-strong); }
+
+    .mini-card h3 { margin-top: 0; font-size: 14px; }
+    .node-card h3 { margin: 6px 0 5px; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    .node-tag {
+      display: inline-block;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .node-tag.data { background: rgba(8, 145, 178, 0.12); color: var(--cyan); }
+    .node-tag.compute { background: var(--pink-soft); color: var(--pink); }
+    .node-tag.output { background: rgba(16, 185, 129, 0.12); color: #059669; }
+    html.dark .node-tag.output { color: #34d399; }
+
+    /* Filter Pills */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .pill:hover { color: var(--text); border-color: var(--border-strong); }
+    .pill.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    /* Code Blocks */
+    .code-wrap {
+      position: relative;
+      margin-top: 10px;
+    }
+
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--code-border);
+      padding: 16px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      line-height: 1.55;
+      font-family: 'IBM Plex Mono', Consolas, monospace;
+      tab-size: 4;
+    }
+
+    code {
+      background: var(--inline-code-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-family: 'IBM Plex Mono', Consolas, monospace;
+      color: var(--inline-code-text);
+    }
+
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: #18181b;
+      color: #e4e4e7;
+      border: 1px solid #3f3f46;
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #27272a; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; margin-top: 10px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--bg);
+    }
+
+    .method {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      display: inline-block;
+    }
+    .method.get { background: rgba(16, 185, 129, 0.14); color: #059669; }
+    .method.post { background: var(--accent-soft); color: var(--accent); }
+    .method.del { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
+    html.dark .method.get { color: #34d399; }
+    html.dark .method.del { color: #f87171; }
+
+    /* Callout */
+    .callout {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .empty-state {
+      display: none;
+      text-align: center;
+      padding: 42px 24px;
+      background: var(--bg-elevated);
+      border: 1px dashed var(--border-strong);
+      border-radius: 16px;
+      color: var(--muted);
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 18px 24px 36px;
+    }
+
+    @media (max-width: 960px) {
+      header { padding: 12px 16px; flex-wrap: wrap; }
+      .search-box { width: 190px; }
+      .search-box:focus { width: 210px; }
+      .layout { grid-template-columns: 1fr; padding: 18px 16px 48px; }
+      aside { position: static; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+      aside h4 { grid-column: 1 / -1; }
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/001">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="26" height="26">
+          <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
+          <polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/>
+          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
+        </svg>
+      </span>
+      <span>Caldrexa</span>
+      <span class="badge">Manual</span>
+    </a>
+
+    <div class="nav-actions">
+      <div class="search-wrap">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </span>
+        <input class="search-box" id="docSearch" type="search" placeholder="Search nodes, Python, API..." aria-label="Search documentation" />
+        <span class="kbd-hint">/</span>
+      </div>
+      <button class="btn icon-btn" id="themeToggle" type="button" title="Toggle dark mode" aria-label="Toggle dark mode">
+        <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <a class="btn" href="/glof_chandra">Observatory</a>
+      <a class="btn btn-primary" href="/001">Launch Studio</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebarNav">
+      <h4>Getting Started</h4>
+      <a href="#overview" class="active">1. Overview</a>
+      <a href="#quickstart">2. Quick Start</a>
+      <h4>Workflow Engine</h4>
+      <a href="#nodes">3. Core Nodes</a>
+      <a href="#python">4. Python Nodes</a>
+      <a href="#designer">5. Visual Designer</a>
+      <h4>Operations</h4>
+      <a href="#automation">6. Schedules &amp; Alerts</a>
+      <a href="#example">7. Reference: glof_chandra</a>
+      <a href="#api">8. REST API</a>
+    </aside>
+
+    <main id="docMain">
+      <section id="overview" class="hero-section" data-doc>
+        <div class="hero-eyebrow">Caldrexa Studio &bull; Documentation</div>
+        <h1>Caldrexa User Manual</h1>
+        <p>
+          Visual automation studio for Data, Geospatial (GIS), Python compute, and AI agents.
+          Build multi-step DAG pipelines on one canvas, run Python or LLM nodes, and publish live 12-column dashboards.
+        </p>
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3>1. Visual DAG Canvas</h3>
+            <p>Connect triggers, live feeds, storage, Python, and AI nodes with parallel queue execution and per-node logs.</p>
+          </div>
+          <div class="mini-card">
+            <h3>2. Python + AI Runtime</h3>
+            <p>Write real <code>def run(inputs, config, ctx)</code> logic with NumPy, Pandas, ML models, and upstream inputs.</p>
+          </div>
+          <div class="mini-card">
+            <h3>3. Live Dashboards</h3>
+            <p>Design 12-column KPI, Map, Chart, Table, and Alert views in Visual or Code mode and publish to <code>/&lt;id&gt;/dashboard</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="quickstart" data-doc>
+        <h2><span class="sec-num">02</span> 5-Minute Quick Start</h2>
+        <ol>
+          <li><strong>Open a Project:</strong> Go to <code>/001</code> or create a new project ID in the top bar (for example <code>/my_pipeline</code>).</li>
+          <li><strong>Add Nodes:</strong> Drag or click nodes from the left sidebar onto the canvas.</li>
+          <li><strong>Connect Edges:</strong> Drag from a node's right output port to the next node's left input port.</li>
+          <li><strong>Configure Nodes:</strong> Select any node to set its API endpoint, Python script, AI prompt, or alert threshold.</li>
+          <li><strong>Run the DAG:</strong> Click <strong>EXECUTE</strong> in the top bar to run the pipeline on the background worker and inspect live per-node status and previews.</li>
+          <li><strong>Design &amp; Publish:</strong> Open <strong>DESIGNER</strong> (<code>/&lt;project_id&gt;/designer</code>), arrange your widgets, and click <strong>PUBLISH &amp; OPEN</strong> to view <code>/&lt;project_id&gt;/dashboard</code>.</li>
+        </ol>
+      </section>
+
+      <section id="nodes" data-doc>
+        <h2><span class="sec-num">03</span> Core Nodes Reference</h2>
+        <p>All 10 built-in node types available in the pipeline engine:</p>
+
+        <div class="filter-bar" id="nodeFilters">
+          <button class="pill active" type="button" data-filter="all">All (10)</button>
+          <button class="pill" type="button" data-filter="control">Triggers &amp; Logic</button>
+          <button class="pill" type="button" data-filter="data">Data &amp; Storage</button>
+          <button class="pill" type="button" data-filter="compute">Python &amp; AI</button>
+          <button class="pill" type="button" data-filter="output">Dashboard &amp; Alerts</button>
+        </div>
+
+        <div class="grid-2" id="nodeGrid">
+          <div class="node-card" data-cat="control">
+            <span class="node-tag">trigger</span>
+            <h3>Trigger</h3>
+            <p>Starts a pipeline manually, via webhook (<code>POST /api/webhooks/{flow_name}</code>), or on an interval (<code>every_1_min</code>, <code>every_5_min</code>, <code>hourly</code>, <code>daily</code>).</p>
+          </div>
+
+          <div class="node-card" data-cat="control">
+            <span class="node-tag">condition_if</span>
+            <h3>Condition / Branch</h3>
+            <p>Evaluates boolean expressions on upstream metrics or payloads to route execution along matching branches.</p>
+          </div>
+
+          <div class="node-card" data-cat="data">
+            <span class="node-tag data">data_source</span>
+            <h3>Data Source</h3>
+            <p>Fetches live geospatial and environmental feeds: Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, and OpenStreetMap.</p>
+          </div>
+
+          <div class="node-card" data-cat="data">
+            <span class="node-tag data">http_request</span>
+            <h3>HTTP Request</h3>
+            <p>Calls any external REST API or webhook with custom method, headers, query params, and JSON body.</p>
+          </div>
+
+          <div class="node-card" data-cat="data">
+            <span class="node-tag data">data_storage</span>
+            <h3>Data Storage Local</h3>
+            <p>Persists GeoJSON or JSON records locally and deduplicates incoming items using <code>dedup_key</code>.</p>
+          </div>
+
+          <div class="node-card" data-cat="data">
+            <span class="node-tag data">db_query</span>
+            <h3>Database Query</h3>
+            <p>Runs structured queries against connected SQL/local stores and passes tabular rows downstream.</p>
+          </div>
+
+          <div class="node-card" data-cat="compute">
+            <span class="node-tag compute">python_process</span>
+            <h3>Geospatial &amp; AI Python</h3>
+            <p>Executes custom Python <code>def run(inputs, config, ctx):</code> with NumPy, Pandas, ML/physics models, and upstream node outputs.</p>
+          </div>
+
+          <div class="node-card" data-cat="compute">
+            <span class="node-tag compute">ai_prompt</span>
+            <h3>AI / LLM Agent</h3>
+            <p>Sends structured prompts and upstream context to configured OpenRouter or local models for analysis or synthesis.</p>
+          </div>
+
+          <div class="node-card" data-cat="output">
+            <span class="node-tag output">output_dashboard</span>
+            <h3>Output Dashboard</h3>
+            <p>Writes <code>live_data.json</code> and updates <code>/&lt;project_id&gt;/dashboard</code> while preserving custom Visual Designer layouts.</p>
+          </div>
+
+          <div class="node-card" data-cat="output">
+            <span class="node-tag output">alert</span>
+            <h3>Alert</h3>
+            <p>Checks metric thresholds (<code>&gt;=</code>, <code>&gt;</code>, <code>&lt;</code>, <code>==</code>) and fires Desktop, Email, Telegram, or Webhook notifications.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="python" data-doc>
+        <h2><span class="sec-num">04</span> Writing Python Nodes</h2>
+        <p>
+          Every <code>python_process</code> node implements <code>run(inputs, config, ctx)</code>.
+          Read connected upstream nodes via <code>inputs["_upstream"][node_id]["result"]</code> and stream live logs with <code>ctx.log(...)</code>.
+        </p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" onclick="copyCode('pySample', this)">Copy</button>
+          <pre id="pySample"><code>def run(inputs, config, ctx):
+    upstream = inputs.get("_upstream", {})
+    weather = upstream.get("n_wx", {}).get("result", {})
+
+    ctx.log("Running geospatial + AI compute...")
+
+    rows = [
+        {"Location": "Site A", "Risk": 0.15},
+        {"Location": "Site B", "Risk": 0.42},
+    ]
+
+    return {
+        "outputs": {
+            "result": {
+                "geojson": {"type": "FeatureCollection", "features": []},
+                "chart_type": "bar",
+                "chart": {
+                    "label": "Risk Score",
+                    "labels": ["Site A", "Site B"],
+                    "values": [0.15, 0.42],
+                },
+                "table": rows,
+                "metrics": {"max_risk": 0.42, "sites": 2},
+            }
+        },
+        "metrics": {"max_risk": 0.42},
+        "summary": "Processed 2 sites (max=0.42)",
+    }</code></pre>
+        </div>
+
+        <div class="callout">
+          <strong>Output contract:</strong> Always return <code>"outputs": {"result": ...}</code> so downstream nodes, Visual Designer widgets, and <code>output_dashboard</code> bind to your <code>geojson</code>, <code>chart</code>, <code>table</code>, and <code>metrics</code> automatically.
+        </div>
+      </section>
+
+      <section id="designer" data-doc>
+        <h2><span class="sec-num">05</span> Visual Designer &amp; Live Dashboards</h2>
+        <ul>
+          <li><strong>Route:</strong> Open <code>/&lt;project_id&gt;/designer</code> to customize your app's published view.</li>
+          <li><strong>Viewport Preview:</strong> Switch between <code>PC (1280px)</code>, Tablet, and Mobile previews in the designer toolbar.</li>
+          <li><strong>Visual Mode (12-Column Grid):</strong> Drag and resize widgets including Header Banner, KPI Metric Card, Interactive Map, Chart Widget, Records Table, Live Alerts Feed, and Run Pipeline Button.</li>
+          <li><strong>Code Mode:</strong> Edit HTML, CSS, and JavaScript directly when you need full custom rendering.</li>
+          <li><strong>Automatic Data Binding:</strong> KPI cards bind to keys in <code>metrics</code>, Map binds to <code>geojson</code>, Chart binds to <code>chart</code>, and Table binds to <code>table</code>.</li>
+          <li><strong>Safe Scheduled Updates:</strong> Once published, automated runs update <code>live_data.json</code> without overwriting your custom designer layout.</li>
+        </ul>
+      </section>
+
+      <section id="automation" data-doc>
+        <h2><span class="sec-num">06</span> Schedules, Alerts &amp; Secrets Vault</h2>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h3>Automated Schedules &amp; Webhooks</h3>
+            <p>Set an interval (<code>every_1_min</code>, <code>every_5_min</code>, <code>hourly</code>, <code>daily</code>) in the Trigger node. Caldrexa's background daemon executes the DAG and refreshes <code>/&lt;project_id&gt;/dashboard</code> automatically.</p>
+          </div>
+          <div class="mini-card">
+            <h3>Encrypted Secrets Vault</h3>
+            <p>Open <strong>SECRETS</strong> in the Studio top bar (backed by <code>/api/secrets</code>) to store OpenRouter API keys, Telegram bot tokens, SMTP credentials, and webhook URLs without hardcoding them in nodes.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="example" data-doc>
+        <h2><span class="sec-num">07</span> Reference Pipeline: <code>glof_chandra</code></h2>
+        <p>The pre-built Chandra–Bhaga GLOF &amp; PGNN Observatory demonstrates a 26-node production workflow:</p>
+        <ul>
+          <li><strong>Canvas &amp; Dashboard:</strong> <code>/glof_chandra</code> and <code>/glof_chandra/dashboard</code></li>
+          <li><strong>3 Live Feeds:</strong> <code>n_dem</code> (GLO-30 27-cell DEM), <code>n_wx</code> (Open-Meteo 16-day weather), and <code>n_seis</code> (USGS ComCat seismic).</li>
+          <li><strong>16 Feature Nodes (<code>x1</code>..<code>x16</code>):</strong> Each hazard indicator runs as an independent, inspectable node.</li>
+          <li><strong>AI + Physics Chain:</strong> <code>bnn_infer</code> &rarr; <code>sim_breach</code> &rarr; <code>pgnn_surrogate</code> &rarr; <code>auto_analysis</code> &rarr; <code>n5</code> (Output Dashboard) &amp; <code>n6</code> (Alert).</li>
+        </ul>
+      </section>
+
+      <section id="api" data-doc>
+        <h2><span class="sec-num">08</span> Key REST API Endpoints</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Method</th><th>Endpoint</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/health</code></td><td>Check backend server health</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/projects/{id}/flow</code></td><td>Load project nodes, edges, and schedule</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/projects/{id}/flow</code></td><td>Save workflow DAG</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/apps/{id}/run</code></td><td>Queue full pipeline execution (returns <code>run_id</code>)</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/jobs/run/{run_id}</code></td><td>Inspect per-node status, logs, metrics, and errors</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/apps/{id}/live</code></td><td>Fetch latest live dashboard snapshot and alerts</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/projects/{id}/designer/publish</code></td><td>Publish Visual Designer layout to <code>/{id}/dashboard</code></td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/webhooks/{flow_name}</code></td><td>Trigger a workflow externally via webhook</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/secrets</code></td><td>List stored secret keys (values remain encrypted)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div id="emptyState" class="empty-state">
+        No documentation sections matched your search. Try searching for <code>python</code>, <code>trigger</code>, <code>designer</code>, or <code>api</code>.
+      </div>
+    </main>
+  </div>
+
+  <footer>&copy; 2026 Caldrexa. All rights reserved. &bull; Visual Automation Studio for Data, GIS &amp; AI</footer>
+
+  <script>
+    // Dark mode toggle with localStorage persistence
+    const htmlEl = document.documentElement;
+    const themeToggle = document.getElementById("themeToggle");
+    const themeIcon = document.getElementById("themeIcon");
+
+    function applyTheme(dark) {
+      htmlEl.classList.toggle("dark", dark);
+      themeIcon.innerHTML = dark
+        ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
+        : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+    }
+
+    const savedTheme = localStorage.getItem("caldrexa_manual_theme");
+    applyTheme(savedTheme === "dark");
+
+    themeToggle.addEventListener("click", () => {
+      const nextDark = !htmlEl.classList.contains("dark");
+      applyTheme(nextDark);
+      localStorage.setItem("caldrexa_manual_theme", nextDark ? "dark" : "light");
+    });
+
+    // Live search + keyboard shortcut ('/' or Ctrl+K)
+    const searchInput = document.getElementById("docSearch");
+    const sections = Array.from(document.querySelectorAll("[data-doc]"));
+    const emptyState = document.getElementById("emptyState");
+
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let visibleCount = 0;
+      sections.forEach((sec) => {
+        const match = !q || sec.textContent.toLowerCase().includes(q);
+        sec.style.display = match ? "" : "none";
+        if (match) visibleCount++;
+      });
+      emptyState.style.display = visibleCount === 0 ? "block" : "none";
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) && document.activeElement !== searchInput) {
+        e.preventDefault();
+        searchInput.focus();
+      }
+    });
+
+    // Node category filter pills
+    const filterButtons = document.querySelectorAll("#nodeFilters .pill");
+    const nodeCards = document.querySelectorAll("#nodeGrid .node-card");
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterButtons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const cat = btn.dataset.filter;
+        nodeCards.forEach((card) => {
+          card.style.display = (cat === "all" || card.dataset.cat === cat) ? "" : "none";
+        });
+      });
+    });
+
+    // Sidebar scroll-spy
+    const navLinks = Array.from(document.querySelectorAll("#sidebarNav a"));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = "#" + entry.target.id;
+            navLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
+          }
+        });
+      },
+      { rootMargin: "-20% 0px -65% 0px", threshold: 0 }
+    );
+    sections.forEach((sec) => observer.observe(sec));
+
+    // Copy code helper
+    function copyCode(id, btn) {
+      const text = document.getElementById(id).innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const prev = btn.textContent;
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = prev; }, 1400);
+      });
+    }
+  </script>
+</body>
+</html>

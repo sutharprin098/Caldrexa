@@ -997,6 +997,19 @@ def reset_connections():
         os.remove(CONNECTIONS_FILE)
     return {"status": "reset", "message": "All connections cleared"}
 
+
+@app.post("/api/connections/test-gee")
+def test_gee_connection():
+    from core.gee_auth import get_gee_credentials, initialize_gee
+
+    try:
+        initialize_gee(raise_errors=True)
+        service_account, _, project = get_gee_credentials()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"status": "connected", "service_account": service_account, "project_id": project}
+
+
 # ============================================================
 # GAS AGENTS REGISTRY API
 # ============================================================
@@ -1062,6 +1075,9 @@ agent_orchestrator = MultiAgentOrchestrator(project_manager, openrouter)
 
 class ProjectOpenRequest(BaseModel):
     project_dir: str
+    name: Optional[str] = None
+
+class ProjectCreateRequest(BaseModel):
     name: Optional[str] = None
 
 class ProjectFileWriteRequest(BaseModel):
@@ -1569,12 +1585,14 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
         raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
-        return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
+        dashboard_html = f.read()
+    dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
+    return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
 @app.get("/api/apps/{project_id}/live")
@@ -1599,11 +1617,20 @@ def api_list_isolated_projects():
 
 
 @app.post("/api/projects/create")
-def api_create_isolated_project():
+def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
     from core.dashboard_synthesizer import next_project_id
     from core.project_store import save_project_flow
+    requested_name = req.name if req else None
+    name = (requested_name or "").strip()
+    if requested_name is not None and not name:
+        raise HTTPException(status_code=422, detail="Project name cannot be empty.")
+    if len(name) > 80:
+        raise HTTPException(status_code=422, detail="Project name must be 80 characters or fewer.")
     pid = next_project_id()
-    flow = save_project_flow(pid, {"flow_title": f"Workspace • {pid}", "nodes": [], "edges": []})
+    flow = save_project_flow(
+        pid,
+        {"flow_title": name or f"Workspace • {pid}", "nodes": [], "edges": []},
+    )
     return {"status": "created", "project_id": pid, "url": f"/{pid}", "flow": flow}
 
 
@@ -1743,11 +1770,19 @@ def serve_visual_designer(project_id: str):
 @app.get("/api/projects/{project_id}/designer")
 def get_project_designer_layout(project_id: str):
     from core.dashboard_synthesizer import get_project_dir
+    from core.project_store import load_project_flow
     layout_file = os.path.join(get_project_dir(project_id), "designer_layout.json")
     if os.path.exists(layout_file):
         with open(layout_file, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"project_id": project_id, "theme": "dark_ops", "widgets": []}
+            layout = json.load(f)
+    else:
+        layout = {"project_id": project_id, "theme": "dark_ops", "widgets": []}
+    flow = load_project_flow(project_id) or {}
+    project_name = str(flow.get("flow_title") or "").strip()
+    if not project_name or project_name in (f"Workspace • {project_id}", f"Workspace · {project_id}"):
+        project_name = "Untitled Project"
+    layout["project_name"] = project_name
+    return layout
 
 
 @app.post("/api/projects/{project_id}/designer/publish")
@@ -1763,11 +1798,13 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 
     raw_custom_html = (payload.get("raw_custom_html") or "").strip()
     if raw_custom_html:
+        from core.dashboard_synthesizer import strip_platform_dashboard_chrome
         dash_dir = os.path.join(proj_dir, "dashboard")
         os.makedirs(dash_dir, exist_ok=True)
         build_id = str(time.time_ns())
         with open(os.path.join(dash_dir, "index.html"), "w", encoding="utf-8") as f:
-            f.write(_inject_bridge(raw_custom_html, project_id, build_id))
+            clean_html = strip_platform_dashboard_chrome(raw_custom_html, project_id)
+            f.write(_inject_bridge(clean_html, project_id, build_id))
         with open(os.path.join(dash_dir, "spec.json"), "w", encoding="utf-8") as f:
             json.dump({"project_id": project_id, "generator": "visual_designer_code", "build_id": build_id}, f, indent=2)
         return {"status": "published", "project_id": project_id, "url": f"/{project_id}/dashboard", "build_id": build_id}
@@ -1781,6 +1818,8 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 
     widget_html_parts = []
     for i, w in enumerate(widgets):
+        if w.get("visible", True) is False:
+            continue
         wtype = w.get("type", "text")
         cols = max(2, min(12, int(w.get("cols") or 6)))
         h = max(48, int(w.get("height") or 120))
@@ -1804,7 +1843,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
                 '<img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-9 h-9 rounded-lg object-cover shrink-0" />'
             )
             widget_html_parts.append(
-                f'<div class="{span_cls} border p-4 flex items-center justify-between gap-3" style="{card_style};min-height:{h}px">'
+                f'<div class="{span_cls} border p-4 flex items-center gap-3" style="{card_style};min-height:{h}px">'
                 f'<div class="flex items-center gap-3 min-w-0">{logo_html}<div class="min-w-0"><h1 class="font-bold truncate" style="font-size:{fsize + 4}px">{title}</h1><p class="text-xs truncate" style="color:{th["muted"]}">{sub}</p></div></div>'
                 f'<div class="flex items-center gap-2 shrink-0">'
                 f'<a href="/{_html.escape(project_id)}" class="px-2.5 py-1 rounded-full text-[11px] font-mono border" style="border-color:{th["border"]};color:{th["text"]};text-decoration:none">&larr; Studio</a>'
@@ -1813,38 +1852,50 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
                 f'</div></div>'
             )
         elif wtype == "kpi":
-            mkey = _html.escape(str(w.get("metric_key") or "auto"))
+            metric_key = str(w.get("metric_key") or "").strip()
+            mkey = _html.escape(
+                str(w.get("metric_path") or (
+                    f"dashboard.metrics.{metric_key}"
+                    if metric_key and metric_key != "auto"
+                    else ""
+                ))
+            )
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-4 flex flex-col justify-center" style="{card_style};min-height:{h}px">'
                 f'<div class="text-[11px] font-mono uppercase" style="color:{th["muted"]}">{title}</div>'
-                f'<div data-kpi-key="{mkey}" data-kpi-idx="{i}" class="kpi-slot font-bold mt-1" style="color:{color};font-size:{fsize + 10}px">--</div></div>'
+                f'<div data-kpi-key="{mkey}" class="kpi-slot font-bold mt-1" style="color:{color};font-size:{fsize + 10}px">--</div></div>'
             )
         elif wtype == "map":
             bm = _html.escape(bm_alias.get(str(w.get("basemap") or "dark_gray"), str(w.get("basemap") or "dark_gray")))
             mc = _html.escape(str(w.get("marker_color") or color))
+            geojson_key = _html.escape(str(w.get("geojson_key") or "dashboard.geojson"))
+            raster_key = _html.escape(str(w.get("raster_key") or "dashboard.raster_layer"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border overflow-hidden flex flex-col" style="{card_style};height:{h}px">'
                 f'<div class="px-3 py-2 border-b font-semibold flex items-center justify-between" style="border-color:{th["border"]};font-size:{fsize - 1}px"><span>{title}</span><span class="font-mono text-[10px]" style="color:{th["muted"]}">{bm}</span></div>'
-                f'<div id="{wid}_map" data-basemap="{bm}" data-marker="{mc}" class="designer-map flex-1 w-full"></div></div>'
+                f'<div id="{wid}_map" data-basemap="{bm}" data-marker="{mc}" data-geojson-key="{geojson_key}" data-raster-key="{raster_key}" class="designer-map flex-1 w-full"></div></div>'
             )
         elif wtype == "chart":
             ct = _html.escape(str(w.get("chart_type") or "bar"))
+            chart_key = _html.escape(str(w.get("chart_key") or "dashboard.chart"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 flex flex-col" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="flex-1 min-h-0"><canvas id="{wid}_chart" data-chart-type="{ct}" data-color="{color}" class="designer-chart"></canvas></div></div>'
+                f'<div class="flex-1 min-h-0"><canvas id="{wid}_chart" data-chart-type="{ct}" data-chart-key="{chart_key}" data-color="{color}" class="designer-chart"></canvas></div></div>'
             )
         elif wtype == "table":
+            table_key = _html.escape(str(w.get("table_key") or "dashboard.table"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 overflow-y-auto" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="designer-table space-y-1 text-xs"></div></div>'
+                f'<div data-table-key="{table_key}" class="designer-table space-y-1 text-xs"></div></div>'
             )
         elif wtype == "alerts":
+            alerts_key = _html.escape(str(w.get("alerts_key") or "alerts"))
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-3 overflow-y-auto" style="{card_style};height:{h}px">'
                 f'<div class="font-semibold mb-2" style="font-size:{fsize - 1}px">{title}</div>'
-                f'<div class="designer-alerts space-y-1 text-xs"></div></div>'
+                f'<div data-alerts-key="{alerts_key}" class="designer-alerts space-y-1 text-xs"></div></div>'
             )
         elif wtype == "button":
             widget_html_parts.append(
@@ -1858,11 +1909,18 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
                 f'<div class="{span_cls} border overflow-hidden flex items-center justify-center" style="{card_style};height:{h}px">{img_tag}</div>'
             )
         elif wtype == "progress":
-            mkey = _html.escape(str(w.get("metric_key") or "auto"))
+            metric_key = str(w.get("metric_key") or "").strip()
+            mkey = _html.escape(
+                str(w.get("metric_path") or (
+                    f"dashboard.metrics.{metric_key}"
+                    if metric_key and metric_key != "auto"
+                    else ""
+                ))
+            )
             widget_html_parts.append(
                 f'<div class="{span_cls} border p-4 flex flex-col justify-center gap-2" style="{card_style};min-height:{h}px">'
-                f'<div class="flex justify-between text-xs"><span>{title}</span><span data-kpi-key="{mkey}" data-kpi-idx="{i}" class="kpi-slot font-mono font-bold" style="color:{color}">--</span></div>'
-                f'<div class="w-full h-2.5 rounded-full overflow-hidden" style="background:{th["border"]}"><div class="h-full rounded-full" style="width:72%;background:{color}"></div></div></div>'
+                f'<div class="flex justify-between text-xs"><span>{title}</span><span data-kpi-key="{mkey}" class="kpi-slot font-mono font-bold" style="color:{color}">--</span></div>'
+                f'<div class="w-full h-2.5 rounded-full overflow-hidden" style="background:{th["border"]}"><div data-progress-key="{mkey}" class="designer-progress-bar h-full rounded-full" style="width:0%;background:{color}"></div></div></div>'
             )
         elif wtype == "divider":
             widget_html_parts.append(
@@ -1892,13 +1950,6 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
 </head>
 <body class="min-h-screen p-4 font-sans" style="background:{th['bg']};color:{th['text']}">
-  <div class="max-w-7xl mx-auto flex items-center justify-between mb-3">
-    <div class="flex items-center gap-2">
-      <svg class="w-7 h-7 shrink-0" viewBox="0 0 64 64" fill="none"><polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/><polygon fill="#6366F1" points="32,22 44,29 32,36 20,29"/><polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/></svg>
-      <span class="font-bold text-sm tracking-tight">Caldrexa</span>
-    </div>
-    <a href="/{_html.escape(project_id)}/designer" class="px-3 py-1 rounded-full text-[11px] font-mono font-semibold border hover:opacity-80" style="background:{th['panel']};border-color:{th['border']};color:{th['text']}">Edit in Designer</a>
-  </div>
   <div class="max-w-7xl mx-auto grid grid-cols-12 gap-3">
     {''.join(widget_html_parts)}
   </div>
@@ -1913,24 +1964,35 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
     }};
     const maps = [];
     document.querySelectorAll('.designer-map').forEach(el => {{
-      const m = L.map(el.id, {{ center: [28.6, 77.2], zoom: 4 }});
+      const m = L.map(el.id, {{ center: [0, 0], zoom: 2 }});
       L.tileLayer(TILES[el.dataset.basemap] || TILES.dark_gray).addTo(m);
       const mc = el.dataset.marker || '#10B981';
       const gl = L.geoJSON(null, {{
         pointToLayer: (f, ll) => L.circleMarker(ll, {{ radius: 7, color: mc, fillColor: mc, fillOpacity: 0.65, weight: 2 }}),
         onEachFeature: (f, l) => l.bindPopup(`<pre class="text-xs">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(m);
-      maps.push({{ m, gl, rl: null, rkey: '', fitted: false }});
+      maps.push({{ m, gl, rl: null, rkey: '', fitted: false, el }});
     }});
     const charts = [];
     document.querySelectorAll('.designer-chart').forEach(el => {{
       const c = new Chart(el, {{
         type: el.dataset.chartType || 'bar',
-        data: {{ labels: [], datasets: [{{ label: 'Telemetry', data: [], borderColor: el.dataset.color || '#10B981', backgroundColor: (el.dataset.color || '#10B981') + '55', borderWidth: 2 }}] }},
+        data: {{ labels: [], datasets: [{{ label: 'Workflow output', data: [], borderColor: el.dataset.color || '#10B981', backgroundColor: (el.dataset.color || '#10B981') + '55', borderWidth: 2 }}] }},
         options: {{ responsive: true, maintainAspectRatio: false }}
       }});
-      charts.push(c);
+      charts.push({{ chart: c, el }});
     }});
+    function resolveOutputPath(root, path) {{
+      if (!path) return undefined;
+      return String(path).split('.').filter(Boolean).reduce((value, key) => value == null ? undefined : value[key], root);
+    }}
+    function displayOutputValue(value) {{
+      if (value === undefined || value === null || value === '') return '--';
+      return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }}
+    function escapeHtml(value) {{
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({{ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }})[ch]);
+    }}
     async function runDesignerPipeline(btn) {{
       const old = btn.textContent; btn.disabled = true; btn.textContent = 'Running...';
       try {{ await fetch(`/api/apps/${{PID}}/run`, {{ method: 'POST' }}); setTimeout(refreshLive, 1500); }} finally {{ btn.disabled = false; btn.textContent = old; }}
@@ -1940,32 +2002,40 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
         const r = await fetch(`/api/apps/${{PID}}/live`, {{ cache: 'no-store' }});
         if (!r.ok) return;
         const payload = await r.json();
-        const d = payload.dashboard || {{}};
-        const entries = Object.entries(d.metrics || {{}});
-        document.querySelectorAll('.kpi-slot').forEach((el, idx) => {{
-          const k = el.dataset.kpiKey;
-          if (k && k !== 'auto' && d.metrics && d.metrics[k] !== undefined) {{
-            el.textContent = d.metrics[k];
-          }} else if (entries[idx]) {{
-            el.previousElementSibling.textContent = entries[idx][0].replace(/_/g, ' ');
-            el.textContent = entries[idx][1];
-          }}
+        const d = payload.dashboard || payload;
+        document.querySelectorAll('.kpi-slot').forEach(el => {{
+          el.textContent = displayOutputValue(resolveOutputPath(payload, el.dataset.kpiKey));
         }});
-        if (d.chart && Array.isArray(d.chart.labels)) {{
-          charts.forEach(c => {{
-            c.data.labels = d.chart.labels;
-            c.data.datasets[0].label = d.chart.label || 'Telemetry';
-            c.data.datasets[0].data = d.chart.values || [];
-            c.update('none');
-          }});
-        }}
-        if (d.raster_layer && (d.raster_layer.url || d.raster_layer.tile_url)) {{
-          const rlInfo = d.raster_layer;
-          const rKey = (rlInfo.tile_url || rlInfo.url) + '|' + JSON.stringify(rlInfo.bounds || []);
-          maps.forEach(obj => {{
-            if (obj.rkey !== rKey) {{
-              obj.rkey = rKey;
-              if (obj.rl) {{ try {{ obj.m.removeLayer(obj.rl); }} catch (_) {{}} obj.rl = null; }}
+        document.querySelectorAll('.designer-progress-bar').forEach(el => {{
+          const value = Number(resolveOutputPath(payload, el.dataset.progressKey));
+          const percent = Number.isFinite(value) ? Math.max(0, Math.min(100, value <= 1 ? value * 100 : value)) : 0;
+          el.style.width = `${{percent}}%`;
+        }});
+        charts.forEach(({{ chart, el }}) => {{
+          const chartData = resolveOutputPath(payload, el.dataset.chartKey) || d.chart;
+          const values = Array.isArray(chartData) ? chartData : (Array.isArray(chartData?.values) ? chartData.values : []);
+          const labels = Array.isArray(chartData?.labels) ? chartData.labels : values.map((_, i) => String(i + 1));
+          chart.data.labels = labels;
+          chart.data.datasets[0].label = chartData?.label || 'Workflow output';
+          chart.data.datasets[0].data = values;
+          chart.update('none');
+        }});
+        maps.forEach(obj => {{
+          const geojson = resolveOutputPath(payload, obj.el.dataset.geojsonKey) || d.geojson;
+          obj.gl.clearLayers();
+          if (geojson && Array.isArray(geojson.features)) {{
+            obj.gl.addData(geojson);
+            if (!obj.fitted && geojson.features.length) {{
+              try {{ obj.m.fitBounds(obj.gl.getBounds(), {{ padding: [25, 25], maxZoom: 12 }}); obj.fitted = true; }} catch (_) {{}}
+            }}
+          }}
+          const rlInfo = resolveOutputPath(payload, obj.el.dataset.rasterKey) || d.raster_layer;
+          const hasRaster = rlInfo && (rlInfo.url || rlInfo.tile_url);
+          const rKey = hasRaster ? (rlInfo.tile_url || rlInfo.url) + '|' + JSON.stringify(rlInfo.bounds || []) : '';
+          if (obj.rkey !== rKey) {{
+            obj.rkey = rKey;
+            if (obj.rl) {{ obj.m.removeLayer(obj.rl); obj.rl = null; }}
+            if (hasRaster) {{
               const useTiles = rlInfo.tile_url && ((rlInfo.width || 0) * (rlInfo.height || 0) > 4000000);
               if (useTiles) {{
                 obj.rl = L.tileLayer(rlInfo.tile_url, {{ opacity: rlInfo.opacity || 0.85, maxZoom: 20 }}).addTo(obj.m);
@@ -1976,23 +2046,21 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
                 try {{ obj.m.fitBounds(rlInfo.bounds, {{ padding: [25, 25], maxZoom: 14 }}); obj.fitted = true; }} catch (_) {{}}
               }}
             }}
-          }});
-        }}
-        if (d.geojson && Array.isArray(d.geojson.features)) {{
-          maps.forEach(obj => {{
-            obj.gl.clearLayers();
-            obj.gl.addData(d.geojson);
-            if (!obj.fitted && d.geojson.features.length) {{
-              try {{ obj.m.fitBounds(obj.gl.getBounds(), {{ padding: [25, 25], maxZoom: 12 }}); obj.fitted = true; }} catch (_) {{}}
-            }}
-          }});
-          document.querySelectorAll('.designer-table').forEach(tb => {{
-            tb.innerHTML = d.geojson.features.slice(0, 15).map((f, i) => `<div class="p-2 rounded border border-zinc-700/50 truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || 'Feature ' + (i + 1)}}</div>`).join('');
-          }});
-        }}
+          }}
+        }});
+        document.querySelectorAll('.designer-table').forEach(tb => {{
+          const value = resolveOutputPath(payload, tb.dataset.tableKey);
+          const rows = Array.isArray(value) ? value : (Array.isArray(value?.features) ? value.features : []);
+          tb.innerHTML = rows.slice(0, 15).map((row, i) => {{
+            const item = row?.properties || row;
+            const text = typeof item === 'object' ? JSON.stringify(item) : String(item ?? `Row ${{i + 1}}`);
+            return `<div class="p-2 rounded border border-zinc-700/50 truncate" title="${{escapeHtml(text)}}">${{escapeHtml(text)}}</div>`;
+          }}).join('') || '<div class="opacity-60">No workflow output</div>';
+        }});
         document.querySelectorAll('.designer-alerts').forEach(ab => {{
-          const als = payload.alerts || [];
-          ab.innerHTML = als.slice(0, 8).map(a => `<div class="p-2 rounded bg-rose-500/10 border border-rose-500/40">${{a.message || a.title || 'Alert'}}</div>`).join('') || '<div class="opacity-60">No alerts</div>';
+          const value = resolveOutputPath(payload, ab.dataset.alertsKey);
+          const als = Array.isArray(value) ? value : [];
+          ab.innerHTML = als.slice(0, 8).map(a => `<div class="p-2 rounded bg-rose-500/10 border border-rose-500/40">${{escapeHtml(a.message || a.title || displayOutputValue(a))}}</div>`).join('') || '<div class="opacity-60">No alert output</div>';
         }});
       }} catch (_) {{}}
     }}
@@ -2758,6 +2826,10 @@ def serve_workspace_ui(workspace_id: str):
 UPLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
+
+WEBSITE_MEDIA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web_portal", "media")
+if os.path.isdir(WEBSITE_MEDIA_DIR):
+    app.mount("/media", StaticFiles(directory=WEBSITE_MEDIA_DIR), name="website-media")
 
 if os.path.exists(UI_DIR):
     app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")

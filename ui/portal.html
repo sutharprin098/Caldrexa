@@ -1,0 +1,246 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caldrexa Cloud — Google Login &amp; Render Setup</title>
+  <link rel="icon" href="/assets/brand/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+      background: #FAFAFA;
+      color: #18181B;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(236,72,153,0.10), transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(14,165,233,0.12), transparent 42%),
+        radial-gradient(rgba(24,24,27,0.06) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px;
+    }
+    .card { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 20px; box-shadow: 0 12px 36px rgba(24,24,27,0.05); }
+    @media (max-width: 480px) {
+      header { padding-left: 1rem; padding-right: 1rem; }
+      .cloud-push-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .cloud-push-controls > * { width: 100%; min-width: 0; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <header class="h-14 w-full bg-white/95 backdrop-blur border-b border-[#E4E4E7] px-6 flex items-center justify-between sticky top-0 z-30">
+    <a href="/001" class="flex items-center gap-2.5 font-extrabold text-lg tracking-tight text-[#18181B]">
+      <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
+      <span>Caldrexa</span>
+      <span class="text-[11px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-[#FDF2F8] text-[#DB2777] border border-[#FBCFE8]">Cloud Portal</span>
+    </a>
+    <div class="flex items-center gap-2.5 text-xs font-mono">
+      <a href="/001" class="px-3 py-1.5 rounded-full border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5]">Studio</a>
+      <a href="/glof_chandra/dashboard" class="hidden md:inline-flex px-3 py-1.5 rounded-full border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5]">Observatory</a>
+      <a href="/manual" class="px-3 py-1.5 rounded-full border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5]">Docs</a>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-6 py-12 flex-1 space-y-8">
+    <div class="text-center space-y-3">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white border border-[#E4E4E7] text-xs font-mono text-[#EC4899] font-semibold">
+        NEW YEAR 2027 SAAS LAUNCH
+      </div>
+      <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight">
+        Sign in with Google &amp; Deploy to <span class="text-[#0EA5E9]">Render 24&times;7</span>
+      </h1>
+      <p class="text-[#52525B] max-w-2xl mx-auto text-base">
+        Authenticate users with Google OAuth 2.0 and connect or deploy their Caldrexa workflows to Render so dashboards, schedules, and alerts run 24&times;7.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- Card 1: Google Login -->
+      <div class="card p-6 flex flex-col justify-between space-y-5">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono uppercase tracking-wider text-[#71717A] font-semibold">Step 1 &bull; User Authentication</span>
+            <span id="googleBadge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-[#52525B]">Checking...</span>
+          </div>
+          <h2 class="text-xl font-bold">Google Account Login</h2>
+          <p class="text-sm text-[#52525B]">Let users sign in with their Google account before creating or deploying workflows.</p>
+
+          <div id="userProfileBox" class="hidden p-4 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] flex items-center gap-3">
+            <img id="userAvatar" src="" alt="User" class="w-11 h-11 rounded-full border border-white shadow" />
+            <div class="min-w-0 flex-1">
+              <div id="userName" class="font-bold text-sm truncate"></div>
+              <div id="userEmail" class="text-xs font-mono text-[#166534] truncate"></div>
+            </div>
+            <button onclick="logoutGoogle()" class="px-2.5 py-1 rounded-lg border border-[#86EFAC] text-xs font-mono hover:bg-white cursor-pointer">Logout</button>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <a id="btnGoogleLogin" href="/api/auth/google/login"
+             class="w-full py-3 px-4 rounded-xl bg-[#18181B] hover:bg-[#27272A] text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24">
+              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+              <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </a>
+
+          <details class="rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-3 text-xs">
+            <summary class="font-mono font-semibold cursor-pointer text-[#18181B]">Admin Setup: Enable Google Login on Render</summary>
+            <div class="mt-2 space-y-1.5 text-[#52525B]">
+              <div>1. Open <b>Google Cloud Console &rarr; APIs &amp; Services &rarr; Credentials</b> &rarr; Create OAuth Client ID (Web).</div>
+              <div>2. Add Authorized Redirect URI:</div>
+              <code id="redirectUriBox" class="block p-2 rounded bg-[#18181B] text-[#FAFAFA] font-mono text-[11px] break-all"></code>
+              <div>3. Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Render Environment Variables.</div>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Card 2: Render 24x7 Setup -->
+      <div class="card p-6 flex flex-col justify-between space-y-5">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono uppercase tracking-wider text-[#71717A] font-semibold">Step 2 &bull; 24&times;7 Cloud Hosting</span>
+            <a href="https://dashboard.render.com/u/settings#api-keys" target="_blank" class="text-[11px] font-mono text-[#EC4899] hover:underline">Get Render Key &rarr;</a>
+          </div>
+          <h2 class="text-xl font-bold">Connect &amp; Deploy to Render</h2>
+          <p class="text-sm text-[#52525B]">Deploy your Caldrexa repo with <code>render.yaml</code> or connect an existing Render account to push workflows 24&times;7.</p>
+
+          <div class="space-y-2 pt-1">
+            <label class="block text-[11px] font-mono uppercase text-[#71717A]">1. GitHub Repo (for 1-Click Render Blueprint)</label>
+            <div class="flex gap-2">
+              <input id="repoUrlInput" type="text" value="https://github.com/sutharprin098/Caldrexa" aria-label="GitHub repository URL"
+                     class="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] font-mono outline-none focus:border-[#0EA5E9]" />
+              <button onclick="openRenderDeploy()" class="px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-mono font-semibold cursor-pointer">Deploy full app</button>
+            </div>
+            <p class="text-[10px] leading-relaxed text-[#71717A]">Uses the repository’s Render Blueprint, including the Python API, background worker, and persistent project storage. Add private keys in Render only when a feature needs them.</p>
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <label class="block text-[11px] font-mono uppercase text-[#71717A]">2. Connect Your Render API Key</label>
+            <div class="flex gap-2">
+              <input id="portalRenderKey" type="password" placeholder="rnd_..."
+                     class="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] font-mono outline-none focus:border-[#EC4899]" />
+              <button onclick="connectRender()" id="btnRenderConn" class="px-3.5 py-2 rounded-xl bg-[#18181B] text-white text-xs font-mono font-semibold cursor-pointer">Login</button>
+            </div>
+            <div id="portalRenderStatus" class="hidden text-xs font-mono text-[#059669]"></div>
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <label class="block text-[11px] font-mono uppercase text-[#71717A]">3. Push Project to Render URL</label>
+            <div class="cloud-push-controls flex gap-2">
+              <select id="portalProjectSel" class="px-2.5 py-2 text-xs rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] font-mono"></select>
+              <input id="portalCloudUrl" type="text" placeholder="https://caldrexa.onrender.com"
+                     class="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] font-mono outline-none" />
+              <button onclick="pushPortalCloud()" id="btnPortalPush" class="px-3.5 py-2 rounded-xl bg-[#EC4899] hover:bg-[#DB2777] text-white text-xs font-mono font-semibold cursor-pointer">Push 24&times;7</button>
+            </div>
+            <div id="portalPushOut" class="hidden text-xs font-mono text-[#0EA5E9] break-all"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="text-center text-xs text-[#71717A] py-5 border-t border-[#E4E4E7] bg-white">
+    &copy; 2026 Caldrexa. All rights reserved. &bull; Google OAuth + Render 24&times;7 Cloud Portal
+  </footer>
+
+  <script>
+    document.getElementById('redirectUriBox').textContent = window.location.origin + '/api/auth/google/callback';
+
+    async function loadInit() {
+      try {
+        const r = await fetch('/api/auth/google/status');
+        const d = await r.json();
+        const badge = document.getElementById('googleBadge');
+        if (d.user) {
+          badge.textContent = 'Signed In';
+          badge.className = 'text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#166534]';
+          document.getElementById('userProfileBox').classList.remove('hidden');
+          document.getElementById('userName').textContent = d.user.name || 'Google User';
+          document.getElementById('userEmail').textContent = d.user.email || '';
+          document.getElementById('userAvatar').src = d.user.picture || '/assets/brand/04-folded-prism-app-icon-256.png';
+          document.getElementById('btnGoogleLogin').classList.add('hidden');
+        } else if (d.configured) {
+          badge.textContent = d.mode === 'cloud_broker' ? 'Cloud Broker Ready' : 'OAuth Ready';
+          badge.className = 'text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#E0F2FE] text-[#0369A1]';
+        } else {
+          badge.textContent = 'Needs Client ID';
+          badge.className = 'text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E]';
+        }
+      } catch (e) {}
+
+      try {
+        const rp = await fetch('/api/projects/list');
+        const dp = await rp.json();
+        const sel = document.getElementById('portalProjectSel');
+        (dp.projects || []).forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.project_id;
+          opt.textContent = p.project_id;
+          sel.appendChild(opt);
+        });
+      } catch (e) {}
+    }
+
+    async function logoutGoogle() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.reload();
+    }
+
+    function openRenderDeploy() {
+      const repo = (document.getElementById('repoUrlInput').value || '').trim();
+      if (!repo) { alert('Enter your GitHub repo URL first'); return; }
+      window.open('https://render.com/deploy?repo=' + encodeURIComponent(repo), '_blank', 'noopener,noreferrer');
+    }
+
+    async function connectRender() {
+      const key = (document.getElementById('portalRenderKey').value || '').trim();
+      if (!key) return;
+      const btn = document.getElementById('btnRenderConn');
+      btn.textContent = '...';
+      try {
+        const r = await fetch('/api/cloud/render/connect', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key })
+        });
+        const d = await r.json();
+        const st = document.getElementById('portalRenderStatus');
+        if (d.connected) {
+          st.textContent = `Connected: ${d.owner_name} (${(d.services || []).length} services)`;
+          st.classList.remove('hidden');
+          const svc = (d.services || []).find(s => (s.name || '').toLowerCase().includes('caldrexa')) || (d.services || [])[0];
+          if (svc && svc.url) document.getElementById('portalCloudUrl').value = svc.url;
+        } else {
+          st.textContent = d.detail || 'Authentication failed';
+          st.classList.remove('hidden');
+        }
+      } catch (e) {}
+      btn.textContent = 'Login';
+    }
+
+    async function pushPortalCloud() {
+      const pid = document.getElementById('portalProjectSel').value || '001';
+      const url = (document.getElementById('portalCloudUrl').value || '').trim();
+      if (!url) return;
+      const btn = document.getElementById('btnPortalPush');
+      btn.textContent = '...';
+      try {
+        const r = await fetch(`/api/projects/${encodeURIComponent(pid)}/push-to-cloud`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cloud_url: url })
+        });
+        const d = await r.json();
+        const out = document.getElementById('portalPushOut');
+        if (d.cloud_dashboard_url) {
+          out.innerHTML = `Live 24x7: <a href="${d.cloud_dashboard_url}" target="_blank" class="underline">${d.cloud_dashboard_url}</a>`;
+          out.classList.remove('hidden');
+        }
+      } catch (e) {}
+      btn.textContent = 'Push 24×7';
+    }
+
+    loadInit();
+  </script>
+</body>
+</html>
