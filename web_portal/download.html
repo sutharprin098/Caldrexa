@@ -46,7 +46,11 @@
       </div>
     </section>
 
-    <section class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
+    <div id="downloadLockedNotice" class="max-w-xl mx-auto rounded-2xl border border-[#dedfdb] bg-[#fafaf8] px-5 py-4 text-center text-sm text-[#65685e]">
+      Downloads will unlock automatically when the New Year launch countdown reaches zero.
+    </div>
+
+    <section id="downloadOptions" class="hidden grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
       <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
         <div>
           <h2 class="text-xl font-bold">Setup installer</h2>
@@ -80,6 +84,8 @@
     const remaining = Math.max(0, launchTarget.getTime() - Date.now());
     if (!remaining) {
       document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold">Caldrexa Studio 1.0.0 is live</div>';
+      document.getElementById('downloadOptions').classList.remove('hidden');
+      document.getElementById('downloadLockedNotice').classList.add('hidden');
       return;
     }
     const total = Math.floor(remaining / 1000);
