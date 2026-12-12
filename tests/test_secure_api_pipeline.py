@@ -9,6 +9,8 @@ from core.dynamic_compiler import DynamicCompilerEngine
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import HttpRequestNode
 from core import secrets_vault
+from fastapi.testclient import TestClient
+from backend import server
 
 
 class TestSecureApiPipeline(unittest.TestCase):
@@ -105,6 +107,24 @@ class TestSecureApiPipeline(unittest.TestCase):
                 self.assertNotIn("header-secret", encoded)
                 self.assertIn("{{API_QUERY_", encoded)
                 self.assertIn("{{API_HEADER_", encoded)
+
+    def test_configured_api_token_protects_cloud_routes(self):
+        client = TestClient(server.app)
+        with patch.dict(os.environ, {"CALDREXA_API_TOKEN": "test-api-token"}, clear=False):
+            self.assertEqual(client.get("/api/nodes/catalog").status_code, 401)
+            response = client.get("/api/nodes/catalog", headers={"Authorization": "Bearer test-api-token"})
+            self.assertEqual(response.status_code, 200)
+
+    def test_isolated_package_worker_requires_its_private_token(self):
+        from package_worker import app as package_worker_app
+        client = TestClient(package_worker_app)
+        with patch.dict(os.environ, {"CALDREXA_PACKAGE_WORKER_TOKEN": "worker-token"}, clear=False):
+            self.assertEqual(client.get("/health").status_code, 200)
+            self.assertEqual(client.get("/install/unknown").status_code, 401)
+            self.assertEqual(
+                client.get("/install/unknown", headers={"X-Caldrexa-Worker-Token": "worker-token"}).status_code,
+                404,
+            )
 
 
 if __name__ == "__main__":
