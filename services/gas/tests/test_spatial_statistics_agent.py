@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Caldrexa Inc. All rights reserved.
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
-﻿import json
+import json
 
 from gas_server.agents import spatial_statistics_agent
 from gas_server.core.service_core import _call_agent_with_optional_progress

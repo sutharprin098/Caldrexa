@@ -5,7 +5,7 @@ import subprocess
 
 
 def build_onedir_and_setup():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     launcher = os.path.join(base_dir, "desktop_launcher.py")
     ui_dir = os.path.join(base_dir, "ui")
     assets_dir = os.path.join(base_dir, "assets")

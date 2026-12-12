@@ -11,6 +11,7 @@ services:
       - HOST=0.0.0.0
       - PORT=8765
       - EE_SERVICE_ACCOUNT_KEY_PATH=/app/data/gee_credentials.json
+      - CALDREXA_PACKAGE_WORKER_URL=http://caldrexa-package-worker:8787
     volumes:
       - ./data:/app/data
       - ./projects:/app/projects
@@ -21,3 +22,22 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+    networks:
+      - caldrexa-internal
+
+  caldrexa-package-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.package-worker
+    container_name: caldrexa-package-worker
+    restart: unless-stopped
+    expose:
+      - "8787"
+    volumes:
+      - ./data:/worker/data
+    networks:
+      - caldrexa-internal
+
+networks:
+  caldrexa-internal:
+    internal: true

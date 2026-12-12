@@ -309,12 +309,24 @@ class DataSourceNode(BaseNode):
 
     def _http_json(self, url: str, payload: Any = None, timeout: int = 15) -> Any:
         data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {"User-Agent": "Caldrexa/2.0"}
+        headers = {"User-Agent": "Caldrexa/2.0 (local data connector)"}
         if payload is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST" if payload is not None else "GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        last_error = None
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    body = resp.read().decode("utf-8")
+                    result = json.loads(body)
+                    if not isinstance(result, dict):
+                        raise ValueError("Remote data source returned a non-object response.")
+                    return result
+            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ConnectionError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(0.75 * (attempt + 1))
+        raise RuntimeError(f"Remote data source unavailable after 3 attempts: {last_error}") from last_error
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         source = config.get("source") or "planetary_computer"
@@ -330,7 +342,22 @@ class DataSourceNode(BaseNode):
                 else "https://earth-search.aws.element84.com/v1/search"
             )
             col = collection or "sentinel-2-l2a"
-            res = self._http_json(stac_url, {"collections": [col], "bbox": bbox, "limit": limit})
+            try:
+                res = self._http_json(stac_url, {"collections": [col], "bbox": bbox, "limit": limit})
+            except RuntimeError as primary_error:
+                if source != "planetary_computer":
+                    raise
+                fallback_url = "https://earth-search.aws.element84.com/v1/search"
+                ctx.log(f"Checkpoint: Planetary Computer unavailable ({primary_error}); trying AWS Earth Search.")
+                try:
+                    res = self._http_json(fallback_url, {"collections": [col], "bbox": bbox, "limit": limit})
+                    source = "aws_earth_search"
+                except RuntimeError as fallback_error:
+                    raise RuntimeError(
+                        "Sentinel-2 data source failed at both Planetary Computer and AWS Earth Search. "
+                        "Check internet access or provide local pre/post-fire rasters."
+                    ) from fallback_error
+            ctx.log(f"Checkpoint: remote response received; validating {len(res.get('features', []))} scene records.")
             features = []
             for f in res.get("features", []):
                 props = f.get("properties", {})
@@ -344,6 +371,11 @@ class DataSourceNode(BaseNode):
                         "cloud_cover": props.get("eo:cloud_cover", 0),
                         "source": source,
                         "collection": col,
+                        "assets": {
+                            key: value.get("href")
+                            for key, value in (f.get("assets") or {}).items()
+                            if isinstance(value, dict) and value.get("href")
+                        },
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
@@ -352,7 +384,7 @@ class DataSourceNode(BaseNode):
                 status="success",
                 outputs={"data": fc, "dedup_key": dedup_key, "source": source},
                 preview={"type": "geojson", "geojson": fc},
-                metrics={"items_fetched": len(features), "source": source},
+                metrics={"items_fetched": len(features), "source": source, "real_data": True, "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features)},
                 summary=f"{source}: {len(features)} scenes",
             )
 

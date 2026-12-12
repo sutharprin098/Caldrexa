@@ -74,10 +74,14 @@ class CaldrexaWorker:
             node_id=node_id,
             work_dir=self.work_dir,
             log_fn=lambda lvl, msg: self.store.append_log(job_id, lvl, msg),
-            cancel_check=self._stop_event.is_set,
+            cancel_check=lambda: self._stop_event.is_set() or self.store.is_run_cancelled(run_id),
+            metadata=self.store.get_run_context(run_id),
         )
 
         try:
+            if self.store.is_run_cancelled(run_id):
+                self.store.fail_job(job_id, "Run cancelled before node execution")
+                return True
             ctx.log(f"Starting node '{job['node_title']}' ({node_type})")
             deps = json.loads(job["dependencies_json"])
             bindings = json.loads(job["input_bindings_json"])
@@ -142,7 +146,9 @@ class CaldrexaWorker:
                         "error": None,
                     }
 
-            if result_dict.get("status") == "failed":
+            if self.store.is_run_cancelled(run_id):
+                self.store.fail_job(job_id, "Run cancelled by user")
+            elif result_dict.get("status") == "failed":
                 err = result_dict.get("error") or "Node returned failed status"
                 ctx.log(err, "error")
                 self.store.fail_job(job_id, err)

@@ -7,6 +7,8 @@ import json
 import time
 import urllib.request
 import urllib.parse
+import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, asdict
 
@@ -72,14 +74,8 @@ class WebScoutAgent(BaseSwarmAgent):
             if all_registered:
                 results.extend(all_registered[:3])
             else:
-                results.append({
-                    "title": f"Live Web Query Stream for '{query}'",
-                    "url": f"https://api.open-geodata.org/search?q={urllib.parse.quote(query)}",
-                    "format": "GeoTIFF/GeoJSON",
-                    "domain": "dynamic_web",
-                    "status": "HTTP 200 Stream Active",
-                    "sample_data": "Synthesized public sensor telemetry stream"
-                })
+                # Never invent a source or claim a live stream exists.
+                results.append({"status": "unavailable", "reason": "No registered or explicitly configured data source."})
 
         return results
 
@@ -248,6 +244,7 @@ class CaldrexaMultiAgentSwarmCoordinator:
         self.collaboration_log = self.collaboration_log[:50]
 
     def dispatch_swarm_mission(self, user_prompt: str) -> Dict[str, Any]:
+        p_lower = user_prompt.lower()
         self.is_coordinating = True
         self.log_collaboration(
             sender="Swarm Coordinator",
@@ -256,7 +253,8 @@ class CaldrexaMultiAgentSwarmCoordinator:
             content=f"New autonomous objective received: '{user_prompt}'. Initiating multi-agent decomposition."
         )
 
-        scout_res = self.scout_agent.process_task(user_prompt, {})
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="caldrexa-scout") as pool:
+            scout_res = pool.submit(self.scout_agent.process_task, user_prompt, {}).result()
         self.log_collaboration(
             sender=self.scout_agent.name,
             recipient="Protocol-2",

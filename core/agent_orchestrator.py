@@ -98,7 +98,11 @@ class ProjectWorkspaceManager:
     def read_file(self, project_path: str, rel_path: str) -> str:
         target = self._safe_project_path(project_path)
         full_p = os.path.abspath(os.path.join(target, rel_path))
-        if not full_p.startswith(target):
+        try:
+            inside = os.path.commonpath([target, full_p]) == target
+        except ValueError:
+            inside = False
+        if not inside:
             raise PermissionError("Access outside project directory is blocked")
         if not os.path.exists(full_p):
             raise FileNotFoundError(f"File not found: {rel_path}")
@@ -108,7 +112,11 @@ class ProjectWorkspaceManager:
     def write_file(self, project_path: str, rel_path: str, content: str) -> Dict[str, Any]:
         target = self._safe_project_path(project_path)
         full_p = os.path.abspath(os.path.join(target, rel_path))
-        if not full_p.startswith(target):
+        try:
+            inside = os.path.commonpath([target, full_p]) == target
+        except ValueError:
+            inside = False
+        if not inside:
             raise PermissionError("Write outside project directory is blocked")
         os.makedirs(os.path.dirname(full_p), exist_ok=True)
         with open(full_p, "w", encoding="utf-8") as f:

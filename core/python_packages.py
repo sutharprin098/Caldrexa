@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import uuid
+import requests
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
@@ -27,12 +28,33 @@ _dll_directory_handles = []
 _registered_dll_dirs = set()
 
 
+def _safe_project_id(project_id: Optional[str]) -> str:
+    value = re.sub(r"[^A-Za-z0-9._-]+", "_", str(project_id or "default")).strip("._")
+    return value[:80] or "default"
+
+
+def project_environment_root(project_id: Optional[str]) -> Path:
+    root = Path(__file__).resolve().parent.parent / "data" / "project_envs" / _safe_project_id(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def validate_package_spec(package: str) -> str:
     value = str(package or "").strip()
+    if re.search(r"\b(?:npm|yarn|pnpm)\b", value, re.IGNORECASE):
+        raise ValueError(
+            "This field installs Python/PyPI packages only. Use one package name such as `numpy` or `rasterio`; npm commands are not supported here."
+        )
     if len(value) > 128 or not _PACKAGE_SPEC_RE.fullmatch(value):
         raise ValueError(
             "Enter one PyPI package name with an optional version, such as `pyogrio>=0.9.0`."
         )
+    return value
+
+def validate_npm_package_spec(package: str) -> str:
+    value = str(package or "").strip()
+    if len(value) > 128 or not re.fullmatch(r"^(?:@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+(?:@[A-Za-z0-9.*+!_-]+)?$", value):
+        raise ValueError("Enter one NPM package name with an optional version, such as `axios` or `@turf/turf`.")
     return value
 
 
@@ -128,11 +150,16 @@ def _compatible_python_command():
     )
 
 
-def _install_command(package: str):
+def _install_command(package: str, project_id: Optional[str]):
+    env_root = project_environment_root(project_id)
+    venv_dir = env_root / "python-venv"
+    if not venv_dir.exists():
+        subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120)
+    python_bin = venv_dir / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
     if getattr(sys, "frozen", False):
-        python_command = _compatible_python_command()
-        return [
-            *python_command,
+        python_bin = Path(_compatible_python_command()[0])
+    return [
+            str(python_bin),
             "-m",
             "pip",
             "install",
@@ -141,26 +168,18 @@ def _install_command(package: str):
             "--progress-bar",
             "off",
             "--upgrade",
-            "--target",
-            str(_user_package_dir()),
             "--index-url",
             "https://pypi.org/simple",
             package,
         ]
-    return [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--disable-pip-version-check",
-        "--no-input",
-        "--progress-bar",
-        "off",
-        "--upgrade",
-        "--index-url",
-        "https://pypi.org/simple",
-        package,
-    ]
+
+def _install_npm_command(package: str, project_id: Optional[str]):
+    npm = shutil.which("npm") or shutil.which("npm.cmd")
+    if not npm:
+        raise RuntimeError("Node.js/npm is not installed or is not available on PATH.")
+    target = project_environment_root(project_id) / "npm"
+    target.mkdir(parents=True, exist_ok=True)
+    return [npm, "install", "--prefix", str(target), "--no-audit", "--no-fund", package]
 
 
 def _append_log(job_id: str, message: str) -> None:
@@ -178,14 +197,14 @@ def _append_log(job_id: str, message: str) -> None:
         job["log_bytes"] += size
 
 
-def _run_install(job_id: str, package: str) -> None:
+def _run_install(job_id: str, package: str, manager: str = "python", project_id: Optional[str] = None) -> None:
     with _jobs_lock:
         _jobs[job_id]["status"] = "running"
     process = None
     timed_out = threading.Event()
     timeout_timer = None
     try:
-        command = _install_command(package)
+        command = _install_npm_command(package, project_id) if manager == "npm" else _install_command(package, project_id)
         _append_log(job_id, f"$ {shlex.join(command)}")
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
@@ -218,7 +237,6 @@ def _run_install(job_id: str, package: str) -> None:
             _append_log(job_id, "Installation stopped after the 15-minute timeout.")
             status = "failed"
         elif exit_code == 0:
-            load_user_packages()
             status = "succeeded"
         else:
             status = "failed"
@@ -245,8 +263,20 @@ def _run_install(job_id: str, package: str) -> None:
         _install_lock.release()
 
 
-def start_package_install(package: str) -> Dict[str, str]:
-    validated = validate_package_spec(package)
+def start_package_install(package: str, manager: str = "python", project_id: Optional[str] = None) -> Dict[str, str]:
+    worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    if worker_url:
+        response = requests.post(
+            f"{worker_url}/install",
+            json={"package": package, "manager": manager, "project_id": project_id or "default"},
+            timeout=20,
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(response.json().get("detail", "Package worker rejected the request."))
+        return response.json()
+    if manager not in ("python", "npm"):
+        raise ValueError("Unsupported package manager.")
+    validated = validate_npm_package_spec(package) if manager == "npm" else validate_package_spec(package)
     if not _install_lock.acquire(blocking=False):
         raise RuntimeError("Another package installation is already running.")
     job_id = uuid.uuid4().hex
@@ -254,6 +284,8 @@ def start_package_install(package: str) -> Dict[str, str]:
         _jobs[job_id] = {
             "install_id": job_id,
             "package": validated,
+            "manager": manager,
+            "project_id": _safe_project_id(project_id),
             "status": "queued",
             "logs": [],
             "log_bytes": 0,
@@ -263,7 +295,7 @@ def start_package_install(package: str) -> Dict[str, str]:
             "completed_at": None,
         }
     try:
-        thread = threading.Thread(target=_run_install, args=(job_id, validated), daemon=True)
+        thread = threading.Thread(target=_run_install, args=(job_id, validated, manager, project_id), daemon=True)
         thread.start()
     except Exception:
         with _jobs_lock:
@@ -274,6 +306,14 @@ def start_package_install(package: str) -> Dict[str, str]:
 
 
 def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
+    worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    if worker_url:
+        response = requests.get(f"{worker_url}/install/{install_id}", timeout=15)
+        if response.status_code == 404:
+            return None
+        if response.status_code >= 400:
+            raise RuntimeError(response.json().get("detail", "Package worker status failed."))
+        return response.json()
     with _jobs_lock:
         job = _jobs.get(install_id)
         if not job:
@@ -281,6 +321,8 @@ def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
         return {
             "install_id": job["install_id"],
             "package": job["package"],
+            "manager": job["manager"],
+            "project_id": job.get("project_id", "default"),
             "status": job["status"],
             "logs": list(job["logs"]),
             "exit_code": job["exit_code"],

@@ -207,6 +207,32 @@ class JobStore:
                 (job_id, time.time(), level, message),
             )
 
+    def is_run_cancelled(self, run_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+        return bool(row and row["status"] == "cancelled")
+
+    def cancel_run(self, run_id: str) -> bool:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+            if not row or row["status"] in {"completed", "failed", "cancelled"}:
+                return False
+            conn.execute("UPDATE pipeline_runs SET status = 'cancelled', finished_at = ? WHERE run_id = ?", (now, run_id))
+            conn.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE run_id = ? AND status IN ('queued', 'pending')", (now, run_id))
+        return True
+
+    def get_run_context(self, run_id: str) -> Dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT context_json FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+        if not row:
+            return {}
+        try:
+            value = json.loads(row["context_json"] or "{}")
+            return value if isinstance(value, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+
     def get_upstream_outputs(self, run_id: str, dependency_node_ids: List[str]) -> Dict[str, Dict[str, Any]]:
         if not dependency_node_ids:
             return {}
@@ -262,11 +288,12 @@ class JobStore:
         now = time.time()
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            run_cancelled = bool(row and conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone()["status"] == "cancelled") if row else False
             conn.execute(
-                "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE job_id = ?",
-                (error, now, job_id),
+                "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE job_id = ?",
+                ("cancelled" if run_cancelled else "failed", error, now, job_id),
             )
-            if row:
+            if row and not run_cancelled:
                 conn.execute(
                     "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE run_id = ?",
                     (now, row["run_id"]),
@@ -387,3 +414,15 @@ class JobStore:
                 "finished_at": run_row["finished_at"],
                 "jobs": jobs_out,
             }
+
+    def get_latest_run_for_project(self, project_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT run_id, context_json FROM pipeline_runs ORDER BY created_at DESC LIMIT 100").fetchall()
+        for row in rows:
+            try:
+                context = json.loads(row["context_json"] or "{}")
+            except json.JSONDecodeError:
+                context = {}
+            if str(context.get("project_id") or "") == str(project_id):
+                return self.get_run_status(row["run_id"])
+        return None

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Caldrexa Inc. All rights reserved.
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from http import HTTPStatus
 import json

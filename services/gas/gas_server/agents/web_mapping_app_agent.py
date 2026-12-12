@@ -760,6 +760,7 @@ Implementation requirements:
         subtitle_json = json.dumps(task)
         layer_count = len(layer_payloads)
         needs_legend = self._requires_choropleth_legend(task)
+        legend_html = '<div class="map-legend"><strong>Legend</strong><br>Fallback layer colors represent input map layers. Use the layer control to toggle visibility.</div>' if needs_legend else ''
         html = f"""<!doctype html>
 <html>
 <head>
@@ -807,7 +808,7 @@ Implementation requirements:
       <dt>Interaction</dt><dd>Popups and layer control</dd>
     </dl>
   </aside>
-  {"<div class=\"map-legend\"><strong>Legend</strong><br>Fallback layer colors represent input map layers. Use the layer control to toggle visibility.</div>" if needs_legend else ""}
+  {legend_html}
   <script>
     const task = {subtitle_json};
     const layers = {layer_json};

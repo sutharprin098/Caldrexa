@@ -417,6 +417,7 @@
           <i data-lucide="boxes" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Nodes</span>
         </button>
+        <button onclick="cancelWorkflow()" id="btnCancelWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-950 dark:text-red-300 font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Cancel Workflow">Stop</button>
 
         <button onclick="openSecretsModal()" id="btnSecretsVault" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Encrypted Secrets Vault">
           <i data-lucide="key-round" class="w-4 h-4"></i>
@@ -431,11 +432,6 @@
         <a href="/manual" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Documentation & User Manual">
           <i data-lucide="book-open" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Docs</span>
-        </a>
-
-        <a href="/portal" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Google Login & Render Cloud Portal">
-          <i data-lucide="cloud" class="w-4 h-4 text-[#0EA5E9]"></i>
-          <span class="hidden sm:inline">Cloud</span>
         </a>
 
         <button onclick="openAccountModal()" id="btnAccountModal" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Account & Consent Settings">
@@ -601,7 +597,7 @@
         </div>
         <div id="projectTestBadge" class="hidden text-[10px] font-mono px-2 py-1 rounded-lg bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]"></div>
         <div class="pt-2 mt-1 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1.5">
-          <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Save Folder &amp; Cloud Shift</div>
+          <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Local Workspace</div>
           <div class="flex gap-1">
             <input type="text" id="workspaceDirInput" placeholder="D:\Caldrexa\projects"
                    class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
@@ -609,39 +605,7 @@
           </div>
           <div class="flex gap-1.5">
             <button onclick="saveWorkspaceDir()" class="flex-1 py-1 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">Save Folder</button>
-            <button onclick="exportProjectBundleZip()" class="flex-1 py-1 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-mono text-[10px] uppercase cursor-pointer" title="Download .zip for Cloud Deploy">Cloud .ZIP</button>
-          </div>
-          <div class="pt-1 space-y-1">
-            <button onclick="startOneClickLiveHost()" id="btnGoLiveHost" class="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10px] uppercase font-semibold cursor-pointer">
-              1-Click Go Live (Public URL)
-            </button>
-            <div id="liveHostResult" class="hidden p-2 rounded-lg bg-[#ECFDF5] dark:bg-[#064E3B]/40 border border-[#A7F3D0] dark:border-[#065F46] space-y-1">
-              <div class="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 truncate" id="liveHostUrlText"></div>
-              <div class="flex gap-1">
-                <a id="liveHostOpenLink" href="#" target="_blank" class="flex-1 text-center py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px]">Open</a>
-                <button onclick="copyLiveHostUrl()" class="flex-1 py-0.5 rounded border border-emerald-500 text-emerald-700 dark:text-emerald-300 font-mono text-[10px] cursor-pointer">Copy</button>
-                <button onclick="stopOneClickLiveHost()" class="px-2 py-0.5 rounded border border-rose-400 text-rose-600 font-mono text-[10px] cursor-pointer">Stop</button>
-              </div>
-            </div>
-          </div>
-          <div class="pt-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">Render Account (24x7)</span>
-              <a href="https://dashboard.render.com/u/settings#api-keys" target="_blank" class="font-mono text-[10px] text-[#EC4899] hover:underline">Get Key</a>
-            </div>
-            <div class="flex gap-1">
-              <input type="password" id="renderApiKeyInput" placeholder="rnd_... (Render API Key)"
-                     class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
-              <button onclick="connectRenderAccount()" id="btnConnectRender" class="px-2 py-1 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">Login</button>
-            </div>
-            <div id="renderAccountBadge" class="hidden text-[10px] font-mono text-emerald-600 dark:text-emerald-400 truncate"></div>
-            <button onclick="autoProvisionRenderAndPush()" id="btnProvisionRender" class="w-full py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-mono text-[10px] font-semibold cursor-pointer">Auto-Create &amp; Deploy on Render</button>
-            <div class="flex gap-1">
-              <input type="text" id="cloudServerUrlInput" placeholder="https://your-caldrexa.onrender.com"
-                     class="flex-1 min-w-0 px-2 py-1 text-[10px] rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono outline-none">
-              <button onclick="pushToUserCloudServer()" id="btnPushCloud" class="px-2.5 py-1 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white font-mono text-[10px] font-semibold cursor-pointer">Push</button>
-            </div>
-            <div id="cloudPushResult" class="hidden text-[10px] font-mono text-[#0EA5E9] break-all"></div>
+            <button onclick="exportProjectBundleZip()" class="flex-1 py-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[10px] uppercase cursor-pointer">Export ZIP</button>
           </div>
         </div>
       </div>
@@ -910,7 +874,16 @@
       statusEl.innerText = '';
       try {
         const resp = await fetch(`${API_BASE}/api/connections/load`);
-        const data = await resp.json();
+        const responseText = await resp.text();
+        let data;
+        try {
+          data = responseText ? JSON.parse(responseText) : {};
+        } catch (_) {
+          throw new Error(`Engine returned an invalid response (${resp.status}). Check server Logs.`);
+        }
+        if (!resp.ok) {
+          throw new Error(data.detail || data.reply || `Engine request failed (${resp.status}).`);
+        }
         if (data.gmail_user) document.getElementById('setupGmailUser').value = data.gmail_user;
         if (data.gmail_app_password_masked) document.getElementById('setupGmailPass').placeholder = `Saved (${data.gmail_app_password_masked})`;
         if (data.alert_to_email) document.getElementById('setupAlertToEmail').value = data.alert_to_email;
@@ -1507,9 +1480,11 @@
 
       const execBtn = document.getElementById('btnExecuteWorkflow');
       const execBtnText = document.getElementById('execBtnText');
+      const cancelBtn = document.getElementById('btnCancelWorkflow');
       if (!isSilent && execBtn) {
         execBtn.classList.add('opacity-75', 'cursor-not-allowed');
         if (execBtnText) execBtnText.innerText = "Running...";
+        if (cancelBtn) cancelBtn.classList.remove('hidden');
         showToast("Enqueuing pipeline to Caldrexa Worker Queue...");
       }
 
@@ -1559,6 +1534,7 @@
               else if (job.status === 'running') statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>`;
               else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
               else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
+              else if (job.status === 'cancelled') statusBadge.innerHTML = `<span class="text-amber-500 font-semibold font-mono">Stopped</span>`;
             }
 
             if (job.status === 'completed' && job.result) {
@@ -1617,7 +1593,7 @@
         if (firedAlerts.length) {
           showToast(`ALERT: ${firedAlerts[0]}`, false, 4500);
         } else {
-          showToast(finalStatus === 'completed' ? "Workflow completed!" : "Workflow failed — inspect node logs.", false, 2800);
+          showToast(finalStatus === 'completed' ? "Workflow completed!" : (finalStatus === 'cancelled' ? "Workflow stopped." : "Workflow failed — inspect node logs."), false, 2800);
         }
         const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
         if (finalStatus === 'completed' && dashNode) {
@@ -1628,7 +1604,14 @@
       } finally {
         if (execBtn) execBtn.classList.remove('opacity-75', 'cursor-not-allowed');
         if (execBtnText) execBtnText.innerText = "Execute";
+        if (cancelBtn) cancelBtn.classList.add('hidden');
       }
+    }
+
+    async function cancelWorkflow() {
+      if (!lastPipelineRunId) return;
+      const resp = await fetch(`${API_BASE}/api/jobs/run/${lastPipelineRunId}/cancel`, { method: 'POST' });
+      showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
     }
 
     let currentProjectId = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
@@ -1921,11 +1904,18 @@
 
     async function installPythonPackage() {
       const input = document.getElementById('pythonPackageInput');
+      const manager = document.getElementById('packageManagerSelect')?.value || 'python';
       const button = document.getElementById('pythonPackageInstallButton');
       const logsEl = document.getElementById('inspectorBodyLogs');
       const packageSpec = (input?.value || '').trim();
       if (!packageSpec || !logsEl) {
         showToast('Enter one PyPI package name first', true, 2200);
+        return;
+      }
+      if (/\b(npm|yarn|pnpm)\b/i.test(packageSpec)) {
+        showToast('Enter only the package name, not an install command', true, 3600);
+        switchInspectorView('logs');
+        logsEl.innerHTML = '<div class="text-[10px] text-[#EF4444]">Enter only a package name. Examples: <code>rasterio</code> or <code>axios</code>.</div>';
         return;
       }
 
@@ -1936,7 +1926,7 @@
       status.textContent = `Preparing install: ${packageSpec}`;
       const terminal = document.createElement('pre');
       terminal.className = 'min-h-24 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#18181B] p-3 text-[10px] leading-relaxed text-[#FAFAFA]';
-      terminal.textContent = `$ pip install ${packageSpec}`;
+      terminal.textContent = manager === 'npm' ? `$ npm install ${packageSpec}` : `$ pip install ${packageSpec}`;
       logsEl.append(status, terminal);
       if (button) {
         button.disabled = true;
@@ -1947,7 +1937,7 @@
         const startResponse = await fetch(`${API_BASE}/api/python-packages/install`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ package: packageSpec })
+          body: JSON.stringify({ package: packageSpec, manager, project_id: currentProjectId || workspaceSlug || 'default' })
         });
         const startData = await startResponse.json();
         if (!startResponse.ok) throw new Error(startData.detail || 'Package install could not be started.');
@@ -1978,6 +1968,19 @@
           button.disabled = false;
           button.textContent = 'Install';
         }
+      }
+    }
+
+    function updatePackageManagerHint() {
+      const manager = document.getElementById('packageManagerSelect')?.value || 'python';
+      const input = document.getElementById('pythonPackageInput');
+      const hint = document.getElementById('packageManagerHint');
+      if (manager === 'npm') {
+        if (input) input.placeholder = 'e.g. axios or @turf/turf';
+        if (hint) hint.textContent = 'Installed in this project only; production and other projects stay isolated.';
+      } else {
+        if (input) input.placeholder = 'e.g. pyogrio>=0.9.0';
+        if (hint) hint.textContent = 'Installed in this project private Python environment; production stays unchanged.';
       }
     }
 
@@ -2138,8 +2141,10 @@
       const pythonPackageManagerHtml = (d.node_type === 'python_process' || node.type === 'python_process') ? `
         <div class="p-3 rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/5 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[10px] font-semibold uppercase text-[#0284C7] dark:text-[#38BDF8]">Python packages</span>
-            <span class="font-mono text-[9px] text-[#71717A]">PyPI</span>
+            <span id="packageManagerLabel" class="font-mono text-[10px] font-semibold uppercase text-[#0284C7] dark:text-[#38BDF8]">Packages</span>
+            <select id="packageManagerSelect" onchange="updatePackageManagerHint()" class="font-mono text-[9px] rounded border border-[#E4E4E7] dark:border-[#27272A] bg-transparent">
+              <option value="python">Python / PyPI</option><option value="npm">Node / NPM</option>
+            </select>
           </div>
           <div class="flex gap-2">
             <input id="pythonPackageInput" type="text" placeholder="e.g. pyogrio>=0.9.0"
@@ -2147,7 +2152,7 @@
             <button id="pythonPackageInstallButton" type="button" onclick="installPythonPackage()"
                     class="px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-mono text-[10px] font-semibold cursor-pointer">Install</button>
           </div>
-          <p class="text-[10px] leading-relaxed text-[#71717A]">One package or version at a time. Package setup code runs locally; live installer output appears in Logs.</p>
+          <p id="packageManagerHint" class="text-[10px] leading-relaxed text-[#71717A]">One Python/PyPI package or version at a time. Live installer output appears in Logs.</p>
         </div>` : '';
       document.getElementById('inspectorBodyConfig').innerHTML = titleFieldHtml + webhookBoxHtml + designerBoxHtml + pythonPackageManagerHtml + schema.map(f => {
         const val = cfg[f.name] !== undefined ? cfg[f.name] : (f.default ?? '');

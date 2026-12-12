@@ -40,7 +40,7 @@ for package in ('pyogrio', 'rasterio', 'pyproj', 'shapely'):
         binaries.extend((str(library), libs_dir.name) for library in libs_dir.glob('*.dll'))
 
 a = Analysis(
-    ['D:/Caldrexa/desktop_launcher.py'],
+    ['D:/Caldrexa/scripts/desktop_launcher.py'],
     pathex=[],
     binaries=binaries,
     datas=datas,

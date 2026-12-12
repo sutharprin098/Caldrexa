@@ -15,9 +15,10 @@ import webbrowser
 def get_base_dir():
     if getattr(sys, "frozen", False):
         return sys._MEIPASS
-    if os.path.exists(r"D:\Caldrexa\ui\index.html"):
-        return r"D:\Caldrexa"
-    return os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.path.exists(os.path.join(project_root, "ui", "index.html")):
+        return project_root
+    return project_root
 
 
 def _close_splash():

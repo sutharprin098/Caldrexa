@@ -13,7 +13,7 @@ Vercel is not a supported full-app host for this deployment: Caldrexa needs a lo
 On a Windows build machine with the project dependencies and .NET Framework C# compiler installed, run:
 
 ```powershell
-python build_installer.py
+python scripts/build_installer.py
 ```
 
 This builds the standalone app and embeds it in `dist\CaldrexaStudioSetup.exe`; installation does not need to download the app separately.
