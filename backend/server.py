@@ -645,7 +645,9 @@ def chat_with_openrouter(req: OpenRouterChatRequest):
 
 class ChatMessageRequest(BaseModel):
     message: str
-    project_id: Optional[str] = "001"
+    # Empty on the landing workspace: the first workflow request gets a new
+    # isolated project id.  Existing projects always send their own id.
+    project_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
     current_nodes: Optional[List[Dict[str, Any]]] = None
     current_edges: Optional[List[Dict[str, Any]]] = None
@@ -873,12 +875,19 @@ def chat_message_handler(req: ChatMessageRequest):
     ]
     edit_verbs = ("change", "update", "add ", "remove", "replace", "badlo", "jodo", "hatao", "modify", "switch", "set ", "make it", "theme", "dark mode", "light mode")
     create_verbs = ("automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "track", "monitor", "compute", "calculate", "from scratch")
+    explicit_new_project = any(w in p_lower for w in (
+        "new project", "new workflow", "start from scratch", "from scratch",
+        "naya project", "naya workflow", "fresh workflow", "brand new",
+    ))
+    # Once a canvas exists, a normal workflow instruction is a patch to that
+    # canvas.  A new graph is created only when the user explicitly asks for
+    # a new/fresh project. This removes the old word-count heuristic.
     is_followup_edit = (
         bool(req.current_nodes)
         and not extracted_details
-        and any(v in p_lower for v in edit_verbs)
-        and not any(v in p_lower for v in create_verbs)
-        and len(p_lower.split()) <= 16
+        and not explicit_new_project
+        and not is_exec_cmd
+        and not is_dash_edit
     )
     is_workflow_request = (any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit
     if not is_workflow_request:
@@ -906,6 +915,25 @@ def chat_message_handler(req: ChatMessageRequest):
             "status": "success",
             "reply": reply,
             "action": "chat",
+        }
+
+    # Ask only when a spatial workflow cannot be grounded to a location. Do
+    # not create a project with an invisible Delhi/default assumption.
+    location_terms = (
+        "delhi", "mumbai", "pune", "assam", "bengaluru", "bangalore", "nepal", "sikkim", "ladakh",
+        "himachal", "uttarakhand", "himalaya", "airport", "india", "world", "global", "bbox", "latitude",
+        "longitude", "coordinates", "lat", "lon", "area", "region", "city", "district", "state",
+    )
+    location_needed = any(k in p_lower for k in ("weather", "rain", "wind", "temperature", "satellite", "imagery", "map", "airport"))
+    has_location = any(k in p_lower for k in location_terms) or bool(req.current_nodes) or bool(attachments)
+    if location_needed and not has_location and not explicit_new_project:
+        options = ["Use Delhi", "Use my coordinates", "I will provide a location"]
+        return {
+            "status": "success",
+            "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+            "reply": "Which location should this workflow analyze? Choose an option or type a city, coordinates, or bounding box.",
+            "action": "clarification",
+            "options": options,
         }
 
     # 3. Workflow Synthesis with Local Ollama + Persistent Memory
@@ -991,11 +1019,21 @@ def chat_message_handler(req: ChatMessageRequest):
     
     # 6. Iterative Follow-up Modification vs Full Pipeline Synthesis
     from core.project_store import sanitize_project_id, save_project_flow, append_project_chat
-    active_pid = sanitize_project_id(req.project_id, "001")
+    active_pid = sanitize_project_id(req.project_id, "")
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
-        flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
+        flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, "")
+        if not flow_pid:
+            from core.dashboard_synthesizer import next_project_id
+            flow_pid = next_project_id()
+        # A follow-up must not rename the project unless the user explicitly
+        # requested a rename. Keep the persisted title and dashboard identity.
+        from core.project_store import load_project_flow
+        existing_flow = load_project_flow(flow_pid)
+        if not any(k in p_lower for k in ("rename project", "rename workflow", "project name", "workflow name", "naam badlo")):
+            flow["flow_title"] = existing_flow.get("flow_title") or flow.get("flow_title") or f"Workspace • {flow_pid}"
+        flow["project_id"] = flow_pid
         save_project_flow(flow_pid, flow)
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")
@@ -2692,7 +2730,14 @@ def root_redirect():
         if os.path.exists(landing_file):
             with open(landing_file, "r", encoding="utf-8") as f:
                 return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
-    return RedirectResponse(url="/001")
+    # Keep '/' as a clean, unassigned workspace. The first workflow request
+    # receives a fresh project id from the compiler; never silently bind it to
+    # the legacy 001 workspace.
+    app_file = os.path.join(UI_DIR, "index.html")
+    if os.path.exists(app_file):
+        with open(app_file, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
+    raise HTTPException(status_code=404, detail="Caldrexa workspace UI not found")
 
 
 @app.get("/landing", response_class=HTMLResponse)

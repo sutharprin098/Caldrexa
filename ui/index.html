@@ -405,7 +405,7 @@
         <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
         <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
           <select id="projectSwitcher" onchange="switchProjectWorkspace(this.value)" class="font-mono text-xs bg-transparent text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer max-w-[180px]" title="Switch Isolated Project">
-            <option value="001">001</option>
+            <option value="">New workspace</option>
           </select>
           <button onclick="createIsolatedProjectWorkspace()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] flex items-center gap-1 cursor-pointer" title="New Isolated Project">+ New</button>
           <span id="workflowTitleDisplay" class="font-mono text-xs text-[#71717A] truncate max-w-[150px] ml-1"></span>
@@ -858,10 +858,7 @@
     } else if (window.location.port) {
       activePort = parseInt(window.location.port);
     }
-    if (window.location.protocol !== 'file:' && (window.location.pathname === '/' || urlParams.has('port'))) {
-      window.history.replaceState({}, '', '/001');
-    }
-    const workspaceSlug = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+    const workspaceSlug = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
     const titleDisp = document.getElementById('workflowTitleDisplay');
     if (titleDisp && titleDisp.innerText.includes('Workspace')) {
       titleDisp.innerText = `Workspace • ${workspaceSlug}`;
@@ -1573,7 +1570,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                project_id: currentProjectId || '001',
+                project_id: currentProjectId || null,
                 nodes,
                 edges,
                 failed_jobs: failedJobs,
@@ -1614,7 +1611,9 @@
       showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
     }
 
-    let currentProjectId = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+    // '/' is an unassigned landing workspace. The first workflow request
+    // creates a project; existing project URLs keep their own identity.
+    let currentProjectId = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
 
     function showProjectDashboardButton(pid) {
       if (pid) currentProjectId = pid;
@@ -1628,13 +1627,15 @@
     }
 
     function openVisualDesigner() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { showToast('Create a workflow first to open its designer.'); return; }
       window.location.href = `${API_BASE}/${encodeURIComponent(pid)}/designer`;
     }
 
     function openMainDashboard() {
       const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
-      const pid = dashNode?.data?.config?.project_id || currentProjectId || '001';
+      const pid = dashNode?.data?.config?.project_id || currentProjectId || '';
+      if (!pid) { showToast('Create a workflow first to open its dashboard.'); return; }
       fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1652,10 +1653,11 @@
         if (!resp.ok) return;
         const data = await resp.json();
         const items = data.projects || [];
-        if (!items.some(p => p.project_id === currentProjectId)) {
+        if (currentProjectId && !items.some(p => p.project_id === currentProjectId)) {
           items.unshift({ project_id: currentProjectId, title: '' });
         }
-        sel.innerHTML = items.map(p => {
+        const emptyOption = '<option value="" ' + (!currentProjectId ? 'selected' : '') + '>New workspace</option>';
+        sel.innerHTML = emptyOption + items.map(p => {
           const rawTitle = (p.title || '').replace(`Workspace • ${p.project_id}`, '').trim();
           const label = rawTitle ? `${p.project_id} — ${rawTitle.slice(0, 22)}` : `Project ${p.project_id}`;
           return `<option value="${p.project_id}" ${p.project_id === currentProjectId ? 'selected' : ''}>${label}</option>`;
@@ -1692,6 +1694,11 @@
       }
       if (aiToggle) aiToggle.classList.replace('hidden', 'flex');
       loadChatModels();
+      if (!currentProjectId) {
+        refreshProjectSwitcher();
+        loadCoreNodesCatalog();
+        return;
+      }
       try {
         const resp = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(currentProjectId)}/flow`);
         if (resp.ok) {
@@ -1749,7 +1756,8 @@
     }
 
     function persistCurrentFlow() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) return;
       fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1758,7 +1766,7 @@
     }
 
     function exportWorkflowJson() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : 'new-workspace';
       const blob = new Blob([JSON.stringify({ flow_title: workflowTitle, nodes, edges }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -2117,7 +2125,7 @@
           <input id="inspectorTitleInput" type="text" value="${String(d.title || node.id).replace(/"/g, '&quot;')}"
                  class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
         </div>`;
-      const pidForHook = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pidForHook = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : 'new-workspace';
       const webhookUrl = `${window.location.origin}/api/webhooks/${pidForHook}`;
       const webhookBoxHtml = (d.node_type === 'trigger' || node.type === 'trigger') ? `
         <div class="p-2.5 rounded-xl bg-[#FEF3C7]/40 dark:bg-[#78350F]/20 border border-[#F59E0B]/40 space-y-1.5">
@@ -2815,7 +2823,7 @@ def execute_node(input_data=None, config=None):
       for (const file of fileList) {
         const fd = new FormData();
         fd.append('file', file);
-        fd.append('project_id', currentProjectId || '001');
+        if (currentProjectId) fd.append('project_id', currentProjectId);
         try {
           const resp = await fetch(`${API_BASE}/api/chat/upload`, { method: 'POST', body: fd });
           const data = await resp.json();
@@ -2865,7 +2873,7 @@ def execute_node(input_data=None, config=None):
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: finalPrompt,
-            project_id: currentProjectId || '001',
+            project_id: currentProjectId || null,
             mode: chatMode,
             attachments: sentAttachments,
             history: chatHistory.slice(-8),
@@ -2948,6 +2956,14 @@ def execute_node(input_data=None, config=None):
             </div>
           `);
           lucide.createIcons();
+        } else if (data.action === 'clarification') {
+          const opts = Array.isArray(data.options) ? data.options : [];
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'I need one detail before building this workflow.'}</p>
+              <div class="grid gap-1.5">${opts.map(option => `<button type="button" class="text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-pink-400 text-[11px]" onclick="useStarterPrompt(${JSON.stringify(option)})">${option}</button>`).join('')}</div>
+            </div>
+          `);
         } else if (data.action === 'execute') {
           appendChatMessage('bot', `
             <div class="space-y-1.5">
@@ -3581,13 +3597,15 @@ if __name__ == '__main__':
     }
 
     function exportProjectBundleZip() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { showToast('Create a workflow first to export it.'); return; }
       window.location.href = `${API_BASE}/api/projects/${encodeURIComponent(pid)}/export-zip`;
     }
 
     async function startOneClickLiveHost() {
       const btn = document.getElementById('btnGoLiveHost');
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { if (btn) btn.textContent = 'Create a workflow first'; return; }
       if (btn) btn.textContent = 'Starting Public Tunnel...';
       try {
         const r = await fetch(`${API_BASE}/api/system/share-live`, {
@@ -3652,7 +3670,8 @@ if __name__ == '__main__':
       const btn = document.getElementById('btnPushCloud');
       const out = document.getElementById('cloudPushResult');
       if (!url) return;
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { if (out) out.textContent = 'Create a workflow first.'; return; }
       if (btn) btn.textContent = '...';
       try {
         const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/push-to-cloud`, {
@@ -4136,12 +4155,10 @@ if __name__ == '__main__':
       window.location.reload();
     }
 
-    // INITIALIZATION ON LOAD (CLEAN BLANK SLATE — NOTHING PRE-FIXED)
+    // INITIALIZATION ON LOAD. Project loading is handled by DOMContentLoaded;
+    // do not clear the graph here or a loaded project will lose its nodes.
     window.onload = () => {
       lucide.createIcons();
-      nodes = [];
-      edges = [];
-      renderCanvasGraph();
       loadOpenRouterConfig();
       loadDesktopAccount();
     };

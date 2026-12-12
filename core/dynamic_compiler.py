@@ -91,7 +91,17 @@ class DynamicCompilerEngine:
                 )
                 if "def run(" in llm_code:
                     cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
-                    py_code = cleaned
+                    # Never persist truncated or semantically incompatible AI
+                    # code. The worker must consume the actual node payload,
+                    # not guessed field names or fabricated zero defaults.
+                    try:
+                        compile(cleaned, "<ai-generated-node>", "exec")
+                        weather_request = any(k in prompt.lower() for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
+                        weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
+                        if not weather_request or weather_contract:
+                            py_code = cleaned
+                    except SyntaxError:
+                        pass
         except Exception:
             pass
 
@@ -391,13 +401,29 @@ class DynamicCompilerEngine:
             })
             src_port = "result" if (last_proc.get("type") or last_proc.get("data", {}).get("node_type")) == "python_process" else "data"
             edges.append({"id": f"edge_{last_proc['id']}_{nid}", "source": last_proc["id"], "target": nid, "sourceHandle": src_port, "targetHandle": "data"})
+            # Keep the new step in the live path. A previous implementation
+            # appended a node but left the dashboard wired to the old step,
+            # making the canvas look updated while runtime output stayed old.
+            for edge in edges:
+                if edge.get("source") == last_proc["id"] and edge.get("target") in {
+                    n.get("id") for n in nodes
+                    if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
+                }:
+                    edge["source"] = nid
+                    edge["sourceHandle"] = "result"
             changes.append(f"added processing step '{self._generate_title(instruction)}'")
 
+        existing_title = ""
+        for n in nodes:
+            if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
+                existing_title = (n.get("data", {}).get("config", {}).get("title") or "").strip()
+                if existing_title:
+                    break
         return {
             "status": "success",
             "project_id": project_id,
             "dashboard_url": f"/{project_id}/dashboard" if project_id else None,
-            "flow_title": "Updated Workflow",
+            "flow_title": existing_title or "Updated Workflow",
             "nodes": nodes,
             "edges": edges,
             "summary": ", ".join(changes) if changes else "updated existing workflow",

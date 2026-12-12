@@ -772,6 +772,10 @@ class DataStorageNode(BaseNode):
 DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     """Geospatial & AI Python Processing Node (auto-adapts to Weather, Satellite, USGS, OSM)."""
     data = inputs.get("data") or inputs.get("input") or {}
+    # Chained processing nodes receive the previous node's result wrapper.
+    # Normalize it so every generated node can compose with another node.
+    if isinstance(data, dict) and isinstance(data.get("geojson"), dict):
+        data = data["geojson"]
     features = data.get("features", []) if isinstance(data, dict) else []
     ctx.log(f"Processing {len(features)} spatial features...")
 
@@ -943,6 +947,37 @@ class PythonProcessNode(BaseNode):
             if printed:
                 for line in printed.splitlines():
                     ctx.log(line)
+
+        # Preserve real weather fields even when a previously generated
+        # project still contains an older Python snippet. This is a generic
+        # adapter over the upstream API payload, not synthetic data.
+        weather_data = inputs.get("data") or {}
+        if isinstance(weather_data, dict) and weather_data.get("type") == "FeatureCollection":
+            weather_features = weather_data.get("features") or []
+            weather_props = (weather_features[0].get("properties") or {}) if weather_features else {}
+            if weather_props.get("source") == "open_meteo":
+                weather_metrics = {
+                    "current_temp_c": weather_props.get("latest_temp_c"),
+                    "current_rain_mm": weather_props.get("latest_rain_mm"),
+                    "wind_speed_kmh": weather_props.get("latest_wind_speed_kmh"),
+                    "wind_gusts_kmh": weather_props.get("latest_wind_gusts_kmh"),
+                    "weather_code": weather_props.get("weather_code"),
+                    "weather_condition": weather_props.get("weather_condition"),
+                    "humidity_pct": weather_props.get("current_humidity_pct"),
+                    "apparent_temperature_c": weather_props.get("apparent_temperature_c"),
+                }
+                if isinstance(raw, NodeResult):
+                    result_obj = raw.outputs.get("result") if isinstance(raw.outputs, dict) else None
+                    if isinstance(result_obj, dict):
+                        result_obj.setdefault("geojson", weather_data)
+                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
+                        raw.metrics = {**weather_metrics, **(raw.metrics or {})}
+                elif isinstance(raw, dict):
+                    result_obj = raw.get("outputs", {}).get("result") if isinstance(raw.get("outputs"), dict) else None
+                    if isinstance(result_obj, dict):
+                        result_obj.setdefault("geojson", weather_data)
+                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
+                    raw["metrics"] = {**weather_metrics, **(raw.get("metrics") or {})}
 
         if isinstance(raw, NodeResult):
             return raw
