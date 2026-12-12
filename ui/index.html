@@ -424,6 +424,11 @@
           <span class="hidden sm:inline">Secrets</span>
         </button>
 
+        <button onclick="openDeploymentWizard()" id="btnCloudDeploy" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="One-click Vercel + Supabase deployment">
+          <i data-lucide="cloud-upload" class="w-4 h-4 text-[#10B981]"></i>
+          <span class="hidden sm:inline">Deploy</span>
+        </button>
+
         <button onclick="toggleProjectSidebar()" id="btnToggleProject" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Local Project Folder">
           <i data-lucide="folder" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Project</span>
@@ -480,6 +485,41 @@
         <button onclick="saveSecretToVault()" class="w-full py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
       </div>
       <div id="secretsListBox" class="max-h-48 overflow-y-auto space-y-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] pt-3"></div>
+    </div>
+  </div>
+
+  <!-- ONE-CLICK VERCEL + SUPABASE DEPLOYMENT WIZARD -->
+  <div id="deploymentWizardModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+    <div class="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl p-5 space-y-4 text-xs">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">One-click deployment</h3>
+          <p class="text-[11px] text-[#71717A] mt-1">Deploy the current project dashboard to Vercel and save its snapshot in Supabase.</p>
+        </div>
+        <button onclick="closeDeploymentWizard()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200">
+        Use provider tokens only in this local wizard. They are sent to the local backend and encrypted; they are never placed in the deployed browser bundle.
+      </div>
+      <div class="space-y-2">
+        <label class="block text-[10px] font-mono uppercase text-[#71717A]">Vercel Access Token</label>
+        <input id="deployVercelToken" type="password" autocomplete="off" placeholder="vercel token (optional if already saved)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="deployVercelProjectName" type="text" placeholder="Vercel project name" class="px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+          <input id="deployVercelTeamId" type="text" placeholder="Vercel team ID (optional)" class="px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        </div>
+      </div>
+      <div class="space-y-2">
+        <label class="block text-[10px] font-mono uppercase text-[#71717A]">Supabase Management Token</label>
+        <input id="deploySupabaseToken" type="password" autocomplete="off" placeholder="sbp_... (optional if already saved)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        <input id="deploySupabaseRef" type="text" placeholder="Supabase project ref, e.g. abcdefghijklmno" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+      </div>
+      <div class="flex gap-2">
+        <button onclick="validateCloudDeployment()" id="btnValidateCloudDeployment" class="flex-1 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] font-mono text-[11px] uppercase cursor-pointer">Validate access</button>
+        <button onclick="runOneClickDeployment()" id="btnRunCloudDeployment" class="flex-1 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-mono text-[11px] font-semibold uppercase cursor-pointer">Deploy now</button>
+      </div>
+      <div id="deploymentWizardStatus" class="hidden p-3 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] whitespace-pre-wrap font-mono text-[11px] leading-relaxed"></div>
+      <div id="deploymentWizardResult" class="hidden text-[11px]"></div>
     </div>
   </div>
 
@@ -3570,6 +3610,110 @@ if __name__ == '__main__':
     // ============================================================
     // DYNAMIC UNIFIED LIVE DASHBOARD
     // ============================================================
+    function openDeploymentWizard() {
+      const modal = document.getElementById('deploymentWizardModal');
+      if (!modal) return;
+      const project = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      const nameInput = document.getElementById('deployVercelProjectName');
+      if (nameInput && !nameInput.value && project) nameInput.value = `caldrexa-${project}`;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('deploymentWizardStatus')?.classList.add('hidden');
+      document.getElementById('deploymentWizardResult')?.classList.add('hidden');
+      fetch(`${API_BASE}/api/cloud/deploy/status`).then(r => r.json()).then(data => {
+        const ref = document.getElementById('deploySupabaseRef');
+        if (ref && !ref.value && data.supabase_project_ref) ref.value = data.supabase_project_ref;
+      }).catch(() => {});
+      lucide.createIcons();
+    }
+
+    function closeDeploymentWizard() {
+      const modal = document.getElementById('deploymentWizardModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function deploymentPayload() {
+      const projectId = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      return {
+        project_id: projectId,
+        vercel_token: document.getElementById('deployVercelToken')?.value.trim() || undefined,
+        vercel_project_name: document.getElementById('deployVercelProjectName')?.value.trim() || undefined,
+        vercel_team_id: document.getElementById('deployVercelTeamId')?.value.trim() || undefined,
+        supabase_access_token: document.getElementById('deploySupabaseToken')?.value.trim() || undefined,
+        supabase_project_ref: document.getElementById('deploySupabaseRef')?.value.trim().toLowerCase() || undefined,
+        vercel_target: 'production'
+      };
+    }
+
+    function setDeploymentStatus(message, tone = 'normal') {
+      const el = document.getElementById('deploymentWizardStatus');
+      if (!el) return;
+      el.textContent = message;
+      el.classList.remove('hidden', 'text-red-500', 'text-emerald-600', 'text-amber-600');
+      if (tone === 'error') el.classList.add('text-red-500');
+      else if (tone === 'success') el.classList.add('text-emerald-600');
+      else if (tone === 'warn') el.classList.add('text-amber-600');
+    }
+
+    async function validateCloudDeployment() {
+      const btn = document.getElementById('btnValidateCloudDeployment');
+      const payload = deploymentPayload();
+      if (!payload.supabase_project_ref) return setDeploymentStatus('Enter the Supabase project ref first.', 'error');
+      if (btn) { btn.disabled = true; btn.textContent = 'Validating...'; }
+      setDeploymentStatus('Checking Vercel access...\nChecking Supabase project access...');
+      try {
+        const response = await fetch(`${API_BASE}/api/cloud/deploy/validate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Provider validation failed');
+        setDeploymentStatus(`✓ Vercel connected\n✓ Supabase connected: ${data.supabase?.project?.name || payload.supabase_project_ref}\nReady to deploy.`, 'success');
+      } catch (error) {
+        setDeploymentStatus(`Validation failed: ${error.message}`, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Validate access'; }
+      }
+    }
+
+    async function runOneClickDeployment() {
+      const btn = document.getElementById('btnRunCloudDeployment');
+      const result = document.getElementById('deploymentWizardResult');
+      const payload = deploymentPayload();
+      if (!payload.project_id) return setDeploymentStatus('Create or select a project before deploying.', 'error');
+      if (!payload.supabase_project_ref) return setDeploymentStatus('Enter the Supabase project ref first.', 'error');
+      if (btn) { btn.disabled = true; btn.textContent = 'Deploying...'; }
+      if (result) result.classList.add('hidden');
+      setDeploymentStatus('1/5 Validating provider access...\n2/5 Preparing Supabase snapshot table...\n3/5 Saving current project snapshot...\n4/5 Uploading dashboard to Vercel...\n5/5 Waiting for deployment response...');
+      try {
+        const response = await fetch(`${API_BASE}/api/cloud/deploy/one-click`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Deployment failed');
+        setDeploymentStatus((data.steps || []).map(step => `✓ ${step.label}`).join('\n') || 'Deployment completed.', 'success');
+        if (result) {
+          result.innerHTML = '';
+          const title = document.createElement('div');
+          title.className = 'text-emerald-600 font-semibold mb-1';
+          title.textContent = 'Deployment ready';
+          result.appendChild(title);
+          if (data.vercel?.url) {
+            const link = document.createElement('a');
+            link.href = data.vercel.url; link.target = '_blank'; link.rel = 'noopener';
+            link.className = 'underline text-sky-600 break-all'; link.textContent = data.vercel.url;
+            result.appendChild(link);
+          }
+          result.classList.remove('hidden');
+        }
+      } catch (error) {
+        setDeploymentStatus(`Deployment failed: ${error.message}`, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Deploy now'; }
+      }
+    }
+
     let currentMainView = 'canvas';
     let unifiedMap = null;
 

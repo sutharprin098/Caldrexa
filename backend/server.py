@@ -2715,6 +2715,75 @@ def api_connect_render_account(payload: Dict[str, Any]):
     }
 
 
+@app.get("/api/cloud/deploy/status")
+def api_cloud_deploy_status():
+    """Return provider connection state without returning any credential."""
+    from core.secrets_vault import get_secret
+    return {
+        "vercel_configured": bool(get_secret("VERCEL_ACCESS_TOKEN")),
+        "supabase_configured": bool(get_secret("SUPABASE_ACCESS_TOKEN") and get_secret("SUPABASE_PROJECT_REF")),
+        "supabase_project_ref": get_secret("SUPABASE_PROJECT_REF"),
+    }
+
+
+@app.post("/api/cloud/deploy/validate")
+def api_cloud_deploy_validate(payload: Dict[str, Any]):
+    """Validate both provider credentials before a deployment mutates anything."""
+    from core.cloud_deployer import CloudDeploymentError, validate_credentials
+    from core.secrets_vault import get_secret
+
+    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+    project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
+    try:
+        return {"status": "validated", **validate_credentials(
+            vercel_token=vercel_token,
+            supabase_access_token=supabase_token,
+            supabase_project_ref=project_ref,
+            vercel_team_id=team_id,
+        )}
+    except CloudDeploymentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/cloud/deploy/one-click")
+def api_cloud_deploy_one_click(payload: Dict[str, Any]):
+    """Provision the Supabase snapshot table and deploy the current dashboard to Vercel."""
+    from core.cloud_deployer import CloudDeploymentError, one_click_deploy
+    from core.secrets_vault import get_secret, set_secret
+
+    project_id = (payload.get("project_id") or "").strip()
+    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+    project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
+    project_name = (payload.get("vercel_project_name") or "").strip()
+    target = (payload.get("vercel_target") or "production").strip().lower()
+    if not project_id:
+        raise HTTPException(status_code=400, detail="Create or select a project before deploying.")
+    try:
+        result = one_click_deploy(
+            project_id=project_id,
+            vercel_token=vercel_token,
+            supabase_access_token=supabase_token,
+            supabase_project_ref=project_ref,
+            vercel_project_name=project_name,
+            vercel_team_id=team_id,
+            vercel_target=target,
+        )
+        # Persist only after validation and successful deployment. Values are
+        # encrypted by the local vault and never returned to the browser.
+        set_secret("VERCEL_ACCESS_TOKEN", vercel_token)
+        set_secret("SUPABASE_ACCESS_TOKEN", supabase_token)
+        set_secret("SUPABASE_PROJECT_REF", project_ref)
+        if team_id:
+            set_secret("VERCEL_TEAM_ID", team_id)
+        return result
+    except CloudDeploymentError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/cloud/render/provision")
 def api_provision_render_service(payload: Dict[str, Any]):
     import urllib.request
