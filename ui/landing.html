@@ -92,7 +92,7 @@
     .reveal-delay-1 { transition-delay: 0.08s; }
     .reveal-delay-2 { transition-delay: 0.16s; }
     .reveal-delay-3 { transition-delay: 0.24s; }
-    .pc-tilt-wrap { transform-style: preserve-3d; will-change: transform; transition: transform 0.12s ease-out; }
+    .pc-tilt-wrap { transform-style: flat; will-change: transform; transition: transform 0.12s ease-out; }
     @keyframes scrollRTL { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
     .rtl-track { display: flex; width: max-content; animation: scrollRTL 38s linear infinite; }
     .rtl-wrap:hover .rtl-track { animation-play-state: paused; }
@@ -142,7 +142,7 @@
           </div>
 
           <h1 class="text-5xl md:text-6xl font-bold tracking-tight leading-[1.05]">
-            Build live GIS pipelines and 3D observatories in one studio
+            Build live GIS pipelines and interactive observatories in one studio
           </h1>
           <p class="text-lg md:text-xl text-white/85 max-w-xl leading-relaxed">
             Wire satellite, terrain, weather, and seismic feeds into Python and AI nodes visually—then publish interactive spatial dashboards in minutes.
@@ -171,7 +171,7 @@
             </a>
           </div>
           <p class="text-xs text-white/80 mono">
-            Free desktop studio &bull; Visual geospatial pipelines, Python nodes &amp; 3D dashboards
+            Free desktop studio &bull; Visual geospatial pipelines, Python nodes &amp; interactive dashboards
           </p>
         </div>
 
@@ -194,7 +194,7 @@
           <div class="glass-notif float-3 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
             <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
             <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between text-xs"><span class="font-bold">3D Observatory Published</span><span class="mono text-[#527d29] font-semibold">200 OK</span></div>
+              <div class="flex items-center justify-between text-xs"><span class="font-bold">Observatory Published</span><span class="mono text-[#527d29] font-semibold">200 OK</span></div>
               <div class="text-xs text-[#65685e] mt-0.5 truncate">Interactive maps, KPIs &amp; automated alerts</div>
             </div>
           </div>
@@ -214,7 +214,7 @@
         Design your pipeline, run Python &amp; AI, and <span class="text-[#65685e]">publish live maps.</span>
       </h2>
       <p class="text-base text-[#65685e]">
-        Switch between the visual node canvas, the live 3D observatory, and the built-in dashboard designer.
+        Switch between the visual node canvas, the live observatory, and the built-in dashboard designer.
       </p>
     </div>
 
@@ -231,7 +231,7 @@
         </span>
       </div>
 
-      <!-- Large Realistic Apple Studio Display Frame (3D scroll tilt) -->
+      <!-- Large Realistic Apple Studio Display Frame -->
       <div id="pcTiltWrap" class="w-full pc-tilt-wrap">
         <div class="rounded-[28px] p-3 md:p-4 bg-gradient-to-b from-[#2c2c2e] to-[#141416] border border-[#48484a] shadow-[0_36px_90px_rgba(23,23,23,0.28)]">
           <div class="flex items-center justify-between px-3 pb-2.5">
@@ -253,7 +253,7 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
       <div><h3 class="font-bold text-base">Live Earth &amp; API streams</h3><p class="text-sm text-[#65685e] mt-1">Connect satellite STAC, GLO-30 DEM, Open-Meteo forecasts, USGS seismic feeds, and custom REST endpoints straight into your canvas.</p></div>
       <div><h3 class="font-bold text-base">Visual nodes meet real Python</h3><p class="text-sm text-[#65685e] mt-1">Combine drag-and-drop triggers, routers, and SQL blocks with custom Python scripts, spatial libraries, and AI surrogates.</p></div>
-      <div><h3 class="font-bold text-base">Built-in 3D &amp; KPI designer</h3><p class="text-sm text-[#65685e] mt-1">Arrange 12-column dashboards with interactive 3D terrain maps, time-series charts, and threshold alerts without separate frontend tools.</p></div>
+      <div><h3 class="font-bold text-base">Built-in KPI designer</h3><p class="text-sm text-[#65685e] mt-1">Arrange 12-column dashboards with interactive terrain maps, time-series charts, and threshold alerts without separate frontend tools.</p></div>
     </div>
   </section>
 
@@ -301,11 +301,11 @@
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323] whitespace-nowrap">3 &bull; Publish</span></div>
           <h3 class="text-xl font-bold">Publish Maps &amp; Alerts</h3>
-          <p class="stage-desc hidden text-sm text-[#65685e]">Launch interactive 3D terrain observatories, decadal trend charts, and automated Watch/Warning notifications.</p>
+          <p class="stage-desc hidden text-sm text-[#65685e]">Launch interactive terrain observatories, decadal trend charts, and automated Watch/Warning notifications.</p>
         </div>
         <div class="space-y-3 pt-4">
           <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#262323]">
-            <div>3D Terrain &bull; KPI Dossiers &bull; Automated Alerts</div>
+            <div>Terrain &bull; KPI Dossiers &bull; Automated Alerts</div>
           </div>
           <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer2" class="h-full bg-[#262323] w-0"></div></div>
         </div>
@@ -392,7 +392,7 @@
           <ul class="space-y-2 text-xs text-[#262323] pt-2">
             <li>&bull; Visual 26-node GIS &amp; Python studio</li>
             <li>&bull; Live satellite, DEM &amp; weather feeds</li>
-            <li>&bull; Local 3D &amp; KPI dashboard designer</li>
+            <li>&bull; Local KPI dashboard designer</li>
           </ul>
         </div>
         <a href="/download" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838]">Pre-Register Free</a>
@@ -534,7 +534,7 @@
         <div class="grid grid-cols-12 flex-1 min-h-0">
           <div class="col-span-3 bg-white border-r border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
             <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Observatory Blocks</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">3D Satellite Terrain</div>
+            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Satellite Terrain</div>
             <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Lake Dossier KPIs</div>
             <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Decadal Trend Chart</div>
             <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Wave Routing Player</div>
@@ -554,8 +554,8 @@
               </div>
               <div class="grid grid-cols-12 gap-2">
                 <div class="col-span-7 rounded-lg overflow-hidden border border-[#dedfdb] relative h-40">
-                  <img src="/media/real_observatory_3d.png" alt="3D Terrain Preview" class="w-full h-full object-cover object-center" />
-                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-white mono text-[9px]">3D Terrain &bull; Gepang 4069m</span>
+                  <img src="/media/real_observatory_terrain.png" alt="Terrain Preview" class="w-full h-full object-cover object-center" />
+                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-white mono text-[9px]">Terrain &bull; Gepang 4069m</span>
                 </div>
                 <div class="col-span-5 p-2.5 rounded-lg border border-[#dedfdb] bg-[#fafaf8] flex flex-col justify-between h-40">
                   <div class="font-bold text-[10px]">1990&ndash;2024 Expansion</div>
@@ -574,7 +574,7 @@
           <div class="col-span-3 bg-white border-l border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
             <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Inspector &amp; Deploy</div>
             <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Layout: 12-Col Grid</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Map: Esri 3D Terrain</div>
+            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Map: Esri Terrain</div>
             <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Route: /glof_chandra</div>
             <div class="p-2 rounded border border-[#d7edd0] bg-[#f4faf2] mono text-[10px] text-[#527d29]">Target: Render Web</div>
           </div>
@@ -761,7 +761,7 @@
     }
     checkAuth();
 
-    // Scroll reveal + 3D Apple Studio Display scroll tilt
+    // Scroll reveal + Apple Studio Display scroll tilt
     const io = new IntersectionObserver((entries) => {
       entries.forEach(e => {
         if (e.isIntersecting) {
