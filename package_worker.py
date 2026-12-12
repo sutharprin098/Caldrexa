@@ -23,6 +23,7 @@ from core.python_packages import validate_npm_package_spec, validate_package_spe
 app = FastAPI(title="Caldrexa Isolated Package Worker", docs_url=None, redoc_url=None)
 JOBS: Dict[str, Dict[str, Any]] = {}
 LOCK = threading.Lock()
+INSTALL_LOCK = threading.Lock()
 
 class InstallRequest(BaseModel):
     package: str
@@ -65,16 +66,32 @@ def _run(job_id: str, req: InstallRequest):
         job["status"] = "succeeded" if proc.returncode == 0 else "failed"
     except Exception as exc:
         job["status"] = "failed"; job["exit_code"] = None; job["logs"] = f"{type(exc).__name__}: {exc}"
-    job["completed_at"] = time.time()
+    finally:
+        job["completed_at"] = time.time()
+        INSTALL_LOCK.release()
 
 @app.post("/install")
 def install(req: InstallRequest):
     if len(req.package) > 128 or not req.project_id or not re.fullmatch(r"[A-Za-z0-9._-]+", req.project_id):
         raise HTTPException(422, "Invalid package or project id")
+    try:
+        package = validate_npm_package_spec(req.package) if req.manager == "npm" else validate_package_spec(req.package)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if req.manager not in {"python", "npm"}:
+        raise HTTPException(422, "manager must be python or npm")
+    if not INSTALL_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Another package installation is already running")
     job_id = uuid.uuid4().hex
-    JOBS[job_id] = {"install_id": job_id, "package": req.package, "manager": req.manager, "project_id": req.project_id, "status": "queued", "logs": [], "exit_code": None}
-    threading.Thread(target=_run, args=(job_id, req), daemon=True).start()
-    return {"install_id": job_id, "package": req.package, "manager": req.manager, "project_id": req.project_id, "status": "queued"}
+    try:
+        normalized = req.model_copy(update={"package": package})
+        JOBS[job_id] = {"install_id": job_id, "package": package, "manager": req.manager, "project_id": req.project_id, "status": "queued", "logs": [], "exit_code": None}
+        threading.Thread(target=_run, args=(job_id, normalized), daemon=True).start()
+        return {"install_id": job_id, "package": package, "manager": req.manager, "project_id": req.project_id, "status": "queued"}
+    except Exception:
+        INSTALL_LOCK.release()
+        JOBS.pop(job_id, None)
+        raise
 
 @app.get("/install/{job_id}")
 def status(job_id: str):

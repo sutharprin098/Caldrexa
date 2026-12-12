@@ -277,12 +277,15 @@ def start_package_install(package: str, manager: str = "python", project_id: Opt
     if worker_token:
         worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
-        response = requests.post(
-            f"{worker_url}/install",
-            json={"package": package, "manager": manager, "project_id": project_id or "default"},
-            timeout=20,
-            headers=worker_headers,
-        )
+        try:
+            response = requests.post(
+                f"{worker_url}/install",
+                json={"package": package, "manager": manager, "project_id": project_id or "default"},
+                timeout=20,
+                headers=worker_headers,
+            )
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Isolated package worker is unavailable: {exc}") from exc
         if response.status_code >= 400:
             raise RuntimeError(response.json().get("detail", "Package worker rejected the request."))
         return response.json()
@@ -324,7 +327,10 @@ def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
     if worker_token:
         worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
-        response = requests.get(f"{worker_url}/install/{install_id}", timeout=15, headers=worker_headers)
+        try:
+            response = requests.get(f"{worker_url}/install/{install_id}", timeout=15, headers=worker_headers)
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Isolated package worker is unavailable: {exc}") from exc
         if response.status_code == 404:
             return None
         if response.status_code >= 400:
