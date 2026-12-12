@@ -24,7 +24,7 @@ Interactive web manual: `/manual` (or `/guide`)
 |---|---|---|
 | `trigger` | Control | Starts workflows manually, via webhook (`POST /api/webhooks/{flow_name}`), or on a schedule (`every_1_min`, `every_5_min`, `hourly`, `daily`). |
 | `condition_if` | Control | Evaluates boolean conditions on upstream payloads to route execution along matching branches. |
-| `wait` / `human_approval` | Control | Pause durably for a timer or authenticated approval, then resume the same run. |
+| `wait` | Control | Pause durably for a timer, then continue automatically. |
 | `data_source` | Data | Fetches live feeds (Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, OpenStreetMap). |
 | `http_request` / `api_request` | Data | First-class universal API node: call REST APIs/webhooks with method, headers, query params, JSON body, retries, bounded responses, and secret-backed auth. Insert it anywhere in a DAG and connect its result to any node. |
 | `data_storage` | Storage | Persists GeoJSON/JSON records locally and deduplicates via `dedup_key`. |
@@ -121,7 +121,6 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | `GET` | `/api/health` | Check backend server health |
 | `POST` | `/api/workflows/plan` | Validate a graph and return its versioned, itemized execution plan without running it |
 | `POST` | `/api/jobs/run-pipeline` | Queue a Caldrexa or n8n-shaped graph (`nodes` + `edges` or `connections`) |
-| `POST` | `/api/jobs/run/{run_id}/resume` | Resume a durable `wait`/`human_approval` node with its run token |
 | `GET` | `/api/projects/{id}/flow` | Load project nodes, edges, and schedule |
 | `POST` | `/api/projects/{id}/flow` | Save workflow DAG |
 | `POST` | `/api/apps/{id}/run` | Queue full pipeline execution (returns `run_id`) |
@@ -144,7 +143,7 @@ nodes. Node results retain legacy `outputs` and additionally expose `items`,
 This is a compatibility layer for the execution contract; unsupported
 integrations are reported by the plan endpoint instead of being faked.
 
-`wait` and `human_approval` nodes return a real `waiting` execution state. A
+`wait` nodes return a real `waiting` execution state while the timer is active. The worker
 delay wait is resumed by the worker when its timer expires; an approval wait
 requires the `resume_token` returned in the authenticated run status and must
 be resumed explicitly. A waiting run is never reported as completed.

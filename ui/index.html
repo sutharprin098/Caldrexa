@@ -1536,11 +1536,7 @@
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
               else if (job.status === 'waiting') {
-                const token = job.resume_token || '';
-                const resumeButton = token
-                  ? `<button type="button" class="ml-2 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[9px] font-mono" onclick="resumeWaitingRun('${runId}', '${token}')">Resume</button>`
-                  : '';
-                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for approval</span>${resumeButton}`;
+                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
               }
               else if (job.status === 'running') {
                 const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
@@ -1572,7 +1568,7 @@
             } else if (job.status === 'waiting') {
               nodeExecutionData[nodeId] = {
                 input: {},
-                output: job.result || { status: 'waiting', message: 'Waiting for approval' },
+                output: job.result || { status: 'waiting', message: 'Waiting for timer' },
                 logs: job.logs || [],
                 duration,
                 executionData: job.execution_data || {},
@@ -1642,21 +1638,6 @@
       if (!lastPipelineRunId) return;
       const resp = await fetch(`${API_BASE}/api/jobs/run/${lastPipelineRunId}/cancel`, { method: 'POST' });
       showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
-    }
-
-    async function resumeWaitingRun(runId, token) {
-      if (!runId || !token) return;
-      try {
-        const resp = await fetch(`${API_BASE}/api/jobs/run/${encodeURIComponent(runId)}/resume`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token })
-        });
-        const payload = await resp.json().catch(() => ({}));
-        showToast(resp.ok ? 'Approval accepted. Workflow is continuing.' : (payload.detail || 'Could not resume workflow.'), !resp.ok, 3200);
-      } catch (err) {
-        showToast(`Resume error: ${err.message}`, true, 3200);
-      }
     }
 
     // '/' is an unassigned landing workspace. The first workflow request

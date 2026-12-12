@@ -27,14 +27,13 @@ class _RetryProbeNode(BaseNode):
 
 
 class TestN8nWorkflowCompatibility(unittest.TestCase):
-    def test_ai_compiler_can_synthesize_human_approval_gate(self):
+    def test_ai_compiler_never_synthesizes_human_approval_gate(self):
         flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
         node_types = [node["type"] for node in flow["nodes"]]
-        self.assertIn("human_approval", node_types)
-        approval_id = next(node["id"] for node in flow["nodes"] if node["type"] == "human_approval")
-        self.assertTrue(any(edge["target"] == approval_id for edge in flow["edges"]))
+        self.assertNotIn("human_approval", node_types)
+        self.assertIn("output_dashboard", node_types)
 
-    def test_repeated_ai_edit_adds_approval_gate_without_rebuilding_canvas(self):
+    def test_repeated_ai_edit_does_not_add_approval_gate(self):
         compiler = DynamicCompilerEngine()
         nodes = [
             {"id": "trigger", "type": "trigger", "data": {"title": "Trigger", "config": {}}},
@@ -46,9 +45,23 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
         ]
         edited = compiler.modify_flow(nodes, edges, "Add human approval before the dashboard")
-        self.assertEqual(len(edited["nodes"]), 4)
-        approval_id = next(node["id"] for node in edited["nodes"] if node["type"] == "human_approval")
-        self.assertTrue(any(edge["source"] == approval_id and edge["target"] == "dashboard" for edge in edited["edges"]))
+        self.assertEqual(len(edited["nodes"]), 3)
+        self.assertNotIn("human_approval", [node["type"] for node in edited["nodes"]])
+
+    def test_normalize_removes_old_approval_and_reconnects_flow(self):
+        nodes, edges = normalize_workflow(
+            [
+                {"id": "source", "type": "trigger"},
+                {"id": "approval", "type": "human_approval"},
+                {"id": "dashboard", "type": "output_dashboard"},
+            ],
+            [
+                {"source": "source", "target": "approval"},
+                {"source": "approval", "target": "dashboard"},
+            ],
+        )
+        self.assertEqual({node["id"] for node in nodes}, {"source", "dashboard"})
+        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("source", "dashboard")])
 
     def test_normalizes_parameters_connections_and_safe_expressions(self):
         nodes, edges = normalize_workflow(
@@ -120,7 +133,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             worker = CaldrexaWorker(store=store, work_dir=tmp)
             nodes = [
                 {"id": "trigger", "type": "trigger", "parameters": {"mode": "manual"}},
-                {"id": "approval", "type": "human_approval", "parameters": {"message": "Approve export"}},
+                {"id": "approval", "type": "wait", "parameters": {"wait_mode": "delay", "wait_seconds": 0.01}},
                 {"id": "python", "type": "python_process", "parameters": {"code": "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'continued': True}}}"}},
             ]
             edges = [
@@ -132,11 +145,9 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             self.assertTrue(worker.run_once())
             waiting = store.get_run_status(run_id)
             self.assertEqual(waiting["status"], "waiting")
-            approval_job = next(job for job in waiting["jobs"] if job["node_id"] == "approval")
-            self.assertEqual(approval_job["status"], "waiting")
-            self.assertTrue(approval_job["resume_token"])
-            self.assertIsNone(store.resume_run(run_id, "wrong-token"))
-            self.assertIsNotNone(store.resume_run(run_id, approval_job["resume_token"]))
+            wait_job = next(job for job in waiting["jobs"] if job["node_id"] == "approval")
+            self.assertEqual(wait_job["status"], "waiting")
+            time.sleep(0.03)
             while worker.run_once():
                 pass
             completed = store.get_run_status(run_id)

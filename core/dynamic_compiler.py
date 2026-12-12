@@ -175,8 +175,6 @@ class DynamicCompilerEngine:
         want_alert = any(k in p_low for k in ("alert", "gmail", "email", "telegram", "discord", "slack", "notify", "notification", "webhook", "warning", "watch"))
         want_dashboard = any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
         want_python = any(k in p_low for k in ("python", "analyze", "process", "calculate", "compute", "detect", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity"))
-        want_wait = any(k in p_low for k in ("human approval", "human review", "manual review", "approve", "approval", "human-in-the-loop", "resume workflow", "wait for"))
-
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
         x_pos = 80
@@ -330,17 +328,6 @@ class DynamicCompilerEngine:
                 edges.append({"id": f"edge_{last_id}_node_4", "source": last_id, "target": "node_4", "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = "node_4", "result"
 
-        if want_wait:
-            wait_mode = "delay" if any(k in p_low for k in ("delay", "wait 10", "wait 30", "wait one minute", "timer")) else "approval"
-            wait_cfg = {
-                "wait_mode": wait_mode,
-                "wait_seconds": 10 if wait_mode == "delay" else 0,
-                "message": "Human approval required before continuing the workflow.",
-            }
-            _add_node("node_wait", "human_approval", "Human Approval", "control", "default", "pause-circle", wait_cfg, y_pos=360)
-            edges.append({"id": f"edge_{last_id}_node_wait", "source": last_id, "target": "node_wait", "sourceHandle": last_port, "targetHandle": "data"})
-            last_id, last_port = "node_wait", "result"
-
         if want_dashboard:
             dashboard_theme = "light_clean" if any(token in p_low for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")) else "dark_ops"
             _add_node("node_5", "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar", "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
@@ -487,33 +474,6 @@ class DynamicCompilerEngine:
         # 3. Add Alert node if requested and missing
         dash_node_pre = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"), None)
         existing_pid = dash_node_pre.get("data", {}).get("config", {}).get("project_id") if dash_node_pre else None
-        has_wait = any((n.get("type") or n.get("data", {}).get("node_type")) in ("wait", "human_approval") for n in nodes)
-        if any(k in inst_low for k in ("human approval", "human review", "manual review", "approve", "approval", "human-in-the-loop", "wait for")) and not has_wait and last_proc:
-            nid = f"node_{next_idx}"
-            next_idx += 1
-            nodes.append({
-                "id": nid,
-                "type": "human_approval",
-                "position": {"x": max_x + 220, "y": 360},
-                "data": {
-                    "title": "Human Approval",
-                    "node_type": "human_approval",
-                    "category": "control",
-                    "worker_tag": "default",
-                    "icon": "pause-circle",
-                    "config": {"wait_mode": "approval", "wait_seconds": 0, "message": instruction[:180]},
-                },
-            })
-            src_port = "result" if (last_proc.get("type") or last_proc.get("data", {}).get("node_type")) == "python_process" else "data"
-            edges.append({"id": f"edge_{last_proc['id']}_{nid}", "source": last_proc["id"], "target": nid, "sourceHandle": src_port, "targetHandle": "data"})
-            for edge in edges:
-                if edge.get("source") == last_proc["id"] and edge.get("target") in {
-                    n.get("id") for n in nodes
-                    if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
-                }:
-                    edge["source"] = nid
-                    edge["sourceHandle"] = "result"
-            changes.append("added Human Approval gate")
         has_alert = any((n.get("type") or n.get("data", {}).get("node_type")) == "alert" for n in nodes)
         if any(k in inst_low for k in ("alert", "gmail", "telegram", "webhook", "notify")) and not has_alert and last_proc:
             nid = f"node_{next_idx}"

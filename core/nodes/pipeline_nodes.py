@@ -2397,14 +2397,14 @@ class LocalDataRasterNode(BaseNode):
 
 
 # ============================================================
-# 11. DURABLE WAIT / HUMAN APPROVAL
+# 11. DURABLE TIMER WAIT
 # ============================================================
 @register_node
 class WaitNode(BaseNode):
     node_type = "wait"
     title = "Wait / Resume"
     category = "control"
-    description = "Pause a workflow durably for a delay or explicit human approval."
+    description = "Pause a workflow durably for a timer, then continue automatically."
     icon = "pause-circle"
     worker_tag = "default"
     inputs = [
@@ -2415,9 +2415,9 @@ class WaitNode(BaseNode):
         NodePort(name="wait", port_type=PortType.JSON, description="Durable wait state"),
     ]
     config_schema = [
-        NodeConfigField(name="wait_mode", label="Wait Mode", field_type="select", default="approval", options=["approval", "delay"]),
+        NodeConfigField(name="wait_mode", label="Wait Mode", field_type="select", default="delay", options=["delay"]),
         NodeConfigField(name="wait_seconds", label="Delay Seconds", field_type="number", default=0),
-        NodeConfigField(name="message", label="Approval / Wait Message", field_type="text", default="Approval required before continuing."),
+        NodeConfigField(name="message", label="Timer Message", field_type="text", default="Timer complete; continuing automatically."),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
@@ -2431,14 +2431,14 @@ class WaitNode(BaseNode):
                 summary="Wait resumed",
             )
 
-        mode = str(config.get("wait_mode") or "approval").lower()
+        mode = "delay"
         seconds = max(0.0, min(float(config.get("wait_seconds") or 0), 86400.0))
-        if mode == "delay" and seconds <= 0:
+        if seconds <= 0:
             return NodeResult(status="failed", error="Delay wait requires wait_seconds greater than zero")
         wait = {
             "mode": mode,
-            "message": config.get("message") or "Approval required before continuing.",
-            "resume_after_seconds": seconds if mode == "delay" else None,
+            "message": config.get("message") or "Timer complete; continuing automatically.",
+            "resume_after_seconds": seconds,
         }
         ctx.log(f"Workflow paused ({mode})")
         return NodeResult(
@@ -2447,11 +2447,4 @@ class WaitNode(BaseNode):
             metrics={"waiting": 1},
             summary=wait["message"],
         )
-
-
-@register_node
-class HumanApprovalNode(WaitNode):
-    node_type = "human_approval"
-    title = "Human Approval"
-    description = "Pause a workflow until an authenticated user resumes it with the run token."
 
