@@ -42,6 +42,11 @@ Python and NPM packages can be installed into a project-specific environment. Th
 docker compose up -d --build
 ```
 
+Remote cloud installation is disabled by default. To enable it, configure a
+strong `CALDREXA_API_TOKEN`, `CALDREXA_PACKAGE_WORKER_TOKEN`, and set
+`CALDREXA_PACKAGE_INSTALL_ALLOW_REMOTE=true`; the worker remains a separate
+container and the main API interpreter is never modified.
+
 ## Data and secrets
 
 Do not commit `.env`, service-account credentials, vault keys, databases, uploads or generated exports. Configure secrets through environment variables or the local secrets vault.

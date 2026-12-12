@@ -5,6 +5,7 @@ CALDREXA_PACKAGE_WORKER_URL; production dependencies are never modified.
 """
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -13,7 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from core.python_packages import validate_npm_package_spec, validate_package_spec, project_environment_root
@@ -26,6 +28,16 @@ class InstallRequest(BaseModel):
     package: str
     manager: str = "python"
     project_id: str = "default"
+
+
+@app.middleware("http")
+async def worker_auth(request: Request, call_next):
+    configured = os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip()
+    if configured and request.url.path != "/health":
+        supplied = request.headers.get("x-caldrexa-worker-token", "")
+        if not secrets.compare_digest(supplied, configured):
+            return JSONResponse({"detail": "Package worker authentication required"}, status_code=401)
+    return await call_next(request)
 
 def _run(job_id: str, req: InstallRequest):
     job = JOBS[job_id]; job["status"] = "running"

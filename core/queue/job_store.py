@@ -104,6 +104,8 @@ class JobStore:
         edges: List[Dict[str, Any]],
         context: Optional[Dict[str, Any]] = None,
     ) -> str:
+        from core.secrets_vault import protect_workflow_secrets
+        nodes = protect_workflow_secrets({"nodes": nodes}).get("nodes", [])
         self.validate_pipeline(nodes, edges)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         now = time.time()

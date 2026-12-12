@@ -1267,7 +1267,7 @@
   "recommended_agent_workflow": [
     "Fetch the live node catalog from GET /api/nodes/catalog when connected to a Caldrexa instance.",
     "Compare live node_type, inputs, outputs, and config_schema with this guide.",
-    "Choose input nodes based on the real source: data_source for supported feeds/local vector files, local_data for raster/vector/table files, http_request for REST endpoints, or db_query for SQL.",
+    "Choose input nodes based on the real source: data_source for supported feeds/local vector files, local_data for raster/vector/table files, api_request (or legacy http_request) for REST endpoints, or db_query for SQL. API nodes are ordinary DAG nodes and may be inserted wherever their result is needed.",
     "Connect compatible named output and input ports.",
     "Set project_id, bbox, file paths, source selectors, and limits explicitly instead of assuming sample defaults are appropriate.",
     "Add data_storage only when persistence/deduplication is intended.",

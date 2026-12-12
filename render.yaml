@@ -15,6 +15,12 @@ services:
         sync: false
       - key: CALDREXA_API_HOST_ALLOWLIST
         sync: false
+      - key: CALDREXA_PACKAGE_INSTALL_ALLOW_REMOTE
+        value: "false"
+      - key: CALDREXA_PACKAGE_WORKER_URL
+        sync: false
+      - key: CALDREXA_PACKAGE_WORKER_TOKEN
+        sync: false
       - key: CALDREXA_WEB_ONLY
         value: "1"
       - key: CALDREXA_PROJECTS_DIR

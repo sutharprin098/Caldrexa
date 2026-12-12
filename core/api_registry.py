@@ -234,7 +234,8 @@ class DynamicApiRegistry:
         matches = []
         for a in apis:
             combined = f"{a['title']} {a['domain']} {a['description']} {a['url']}".lower()
-            tokens = [t for t in q_lower.split() if len(t) > 2]
+            stop_words = {"api", "rest", "http", "https", "workflow", "build", "create", "using", "from", "with", "data", "source", "dashboard", "research", "and", "the"}
+            tokens = [t.strip(".,:;()[]{}") for t in q_lower.split() if len(t.strip(".,:;()[]{}")) > 3 and t.strip(".,:;()[]{}").lower() not in stop_words]
             if any(t in combined for t in tokens):
                 matches.append(a)
         return matches
@@ -248,6 +249,7 @@ class DynamicApiRegistry:
         found_key = key_match.group(1) if key_match else None
 
         for u in urls:
+            u = u.rstrip(".,;:)")
             domain_name = urllib.parse.urlparse(u).netloc.split(".")[0]
             title = f"Prompt-Discovered Sensor ({domain_name.capitalize()})"
             auth_type = "bearer" if found_key and "token" in prompt.lower() else ("api_key" if found_key else "none")

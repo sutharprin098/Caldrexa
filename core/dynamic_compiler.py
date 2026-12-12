@@ -7,7 +7,9 @@ import io
 import re
 import time
 import json
+import hashlib
 import traceback
+import urllib.parse
 from typing import Dict, List, Any, Optional
 
 class DynamicCompilerEngine:
@@ -64,8 +66,66 @@ class DynamicCompilerEngine:
 
         return {"source": source, "collection": collection, "bbox": bbox}
 
+    @staticmethod
+    def _extract_explicit_api_urls(prompt: str) -> List[str]:
+        """Return user-supplied API endpoints, without inventing URLs.
+
+        A URL is promoted to an API node only when the request clearly asks
+        for an API/REST/webhook integration. Ordinary location links should
+        not silently become network calls.
+        """
+        text = prompt or ""
+        low = text.lower()
+        if not any(token in low for token in ("api", "rest", "webhook", "endpoint", "http request", "http api")):
+            return []
+        urls = re.findall(r"https?://[^\s'\"<>()[\]]+", text, flags=re.IGNORECASE)
+        out: List[str] = []
+        for raw in urls:
+            url = raw.rstrip(".,;:)")
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme in {"http", "https"} and parsed.hostname and url not in out:
+                out.append(url)
+        return out[:8]
+
+    @staticmethod
+    def _protect_api_url(url: str) -> str:
+        """Move credential-like query values into the encrypted vault."""
+        parsed = urllib.parse.urlsplit(url)
+        pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        sensitive = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
+        protected = []
+        for key, value in pairs:
+            if key.lower() in sensitive and value and not value.startswith("{{"):
+                secret_name = "API_URL_" + hashlib.sha256(f"{key}={value}".encode("utf-8")).hexdigest()[:12].upper()
+                try:
+                    from core.secrets_vault import set_secret
+                    set_secret(secret_name, value)
+                    value = "{{" + secret_name + "}}"
+                except Exception:
+                    # Do not persist a plaintext credential if the vault is
+                    # unavailable; the resulting node reports its real error.
+                    value = ""
+            protected.append((key, value))
+        encoded_query = "&".join(
+            urllib.parse.quote(str(key), safe="") + "=" + (
+                value if str(value).startswith("{{") and str(value).endswith("}}")
+                else urllib.parse.quote(str(value), safe="")
+            )
+            for key, value in protected
+        )
+        return urllib.parse.urlunsplit(parsed._replace(query=encoded_query))
+
+    def sanitize_prompt_for_storage(self, prompt: str) -> str:
+        safe_prompt = (prompt or "").strip()
+        for raw_url in self._extract_explicit_api_urls(safe_prompt):
+            safe_prompt = safe_prompt.replace(raw_url, self._protect_api_url(raw_url))
+        return safe_prompt
+
     def synthesize_flow(self, user_prompt: str) -> Dict[str, Any]:
-        prompt = user_prompt.strip()
+        prompt = self.sanitize_prompt_for_storage(user_prompt)
+        # Keep bearer/API query credentials out of flow.json, dashboard
+        # metadata, and generated prompts while preserving a usable vault
+        # reference for the runtime node.
         sel = self._select_data_source_and_bbox(prompt)
         title = self._generate_project_title(prompt)
 
@@ -106,6 +166,7 @@ class DynamicCompilerEngine:
             pass
 
         p_low = prompt.lower()
+        explicit_api_urls = self._extract_explicit_api_urls(prompt)
         # Domain-specific analysis is generated only by a validated AI
         # function or an actual processing node. Never synthesize dNBR,
         # GLOF, NDVI, or other scientific measurements from constants.
@@ -143,7 +204,7 @@ class DynamicCompilerEngine:
             extra_sources.append({"source": "open_meteo", "collection": "forecast", "label": "Weather / ERA5 Feed"})
         if any(k in p_low for k in ("earthquake", "seismic", "usgs", "pga")):
             extra_sources.append({"source": "usgs_feeds", "collection": "all_day", "label": "USGS Seismic Feed"})
-        if not extra_sources:
+        if not extra_sources and not explicit_api_urls:
             extra_sources.append({"source": sel["source"], "collection": sel["collection"], "label": f"Data ({sel['source']})"})
 
         # Deduplicate by source
@@ -155,6 +216,7 @@ class DynamicCompilerEngine:
                 unique_sources.append(s_item)
 
         data_node_ids = []
+        data_node_ports: Dict[str, str] = {}
         base_data_x = x_pos
         for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
@@ -189,13 +251,53 @@ class DynamicCompilerEngine:
             })
             edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "event"})
             data_node_ids.append(nid)
+            data_node_ports[nid] = "data"
+
+        # Explicit third-party endpoints become ordinary, editable workflow
+        # nodes. Credentials remain references to the vault; the compiler
+        # never copies tokens from the prompt into generated workflow JSON.
+        for idx, api_url in enumerate(explicit_api_urls, start=1):
+            api_url = self._protect_api_url(api_url)
+            parsed_url = urllib.parse.urlparse(api_url)
+            host = parsed_url.hostname or "external-api"
+            nid = f"node_api_{idx}"
+            nodes.append({
+                "id": nid,
+                "type": "api_request",
+                "position": {"x": base_data_x, "y": 70 + ((len(unique_sources) + idx - 1) * 170)},
+                "data": {
+                    "title": f"API • {host}",
+                    "node_type": "api_request",
+                    "category": "data",
+                    "worker_tag": "default",
+                    "icon": "globe",
+                    "config": {
+                        "api_preset": "Custom URL (use Endpoint URL)",
+                        "method": "GET",
+                        "url": api_url,
+                        "headers_json": "{}",
+                        "body_json": "",
+                        "query_params_json": "{}",
+                        "secret_name": "",
+                        "secret_auth": "none",
+                        "secret_header": "X-API-Key",
+                        "response_path": "",
+                        "timeout_seconds": 25,
+                        "max_response_bytes": 10485760,
+                        "retries": 2,
+                    },
+                },
+            })
+            edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "data"})
+            data_node_ids.append(nid)
+            data_node_ports[nid] = "result"
         x_pos = base_data_x + 250
-        last_id, last_port = data_node_ids[0], "data"
+        last_id, last_port = data_node_ids[0], data_node_ports.get(data_node_ids[0], "data")
 
         if want_storage:
             _add_node("node_3", "data_storage", "Data Storage Local", "process", "default", "hard-drive", {"collection": sel["source"], "skip_if_duplicate": False})
             for d_id in data_node_ids:
-                edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": "data", "targetHandle": "data"})
+                edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             last_id, last_port = "node_3", "data"
 
         if want_python:
@@ -211,7 +313,7 @@ class DynamicCompilerEngine:
             _add_node("node_4", "python_process", py_title, "process", "default", "code-2", {"code": py_code}, extra={"generated_code": py_code})
             if not want_storage:
                 for d_id in data_node_ids:
-                    edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": "data", "targetHandle": "data"})
+                    edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             else:
                 edges.append({"id": f"edge_{last_id}_node_4", "source": last_id, "target": "node_4", "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = "node_4", "result"

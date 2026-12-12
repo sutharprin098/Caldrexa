@@ -1,9 +1,11 @@
 import os
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from core.api_client import ApiRequestError, extract_path, validate_url
+from core.dynamic_compiler import DynamicCompilerEngine
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import HttpRequestNode
 from core import secrets_vault
@@ -22,6 +24,27 @@ class TestSecureApiPipeline(unittest.TestCase):
     def test_response_path_is_data_only(self):
         self.assertEqual(extract_path({"hourly": {"temperature": [21, 22]}}, "hourly.temperature.1"), 22)
         self.assertIsNone(extract_path({"hourly": {}}, "hourly.temperature"))
+
+    def test_explicit_api_prompt_becomes_editable_api_node_without_plaintext_query_secret(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.multiple(
+                secrets_vault,
+                DATA_DIR=tmp,
+                VAULT_FILE=os.path.join(tmp, "vault.json"),
+                KEY_FILE=os.path.join(tmp, "key"),
+            ):
+                compiler = DynamicCompilerEngine()
+                prompt = "Build an API workflow from https://example.com/events?api_key=super-secret-value"
+                urls = compiler._extract_explicit_api_urls(prompt)
+                self.assertEqual(len(urls), 1)
+                safe = compiler.sanitize_prompt_for_storage(prompt)
+                self.assertNotIn("super-secret-value", safe)
+                self.assertIn("{{API_URL_", safe)
+                self.assertEqual(len(compiler._extract_explicit_api_urls(safe)), 1)
+                protected = compiler._protect_api_url(urls[0])
+                self.assertIn("{{API_URL_", protected)
+                secret_name = "API_URL_" + safe.split("{{API_URL_")[1].split("}}", 1)[0]
+                self.assertEqual(secrets_vault.get_secret(secret_name), "super-secret-value")
 
     def test_api_node_is_a_first_class_catalog_node_and_maps_real_response(self):
         fake_response = {
@@ -59,6 +82,29 @@ class TestSecureApiPipeline(unittest.TestCase):
                 raw = open(secrets_vault.VAULT_FILE, encoding="utf-8").read()
                 self.assertIn("v2.", raw)
                 self.assertEqual(secrets_vault.get_secret("WEATHER_KEY"), "secret-value")
+
+    def test_workflow_persistence_replaces_plaintext_api_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.multiple(
+                secrets_vault,
+                DATA_DIR=tmp,
+                VAULT_FILE=os.path.join(tmp, "vault.json"),
+                KEY_FILE=os.path.join(tmp, "key"),
+            ):
+                flow = {"nodes": [{
+                    "id": "api",
+                    "type": "api_request",
+                    "data": {"node_type": "api_request", "config": {
+                        "url": "https://example.com/data?token=query-secret",
+                        "headers_json": '{"Authorization":"Bearer header-secret"}',
+                    }},
+                }]}
+                safe = secrets_vault.protect_workflow_secrets(flow)
+                encoded = json.dumps(safe)
+                self.assertNotIn("query-secret", encoded)
+                self.assertNotIn("header-secret", encoded)
+                self.assertIn("{{API_QUERY_", encoded)
+                self.assertIn("{{API_HEADER_", encoded)
 
 
 if __name__ == "__main__":

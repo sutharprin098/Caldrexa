@@ -357,6 +357,13 @@ def execute_test_step(req: TestStepRequest):
 
 
 def _require_local_package_request(request: Request) -> None:
+    # Remote package installs are disabled by default. In cloud mode they are
+    # opt-in and still require the global CALDREXA_API_TOKEN middleware plus a
+    # separate package-worker token for the internal service hop.
+    if os.environ.get("CALDREXA_PACKAGE_INSTALL_ALLOW_REMOTE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        if not os.environ.get("CALDREXA_API_TOKEN", "").strip() or not os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip():
+            raise HTTPException(status_code=503, detail="Remote package installs require CALDREXA_API_TOKEN and CALDREXA_PACKAGE_WORKER_TOKEN")
+        return
     client_host = request.client.host if request.client else None
     try:
         validate_local_package_request(
@@ -1150,7 +1157,7 @@ def chat_message_handler(req: ChatMessageRequest):
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")
         reply_msg = f"Updated project '{flow_pid}' ({summary}). Canvas now has {node_count} nodes."
-        append_project_chat(flow_pid, "user", prompt)
+        append_project_chat(flow_pid, "user", compiler.sanitize_prompt_for_storage(prompt))
         append_project_chat(flow_pid, "assistant", reply_msg, action="synthesize_flow")
         return {
             "status": "success",
@@ -1175,7 +1182,7 @@ def chat_message_handler(req: ChatMessageRequest):
     flow_title = flow.get("flow_title", "Synthesized Pipeline")
     reply_text = llm_reply or f"Created isolated project '{new_pid}' ('{flow_title}') with {node_count} nodes."
     auto_exec = any(k in p_lower for k in ("automate", "automet", "autonomous", "atonmos", "full", "chalao", "run", "execute"))
-    append_project_chat(new_pid, "user", prompt)
+    append_project_chat(new_pid, "user", flow.get("prompt") or prompt)
     append_project_chat(new_pid, "assistant", reply_text, action="synthesize_flow")
 
     return {
@@ -1639,19 +1646,26 @@ def get_nodes_catalog():
 
 @app.post("/api/files/upload")
 async def upload_geo_or_data_file(file: UploadFile = File(...)):
-    uploads_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
-    os.makedirs(uploads_dir, exist_ok=True)
+    uploads_dir = UPLOAD_DIR
     safe_name = os.path.basename(file.filename or "upload.geojson")
     dest = os.path.join(uploads_dir, f"{int(time.time())}_{safe_name}")
     total_bytes = 0
-    with open(dest, "wb") as f:
-        while True:
-            chunk = await file.read(4 * 1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-            total_bytes += len(chunk)
-    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": total_bytes}
+    max_upload_bytes = min(max(int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024))), 1024), 2 * 1024 * 1024 * 1024)
+    try:
+        with open(dest, "wb") as f:
+            while True:
+                chunk = await file.read(4 * 1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_upload_bytes:
+                    raise HTTPException(status_code=413, detail=f"Upload exceeds the {max_upload_bytes} byte limit")
+                f.write(chunk)
+    except HTTPException:
+        if os.path.exists(dest):
+            os.unlink(dest)
+        raise
+    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/user_uploads/{os.path.basename(dest)}", "bytes": total_bytes}
 
 
 @app.get("/api/raster/preview")

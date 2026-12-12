@@ -272,11 +272,16 @@ def _run_install(job_id: str, package: str, manager: str = "python", project_id:
 
 def start_package_install(package: str, manager: str = "python", project_id: Optional[str] = None) -> Dict[str, str]:
     worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    worker_headers = {}
+    worker_token = os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip()
+    if worker_token:
+        worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
         response = requests.post(
             f"{worker_url}/install",
             json={"package": package, "manager": manager, "project_id": project_id or "default"},
             timeout=20,
+            headers=worker_headers,
         )
         if response.status_code >= 400:
             raise RuntimeError(response.json().get("detail", "Package worker rejected the request."))
@@ -314,8 +319,12 @@ def start_package_install(package: str, manager: str = "python", project_id: Opt
 
 def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
     worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    worker_headers = {}
+    worker_token = os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip()
+    if worker_token:
+        worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
-        response = requests.get(f"{worker_url}/install/{install_id}", timeout=15)
+        response = requests.get(f"{worker_url}/install/{install_id}", timeout=15, headers=worker_headers)
         if response.status_code == 404:
             return None
         if response.status_code >= 400:
