@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import secrets
 import sys
 import threading
 import time
@@ -126,6 +127,7 @@ class CaldrexaWorker:
             # Also expose raw upstream outputs by node_id for flexible scripts
             resolved_inputs["_upstream"] = upstream
             resolved_inputs["_itemsByInput"] = input_items_by_port
+            resolved_inputs["_resume_requested"] = bool(job.get("resume_requested"))
             all_input_items: List[Dict[str, Any]] = []
             for values in input_items_by_port.values():
                 all_input_items.extend(values)
@@ -213,6 +215,23 @@ class CaldrexaWorker:
 
             if self.store.is_run_cancelled(run_id):
                 self.store.fail_job(job_id, "Run cancelled by user")
+            elif result_dict.get("status") == "waiting":
+                wait_payload = result_dict.get("outputs", {}).get("wait", {})
+                if not isinstance(wait_payload, dict):
+                    wait_payload = {}
+                resume_after = wait_payload.get("resume_after_seconds")
+                resume_at = None
+                if resume_after is not None:
+                    resume_at = time.time() + min(max(float(resume_after), 0.0), 86400.0)
+                token = secrets.token_urlsafe(24)
+                result_dict["executionData"].update({
+                    "status": "waiting",
+                    "waitMode": wait_payload.get("mode", "approval"),
+                    "resumeAt": resume_at,
+                })
+                result_dict["summary"] = result_dict.get("summary") or f"Waiting at node '{job['node_title']}'"
+                self.store.wait_job(job_id, result_dict, token, resume_at)
+                ctx.log(result_dict["summary"], "info")
             elif result_dict.get("status") == "failed":
                 err = result_dict.get("error") or "Node returned failed status"
                 ctx.log(err, "error")

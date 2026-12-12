@@ -113,6 +113,9 @@ class JobStore:
                     "retry_on_fail": "INTEGER NOT NULL DEFAULT 1",
                     "continue_on_fail": "INTEGER NOT NULL DEFAULT 0",
                     "execution_json": "TEXT",
+                    "wait_token": "TEXT",
+                    "resume_at": "REAL",
+                    "resume_requested": "INTEGER NOT NULL DEFAULT 0",
                 },
             }
             for table, columns in migrations.items():
@@ -282,6 +285,24 @@ class JobStore:
                     "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE run_id = ? AND status = 'running'",
                     [(now, row["run_id"]) for row in stale_rows],
                 )
+            # Timed waits are resumed by the worker queue. Approval waits
+            # have no resume_at and remain blocked until the resume endpoint
+            # receives their token.
+            conn.execute(
+                """
+                UPDATE jobs SET status = 'queued', resume_requested = 1
+                WHERE status = 'waiting' AND resume_at IS NOT NULL AND resume_at <= ?
+                """,
+                (now,),
+            )
+            conn.execute(
+                """
+                UPDATE pipeline_runs SET status = 'running', finished_at = NULL
+                WHERE status = 'waiting' AND run_id IN (
+                    SELECT run_id FROM jobs WHERE status = 'queued' AND resume_requested = 1
+                )
+                """
+            )
             if "*" in tags:
                 row = conn.execute(
                     """
@@ -337,6 +358,60 @@ class JobStore:
             )
             return True
 
+    def wait_job(
+        self,
+        job_id: str,
+        result: Dict[str, Any],
+        wait_token: str,
+        resume_at: Optional[float] = None,
+    ) -> bool:
+        """Persist a durable wait without marking the node as successful."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if not row:
+                return False
+            conn.execute(
+                """
+                UPDATE jobs SET status = 'waiting', result_json = ?, execution_json = ?,
+                    error = NULL, wait_token = ?, resume_at = ?, resume_requested = 0,
+                    finished_at = ?
+                WHERE job_id = ?
+                """,
+                (json.dumps(result), json.dumps(result.get("executionData", {})), wait_token, resume_at, now, job_id),
+            )
+            conn.execute(
+                "UPDATE pipeline_runs SET status = 'waiting', finished_at = NULL WHERE run_id = ?",
+                (row["run_id"],),
+            )
+            return True
+
+    def resume_run(self, run_id: str, wait_token: str) -> Optional[Dict[str, Any]]:
+        """Resume exactly one waiting node after validating its opaque token."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT job_id, wait_token FROM jobs WHERE run_id = ? AND status = 'waiting'",
+                (run_id,),
+            ).fetchall()
+            if not rows:
+                return None
+            match = next((row for row in rows if row["wait_token"] and row["wait_token"] == wait_token), None)
+            if not match:
+                return None
+            conn.execute(
+                """
+                UPDATE jobs SET status = 'queued', wait_token = NULL, resume_at = NULL,
+                    resume_requested = 1, finished_at = NULL
+                WHERE job_id = ?
+                """,
+                (match["job_id"],),
+            )
+            conn.execute(
+                "UPDATE pipeline_runs SET status = 'running', finished_at = NULL WHERE run_id = ?",
+                (run_id,),
+            )
+            return {"run_id": run_id, "job_id": match["job_id"]}
+
     def append_log(self, job_id: str, level: str, message: str) -> None:
         with self._lock, self._connect() as conn:
             conn.execute(
@@ -356,7 +431,7 @@ class JobStore:
             if not row or row["status"] in {"completed", "failed", "cancelled"}:
                 return False
             conn.execute("UPDATE pipeline_runs SET status = 'cancelled', finished_at = ? WHERE run_id = ?", (now, run_id))
-            conn.execute("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE run_id = ? AND status IN ('queued', 'pending')", (now, run_id))
+            conn.execute("UPDATE jobs SET status = 'cancelled', wait_token = NULL, resume_at = NULL, finished_at = ? WHERE run_id = ? AND status IN ('queued', 'pending', 'waiting')", (now, run_id))
         return True
 
     def get_run_context(self, run_id: str) -> Dict[str, Any]:
@@ -400,7 +475,8 @@ class JobStore:
 
             conn.execute(
                 """
-                UPDATE jobs SET status = 'completed', result_json = ?, execution_json = ?, error = NULL, finished_at = ?
+                UPDATE jobs SET status = 'completed', result_json = ?, execution_json = ?, error = NULL,
+                    wait_token = NULL, resume_at = NULL, resume_requested = 0, finished_at = ?
                 WHERE job_id = ?
                 """,
                 (json.dumps(result), json.dumps(result.get("executionData", {})), now, job_id),
@@ -463,7 +539,8 @@ class JobStore:
                     conn.execute(
                         """
                         UPDATE jobs SET status = 'queued', result_json = NULL, error = NULL,
-                            started_at = NULL, finished_at = NULL
+                            started_at = NULL, finished_at = NULL, wait_token = NULL,
+                            resume_at = NULL, resume_requested = 0
                         WHERE job_id = ?
                         """,
                         (j["job_id"],),
@@ -472,7 +549,8 @@ class JobStore:
                     conn.execute(
                         """
                         UPDATE jobs SET status = 'pending', result_json = NULL, error = NULL,
-                            started_at = NULL, finished_at = NULL
+                            started_at = NULL, finished_at = NULL, wait_token = NULL,
+                            resume_at = NULL, resume_requested = 0
                         WHERE job_id = ?
                         """,
                         (j["job_id"],),
@@ -541,6 +619,11 @@ class JobStore:
                         "max_tries": j["max_tries"] if "max_tries" in j.keys() else 1,
                         "result": json.loads(j["result_json"]) if j["result_json"] else None,
                         "execution_data": json.loads(j["execution_json"]) if j["execution_json"] else {},
+                        "waiting": j["status"] == "waiting",
+                        "resume_at": j["resume_at"] if "resume_at" in j.keys() else None,
+                        # The token is returned only to the owner of this
+                        # authenticated local run-status request.
+                        "resume_token": j["wait_token"] if j["status"] == "waiting" else None,
                         "error": j["error"],
                         "started_at": j["started_at"],
                         "finished_at": j["finished_at"],

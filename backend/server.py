@@ -1831,6 +1831,18 @@ def cancel_pipeline_run(run_id: str):
     return {"status": "cancelled", "run_id": run_id}
 
 
+@app.post("/api/jobs/run/{run_id}/resume")
+def resume_pipeline_run(run_id: str, payload: Optional[Dict[str, Any]] = None):
+    """Resume a durable delay/approval wait using its run-scoped token."""
+    token = str((payload or {}).get("token") or "").strip()
+    if not token:
+        raise HTTPException(status_code=422, detail="A wait resume token is required")
+    resumed = job_store.resume_run(run_id, token)
+    if not resumed:
+        raise HTTPException(status_code=404, detail="Run is not waiting or the resume token is invalid")
+    return {"status": "resumed", **resumed}
+
+
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
 def retry_pipeline_from_node(run_id: str, node_id: str):
     ok = job_store.retry_from_node(run_id, node_id)

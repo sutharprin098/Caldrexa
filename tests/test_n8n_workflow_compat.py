@@ -1,11 +1,13 @@
 import os
 import tempfile
+import time
 import unittest
 
 from core.nodes.base import BaseNode, ExecutionContext, NodeResult, NodePort, PortType, register_node
 from core.queue.job_store import JobStore
 from core.queue.worker import CaldrexaWorker
 from core.workflow_model import normalize_workflow, resolve_expression
+from core.dynamic_compiler import DynamicCompilerEngine
 
 
 @register_node
@@ -25,6 +27,29 @@ class _RetryProbeNode(BaseNode):
 
 
 class TestN8nWorkflowCompatibility(unittest.TestCase):
+    def test_ai_compiler_can_synthesize_human_approval_gate(self):
+        flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
+        node_types = [node["type"] for node in flow["nodes"]]
+        self.assertIn("human_approval", node_types)
+        approval_id = next(node["id"] for node in flow["nodes"] if node["type"] == "human_approval")
+        self.assertTrue(any(edge["target"] == approval_id for edge in flow["edges"]))
+
+    def test_repeated_ai_edit_adds_approval_gate_without_rebuilding_canvas(self):
+        compiler = DynamicCompilerEngine()
+        nodes = [
+            {"id": "trigger", "type": "trigger", "data": {"title": "Trigger", "config": {}}},
+            {"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Dashboard", "config": {"project_id": "approval-test"}}},
+        ]
+        edges = [
+            {"source": "trigger", "target": "python", "sourceHandle": "event", "targetHandle": "data"},
+            {"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
+        ]
+        edited = compiler.modify_flow(nodes, edges, "Add human approval before the dashboard")
+        self.assertEqual(len(edited["nodes"]), 4)
+        approval_id = next(node["id"] for node in edited["nodes"] if node["type"] == "human_approval")
+        self.assertTrue(any(edge["source"] == approval_id and edge["target"] == "dashboard" for edge in edited["edges"]))
+
     def test_normalizes_parameters_connections_and_safe_expressions(self):
         nodes, edges = normalize_workflow(
             [
@@ -88,6 +113,56 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             job = status["jobs"][0]
             self.assertEqual(job["attempt"], 2)
             self.assertTrue(job["result"]["outputs"]["result"]["retried"])
+
+    def test_wait_state_is_durable_and_resume_runs_downstream(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JobStore(os.path.join(tmp, "jobs.db"))
+            worker = CaldrexaWorker(store=store, work_dir=tmp)
+            nodes = [
+                {"id": "trigger", "type": "trigger", "parameters": {"mode": "manual"}},
+                {"id": "approval", "type": "human_approval", "parameters": {"message": "Approve export"}},
+                {"id": "python", "type": "python_process", "parameters": {"code": "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'continued': True}}}"}},
+            ]
+            edges = [
+                {"source": "trigger", "target": "approval", "sourceHandle": "event", "targetHandle": "data"},
+                {"source": "approval", "target": "python", "sourceHandle": "result", "targetHandle": "data"},
+            ]
+            run_id = store.enqueue_pipeline(nodes, edges)
+            self.assertTrue(worker.run_once())
+            self.assertTrue(worker.run_once())
+            waiting = store.get_run_status(run_id)
+            self.assertEqual(waiting["status"], "waiting")
+            approval_job = next(job for job in waiting["jobs"] if job["node_id"] == "approval")
+            self.assertEqual(approval_job["status"], "waiting")
+            self.assertTrue(approval_job["resume_token"])
+            self.assertIsNone(store.resume_run(run_id, "wrong-token"))
+            self.assertIsNotNone(store.resume_run(run_id, approval_job["resume_token"]))
+            while worker.run_once():
+                pass
+            completed = store.get_run_status(run_id)
+            self.assertEqual(completed["status"], "completed")
+            downstream = next(job for job in completed["jobs"] if job["node_id"] == "python")
+            self.assertTrue(downstream["result"]["outputs"]["result"]["continued"])
+
+    def test_delay_wait_auto_resumes_from_persistent_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JobStore(os.path.join(tmp, "jobs.db"))
+            worker = CaldrexaWorker(store=store, work_dir=tmp)
+            nodes = [
+                {"id": "trigger", "type": "trigger", "parameters": {"mode": "manual"}},
+                {"id": "delay", "type": "wait", "parameters": {"wait_mode": "delay", "wait_seconds": 0.01}},
+            ]
+            edges = [{"source": "trigger", "target": "delay", "sourceHandle": "event", "targetHandle": "data"}]
+            run_id = store.enqueue_pipeline(nodes, edges)
+            worker.run_once()
+            worker.run_once()
+            self.assertEqual(store.get_run_status(run_id)["status"], "waiting")
+            time.sleep(0.03)
+            while worker.run_once():
+                pass
+            status = store.get_run_status(run_id)
+            self.assertEqual(status["status"], "completed")
+            self.assertEqual(next(job for job in status["jobs"] if job["node_id"] == "delay")["status"], "completed")
 
 
 if __name__ == "__main__":

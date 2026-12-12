@@ -1511,7 +1511,7 @@
         let finalStatus = "running";
         let firedAlerts = [];
         let failedJobs = [];
-        while (finalStatus === "running") {
+        while (finalStatus === "running" || finalStatus === "waiting") {
           await new Promise(r => setTimeout(r, 300));
           const statusResp = await fetch(`${API_BASE}/api/jobs/run/${runId}`);
           const runData = await statusResp.json();
@@ -1529,12 +1529,19 @@
 
             if (card) {
               card.classList.remove('node-running', 'node-success', 'node-error');
-              if (job.status === 'running' || job.status === 'queued') card.classList.add('node-running');
+              if (job.status === 'running' || job.status === 'queued' || job.status === 'waiting') card.classList.add('node-running');
               else if (job.status === 'completed') card.classList.add('node-success');
               else if (job.status === 'failed') card.classList.add('node-error');
             }
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
+              else if (job.status === 'waiting') {
+                const token = job.resume_token || '';
+                const resumeButton = token
+                  ? `<button type="button" class="ml-2 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[9px] font-mono" onclick="resumeWaitingRun('${runId}', '${token}')">Resume</button>`
+                  : '';
+                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for approval</span>${resumeButton}`;
+              }
               else if (job.status === 'running') {
                 const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
                 const progressText = latestLog ? ` <span class="font-mono text-[9px]">${escapeInspectorText(latestLog.message)}</span>` : '';
@@ -1562,6 +1569,15 @@
                 attempt: job.attempt || 1
               };
               try { updateNodeCardPreview(nodeId, job.result, duration); } catch (_) {}
+            } else if (job.status === 'waiting') {
+              nodeExecutionData[nodeId] = {
+                input: {},
+                output: job.result || { status: 'waiting', message: 'Waiting for approval' },
+                logs: job.logs || [],
+                duration,
+                executionData: job.execution_data || {},
+                attempt: job.attempt || 1
+              };
             } else if (job.status === 'failed') {
               const nObj = nodes.find(x => x.id === nodeId);
               failedJobs.push({
@@ -1626,6 +1642,21 @@
       if (!lastPipelineRunId) return;
       const resp = await fetch(`${API_BASE}/api/jobs/run/${lastPipelineRunId}/cancel`, { method: 'POST' });
       showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
+    }
+
+    async function resumeWaitingRun(runId, token) {
+      if (!runId || !token) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/jobs/run/${encodeURIComponent(runId)}/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        showToast(resp.ok ? 'Approval accepted. Workflow is continuing.' : (payload.detail || 'Could not resume workflow.'), !resp.ok, 3200);
+      } catch (err) {
+        showToast(`Resume error: ${err.message}`, true, 3200);
+      }
     }
 
     // '/' is an unassigned landing workspace. The first workflow request
