@@ -71,6 +71,22 @@ def get_dashboard_build(project_id: str) -> Optional[str]:
         return None
 
 
+def infer_dashboard_theme(instruction: str) -> Optional[str]:
+    """Return an explicit dashboard theme requested in natural language."""
+    text = (instruction or "").lower()
+    if any(token in text for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")):
+        return "light_clean"
+    if any(token in text for token in ("dark theme", "dark mode", "dark ui", "black theme", "night mode")):
+        return "dark_ops"
+    if "navy" in text:
+        return "navy_pro"
+    if "amber" in text or "orange theme" in text:
+        return "amber_tactical"
+    if "emerald" in text or "green theme" in text:
+        return "emerald_forest"
+    return None
+
+
 def _build_live_bridge_script(project_id: str, build_id: str) -> str:
     return f"""
 <script>
@@ -269,6 +285,7 @@ def synthesize_project_dashboard(
     use_llm: bool = True,
     flow: Optional[Dict[str, Any]] = None,
     full_html_llm: bool = True,
+    builder_cfg: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Generate a brand-new dashboard HTML completely from AI (zero hardcoded templates)."""
     clean_prompt = (prompt or "").split("\n\nUploaded attachments:")[0].strip()
@@ -282,7 +299,7 @@ def synthesize_project_dashboard(
         # is temporarily unavailable. The fallback contains no fabricated data.
         ai_error = f"{type(exc).__name__}: {exc}"
         from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
-        html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg={})
+        html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg=builder_cfg or {})
     html = strip_platform_dashboard_chrome(html, project_id)
     _validate_dashboard_runtime(html)
     build_id = str(time.time_ns())
@@ -321,10 +338,18 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
     proj_dir = get_project_dir(project_id)
     dash_file = os.path.join(proj_dir, "dashboard", "index.html")
     if not os.path.exists(dash_file):
-        return synthesize_project_dashboard(project_id=project_id, title=f"Project {project_id}", prompt=instruction)
+        requested_theme = infer_dashboard_theme(instruction)
+        return synthesize_project_dashboard(
+            project_id=project_id,
+            title=f"Project {project_id}",
+            prompt=instruction,
+            builder_cfg={"theme": requested_theme} if requested_theme else None,
+        )
 
     with open(dash_file, "r", encoding="utf-8") as f:
         current_html = f.read()
+
+    requested_theme = infer_dashboard_theme(instruction)
 
     from core.openrouter_client import OpenRouterClient
     client = OpenRouterClient()
@@ -334,7 +359,8 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
     sys_prompt = (
         "You are an expert GIS frontend engineer. Modify the provided HTML5 dashboard according to the user's instruction. "
         f"Keep `/api/apps/{project_id}/live` and `/api/apps/{project_id}/run` calls working. "
-        "Output ONLY complete valid HTML starting with <!DOCTYPE html> and ending with </html>."
+        + (f"The requested theme is `{requested_theme}`; it must visibly use a light background, readable dark text, light panels, and a light chart/map control surface. " if requested_theme else "")
+        + "Output ONLY complete valid HTML starting with <!DOCTYPE html> and ending with </html>."
     )
 
     last_err = "Empty response"
@@ -371,6 +397,7 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
             title=f"Project {project_id}",
             prompt=instruction,
             use_llm=False,
+            builder_cfg={"theme": requested_theme} if requested_theme else None,
         )
         result["ai_error"] = f"Dashboard patch rejected: {last_err}"
         return result

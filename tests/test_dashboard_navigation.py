@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.server import app
+from core.dashboard_synthesizer import infer_dashboard_theme
 from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
 
 
@@ -88,6 +89,17 @@ class TestDashboardNavigation(unittest.TestCase):
         self.assertNotIn("LIVE", dashboard_html)
         self.assertNotIn("Edit in Designer", dashboard_html)
         self.assertNotIn("/pipeline-nav-test/designer", dashboard_html)
+
+    def test_light_theme_request_maps_to_light_builder_tokens(self):
+        self.assertEqual(infer_dashboard_theme("Create dashboard in light theme"), "light_clean")
+        dashboard_html = _build_instant_manual_dashboard(
+            "light-theme-test",
+            "Light Dashboard",
+            builder_cfg={"theme": "light_clean"},
+        )
+        self.assertIn("--bg: #f8fafc", dashboard_html)
+        self.assertIn("--panel: #ffffff", dashboard_html)
+        self.assertIn("--text: #0f172a", dashboard_html)
 
 
 if __name__ == "__main__":

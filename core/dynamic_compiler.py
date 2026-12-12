@@ -217,7 +217,8 @@ class DynamicCompilerEngine:
             last_id, last_port = "node_4", "result"
 
         if want_dashboard:
-            _add_node("node_5", "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar"}, y_pos=60 if want_alert else 180)
+            dashboard_theme = "light_clean" if any(token in p_low for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")) else "dark_ops"
+            _add_node("node_5", "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar", "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
             edges.append({"id": f"edge_{last_id}_node_5", "source": last_id, "target": "node_5", "sourceHandle": last_port, "targetHandle": "result"})
 
         if want_alert:
@@ -324,9 +325,12 @@ class DynamicCompilerEngine:
             changes.append("added Alert node")
 
         # 4. Update or add Output Dashboard if requested
-        from core.dashboard_synthesizer import synthesize_project_dashboard, update_project_dashboard, next_project_id
+        from core.dashboard_synthesizer import infer_dashboard_theme, synthesize_project_dashboard, update_project_dashboard, next_project_id
         dash_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"), None)
         project_id = dash_node.get("data", {}).get("config", {}).get("project_id") if dash_node else None
+        requested_theme = infer_dashboard_theme(instruction)
+        if requested_theme and dash_node:
+            dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
         if any(k in inst_low for k in ("dashboard", "dasbord", "chart", "map", "theme", "dark", "light", "ui")):
             if project_id:
                 update_project_dashboard(project_id, instruction)

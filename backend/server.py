@@ -818,10 +818,26 @@ def chat_message_handler(req: ChatMessageRequest):
             if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
                 pid = n.get("data", {}).get("config", {}).get("project_id") or pid
                 break
-        from core.dashboard_synthesizer import update_project_dashboard
-        from core.project_store import append_project_chat
+        from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
+        from core.project_store import append_project_chat, save_project_flow
+        requested_theme = infer_dashboard_theme(prompt)
+        if requested_theme:
+            # Persist the requested theme on the dashboard node as well as the
+            # rendered HTML, so the next pipeline run cannot overwrite it.
+            import copy
+            flow_nodes = copy.deepcopy(req.current_nodes or [])
+            for flow_node in flow_nodes:
+                if (flow_node.get("type") or flow_node.get("data", {}).get("node_type")) == "output_dashboard":
+                    flow_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
+            save_project_flow(pid, {
+                "project_id": pid,
+                "flow_title": f"Workspace • {pid}",
+                "nodes": flow_nodes,
+                "edges": copy.deepcopy(req.current_edges or []),
+                "prompt": prompt,
+            })
         res = update_project_dashboard(pid, prompt)
-        reply_msg = f"Updated dashboard for project '{pid}' at {res['url']}."
+        reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} theme at {res['url']}."
         append_project_chat(pid, "user", prompt)
         append_project_chat(pid, "assistant", reply_msg, action="dashboard_updated")
         return {
@@ -831,6 +847,7 @@ def chat_message_handler(req: ChatMessageRequest):
             "action": "dashboard_updated",
             "dashboard_url": res["url"],
             "project_id": pid,
+            "theme": requested_theme,
         }
 
     # 2. Execution Command
