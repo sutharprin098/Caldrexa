@@ -23,7 +23,7 @@ This builds the standalone app and embeds it in `dist\CaldrexaStudioSetup.exe`; 
 ## Option 1: Self-Host on Any VPS / Server (1 Command)
 Works on DigitalOcean, AWS EC2, Hetzner, Contabo, or any Linux server with Docker installed.
 
-1. Copy `.env.example` to `.env` and add your keys (`OPENROUTER_API_KEY`, GEE credentials if needed):
+1. Copy `.env.example` to `.env` and add your FreeLLMAPI key and any GEE credentials:
    ```bash
    cp .env.example .env
    ```
@@ -54,7 +54,7 @@ token, its private `CALDREXA_PACKAGE_WORKER_URL`,
 ## Option 3: Railway (1-Click Repo Deploy)
 1. Push this repo to GitHub.
 2. In Railway, click **New Project -> Deploy from GitHub repo** (`railway.toml` and `Dockerfile` are auto-detected).
-3. Add a **Volume** mounted at `/app/data` and set your environment variables (`OPENROUTER_API_KEY`, etc.).
+3. Add a **Volume** mounted at `/app/data` and set your environment variables. FreeLLMAPI is intended for local/self-hosted use; cloud deployments need a reachable compatible gateway.
 4. Generate a public domain in Railway Settings -> Networking.
 
 ---
@@ -74,7 +74,7 @@ email and Earth Engine project ID from the Studio's **GEE** settings, then choos
 **Save & Test**. The account must have Earth Engine access enabled for that project.
 2. Set secrets if needed:
    ```bash
-   fly secrets set OPENROUTER_API_KEY=your_key_here
+   fly secrets set FREELLMAPI_API_KEY=your_key_here FREELLMAPI_BASE_URL=https://your-gateway.example/v1
    ```
 
 ---

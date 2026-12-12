@@ -155,8 +155,16 @@ class DynamicExecutionRequest(BaseModel):
 
 class PipelineExecutionRequest(BaseModel):
     nodes: List[Dict[str, Any]]
-    edges: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    connections: Optional[Dict[str, Any]] = None
     context: Optional[Dict[str, Any]] = None
+
+class WorkflowPlanRequest(BaseModel):
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    connections: Optional[Dict[str, Any]] = None
+    prompt: str = ""
+    mode: str = "manual"
 
 class TestStepRequest(BaseModel):
     node: Dict[str, Any]
@@ -215,6 +223,12 @@ def health_check():
         "custom_image_training": "Supported (Local GPU / CPU)",
         "upload_directory": UPLOAD_DIR
     }
+
+@app.post("/api/workflows/plan")
+def build_workflow_plan(req: WorkflowPlanRequest):
+    """Validate an AI/editor graph before execution, without running nodes."""
+    from core.ai_workflow_planner import build_execution_plan
+    return build_execution_plan(req.nodes, req.edges, req.connections, req.prompt, req.mode)
 
 @app.get("/api/active-flow")
 def get_active_flow():
@@ -662,12 +676,25 @@ def get_openrouter_config():
         "recommended_models": openrouter.RECOMMENDED_MODELS
     }
 
+@app.get("/api/freellmapi/config")
+def get_freellmapi_config():
+    return get_openrouter_config() | {"provider": "freellmapi", "base_url": openrouter.freellmapi._base_url()}
+
+@app.get("/api/freellmapi/models")
+def get_freellmapi_models():
+    # Keep the Studio selector intentionally simple. FreeLLMAPI may expose a
+    # large catalog, but Caldrexa uses one stable router model so users do not
+    # accidentally switch providers/models mid-workflow.
+    model_id = openrouter.freellmapi._model()
+    return {
+        "models": [{"id": model_id, "name": "FreeLLMAPI • Auto", "is_free": True}],
+        "configured": openrouter.freellmapi.is_configured(),
+    }
+
 @app.get("/api/openrouter/models")
 def get_openrouter_models():
-    """Return local and OpenRouter free models for the in-app chat selector."""
-    models = openrouter.fetch_available_models()
-    local = [m for m in openrouter.RECOMMENDED_MODELS if m not in models]
-    return {"models": local + [m for m in models if m.get("is_free")], "configured": openrouter.is_configured()}
+    """Compatibility alias for the single FreeLLMAPI router model."""
+    return get_freellmapi_models()
 
 @app.post("/api/openrouter/config")
 def save_openrouter_config(req: OpenRouterConfigRequest):
@@ -679,9 +706,26 @@ def save_openrouter_config(req: OpenRouterConfigRequest):
         "model": openrouter.model
     }
 
+@app.post("/api/freellmapi/config")
+def save_freellmapi_config(req: OpenRouterConfigRequest):
+    openrouter.freellmapi.save_config(req.api_key or "", req.model or "")
+    openrouter.model = openrouter.freellmapi.model
+    return {
+        "status": "saved",
+        "provider": "freellmapi",
+        "configured": openrouter.freellmapi.is_configured(),
+        "masked_key": openrouter.freellmapi.get_masked_key(),
+        "model": openrouter.freellmapi.model,
+        "base_url": openrouter.freellmapi._base_url(),
+    }
+
 @app.post("/api/openrouter/test")
 def test_openrouter():
     return openrouter.test_connection()
+
+@app.post("/api/freellmapi/test")
+def test_freellmapi():
+    return openrouter.freellmapi.test_connection()
 
 @app.post("/api/openrouter/chat")
 def chat_with_openrouter(req: OpenRouterChatRequest):
@@ -1142,6 +1186,10 @@ def chat_message_handler(req: ChatMessageRequest):
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
+        from core.ai_workflow_planner import build_execution_plan
+        flow["execution_plan"] = build_execution_plan(
+            flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
+        )
         flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, "")
         if not flow_pid:
             from core.dashboard_synthesizer import next_project_id
@@ -1170,6 +1218,10 @@ def chat_message_handler(req: ChatMessageRequest):
         }
 
     flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt)
+    from core.ai_workflow_planner import build_execution_plan
+    flow["execution_plan"] = build_execution_plan(
+        flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
+    )
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
     save_project_flow(new_pid, flow)
     sandbox_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sandbox_pages")
@@ -1379,6 +1431,8 @@ async def stream_pipeline_status(run_id: str):
                         "node_id": job.get("node_id"),
                         "node_title": job.get("node_title"),
                         "status": job.get("status"),
+                        "attempt": job.get("attempt", 0),
+                        "execution_data": job.get("execution_data") or {},
                         "error": job.get("error"),
                         "logs": (job.get("logs") or [])[-5:],
                     }
@@ -1607,7 +1661,10 @@ def generate_sandbox_ui(req: SandboxUIRequest):
       if (coords || payload.geojson) {{
         document.getElementById('mapWrap').classList.remove('hidden');
         const map = L.map('sandboxMap').setView([28.6139, 77.2090], 6);
-        L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png').addTo(map);
+        L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+        }}).addTo(map);
         if (payload.geojson) {{
           const layer = L.geoJSON(payload.geojson).addTo(map);
           try {{ map.fitBounds(layer.getBounds()); }} catch (e) {{}}
@@ -1781,10 +1838,15 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
     try:
-        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+        run_context = dict(req.context or {})
+        if req.connections:
+            run_context["connections"] = req.connections
+        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, run_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"status": "queued", "run_id": run_id}
+    from core.ai_workflow_planner import build_execution_plan
+    plan = build_execution_plan(req.nodes, req.edges, req.connections, run_context.get("prompt", ""), run_context.get("mode", "manual"))
+    return {"status": "queued", "run_id": run_id, "plan": {k: v for k, v in plan.items() if k not in {"nodes", "edges"}}}
 
 
 @app.get("/api/jobs/run/{run_id}")
@@ -1926,7 +1988,7 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _validate_dashboard_runtime, synthesize_project_dashboard
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _prepare_dashboard_html, _validate_dashboard_runtime, synthesize_project_dashboard
     from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
@@ -1960,7 +2022,7 @@ def serve_project_dashboard(project_id: str):
             )
             with open(dash_file, "r", encoding="utf-8") as f:
                 dashboard_html = f.read()
-    dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
+    dashboard_html = _prepare_dashboard_html(strip_platform_dashboard_chrome(dashboard_html, project_id))
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
@@ -2449,7 +2511,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
       satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',
       terrain: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{{z}}/{{y}}/{{x}}',
       street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}',
-      osm: 'https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png'
+      osm: 'https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png'
     }};
     const maps = [];
     document.querySelectorAll('.designer-map').forEach(el => {{
@@ -2651,6 +2713,75 @@ def api_connect_render_account(payload: Dict[str, Any]):
         "owner_email": owner_info.get("email"),
         "services": services,
     }
+
+
+@app.get("/api/cloud/deploy/status")
+def api_cloud_deploy_status():
+    """Return provider connection state without returning any credential."""
+    from core.secrets_vault import get_secret
+    return {
+        "vercel_configured": bool(get_secret("VERCEL_ACCESS_TOKEN")),
+        "supabase_configured": bool(get_secret("SUPABASE_ACCESS_TOKEN") and get_secret("SUPABASE_PROJECT_REF")),
+        "supabase_project_ref": get_secret("SUPABASE_PROJECT_REF"),
+    }
+
+
+@app.post("/api/cloud/deploy/validate")
+def api_cloud_deploy_validate(payload: Dict[str, Any]):
+    """Validate both provider credentials before a deployment mutates anything."""
+    from core.cloud_deployer import CloudDeploymentError, validate_credentials
+    from core.secrets_vault import get_secret
+
+    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+    project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
+    try:
+        return {"status": "validated", **validate_credentials(
+            vercel_token=vercel_token,
+            supabase_access_token=supabase_token,
+            supabase_project_ref=project_ref,
+            vercel_team_id=team_id,
+        )}
+    except CloudDeploymentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/cloud/deploy/one-click")
+def api_cloud_deploy_one_click(payload: Dict[str, Any]):
+    """Provision the Supabase snapshot table and deploy the current dashboard to Vercel."""
+    from core.cloud_deployer import CloudDeploymentError, one_click_deploy
+    from core.secrets_vault import get_secret, set_secret
+
+    project_id = (payload.get("project_id") or "").strip()
+    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+    project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
+    project_name = (payload.get("vercel_project_name") or "").strip()
+    target = (payload.get("vercel_target") or "production").strip().lower()
+    if not project_id:
+        raise HTTPException(status_code=400, detail="Create or select a project before deploying.")
+    try:
+        result = one_click_deploy(
+            project_id=project_id,
+            vercel_token=vercel_token,
+            supabase_access_token=supabase_token,
+            supabase_project_ref=project_ref,
+            vercel_project_name=project_name,
+            vercel_team_id=team_id,
+            vercel_target=target,
+        )
+        # Persist only after validation and successful deployment. Values are
+        # encrypted by the local vault and never returned to the browser.
+        set_secret("VERCEL_ACCESS_TOKEN", vercel_token)
+        set_secret("SUPABASE_ACCESS_TOKEN", supabase_token)
+        set_secret("SUPABASE_PROJECT_REF", project_ref)
+        if team_id:
+            set_secret("VERCEL_TEAM_ID", team_id)
+        return result
+    except CloudDeploymentError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/cloud/render/provision")

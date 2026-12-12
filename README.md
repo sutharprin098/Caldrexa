@@ -11,6 +11,12 @@ python -m uvicorn backend.server:app --host 127.0.0.1 --port 8765
 
 Open <http://127.0.0.1:8765>.
 
+The local dashboard uses the official single-host OpenStreetMap tile endpoint
+by default and includes the required attribution. Set `CALDREXA_MAP_TILE_URL`
+to a permitted OSM-compatible or self-hosted provider for production traffic.
+If a tile provider returns repeated errors, the dashboard stops requesting
+tiles and displays the real provider error instead of retrying forever.
+
 For the public web portal:
 
 ```powershell
@@ -33,6 +39,10 @@ python -m uvicorn app:app --app-dir web_portal --host 127.0.0.1 --port 8766
 ## Execution model
 
 User prompts are converted into validated workflows. Long-running pipelines run through the SQLite-backed worker queue and expose status, logs, retry and cancellation endpoints. A completed result is required before the UI reports success.
+
+The execution contract is intentionally n8n-like: nodes have a stable `typeVersion` and `parameters` envelope, graphs may use React-Flow edges or n8n `connections`, and every node result records itemized output plus execution timing. The worker resolves only safe data expressions such as `={{$json.field}}`, persists each node result, retries according to `retryOnFail`/`maxTries`, skips disabled or empty router branches, supports durable timer waits, and streams live status to the Studio. Inspect a graph without executing it with `POST /api/workflows/plan`; execute it with `POST /api/jobs/run-pipeline`.
+
+Caldrexa is compatible with this workflow contract, not a wholesale copy of n8n's 400+ integration catalog. Unsupported node types are reported in the execution plan and never presented as completed work; use a registered Caldrexa node or the isolated code/package worker for custom logic.
 
 ## Project-scoped packages
 
@@ -59,3 +69,16 @@ python -m pytest -q tests
 ```
 
 If a provider credential or licensed data source is missing, Caldrexa reports that capability as unavailable instead of fabricating data.
+
+## One-click Vercel + Supabase deployment
+
+Open the Studio `Deploy` button, enter a Vercel access token, a Supabase
+personal/OAuth access token, and the Supabase project ref, then choose
+`Deploy now`. Caldrexa validates both accounts, creates the encrypted
+`caldrexa_deployment_snapshots` table, stores the current project snapshot, and
+uploads a static dashboard deployment to Vercel. Provider tokens remain in the
+local encrypted vault and are never embedded in the deployed HTML.
+
+The deployed dashboard is a truthful snapshot of the current project. A live
+pipeline/API runtime still needs a server deployment; Caldrexa does not claim
+that a static Vercel deployment can execute the local Python worker.

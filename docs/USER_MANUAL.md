@@ -24,13 +24,15 @@ Interactive web manual: `/manual` (or `/guide`)
 |---|---|---|
 | `trigger` | Control | Starts workflows manually, via webhook (`POST /api/webhooks/{flow_name}`), or on a schedule (`every_1_min`, `every_5_min`, `hourly`, `daily`). |
 | `condition_if` | Control | Evaluates boolean conditions on upstream payloads to route execution along matching branches. |
+| `wait` | Control | Pause durably for a timer, then continue automatically. |
 | `data_source` | Data | Fetches live feeds (Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, OpenStreetMap). |
 | `http_request` / `api_request` | Data | First-class universal API node: call REST APIs/webhooks with method, headers, query params, JSON body, retries, bounded responses, and secret-backed auth. Insert it anywhere in a DAG and connect its result to any node. |
 | `data_storage` | Storage | Persists GeoJSON/JSON records locally and deduplicates via `dedup_key`. |
-| `db_query` | Data | Runs structured queries against connected SQL/local stores. |
+| `supabase_database` | Cloud Data | Runs SQL through the Supabase Management API and manages Storage buckets using protected credentials. |
 | `python_process` | Compute | Executes `def run(inputs, config, ctx):` with NumPy, Pandas, ML/physics models, and upstream outputs. |
-| `ai_prompt` | AI | Sends prompts and upstream context to configured OpenRouter or local models. |
+| `ai_prompt` | AI | Sends prompts and upstream context to the configured local FreeLLMAPI gateway. |
 | `output_dashboard` | Output | Updates `live_data.json` and renders `/<project_id>/dashboard` while preserving Visual Designer layouts. |
+| `vercel_deploy` | Cloud Output | Deploys the current dashboard snapshot to Vercel using a protected access token. |
 | `alert` | Alert | Evaluates metric thresholds (`>=`, `>`, `<`, `==`) and dispatches Desktop, Email, Telegram, or Webhook alerts. |
 
 ---
@@ -91,7 +93,7 @@ def run(inputs, config, ctx):
 ## 5. Schedules, Alerts & Secrets Vault
 
 - **Automated Schedules:** Configure `every_1_min`, `every_5_min`, `hourly`, or `daily` on a `trigger` node; the background daemon runs the DAG and updates `/<project_id>/dashboard`.
-- **Secrets Vault:** Store OpenRouter API keys, Telegram bot tokens, SMTP credentials, and webhook URLs via the top bar **SECRETS** button (`/api/secrets`).
+- **Secrets Vault:** Store the FreeLLMAPI key, Telegram bot tokens, SMTP credentials, and webhook URLs via the top bar **SECRETS** button (`/api/secrets`).
 
 ## 6. Local GIS File Support
 
@@ -118,6 +120,8 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Check backend server health |
+| `POST` | `/api/workflows/plan` | Validate a graph and return its versioned, itemized execution plan without running it |
+| `POST` | `/api/jobs/run-pipeline` | Queue a Caldrexa or n8n-shaped graph (`nodes` + `edges` or `connections`) |
 | `GET` | `/api/projects/{id}/flow` | Load project nodes, edges, and schedule |
 | `POST` | `/api/projects/{id}/flow` | Save workflow DAG |
 | `POST` | `/api/apps/{id}/run` | Queue full pipeline execution (returns `run_id`) |
@@ -128,3 +132,19 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | `POST` | `/api/projects/{id}/designer/publish` | Publish Visual Designer layout to `/{id}/dashboard` |
 | `POST` | `/api/webhooks/{flow_name}` | Trigger a workflow externally via webhook |
 | `GET` | `/api/secrets` | List stored secret keys |
+
+### n8n-shaped graph input
+
+The queue accepts the usual Caldrexa `edges` array and also n8n's named
+`connections` object. Imported node types such as
+`n8n-nodes-base.manualTrigger`, `n8n-nodes-base.httpRequest`, and
+`n8n-nodes-base.code` are normalized to the corresponding registered Caldrexa
+nodes. Node results retain legacy `outputs` and additionally expose `items`,
+`itemsByOutput`, and `executionData` (attempt, item count, duration, and ports).
+This is a compatibility layer for the execution contract; unsupported
+integrations are reported by the plan endpoint instead of being faked.
+
+`wait` nodes return a real `waiting` execution state while the timer is active. The worker
+delay wait is resumed by the worker when its timer expires; an approval wait
+requires the `resume_token` returned in the authenticated run status and must
+be resumed explicitly. A waiting run is never reported as completed.

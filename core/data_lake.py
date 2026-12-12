@@ -42,6 +42,13 @@ def _manifest_path(project_id: str, asset_id: str) -> str:
 def save_manifest(project_id: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     asset_id = manifest.get("asset_id") or uuid.uuid4().hex
     manifest = {**manifest, "asset_id": asset_id, "project_id": project_id}
+    manifest.setdefault("file_url", f"/api/data/file/{project_id}/{asset_id}")
+    if "preview_url" not in manifest:
+        media_type = str(manifest.get("media_type") or "").lower()
+        if "tiff" in media_type or str(manifest.get("path") or "").lower().endswith((".tif", ".tiff")):
+            manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(str(manifest.get('path') or ''), safe='')}"
+        else:
+            manifest["preview_url"] = manifest["file_url"]
     path = _manifest_path(project_id, asset_id)
     fd, tmp = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=os.path.dirname(path))
     try:
@@ -161,4 +168,113 @@ def download_asset(
         manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(raw_path, safe='')}"
     else:
         manifest["preview_url"] = manifest["file_url"]
+    return save_manifest(project_id, manifest)
+
+
+def download_asset_window(
+    project_id: str,
+    url: str,
+    bbox: List[float],
+    filename: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+    progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Dict[str, Any]:
+    """Read and persist a real COG window for a WGS84 AOI.
+
+    Sentinel-2 assets are cloud-optimized GeoTIFFs.  Opening the signed COG
+    through GDAL lets it issue HTTP range requests and saves only the selected
+    AOI, while preserving the source CRS, transform, resolution, and values.
+    This is deliberately separate from ``download_asset`` so callers that need
+    a complete source file can retain that behavior.
+    """
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("Only HTTP(S) data assets can be downloaded.")
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        raise ValueError("A WGS84 bbox is required for a raster window download.")
+    asset_id = uuid.uuid4().hex
+    safe_name = os.path.basename(filename or url.split("?", 1)[0].rstrip("/").split("/")[-1] or asset_id)
+    raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
+    partial = raw_path + ".part"
+    download_url = url
+    if "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url:
+        sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
+        with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
+            signed = json.loads(signed_response.read().decode("utf-8"))
+        download_url = signed.get("href") or url
+
+    import rasterio
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window, from_bounds, intersection
+
+    started = time.time()
+    if progress_callback:
+        progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": 0, "percent": None})
+    try:
+        with rasterio.open(download_url) as source:
+            if not source.crs:
+                raise ValueError("Remote raster has no CRS; refusing to create an unreferenced output.")
+            native_bbox = transform_bounds("EPSG:4326", source.crs, *[float(v) for v in bbox], densify_pts=21)
+            requested = from_bounds(*native_bbox, transform=source.transform)
+            try:
+                window = intersection(requested, Window(0, 0, source.width, source.height))
+            except Exception as exc:
+                raise ValueError("The requested AOI does not intersect the remote raster.") from exc
+            window = window.round_offsets().round_lengths()
+            if window.width < 1 or window.height < 1:
+                raise ValueError("The requested AOI produced an empty remote raster window.")
+            array = source.read(window=window)
+            profile = source.profile.copy()
+            profile.update(
+                driver="GTiff",
+                width=int(window.width),
+                height=int(window.height),
+                transform=source.window_transform(window),
+                crs=source.crs,
+                compress="deflate",
+                tiled=False,
+            )
+            with rasterio.open(partial, "w", **profile) as target:
+                target.write(array)
+                for index in range(1, source.count + 1):
+                    description = source.descriptions[index - 1]
+                    if description:
+                        target.set_band_description(index, description)
+                target.update_tags(
+                    CALDREXA_SOURCE_URL=url,
+                    CALDREXA_SOURCE_CRS=str(source.crs),
+                    CALDREXA_SOURCE_RESOLUTION=json.dumps([abs(float(v)) for v in source.res[:2]]),
+                    CALDREXA_SOURCE_WINDOW=json.dumps([window.col_off, window.row_off, window.width, window.height]),
+                )
+        if not os.path.exists(partial) or os.path.getsize(partial) == 0:
+            raise RuntimeError("Remote raster window produced an empty file.")
+        os.replace(partial, raw_path)
+        size = os.path.getsize(raw_path)
+        digest = hashlib.sha256()
+        with open(raw_path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if progress_callback:
+            progress_callback({"status": "verified", "downloaded_bytes": size, "total_bytes": size, "percent": 100.0})
+    except Exception:
+        if os.path.exists(partial):
+            os.unlink(partial)
+        raise
+
+    manifest = {
+        "asset_id": asset_id,
+        "filename": safe_name,
+        "path": raw_path,
+        "source_url": url,
+        "download_url": download_url,
+        "size_bytes": size,
+        "sha256": digest.hexdigest(),
+        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "duration_seconds": round(time.time() - started, 3),
+        "status": "verified",
+        "download_mode": "cog_window",
+        "requested_bbox_wgs84": [float(v) for v in bbox],
+        **(metadata or {}),
+    }
+    manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
+    manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(raw_path, safe='')}"
     return save_manifest(project_id, manifest)

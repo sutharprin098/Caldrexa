@@ -184,13 +184,24 @@ def protect_api_config(config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def protect_workflow_secrets(flow: Dict[str, Any]) -> Dict[str, Any]:
-    """Sanitize every HTTP/API node before flow or queue persistence."""
+    """Sanitize provider credentials before flow or queue persistence."""
     safe_flow = copy.deepcopy(flow or {})
     for node in safe_flow.get("nodes", []) if isinstance(safe_flow.get("nodes"), list) else []:
         node_data = node.get("data", {}) if isinstance(node, dict) else {}
         node_type = str(node.get("type") or node_data.get("node_type") or "").lower() if isinstance(node, dict) else ""
         if node_type in {"http_request", "api_request"} and isinstance(node_data, dict):
             node_data["config"] = protect_api_config(node_data.get("config") or {})
+        if node_type in {"vercel_deploy", "supabase_database"} and isinstance(node_data, dict):
+            config = node_data.get("config") or {}
+            protected_fields = {
+                "vercel_deploy": ("vercel_token",),
+                "supabase_database": ("supabase_access_token", "service_role_key"),
+            }.get(node_type, ())
+            for field in protected_fields:
+                value = config.get(field)
+                if isinstance(value, str) and value and not (value.startswith("{{") and value.endswith("}}")):
+                    config[field] = _protected_value(value, f"{node_type.upper()}_{field.upper()}")
+            node_data["config"] = config
     return safe_flow
 
 

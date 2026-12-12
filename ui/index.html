@@ -424,6 +424,7 @@
           <span class="hidden sm:inline">Secrets</span>
         </button>
 
+
         <button onclick="toggleProjectSidebar()" id="btnToggleProject" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Local Project Folder">
           <i data-lucide="folder" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Project</span>
@@ -735,7 +736,7 @@
       <div class="chat-model-bar px-3 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex items-center gap-2">
         <button type="button" onclick="startNewAiChat()" class="px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] whitespace-nowrap cursor-pointer">New Chat</button>
         <select id="chatModelSelect" onchange="selectChatModel(this.value)" class="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer" title="Select AI model">
-          <option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>
+          <option value="auto">FreeLLMAPI • Auto</option>
         </select>
       </div>
 
@@ -1067,10 +1068,12 @@
       const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
       const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
-      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || t === 'db_query' || c === 'data') return { color: '#18181B', label: t === 'db_query' ? 'SQL / DB' : 'DATA / API' };
+      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') return { color: '#18181B', label: 'DATA / API' };
       if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
       if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
       if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
+      if (t === 'vercel_deploy') return { color: '#111827', label: 'VERCEL' };
+      if (t === 'supabase_database') return { color: '#3ECF8E', label: 'SUPABASE' };
       if (t === 'output_dashboard' || c === 'output') return { color: '#F472B6', label: 'DASHBOARD' };
       if (t === 'alert' || c === 'alert') return { color: '#F472B6', label: 'ALERT' };
       return { color: '#18181B', label: 'PYTHON' };
@@ -1084,10 +1087,11 @@
         if (cfg.schedule_interval && cfg.schedule_interval !== 'none (manual)') return `${cfg.schedule_interval.replace(/_/g, ' ')}`;
         return `${cfg.mode || 'manual'} trigger`;
       }
-      if (nt === 'db_query') return `${cfg.db_type || 'sqlite'} • ${String(cfg.query || '').slice(0, 22)}`;
       if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
+      if (nt === 'vercel_deploy') return `${cfg.vercel_target || 'production'} deployment`;
+      if (nt === 'supabase_database') return `${cfg.operation || 'run_sql'} • ${cfg.supabase_project_ref || 'project ref required'}`;
       if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
       if (nt === 'ai_prompt') return `${String(cfg.user_prompt || 'Prompt AI').slice(0, 28)}`;
       if (nt === 'data_source') return `${cfg.source || 'planetary_computer'} • ${cfg.collection || 'dataset'}`;
@@ -1511,7 +1515,7 @@
         let finalStatus = "running";
         let firedAlerts = [];
         let failedJobs = [];
-        while (finalStatus === "running") {
+        while (finalStatus === "running" || finalStatus === "waiting") {
           await new Promise(r => setTimeout(r, 300));
           const statusResp = await fetch(`${API_BASE}/api/jobs/run/${runId}`);
           const runData = await statusResp.json();
@@ -1529,18 +1533,25 @@
 
             if (card) {
               card.classList.remove('node-running', 'node-success', 'node-error');
-              if (job.status === 'running' || job.status === 'queued') card.classList.add('node-running');
+              if (job.status === 'running' || job.status === 'queued' || job.status === 'waiting') card.classList.add('node-running');
               else if (job.status === 'completed') card.classList.add('node-success');
               else if (job.status === 'failed') card.classList.add('node-error');
             }
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
+              else if (job.status === 'waiting') {
+                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
+              }
               else if (job.status === 'running') {
                 const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
                 const progressText = latestLog ? ` <span class="font-mono text-[9px]">${escapeInspectorText(latestLog.message)}</span>` : '';
                 statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>${progressText}`;
               }
-              else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
+              else if (job.status === 'completed') {
+                const itemCount = Number(job.execution_data?.itemCount ?? job.result?.executionData?.itemCount ?? 0);
+                const attempt = Number(job.attempt || 1);
+                statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span><span class="ml-1 text-[9px] text-[#71717A] font-mono">${itemCount} item${itemCount === 1 ? '' : 's'} · try ${attempt}</span>`;
+              }
               else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
               else if (job.status === 'cancelled') statusBadge.innerHTML = `<span class="text-amber-500 font-semibold font-mono">Stopped</span>`;
             }
@@ -1553,9 +1564,20 @@
                 input: {},
                 output: job.result,
                 logs: job.logs || [],
-                duration
+                duration,
+                executionData: job.execution_data || job.result.executionData || {},
+                attempt: job.attempt || 1
               };
               try { updateNodeCardPreview(nodeId, job.result, duration); } catch (_) {}
+            } else if (job.status === 'waiting') {
+              nodeExecutionData[nodeId] = {
+                input: {},
+                output: job.result || { status: 'waiting', message: 'Waiting for timer' },
+                logs: job.logs || [],
+                duration,
+                executionData: job.execution_data || {},
+                attempt: job.attempt || 1
+              };
             } else if (job.status === 'failed') {
               const nObj = nodes.find(x => x.id === nodeId);
               failedJobs.push({
@@ -1875,6 +1897,7 @@
       const inputs = document.querySelectorAll('#inspectorBodyConfig [data-cfg-key]');
       inputs.forEach(inp => {
         const key = inp.getAttribute('data-cfg-key');
+        if (inp.type === 'password' && !inp.value) return;
         node.data.config[key] = inp.type === 'checkbox' ? inp.checked : inp.value;
         if (key === 'code') node.data.generated_code = inp.value;
       });
@@ -2228,6 +2251,14 @@
               </div>
             </div>`;
         }
+        if (f.field_type === 'password') {
+          return `
+            <div class="space-y-1">
+              <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
+              <input type="password" autocomplete="new-password" data-cfg-key="${f.name}" value="" placeholder="${f.placeholder || 'Saved in encrypted vault; leave blank to keep current'}"
+                     class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
+            </div>`;
+        }
         return `
           <div class="space-y-1">
             <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
@@ -2275,7 +2306,7 @@
             const mapDiv = document.getElementById('inspectorLeafletMap');
             if (!mapDiv) return;
             _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(_inspectorMap);
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }).addTo(_inspectorMap);
             if (rasterLayer && (rasterLayer.tile_url || rasterLayer.url)) {
               const useTiles = rasterLayer.tile_url && ((rasterLayer.width || 0) * (rasterLayer.height || 0) > 4000000);
               if (useTiles) {
@@ -2623,8 +2654,9 @@ def execute_node(input_data=None, config=None):
 
           if (!inspectorMapInstance) {
             inspectorMapInstance = L.map('inspectorLeafletMap').setView([lat, lng], zoomLevel);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              attribution: '&copy; OpenStreetMap'
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19,
+              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
             }).addTo(inspectorMapInstance);
           } else {
             inspectorMapInstance.setView([lat, lng], zoomLevel);
@@ -2746,13 +2778,13 @@ def execute_node(input_data=None, config=None):
       const select = document.getElementById('chatModelSelect');
       if (!select) return;
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/models`);
+        const resp = await fetch(`${API_BASE}/api/freellmapi/models`);
         const data = await resp.json();
         const models = Array.isArray(data.models) ? data.models : [];
-        const current = selectedChatModel || 'qwen2.5-coder:3b';
+        const current = selectedChatModel || 'auto';
         select.innerHTML = models.length
           ? models.map(m => `<option value="${m.id}">${m.name || m.id}${m.is_free ? ' • FREE' : ''}</option>`).join('')
-          : '<option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>';
+          : '<option value="auto">FreeLLMAPI • Auto</option>';
         selectedChatModel = current;
         if ([...select.options].some(o => o.value === current)) select.value = current;
       } catch (e) {}
@@ -2761,7 +2793,7 @@ def execute_node(input_data=None, config=None):
     async function selectChatModel(model) {
       selectedChatModel = model || '';
       try {
-        await fetch(`${API_BASE}/api/openrouter/config`, {
+        await fetch(`${API_BASE}/api/freellmapi/config`, {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ model: selectedChatModel })
         });
@@ -3142,7 +3174,7 @@ if __name__ == '__main__':
       showToast("Updated API and parameters for " + (node.data.title || nodeId));
     }
 
-    // OPENROUTER INTEGRATION
+    // FREE LLM API INTEGRATION
     function toggleOpenRouterSettings() {
       const panel = document.getElementById('openRouterSettingsPanel');
       panel.classList.toggle('hidden');
@@ -3150,7 +3182,7 @@ if __name__ == '__main__':
 
     async function loadOpenRouterConfig() {
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/config`);
+        const resp = await fetch(`${API_BASE}/api/freellmapi/config`);
         const data = await resp.json();
         const display = document.getElementById('openRouterModelDisplay');
         const keyInput = document.getElementById('openRouterApiKeyInput');
@@ -3172,17 +3204,17 @@ if __name__ == '__main__':
       const feedback = document.getElementById('openRouterFeedback');
 
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/config`, {
+        const resp = await fetch(`${API_BASE}/api/freellmapi/config`, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ api_key: key || null, model: model })
         });
         const data = await resp.json();
-        document.getElementById('openRouterModelDisplay').innerText = 'ollama/qwen2.5-coder:3b (Local)';
+        document.getElementById('openRouterModelDisplay').innerText = data.model || 'auto (FreeLLMAPI)';
         feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
         feedback.innerText = "Model & configuration saved.";
         feedback.classList.remove('hidden');
-        showToast("OpenRouter model set to: " + data.model);
+        showToast("FreeLLMAPI model set to: " + data.model);
       } catch (e) {
         feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-red-50 text-red-700";
         feedback.innerText = "Failed to save: " + e.message;
@@ -3193,16 +3225,16 @@ if __name__ == '__main__':
     async function testOpenRouterConnection() {
       const feedback = document.getElementById('openRouterFeedback');
       feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300";
-      feedback.innerText = "Testing Local Ollama...";
+      feedback.innerText = "Testing local FreeLLMAPI...";
       feedback.classList.remove('hidden');
 
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/test`, { method: 'POST' });
+        const resp = await fetch(`${API_BASE}/api/freellmapi/test`, { method: 'POST' });
         const data = await resp.json();
         if (data.status === 'success') {
           feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
           feedback.innerText = `Connected (${data.model}): ${data.message}`;
-          showToast("OpenRouter connection verified!");
+          showToast("FreeLLMAPI connection verified!");
         } else {
           feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
           feedback.innerText = `Notice: ${data.message}`;
@@ -3359,7 +3391,7 @@ if __name__ == '__main__':
     // ============================================================
     let userConnections = {
       openrouter_key: "",
-      openrouter_model: "nvidia/nemotron-3.5-lightning:free",
+      openrouter_model: "auto",
       gee_project_id: "",
       gee_service_account: "",
       supabase_url: "",
@@ -3548,9 +3580,6 @@ if __name__ == '__main__':
       }
     }
 
-    // ============================================================
-    // DYNAMIC UNIFIED LIVE DASHBOARD
-    // ============================================================
     let currentMainView = 'canvas';
     let unifiedMap = null;
 
@@ -3835,8 +3864,9 @@ if __name__ == '__main__':
       setTimeout(() => {
         if (!unifiedMap) {
           unifiedMap = L.map('unifiedDashboardMap').setView([28.6139, 77.2090], 5);
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; OpenStreetMap'
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
           }).addTo(unifiedMap);
         } else {
           unifiedMap.invalidateSize();

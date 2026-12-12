@@ -8,8 +8,9 @@ import logging
 import urllib.request
 import urllib.error
 from typing import Dict, List, Any, Optional
+from core.freellmapi_client import FreeLLMAPIClient
 
-logger = logging.getLogger("CaldrexaOpenRouter")
+logger = logging.getLogger("CaldrexaAIClient")
 
 class OpenRouterClient:
     CONFIG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "openrouter_config.json")
@@ -22,7 +23,8 @@ class OpenRouterClient:
 
     def __init__(self):
         self.api_key = ""
-        self.model = self.DEFAULT_MODEL
+        self.freellmapi = FreeLLMAPIClient()
+        self.model = self.freellmapi.model or self.DEFAULT_MODEL
 
     def _load_saved_config(self):
         if os.path.exists(self.CONFIG_FILE):
@@ -37,23 +39,8 @@ class OpenRouterClient:
                 logger.warning(f"Failed to load OpenRouter config: {e}")
 
     def save_config(self, api_key: str, model: str):
-        if api_key:
-            self.api_key = api_key.strip()
-        if model:
-            self.model = model.strip()
-        # Keep the legacy model file non-secret; API keys belong in the
-        # encrypted vault and are loaded transparently by _load_env_key.
-        try:
-            from core.secrets_vault import set_secret
-            if self.api_key:
-                set_secret("OPENROUTER_API_KEY", self.api_key)
-        except Exception:
-            pass
-        os.makedirs(os.path.dirname(self.CONFIG_FILE), exist_ok=True)
-        with open(self.CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump({
-                "model": self.model
-            }, f, indent=2)
+        self.freellmapi.save_config(api_key, model)
+        self.model = self.freellmapi.model or self.DEFAULT_MODEL
 
     def _load_env_key(self) -> str:
         if self.api_key:
@@ -97,12 +84,14 @@ class OpenRouterClient:
         return self.model
 
     def is_configured(self) -> bool:
-        return bool(self._load_env_key() or self._ollama_is_running())
+        return self.freellmapi.is_configured() or bool(self._ollama_is_running())
 
     def get_masked_key(self) -> str:
-        return "local-ollama"
+        return self.freellmapi.get_masked_key()
 
     def test_connection(self) -> Dict[str, Any]:
+        if self.freellmapi.is_configured():
+            return self.freellmapi.test_connection()
         ollama_model = self._ollama_is_running()
         if not ollama_model:
             return {"status": "error", "message": "Local Ollama is not running on 127.0.0.1:11434."}
@@ -188,16 +177,15 @@ class OpenRouterClient:
             return re.sub(r"<think>.*?</think>", "", str(content or ""), flags=re.DOTALL).strip()
 
     def chat_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
-        if self._load_env_key():
-            try:
-                return self._cloud_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
-            except Exception as exc:
-                logger.warning(f"OpenRouter cloud fallback to Ollama: {exc}")
+        if self.freellmapi.is_configured():
+            return self.freellmapi.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
         if self._ollama_is_running():
             return self._ollama_chat_completion(messages, max_tokens=max_tokens, temperature=temperature)
-        raise RuntimeError("Neither OpenRouter API nor Local Ollama is available.")
+        raise RuntimeError("FreeLLMAPI is unavailable and Local Ollama is not running.")
 
     def fetch_available_models(self) -> List[Dict[str, Any]]:
+        if self.freellmapi.is_configured():
+            return self.freellmapi.fetch_available_models()
         url = "https://openrouter.ai/api/v1/models"
         headers = {"HTTP-Referer": "https://caldrexa.ai", "X-Title": "Caldrexa Studio"}
         if self.api_key:

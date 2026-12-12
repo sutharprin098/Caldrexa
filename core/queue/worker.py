@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import secrets
 import sys
 import threading
 import time
@@ -15,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from core.nodes.base import ExecutionContext, NodeRegistry, merge_input_values
 from core.queue.job_store import JobStore
+from core.workflow_model import as_items, enrich_result_with_items, resolve_expression
 
 logger = logging.getLogger("CaldrexaWorker")
 
@@ -80,6 +82,7 @@ class CaldrexaWorker:
             cancel_check=lambda: self._stop_event.is_set() or self.store.is_run_cancelled(run_id),
             metadata=self.store.get_run_context(run_id),
         )
+        node_started_at = time.time()
 
         try:
             if self.store.is_run_cancelled(run_id):
@@ -97,6 +100,7 @@ class CaldrexaWorker:
 
             upstream = self.store.get_upstream_outputs(run_id, deps)
             resolved_inputs: Dict[str, Any] = {}
+            input_items_by_port: Dict[str, List[Dict[str, Any]]] = {}
             for b in bindings:
                 src_node = b["source_node"]
                 src_port = b.get("source_port", "output")
@@ -110,9 +114,54 @@ class CaldrexaWorker:
                 else:
                     continue
                 resolved_inputs[tgt_port] = merge_input_values(resolved_inputs.get(tgt_port), value)
+                input_items_by_port.setdefault(tgt_port, []).extend(as_items(value))
+
+            # n8n's default connection type is named ``main`` while Caldrexa
+            # built-ins use semantic ports such as ``data`` and ``result``.
+            # Keep the original named port and provide the compatibility alias
+            # so an imported Code node receives the same item payload.
+            if "main" in resolved_inputs:
+                resolved_inputs.setdefault("data", resolved_inputs["main"])
+                input_items_by_port.setdefault("data", list(input_items_by_port.get("main", [])))
 
             # Also expose raw upstream outputs by node_id for flexible scripts
             resolved_inputs["_upstream"] = upstream
+            resolved_inputs["_itemsByInput"] = input_items_by_port
+            resolved_inputs["_resume_requested"] = bool(job.get("resume_requested"))
+            all_input_items: List[Dict[str, Any]] = []
+            for values in input_items_by_port.values():
+                all_input_items.extend(values)
+            resolved_inputs["_items"] = all_input_items
+            if config.get("disabled") is True or str(config.get("disabled", "")).lower() == "true":
+                skipped = {
+                    "status": "skipped",
+                    "outputs": {},
+                    "summary": f"Skipped disabled node '{job['node_title']}'",
+                    "error": None,
+                    "items": [],
+                    "itemsByOutput": {},
+                    "executionData": {"nodeId": node_id, "status": "skipped", "reason": "disabled"},
+                }
+                self.store.complete_job(job_id, skipped)
+                return True
+            # A named output branch with no emitted items is a real skip, not
+            # a successful execution with invented empty data. This is what
+            # makes If/router nodes safe when only one branch is selected.
+            if bindings and not all_input_items:
+                skipped = {
+                    "status": "skipped",
+                    "outputs": {},
+                    "summary": f"Skipped '{job['node_title']}' because its connected branch emitted no items",
+                    "error": None,
+                    "items": [],
+                    "itemsByOutput": {},
+                    "executionData": {"nodeId": node_id, "status": "skipped", "reason": "empty_input_branch"},
+                }
+                self.store.complete_job(job_id, skipped)
+                return True
+            # Resolve only the supported n8n-style data references. This is
+            # deliberately not eval() and therefore cannot execute user code.
+            config = resolve_expression(config, resolved_inputs, upstream, {**ctx.metadata, "run_id": run_id})
 
             node_instance = NodeRegistry.create(node_type)
             stdout_stream = _LogStream(ctx, "info")
@@ -151,12 +200,48 @@ class CaldrexaWorker:
                         "error": None,
                     }
 
+            result_dict = enrich_result_with_items(result_dict)
+            finished_at = time.time()
+            result_dict.setdefault("executionData", {}).update({
+                "nodeId": node_id,
+                "nodeType": node_type,
+                "typeVersion": int(job.get("type_version") or 1),
+                "attempt": int(job.get("attempt") or 1),
+                "inputItemCount": len(all_input_items),
+                "startedAt": node_started_at,
+                "finishedAt": finished_at,
+                "durationMs": round((finished_at - node_started_at) * 1000, 2),
+            })
+
             if self.store.is_run_cancelled(run_id):
                 self.store.fail_job(job_id, "Run cancelled by user")
+            elif result_dict.get("status") == "waiting":
+                wait_payload = result_dict.get("outputs", {}).get("wait", {})
+                if not isinstance(wait_payload, dict):
+                    wait_payload = {}
+                resume_after = wait_payload.get("resume_after_seconds")
+                resume_at = None
+                if resume_after is not None:
+                    resume_at = time.time() + min(max(float(resume_after), 0.0), 86400.0)
+                token = secrets.token_urlsafe(24)
+                result_dict["executionData"].update({
+                    "status": "waiting",
+                    "waitMode": wait_payload.get("mode", "approval"),
+                    "resumeAt": resume_at,
+                })
+                result_dict["summary"] = result_dict.get("summary") or f"Waiting at node '{job['node_title']}'"
+                self.store.wait_job(job_id, result_dict, token, resume_at)
+                ctx.log(result_dict["summary"], "info")
             elif result_dict.get("status") == "failed":
                 err = result_dict.get("error") or "Node returned failed status"
                 ctx.log(err, "error")
-                self.store.fail_job(job_id, err)
+                if bool(job.get("continue_on_fail")):
+                    result_dict["executionData"]["continuedOnFail"] = True
+                    self.store.complete_job(job_id, result_dict)
+                elif not self.store.retry_job(job_id, err):
+                    self.store.fail_job(job_id, err)
+                else:
+                    self._wait_before_retry(job, ctx)
             else:
                 ctx.log(result_dict.get("summary") or f"Completed node '{job['node_title']}'")
                 alert_payload = result_dict.get("outputs", {}).get("alert")
@@ -174,9 +259,23 @@ class CaldrexaWorker:
             err_msg = f"{type(exc).__name__}: {exc}"
             ctx.log(err_msg, "error")
             ctx.log(traceback.format_exc(), "error")
-            self.store.fail_job(job_id, err_msg)
+            if not self.store.retry_job(job_id, err_msg):
+                self.store.fail_job(job_id, err_msg)
+            else:
+                self._wait_before_retry(job, ctx)
 
         return True
+
+    @staticmethod
+    def _wait_before_retry(job: Dict[str, Any], ctx: ExecutionContext) -> None:
+        config = {}
+        try:
+            config = json.loads(job.get("config_json") or "{}")
+        except Exception:
+            pass
+        delay = min(max(float(config.get("waitBetweenTries", config.get("wait_between_tries", 0)) or 0) / 1000.0, 0.0), 60.0)
+        if delay and not ctx.is_cancelled():
+            time.sleep(delay)
 
     def run_forever(self) -> None:
         logger.info("CaldrexaWorker listening on tags=%s", self.worker_tags)

@@ -92,6 +92,13 @@ def load_project_flow(project_id: str) -> Dict[str, Any]:
     path = os.path.join(get_project_root(project_id), "flow.json")
     data = _read_json(path, None)
     if isinstance(data, dict):
+        # Normalize on read as well as write so older projects cannot expose or
+        # execute the removed Human Approval node from a stale flow file.
+        from core.workflow_model import normalize_workflow
+        nodes, edges = normalize_workflow(data.get("nodes") or [], data.get("edges") or [], data.get("connections"))
+        data = dict(data)
+        data["nodes"] = nodes
+        data["edges"] = edges
         return data
     return {"project_id": sanitize_project_id(project_id), "flow_title": f"Workspace • {project_id}", "nodes": [], "edges": []}
 
@@ -100,6 +107,10 @@ def save_project_flow(project_id: str, flow: Dict[str, Any]) -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
     from core.secrets_vault import protect_workflow_secrets
     payload = protect_workflow_secrets(flow or {})
+    from core.workflow_model import normalize_workflow
+    nodes, edges = normalize_workflow(payload.get("nodes") or [], payload.get("edges") or [], payload.get("connections"))
+    payload["nodes"] = nodes
+    payload["edges"] = edges
     payload["project_id"] = pid
     _write_json(os.path.join(get_project_root(pid), "flow.json"), payload)
     return payload

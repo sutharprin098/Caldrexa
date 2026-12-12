@@ -27,7 +27,7 @@ class NodePort(BaseModel):
 class NodeConfigField(BaseModel):
     name: str
     label: str
-    field_type: str = "text"  # text, number, select, file, code, geojson, boolean
+    field_type: str = "text"  # text, password, number, select, file, code, geojson, boolean
     default: Any = None
     options: List[str] = Field(default_factory=list)
     placeholder: str = ""
@@ -41,6 +41,10 @@ class NodeResult(BaseModel):
     metrics: Dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
     error: Optional[str] = None
+    # n8n-style item output is optional at the node boundary. The worker adds
+    # it for legacy nodes so existing implementations remain source-compatible.
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+    items_by_output: Dict[str, List[Dict[str, Any]]] = Field(default_factory=dict)
 
 
 class ExecutionContext:
@@ -110,6 +114,7 @@ class BaseNode(ABC):
     description: str = ""
     icon: str = "box"
     worker_tag: str = "default"
+    type_version: int = 1
     inputs: List[NodePort] = []
     outputs: List[NodePort] = []
     config_schema: List[NodeConfigField] = []
@@ -133,6 +138,10 @@ class BaseNode(ABC):
             "description": cls.description,
             "icon": cls.icon,
             "worker_tag": cls.worker_tag,
+            "typeVersion": cls.type_version,
+            "retryOnFail": True,
+            "maxTries": 1,
+            "continueOnFail": False,
             "inputs": [p.model_dump() for p in cls.inputs],
             "outputs": [p.model_dump() for p in cls.outputs],
             "config_schema": [f.model_dump() for f in cls.config_schema],
@@ -145,7 +154,7 @@ class NodeRegistry:
     _nodes: Dict[str, Type[BaseNode]] = {}
     CORE_NODE_TYPES = {
         "trigger", "data_source", "data_storage", "python_process",
-        "output_dashboard", "alert",
+        "output_dashboard", "alert", "supabase_database", "vercel_deploy",
     }
 
     @classmethod
@@ -166,7 +175,7 @@ class NodeRegistry:
 
     @classmethod
     def get_catalog(cls, include_extended: bool = False) -> List[Dict[str, Any]]:
-        """Return the stable six-node contract or the full node registry.
+        """Return the stable core-node contract or the full node registry.
 
         The default preserves the original public core catalog. The studio
         explicitly requests extended nodes so AI and users can still compose
@@ -175,11 +184,17 @@ class NodeRegistry:
         classes = cls._nodes.values()
         if not include_extended:
             classes = [node_cls for node_cls in classes if node_cls.node_type in cls.CORE_NODE_TYPES]
-        return [node_cls.to_schema() for node_cls in classes]
+        priority = {
+            "trigger": 0, "data_source": 1, "data_storage": 2,
+            "python_process": 3, "output_dashboard": 4, "supabase_database": 5,
+            "vercel_deploy": 6, "alert": 7,
+        }
+        ordered = sorted(classes, key=lambda node_cls: (priority.get(node_cls.node_type, 50), node_cls.title.lower()))
+        return [node_cls.to_schema() for node_cls in ordered]
 
     @classmethod
     def load_builtins(cls) -> None:
-        """Import built-in 6-node architecture so @register_node decorators execute."""
+        """Import built-in architecture so @register_node decorators execute."""
         import core.nodes.pipeline_nodes  # noqa: F401
 
 

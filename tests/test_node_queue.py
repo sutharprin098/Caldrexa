@@ -23,7 +23,7 @@ from core.queue.job_store import JobStore
 from core.queue.worker import CaldrexaWorker
 
 
-class TestSixNodeArchitecture(unittest.TestCase):
+class TestCoreNodeArchitecture(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
         test_projects_dir = os.path.join(self.tmp_dir.name, "projects")
@@ -46,12 +46,15 @@ class TestSixNodeArchitecture(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
-    def test_catalog_contains_only_six_core_nodes(self):
+    def test_catalog_contains_core_nodes_without_pause_controls(self):
         NodeRegistry.load_builtins()
         catalog = NodeRegistry.get_catalog()
         node_types = {n["node_type"] for n in catalog}
-        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert"}
+        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert", "supabase_database", "vercel_deploy"}
         self.assertEqual(node_types, expected)
+        self.assertNotIn("wait", node_types)
+        self.assertNotIn("resume", node_types)
+        self.assertNotIn("db_query", node_types)
 
     def test_inspect_python_parameters(self):
         code = "def main(data: dict, threshold: float = 0.3):\n    return data\n"
@@ -235,9 +238,24 @@ class TestSixNodeArchitecture(unittest.TestCase):
             dash_resp = client.get(flow["dashboard_url"])
             self.assertEqual(dash_resp.status_code, 200)
             self.assertIn(pid, dash_resp.text)
-            self.assertIn("h-[520px]", dash_resp.text)
+            # AI-generated dashboards may choose different responsive sizing
+            # classes; the stable runtime contract is the map mount itself.
+            self.assertIn('id="map"', dash_resp.text)
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
+
+    def test_ai_synthesizer_builds_supabase_sql_and_vercel_deploy_nodes(self):
+        from unittest.mock import patch
+        import core.dashboard_synthesizer as ds
+        with patch.object(ds, "PROJECTS_ROOT", os.path.join(self.tmp_dir.name, "projects")):
+            flow = DynamicCompilerEngine().synthesize_flow("Create a Delhi weather SQL table in Supabase and deploy the dashboard to Vercel")
+        types = [node["type"] for node in flow["nodes"]]
+        self.assertEqual(types, ["trigger", "data_source", "supabase_database", "output_dashboard", "vercel_deploy"])
+        supabase = next(node for node in flow["nodes"] if node["type"] == "supabase_database")
+        vercel = next(node for node in flow["nodes"] if node["type"] == "vercel_deploy")
+        self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
+        self.assertEqual(vercel["data"]["config"]["project_id"], flow["project_id"])
+        self.assertEqual(flow["edges"][-1]["target"], vercel["id"])
 
     def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
         compiler = DynamicCompilerEngine()
