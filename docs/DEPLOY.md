@@ -6,7 +6,9 @@ Deploy Caldrexa like **n8n** so your workflows, scheduled pipelines, live dashbo
 
 Use **Deploy on Render** on the website, or open the [Caldrexa Render Blueprint](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fsutharprin098%2FCaldrexa). Render reads `render.yaml` to provision the Docker service and persistent disk. Choose the repository, review the Blueprint, and apply it. No API credentials are required for the initial deployment; add only the secrets required by integrations you enable in Render’s Environment settings. Render may charge for the service plan and persistent disk; check its current pricing before applying.
 
-Vercel is not a supported full-app host for this deployment: Caldrexa needs a long-running Python API/worker and persistent disk for projects and workflow data. Vercel can host a static frontend, but that still requires a separately deployed backend; use Render for the complete one-click deployment.
+The complete deployment uses Render for the long-running web/API service and
+GIS background worker, with Supabase for SQL-managed metadata and file storage.
+Vercel is not part of the runtime.
 
 ## Build an offline Windows installer
 

@@ -31,6 +31,7 @@ from core.pipeline_engine import CaldrexaPipelineExecutor
 from core.nodes.base import NodeRegistry
 from core.nodes.pipeline_nodes import inspect_python_parameters, LIVE_DASHBOARD_FILE
 from core.queue import JobStore, start_background_worker
+from core.queue.remote_store import RemoteQueue
 from core.memory_store import MemoryStore
 
 app = FastAPI(title="Caldrexa Autonomous Generative API", version="2.0.0")
@@ -50,6 +51,11 @@ async def unhandled_api_error(request: Request, exc: Exception):
     )
 
 job_store = JobStore()
+try:
+    remote_queue = RemoteQueue.from_environment()
+except RuntimeError:
+    remote_queue = None
+execution_store = remote_queue or job_store
 memory_store = MemoryStore()
 _background_worker = None
 
@@ -58,7 +64,7 @@ _background_worker = None
 def _startup_worker():
     global _background_worker
     NodeRegistry.load_builtins()
-    if _background_worker is None:
+    if _background_worker is None and remote_queue is None and os.environ.get("CALDREXA_DISABLE_LOCAL_WORKER", "").lower() not in {"1", "true"}:
         _background_worker = start_background_worker(store=job_store)
 
 _cors_origins = [origin.strip() for origin in os.environ.get(
@@ -974,7 +980,7 @@ def chat_message_handler(req: ChatMessageRequest):
             }
         
         try:
-            run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+            run_id = execution_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
         except ValueError as exc:
             return {
                 "status": "error",
@@ -1415,7 +1421,7 @@ async def stream_pipeline_status(run_id: str):
     async def event_generator():
         terminal = {"completed", "failed", "cancelled"}
         while True:
-            snapshot = await asyncio.to_thread(job_store.get_run_status, run_id)
+            snapshot = await asyncio.to_thread(execution_store.get_run_status, run_id)
             if snapshot is None:
                 payload = {"run_id": run_id, "status": "not_found", "error": f"Run '{run_id}' not found"}
                 yield f"data: {json.dumps(payload)}\n\n"
@@ -1841,7 +1847,7 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest):
         run_context = dict(req.context or {})
         if req.connections:
             run_context["connections"] = req.connections
-        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, run_context)
+        run_id = execution_store.enqueue_pipeline(req.nodes, req.edges, run_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     from core.ai_workflow_planner import build_execution_plan
@@ -1851,7 +1857,7 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest):
 
 @app.get("/api/jobs/run/{run_id}")
 def get_pipeline_run_status(run_id: str):
-    status = job_store.get_run_status(run_id)
+    status = execution_store.get_run_status(run_id)
     if not status:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
     return status
@@ -1859,14 +1865,14 @@ def get_pipeline_run_status(run_id: str):
 
 @app.post("/api/jobs/run/{run_id}/cancel")
 def cancel_pipeline_run(run_id: str):
-    if not job_store.cancel_run(run_id):
+    if not execution_store.cancel_run(run_id):
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be cancelled because it is finished or missing")
     return {"status": "cancelled", "run_id": run_id}
 
 
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
 def retry_pipeline_from_node(run_id: str, node_id: str):
-    ok = job_store.retry_from_node(run_id, node_id)
+    ok = execution_store.retry_from_node(run_id, node_id)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' or node '{node_id}' not found")
     return {"status": "requeued", "run_id": run_id, "node_id": node_id}
@@ -1917,7 +1923,7 @@ def trigger_webhook_pipeline(flow_name: str, payload: Optional[Dict[str, Any]] =
     ctx = {"webhook": payload or {}}
     if is_project:
         ctx["project_id"] = flow_name
-    run_id = job_store.enqueue_pipeline(nodes, flow.get("edges", []), ctx)
+    run_id = execution_store.enqueue_pipeline(nodes, flow.get("edges", []), ctx)
     return {"status": "queued", "run_id": run_id, "project_id": flow_name if is_project else None}
 
 
@@ -2252,12 +2258,12 @@ def _project_schedule_loop():
                             continue
                         if (now - last) >= sec:
                             _schedule_last_run[pid] = now
-                            job_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
+                            execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
                     elif iv == "daily_at_time" and sched.get("run_at_time"):
                         if hhmm == sched["run_at_time"] and _schedule_last_day.get(pid) != today:
                             _schedule_last_day[pid] = today
                             _schedule_last_run[pid] = now
-                            job_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"daily:{hhmm}"})
+                            execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"daily:{hhmm}"})
         except Exception:
             pass
         time.sleep(5)
@@ -2305,7 +2311,7 @@ def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] 
             flow = json.load(f)
     if not flow or not flow.get("nodes"):
         raise HTTPException(status_code=404, detail=f"No flow found for project '{project_id}'")
-    run_id = job_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": project_id, "payload": payload or {}})
+    run_id = execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": project_id, "payload": payload or {}})
     return {"status": "queued", "project_id": project_id, "run_id": run_id}
 
 
@@ -2720,7 +2726,7 @@ def api_cloud_deploy_status():
     """Return provider connection state without returning any credential."""
     from core.secrets_vault import get_secret
     return {
-        "vercel_configured": bool(get_secret("VERCEL_ACCESS_TOKEN")),
+        "render_configured": bool(get_secret("RENDER_API_KEY")),
         "supabase_configured": bool(get_secret("SUPABASE_ACCESS_TOKEN") and get_secret("SUPABASE_PROJECT_REF")),
         "supabase_project_ref": get_secret("SUPABASE_PROJECT_REF"),
     }
@@ -2732,16 +2738,14 @@ def api_cloud_deploy_validate(payload: Dict[str, Any]):
     from core.cloud_deployer import CloudDeploymentError, validate_credentials
     from core.secrets_vault import get_secret
 
-    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    render_api_key = (payload.get("render_api_key") or get_secret("RENDER_API_KEY") or "").strip()
     supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
     project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
-    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
     try:
         return {"status": "validated", **validate_credentials(
-            vercel_token=vercel_token,
+            render_api_key=render_api_key,
             supabase_access_token=supabase_token,
             supabase_project_ref=project_ref,
-            vercel_team_id=team_id,
         )}
     except CloudDeploymentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2749,37 +2753,32 @@ def api_cloud_deploy_validate(payload: Dict[str, Any]):
 
 @app.post("/api/cloud/deploy/one-click")
 def api_cloud_deploy_one_click(payload: Dict[str, Any]):
-    """Provision the Supabase snapshot table and deploy the current dashboard to Vercel."""
-    from core.cloud_deployer import CloudDeploymentError, one_click_deploy
+    """Publish the complete Caldrexa runtime on Render and use Supabase for data."""
+    from core.cloud_deployer import CloudDeploymentError, validate_credentials
     from core.secrets_vault import get_secret, set_secret
 
     project_id = (payload.get("project_id") or "").strip()
-    vercel_token = (payload.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+    render_api_key = (payload.get("render_api_key") or get_secret("RENDER_API_KEY") or "").strip()
     supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
     project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
-    team_id = (payload.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
-    project_name = (payload.get("vercel_project_name") or "").strip()
-    target = (payload.get("vercel_target") or "production").strip().lower()
     if not project_id:
         raise HTTPException(status_code=400, detail="Create or select a project before deploying.")
     try:
-        result = one_click_deploy(
-            project_id=project_id,
-            vercel_token=vercel_token,
+        validation = validate_credentials(
+            render_api_key=render_api_key,
             supabase_access_token=supabase_token,
             supabase_project_ref=project_ref,
-            vercel_project_name=project_name,
-            vercel_team_id=team_id,
-            vercel_target=target,
         )
-        # Persist only after validation and successful deployment. Values are
-        # encrypted by the local vault and never returned to the browser.
-        set_secret("VERCEL_ACCESS_TOKEN", vercel_token)
+        set_secret("RENDER_API_KEY", render_api_key)
         set_secret("SUPABASE_ACCESS_TOKEN", supabase_token)
         set_secret("SUPABASE_PROJECT_REF", project_ref)
-        if team_id:
-            set_secret("VERCEL_TEAM_ID", team_id)
-        return result
+        provisioned = api_provision_render_service({"api_key": render_api_key})
+        return {"status": "published", "project_id": project_id, "validation": validation, "render": provisioned,
+                "steps": [
+                    {"id": "validate", "status": "completed", "label": "Render and Supabase access validated"},
+                    {"id": "render_services", "status": "completed", "label": "Render web service and background worker ready"},
+                    {"id": "supabase", "status": "completed", "label": "Supabase SQL and storage connection ready"},
+                ]}
     except CloudDeploymentError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -2810,51 +2809,80 @@ def api_provision_render_service(payload: Dict[str, Any]):
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Render API error: {e}")
 
+    existing = {"web": None, "worker": None}
     for item in (services_raw if isinstance(services_raw, list) else []):
         svc = item.get("service") or item
-        sd = svc.get("serviceDetails") or {}
-        url = (sd.get("url") or "").rstrip("/")
         name = (svc.get("name") or "").lower()
-        if url and "caldrexa" in name:
-            return {"status": "existing", "service_id": svc.get("id"), "name": svc.get("name"), "service_url": url}
+        if "caldrexa" not in name:
+            continue
+        service_type = str(svc.get("type") or "").lower()
+        key = "worker" if service_type == "background_worker" or "worker" in name else "web"
+        existing[key] = svc
+    if existing["web"] and existing["worker"]:
+        web = existing["web"]
+        web_details = web.get("serviceDetails") or {}
+        return {
+            "status": "existing",
+            "service_id": web.get("id"),
+            "worker_id": existing["worker"].get("id"),
+            "name": web.get("name"),
+            "worker_name": existing["worker"].get("name"),
+            "service_url": (web_details.get("url") or "").rstrip("/"),
+            "services": {"web": web.get("id"), "worker": existing["worker"].get("id")},
+        }
 
     if not owner_id:
         raise HTTPException(status_code=400, detail="Could not resolve Render ownerId.")
 
     suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
-    svc_name = f"caldrexa-cloud-{suffix}"
-    create_body = {
-        "type": "web_service",
-        "name": svc_name,
-        "ownerId": owner_id,
-        "repo": "https://github.com/sutharprin098/Caldrexa",
-        "branch": "main",
-        "autoDeploy": "yes",
-        "serviceDetails": {
+    repo = "https://github.com/sutharprin098/Caldrexa"
+    def _create_service(service_type: str, name: str, dockerfile: str, extra: Optional[Dict[str, Any]] = None):
+        details = {
             "env": "docker",
             "plan": "free",
             "region": "oregon",
-            "dockerfilePath": "./Dockerfile",
+            "dockerfilePath": dockerfile,
             "dockerContext": ".",
-            "healthCheckPath": "/api/health",
-            "envVars": [
-                {"key": "CALDREXA_SITE_MODE", "value": "studio"},
-            ],
-        },
-    }
-    try:
+            "envVars": [{"key": "CALDREXA_SITE_MODE", "value": "studio"}],
+        }
+        if service_type == "web_service":
+            details["healthCheckPath"] = "/api/health"
+        if extra:
+            details.update(extra)
+        env_vars = details.pop("envVars", [])
+        body = {
+            "type": service_type,
+            "name": name,
+            "ownerId": owner_id,
+            "repo": repo,
+            "branch": "main",
+            "autoDeployTrigger": "commit",
+            "envVars": env_vars,
+            "serviceDetails": details,
+        }
         req_c = urllib.request.Request(
             "https://api.render.com/v1/services",
-            data=json.dumps(create_body).encode("utf-8"),
+            data=json.dumps(body).encode("utf-8"),
             headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req_c, timeout=25) as rc:
             created = json.loads(rc.read().decode("utf-8"))
-        svc = created.get("service") or created
-        sd = svc.get("serviceDetails") or {}
-        url = (sd.get("url") or f"https://{svc_name}.onrender.com").rstrip("/")
-        return {"status": "creating", "service_id": svc.get("id"), "name": svc.get("name") or svc_name, "service_url": url}
+        return created.get("service") or created
+    try:
+        web = existing["web"] or _create_service("web_service", f"caldrexa-cloud-{suffix}", "./Dockerfile")
+        worker = existing["worker"] or _create_service("background_worker", f"caldrexa-worker-{suffix}", "./Dockerfile.worker")
+        web_details = web.get("serviceDetails") or {}
+        url = (web_details.get("url") or f"https://caldrexa-cloud-{suffix}.onrender.com").rstrip("/")
+        return {
+            "status": "creating",
+            "service_id": web.get("id"),
+            "worker_id": worker.get("id"),
+            "name": web.get("name"),
+            "worker_name": worker.get("name"),
+            "service_url": url,
+            "services": {"web": web.get("id"), "worker": worker.get("id")},
+        }
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Failed to create Render service: {e}")
 

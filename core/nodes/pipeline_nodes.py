@@ -2056,8 +2056,8 @@ class SupabaseDatabaseNode(BaseNode):
         from core.secrets_vault import get_secret, resolve_secrets
 
         cfg = resolve_secrets(config)
-        token = str(cfg.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
-        project_ref = str(cfg.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+        token = str(cfg.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or os.environ.get("SUPABASE_ACCESS_TOKEN") or "").strip()
+        project_ref = str(cfg.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or os.environ.get("SUPABASE_PROJECT_REF") or "").strip().lower()
         if not token:
             return NodeResult(status="failed", error="Supabase Management Token is required. Save it in Secrets or this node's protected field.")
         if not project_ref or not re.fullmatch(r"[a-z0-9]{5,32}", project_ref):
@@ -2081,60 +2081,6 @@ class SupabaseDatabaseNode(BaseNode):
             return NodeResult(status="failed", error=str(exc))
         except Exception as exc:
             return NodeResult(status="failed", error=f"Supabase SQL failed: {exc}")
-
-
-@register_node
-class VercelDeployNode(BaseNode):
-    node_type = "vercel_deploy"
-    title = "Vercel Dashboard Deploy"
-    category = "output"
-    description = "Deploy the current Caldrexa dashboard snapshot to Vercel using a protected token."
-    icon = "cloud-upload"
-    worker_tag = "cloud"
-    inputs = [
-        NodePort(name="data", port_type=PortType.ANY, required=False, description="Optional upstream snapshot data"),
-    ]
-    outputs = [
-        NodePort(name="result", port_type=PortType.JSON, description="Vercel deployment URL and status"),
-    ]
-    config_schema = [
-        NodeConfigField(name="project_id", label="Caldrexa Project ID", field_type="text", default="", placeholder="Project ID / dashboard path"),
-        NodeConfigField(name="vercel_token", label="Vercel Access Token (saved in vault)", field_type="password", default="", placeholder="Paste only in the protected node field"),
-        NodeConfigField(name="vercel_project_name", label="Vercel Project Name", field_type="text", default="", placeholder="caldrexa-dashboard"),
-        NodeConfigField(name="vercel_team_id", label="Vercel Team ID (optional)", field_type="text", default=""),
-        NodeConfigField(name="vercel_target", label="Deployment Target", field_type="select", default="production", options=["production", "preview"]),
-    ]
-
-    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        from core.cloud_deployer import CloudDeploymentError, deploy_static_dashboard
-        from core.secrets_vault import get_secret, resolve_secrets
-
-        cfg = resolve_secrets(config)
-        project_id = str(cfg.get("project_id") or ctx.metadata.get("project_id") or "").strip()
-        token = str(cfg.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
-        team_id = str(cfg.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
-        if not project_id:
-            return NodeResult(status="failed", error="Caldrexa Project ID is required for the Vercel deploy node.")
-        if not token:
-            return NodeResult(status="failed", error="Vercel access token is required. Save it in Secrets or this node's protected field.")
-        try:
-            ctx.log(f"Vercel: building dashboard snapshot for project {project_id}")
-            upstream = inputs.get("data") or inputs.get("result")
-            snapshot = upstream if isinstance(upstream, dict) else None
-            result = deploy_static_dashboard(
-                project_id=project_id,
-                vercel_token=token,
-                vercel_project_name=str(cfg.get("vercel_project_name") or ""),
-                vercel_team_id=team_id,
-                vercel_target=str(cfg.get("vercel_target") or "production"),
-                snapshot_override=snapshot,
-            )
-            ctx.log(f"Vercel: deployment created {result.get('vercel', {}).get('url') or '(URL pending)'}")
-            return NodeResult(status="success", outputs={"result": result}, metrics={"provider": "vercel"}, summary="Vercel dashboard deployment created")
-        except (CloudDeploymentError, OSError, ValueError) as exc:
-            return NodeResult(status="failed", error=str(exc))
-        except Exception as exc:
-            return NodeResult(status="failed", error=f"Vercel deployment failed: {exc}")
 
 
 @register_node

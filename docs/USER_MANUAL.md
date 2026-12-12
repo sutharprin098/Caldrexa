@@ -32,7 +32,7 @@ Interactive web manual: `/manual` (or `/guide`)
 | `python_process` | Compute | Executes `def run(inputs, config, ctx):` with NumPy, Pandas, ML/physics models, and upstream outputs. |
 | `ai_prompt` | AI | Sends prompts and upstream context to the configured local FreeLLMAPI gateway. |
 | `output_dashboard` | Output | Updates `live_data.json` and renders `/<project_id>/dashboard` while preserving Visual Designer layouts. |
-| `vercel_deploy` | Cloud Output | Deploys the current dashboard snapshot to Vercel using a protected access token. |
+| `output_dashboard` | Cloud Output | Renders the current dashboard; use the top-level Publish action for the complete Render runtime. |
 | `alert` | Alert | Evaluates metric thresholds (`>=`, `>`, `<`, `==`) and dispatches Desktop, Email, Telegram, or Webhook alerts. |
 
 ---
@@ -130,6 +130,7 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | `GET` | `/api/python-packages/install/{install_id}` | Poll package installation status and terminal output |
 | `GET` | `/api/apps/{id}/live` | Fetch latest live dashboard snapshot and alerts |
 | `POST` | `/api/projects/{id}/designer/publish` | Publish Visual Designer layout to `/{id}/dashboard` |
+| `POST` | `/api/cloud/deploy/one-click` | Provision the Render web service and GIS worker using Supabase-backed cloud settings |
 | `POST` | `/api/webhooks/{flow_name}` | Trigger a workflow externally via webhook |
 | `GET` | `/api/secrets` | List stored secret keys |
 

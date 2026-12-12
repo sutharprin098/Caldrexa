@@ -196,9 +196,9 @@ class DynamicCompilerEngine:
         # GLOF, NDVI, or other scientific measurements from constants.
         want_local_storage = any(k in p_low for k in ("store locally", "local storage", "save locally", "dedup"))
         want_supabase = any(k in p_low for k in ("supabase", "sql", "database", "postgres", "storage bucket", "bucket"))
-        want_vercel_deploy = any(k in p_low for k in ("vercel", "deploy", "publish", "production deployment"))
+        want_publish = any(k in p_low for k in ("deploy", "publish", "production deployment", "render"))
         want_alert = any(k in p_low for k in ("alert", "gmail", "email", "telegram", "discord", "slack", "notify", "notification", "webhook", "warning", "watch"))
-        want_dashboard = want_vercel_deploy or any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
+        want_dashboard = want_publish or any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
         want_python = any(k in p_low for k in ("python", "analyze", "process", "calculate", "compute", "detect", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity"))
         supabase_sql = self._generate_supabase_sql(prompt) if want_supabase else ""
         nodes: List[Dict[str, Any]] = []
@@ -382,17 +382,6 @@ class DynamicCompilerEngine:
             edges.append({"id": f"edge_{last_id}_{alert_id}", "source": last_id, "target": alert_id, "sourceHandle": last_port, "targetHandle": "result"})
             last_id, last_port = alert_id, "alert"
             next_cloud_node += 1
-
-        if want_vercel_deploy:
-            vercel_id = f"node_{next_cloud_node}"
-            _add_node(vercel_id, "vercel_deploy", "Vercel Dashboard Deploy", "output", "cloud", "cloud-upload", {
-                "project_id": project_id,
-                "vercel_token": "",
-                "vercel_project_name": f"caldrexa-{project_id}",
-                "vercel_team_id": "",
-                "vercel_target": "production",
-            })
-            edges.append({"id": f"edge_{last_id}_{vercel_id}", "source": last_id, "target": vercel_id, "sourceHandle": last_port, "targetHandle": "data"})
 
         proj_dir = get_project_dir(project_id)
         os.makedirs(proj_dir, exist_ok=True)

@@ -1,0 +1,89 @@
+"""Small Redis/Render Key Value queue used by the separated cloud worker."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+
+class RemoteQueue:
+    queue_key = "caldrexa:pipeline:queue"
+    run_prefix = "caldrexa:pipeline:run:"
+
+    def __init__(self, url: str):
+        try:
+            import redis
+        except ImportError as exc:  # pragma: no cover - exercised only in cloud image
+            raise RuntimeError("The redis package is required when CALDREXA_QUEUE_URL is configured") from exc
+        self.redis = redis.Redis.from_url(url, decode_responses=True, socket_timeout=10)
+
+    @classmethod
+    def from_environment(cls) -> Optional["RemoteQueue"]:
+        url = (os.environ.get("CALDREXA_QUEUE_URL") or os.environ.get("REDIS_URL") or "").strip()
+        if not url:
+            return None
+        return cls(url)
+
+    def _key(self, run_id: str) -> str:
+        return f"{self.run_prefix}{run_id}"
+
+    def enqueue_pipeline(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], context: Optional[Dict[str, Any]] = None) -> str:
+        run_id = f"run_{uuid.uuid4().hex[:12]}"
+        payload = {"run_id": run_id, "nodes": nodes, "edges": edges, "context": dict(context or {})}
+        self.redis.hset(self._key(run_id), mapping={
+            "payload": json.dumps(payload),
+            "status": "queued",
+            "created_at": str(time.time()),
+        })
+        self.redis.rpush(self.queue_key, run_id)
+        return run_id
+
+    def get_run_status(self, run_id: str) -> Optional[Dict[str, Any]]:
+        raw = self.redis.hget(self._key(run_id), "status_json")
+        if raw:
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError:
+                pass
+        if not self.redis.exists(self._key(run_id)):
+            return None
+        return {"run_id": run_id, "status": self.redis.hget(self._key(run_id), "status") or "queued", "jobs": []}
+
+    def cancel_run(self, run_id: str) -> bool:
+        if not self.redis.exists(self._key(run_id)):
+            return False
+        self.redis.hset(self._key(run_id), mapping={"cancelled": "1", "status": "cancelled"})
+        return True
+
+    def retry_from_node(self, run_id: str, node_id: str) -> bool:
+        key = self._key(run_id)
+        payload = self.redis.hget(key, "payload")
+        if not payload:
+            return False
+        self.redis.hset(key, mapping={"cancelled": "0", "status": "queued", "retry_node_id": node_id})
+        self.redis.rpush(self.queue_key, run_id)
+        return True
+
+    def claim(self, timeout: int = 5) -> Optional[Dict[str, Any]]:
+        item = self.redis.blpop(self.queue_key, timeout=timeout)
+        if not item:
+            return None
+        run_id = item[1]
+        raw = self.redis.hget(self._key(run_id), "payload")
+        if not raw:
+            return None
+        self.redis.hset(self._key(run_id), "status", "running")
+        return json.loads(raw)
+
+    def is_cancelled(self, run_id: str) -> bool:
+        return self.redis.hget(self._key(run_id), "cancelled") == "1"
+
+    def update_status(self, run_id: str, status: Dict[str, Any]) -> None:
+        self.redis.hset(self._key(run_id), mapping={
+            "status": str(status.get("status") or "running"),
+            "status_json": json.dumps(status, ensure_ascii=False),
+        })
+

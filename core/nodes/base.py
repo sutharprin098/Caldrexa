@@ -154,7 +154,7 @@ class NodeRegistry:
     _nodes: Dict[str, Type[BaseNode]] = {}
     CORE_NODE_TYPES = {
         "trigger", "data_source", "data_storage", "python_process",
-        "output_dashboard", "alert", "supabase_database", "vercel_deploy",
+        "output_dashboard", "alert", "supabase_database",
     }
 
     @classmethod
@@ -187,7 +187,7 @@ class NodeRegistry:
         priority = {
             "trigger": 0, "data_source": 1, "data_storage": 2,
             "python_process": 3, "output_dashboard": 4, "supabase_database": 5,
-            "vercel_deploy": 6, "alert": 7,
+            "alert": 6,
         }
         ordered = sorted(classes, key=lambda node_cls: (priority.get(node_cls.node_type, 50), node_cls.title.lower()))
         return [node_cls.to_schema() for node_cls in ordered]

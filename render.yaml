@@ -23,6 +23,13 @@ services:
         sync: false
       - key: CALDREXA_WEB_ONLY
         value: "0"
+      - key: CALDREXA_DISABLE_LOCAL_WORKER
+        value: "1"
+      - key: CALDREXA_QUEUE_URL
+        fromService:
+          type: keyvalue
+          name: caldrexa-queue
+          property: connectionString
       - key: CALDREXA_PROJECTS_DIR
         value: /app/data/projects
       - key: OPENROUTER_API_KEY
@@ -57,3 +64,43 @@ services:
       name: caldrexa-data
       mountPath: /app/data
       sizeGB: 5
+  - type: worker
+    name: caldrexa-gis-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.worker
+    dockerContext: .
+    plan: starter
+    region: oregon
+    autoDeployTrigger: commit
+    envVars:
+      - key: CALDREXA_WORKER_MODE
+        value: "1"
+      - key: CALDREXA_QUEUE_URL
+        fromService:
+          type: keyvalue
+          name: caldrexa-queue
+          property: connectionString
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_ACCESS_TOKEN
+        sync: false
+      - key: SUPABASE_PROJECT_REF
+        sync: false
+      - key: FREELLMAPI_BASE_URL
+        sync: false
+      - key: FREELLMAPI_API_KEY
+        sync: false
+    disk:
+      name: caldrexa-worker-data
+      mountPath: /app/data
+      sizeGB: 10
+  - type: keyvalue
+    name: caldrexa-queue
+    plan: free
+    maxmemoryPolicy: noeviction
+    persistenceMode: off
+    ipAllowList:
+      - source: 0.0.0.0/0
+        description: Render services

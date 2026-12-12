@@ -191,10 +191,9 @@ def protect_workflow_secrets(flow: Dict[str, Any]) -> Dict[str, Any]:
         node_type = str(node.get("type") or node_data.get("node_type") or "").lower() if isinstance(node, dict) else ""
         if node_type in {"http_request", "api_request"} and isinstance(node_data, dict):
             node_data["config"] = protect_api_config(node_data.get("config") or {})
-        if node_type in {"vercel_deploy", "supabase_database"} and isinstance(node_data, dict):
+        if node_type == "supabase_database" and isinstance(node_data, dict):
             config = node_data.get("config") or {}
             protected_fields = {
-                "vercel_deploy": ("vercel_token",),
                 "supabase_database": ("supabase_access_token", "service_role_key"),
             }.get(node_type, ())
             for field in protected_fields:

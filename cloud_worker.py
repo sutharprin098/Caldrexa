@@ -1,0 +1,49 @@
+"""Render Background Worker entry point for cloud pipeline execution."""
+
+from __future__ import annotations
+
+import os
+import time
+
+from core.nodes.base import NodeRegistry
+from core.queue import JobStore
+from core.queue.remote_store import RemoteQueue
+from core.queue.worker import CaldrexaWorker
+
+
+def main() -> None:
+    queue = RemoteQueue.from_environment()
+    if queue is None:
+        raise RuntimeError("CALDREXA_QUEUE_URL must point to the Render Key Value queue")
+    NodeRegistry.load_builtins()
+    local_store = JobStore(os.environ.get("CALDREXA_JOB_DB_PATH", "/app/data/caldrexa_worker_jobs.db"))
+    executor = CaldrexaWorker(store=local_store, worker_tags=["*"])
+    print("Caldrexa GIS worker connected to the shared cloud queue", flush=True)
+    while True:
+        payload = queue.claim(timeout=5)
+        if not payload:
+            continue
+        remote_run_id = str(payload["run_id"])
+        if queue.is_cancelled(remote_run_id):
+            queue.update_status(remote_run_id, {"run_id": remote_run_id, "status": "cancelled", "jobs": []})
+            continue
+        try:
+            local_run_id = local_store.enqueue_pipeline(payload.get("nodes") or [], payload.get("edges") or [], payload.get("context") or {})
+            while True:
+                if queue.is_cancelled(remote_run_id):
+                    local_store.cancel_run(local_run_id)
+                executor.run_once()
+                status = local_store.get_run_status(local_run_id)
+                if status is None:
+                    raise RuntimeError("Worker could not read its local pipeline status")
+                status["run_id"] = remote_run_id
+                queue.update_status(remote_run_id, status)
+                if status.get("status") in {"success", "failed", "cancelled", "completed"}:
+                    break
+                time.sleep(0.05)
+        except Exception as exc:
+            queue.update_status(remote_run_id, {"run_id": remote_run_id, "status": "failed", "jobs": [], "error": str(exc)})
+
+
+if __name__ == "__main__":
+    main()

@@ -458,12 +458,43 @@
           <span class="hidden sm:inline" id="btnTopDashboardLabel">Dashboard</span>
         </button>
 
+        <button onclick="openPublishModal()" id="btnPublish" class="px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-mono font-medium text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Publish the full app to Render">
+          <i data-lucide="cloud-upload" class="w-3 h-3"></i>
+          <span>Publish</span>
+        </button>
+
         <button onclick="executeWorkflow()" id="btnExecuteWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Execute Workflow">
           <i data-lucide="play" id="execBtnIcon" class="w-3 h-3 fill-current"></i>
           <span id="execBtnText">Execute</span>
         </button>
       </div>
   </header>
+
+  <!-- FULL APP PUBLISH MODAL -->
+  <div id="publishModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Publish full Caldrexa app</h3>
+          <p class="text-[11px] text-[#71717A] mt-1">Render Web + GIS Worker · Supabase SQL + Storage</p>
+        </div>
+        <button onclick="closePublishModal()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <input id="publishRenderApiKey" type="password" placeholder="Render API key (saved encrypted locally)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
+        <div class="grid grid-cols-2 gap-2 text-[10px] font-mono">
+          <div id="publishRenderStatus" class="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] px-2 py-2 text-[#71717A]">Render: checking</div>
+          <div id="publishSupabaseStatus" class="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] px-2 py-2 text-[#71717A]">Supabase: checking</div>
+        </div>
+        <p class="text-[11px] leading-relaxed text-[#71717A]">Publish creates the cloud runtime. Your workflow still uses the same AI-generated nodes; heavy Python/GDAL/Rasterio work runs on the Render worker, while Supabase stores SQL data and files.</p>
+        <div id="publishResult" class="hidden rounded-xl border border-[#E4E4E7] dark:border-[#27272A] px-3 py-2 text-[11px] font-mono whitespace-pre-wrap"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-end gap-2">
+        <button onclick="closePublishModal()" class="px-3.5 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-xs cursor-pointer">Close</button>
+        <button onclick="publishFullAppToRender()" id="btnPublishFullApp" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">Publish</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ENCRYPTED SECRETS VAULT MODAL -->
   <div id="secretsVaultModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
@@ -1072,7 +1103,6 @@
       if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
       if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
       if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
-      if (t === 'vercel_deploy') return { color: '#111827', label: 'VERCEL' };
       if (t === 'supabase_database') return { color: '#3ECF8E', label: 'SUPABASE' };
       if (t === 'output_dashboard' || c === 'output') return { color: '#F472B6', label: 'DASHBOARD' };
       if (t === 'alert' || c === 'alert') return { color: '#F472B6', label: 'ALERT' };
@@ -1090,7 +1120,6 @@
       if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
-      if (nt === 'vercel_deploy') return `${cfg.vercel_target || 'production'} deployment`;
       if (nt === 'supabase_database') return `SQL / API • ${cfg.supabase_project_ref || 'project ref required'}`;
       if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
       if (nt === 'ai_prompt') return `${String(cfg.user_prompt || 'Prompt AI').slice(0, 28)}`;
@@ -3679,6 +3708,58 @@ if __name__ == '__main__':
     function copyLiveHostUrl() {
       const txt = document.getElementById('liveHostUrlText')?.textContent || '';
       if (txt) navigator.clipboard.writeText(txt);
+    }
+
+    async function openPublishModal() {
+      const modal = document.getElementById('publishModal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      const result = document.getElementById('publishResult');
+      if (result) { result.classList.add('hidden'); result.textContent = ''; }
+      try {
+        const r = await fetch(`${API_BASE}/api/cloud/deploy/status`);
+        const d = await r.json();
+        const render = document.getElementById('publishRenderStatus');
+        const supabase = document.getElementById('publishSupabaseStatus');
+        if (render) { render.textContent = `Render: ${d.render_configured ? 'connected' : 'not connected'}`; render.className = `rounded-lg border px-2 py-2 ${d.render_configured ? 'border-emerald-500/40 text-emerald-600' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`; }
+        if (supabase) { supabase.textContent = `Supabase: ${d.supabase_configured ? 'connected' : 'add in Secrets'}`; supabase.className = `rounded-lg border px-2 py-2 ${d.supabase_configured ? 'border-emerald-500/40 text-emerald-600' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`; }
+      } catch (_) {}
+      lucide.createIcons();
+    }
+
+    function closePublishModal() {
+      const modal = document.getElementById('publishModal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    }
+
+    async function publishFullAppToRender() {
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      const key = (document.getElementById('publishRenderApiKey')?.value || '').trim();
+      const btn = document.getElementById('btnPublishFullApp');
+      const out = document.getElementById('publishResult');
+      if (!pid) { if (out) { out.textContent = 'Create or select a project first.'; out.classList.remove('hidden'); } return; }
+      if (!key) { if (out) { out.textContent = 'Render API key is required. Supabase credentials are read from the encrypted Secrets vault.'; out.classList.remove('hidden'); } return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Publishing...'; }
+      try {
+        const r = await fetch(`${API_BASE}/api/cloud/deploy/one-click`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, render_api_key: key })
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Publish failed');
+        const render = d.render || {};
+        if (out) {
+          out.textContent = d.status === 'creating'
+            ? `Render is creating the Web service and GIS Background Worker.\nService: ${render.service_url || 'pending'}\nWait for Render to finish the build, then open the service URL.`
+            : `Published runtime is ready.\nWeb: ${render.service_url || 'Render dashboard'}\nSupabase: connected`;
+          out.classList.remove('hidden');
+        }
+      } catch (e) {
+        if (out) { out.textContent = e.message || 'Publish failed'; out.classList.remove('hidden'); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Publish'; }
+      }
     }
 
     async function stopOneClickLiveHost() {

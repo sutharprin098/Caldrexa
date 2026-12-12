@@ -70,15 +70,11 @@ python -m pytest -q tests
 
 If a provider credential or licensed data source is missing, Caldrexa reports that capability as unavailable instead of fabricating data.
 
-## One-click Vercel + Supabase deployment
+## One-click Render + Supabase publishing
 
-Open the Studio `Deploy` button, enter a Vercel access token, a Supabase
-personal/OAuth access token, and the Supabase project ref, then choose
-`Deploy now`. Caldrexa validates both accounts, creates the encrypted
-`caldrexa_deployment_snapshots` table, stores the current project snapshot, and
-uploads a static dashboard deployment to Vercel. Provider tokens remain in the
-local encrypted vault and are never embedded in the deployed HTML.
-
-The deployed dashboard is a truthful snapshot of the current project. A live
-pipeline/API runtime still needs a server deployment; Caldrexa does not claim
-that a static Vercel deployment can execute the local Python worker.
+Open the Studio `Publish` button and provide a Render API key. Supabase
+credentials are read from the encrypted Secrets vault. The Render Blueprint
+provisions the Caldrexa web/API service and a GIS background worker; Supabase
+stores SQL-managed metadata and project files. The same node graph and Python
+worker contract are used locally and in the cloud. Vercel is not part of the
+runtime or node catalog.

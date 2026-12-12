@@ -50,7 +50,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         NodeRegistry.load_builtins()
         catalog = NodeRegistry.get_catalog()
         node_types = {n["node_type"] for n in catalog}
-        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert", "supabase_database", "vercel_deploy"}
+        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert", "supabase_database"}
         self.assertEqual(node_types, expected)
         self.assertNotIn("wait", node_types)
         self.assertNotIn("resume", node_types)
@@ -244,19 +244,18 @@ class TestCoreNodeArchitecture(unittest.TestCase):
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
 
-    def test_ai_synthesizer_builds_supabase_sql_and_vercel_deploy_nodes(self):
+    def test_ai_synthesizer_builds_supabase_sql_without_cloud_deploy_node(self):
         from unittest.mock import patch
         import core.dashboard_synthesizer as ds
         with patch.object(ds, "PROJECTS_ROOT", os.path.join(self.tmp_dir.name, "projects")):
-            flow = DynamicCompilerEngine().synthesize_flow("Create a Delhi weather SQL table in Supabase and deploy the dashboard to Vercel")
+            flow = DynamicCompilerEngine().synthesize_flow("Create a Delhi weather SQL table in Supabase and publish the dashboard on Render")
         types = [node["type"] for node in flow["nodes"]]
-        self.assertEqual(types, ["trigger", "data_source", "supabase_database", "output_dashboard", "vercel_deploy"])
+        self.assertEqual(types, ["trigger", "data_source", "supabase_database", "output_dashboard"])
         supabase = next(node for node in flow["nodes"] if node["type"] == "supabase_database")
-        vercel = next(node for node in flow["nodes"] if node["type"] == "vercel_deploy")
         self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
         self.assertEqual(set(supabase["data"]["config"]), {"supabase_access_token", "supabase_project_ref", "sql"})
-        self.assertEqual(vercel["data"]["config"]["project_id"], flow["project_id"])
-        self.assertEqual(flow["edges"][-1]["target"], vercel["id"])
+        self.assertNotIn("vercel_deploy", types)
+        self.assertEqual(flow["edges"][-1]["target"], "node_6")
 
     def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
         compiler = DynamicCompilerEngine()
