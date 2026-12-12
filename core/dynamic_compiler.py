@@ -264,9 +264,68 @@ class DynamicCompilerEngine:
             changes.append(f"updated region bbox to {sel['bbox']}")
 
         max_x = max((n.get("position", {}).get("x", 80) for n in nodes), default=80)
+        max_y = max((n.get("position", {}).get("y", 180) for n in nodes), default=180)
         next_idx = len(nodes) + 1
         trigger_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "trigger"), None)
         last_proc = next((n for n in reversed(nodes) if (n.get("type") or n.get("data", {}).get("node_type")) in ("python_process", "data_storage", "data_source")), nodes[-1] if nodes else None)
+
+        def _node_type(node: Dict[str, Any]) -> str:
+            return str(node.get("type") or node.get("data", {}).get("node_type") or "").lower()
+
+        def _node_label(node: Dict[str, Any]) -> str:
+            data = node.get("data", {}) or {}
+            return str(data.get("title") or node.get("id") or _node_type(node)).lower()
+
+        def _matches_node(node: Dict[str, Any]) -> bool:
+            label = _node_label(node)
+            ntype = _node_type(node)
+            if label and label in inst_low:
+                return True
+            aliases = {
+                "output_dashboard": ("dashboard", "dasbord", "map", "map view", "map panel"),
+                "data_source": ("data node", "data source", "weather node", "feed"),
+                "python_process": ("python node", "python", "analysis node", "process node"),
+                "trigger": ("trigger node", "trigger"),
+                "data_storage": ("storage node", "storage"),
+                "alert": ("alert node", "alert"),
+            }
+            return any(alias in inst_low for alias in aliases.get(ntype, ()))
+
+        # Apply conversational layout and node edits to the existing graph.
+        # This runs before the add-data/alert rules so a request such as
+        # "move the map to the right side" edits the dashboard node instead
+        # of accidentally creating a new processing node.
+        edit_target = next((n for n in nodes if _matches_node(n)), None)
+        position_words = ("move", "put", "place", "bring", "side", "left", "right", "top", "bottom", "me lao", "mein lao", "par lao")
+        if edit_target and any(word in inst_low for word in position_words):
+            direction = "right" if any(word in inst_low for word in ("right", "दाएं", "daaye")) else (
+                "left" if any(word in inst_low for word in ("left", "बाएं", "baaye")) else (
+                    "bottom" if any(word in inst_low for word in ("bottom", " नीचे", "neeche")) else "top"
+                )
+            )
+            pos = edit_target.setdefault("position", {})
+            if direction == "right":
+                pos.update({"x": max_x + 280, "y": pos.get("y", 180)})
+            elif direction == "left":
+                pos.update({"x": 40, "y": pos.get("y", 180)})
+            elif direction == "bottom":
+                pos.update({"x": pos.get("x", 180), "y": max_y + 180})
+            else:
+                pos.update({"x": pos.get("x", 180), "y": 40})
+            changes.append(f"moved {_node_label(edit_target)} to the {direction} side")
+
+            if _node_type(edit_target) == "output_dashboard" and any(word in inst_low for word in ("map", "side", "panel", "layout")):
+                edit_target.setdefault("data", {}).setdefault("config", {})["layout"] = "sidebar_map_chart"
+
+        # Simple repeated rename/title requests are applied to the selected
+        # existing node. The remainder of the graph and all connections stay
+        # untouched.
+        rename_match = re.search(r"(?:rename|title|name|naam|नाम).*?(?:to|as|=|:|करो|karo)\s*[\"']?([^\"']+?)[\"']?(?:\s+node)?$", inst_low, flags=re.IGNORECASE)
+        if edit_target and rename_match:
+            new_title = rename_match.group(1).strip(" .:-")
+            if new_title and len(new_title) <= 100:
+                edit_target.setdefault("data", {})["title"] = new_title.title()
+                changes.append(f"renamed node to '{new_title.title()}'")
 
         # 2. Add a new data source if requested and not already present
         existing_sources = {n.get("data", {}).get("config", {}).get("source") for n in nodes}
@@ -331,7 +390,10 @@ class DynamicCompilerEngine:
         requested_theme = infer_dashboard_theme(instruction)
         if requested_theme and dash_node:
             dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
-        if any(k in inst_low for k in ("dashboard", "dasbord", "chart", "map", "theme", "dark", "light", "ui")):
+        dashboard_instruction = any(k in inst_low for k in ("dashboard", "dasbord", "chart", "theme", "dark", "light", "ui"))
+        if "map" in inst_low and not changes:
+            dashboard_instruction = True
+        if dashboard_instruction:
             if project_id:
                 update_project_dashboard(project_id, instruction)
                 changes.append(f"updated dashboard /{project_id}/dashboard")

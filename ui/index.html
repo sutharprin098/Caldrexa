@@ -2961,6 +2961,9 @@ def execute_node(input_data=None, config=None):
             });
           }
           renderCanvasGraph();
+          // Keep AI-added nodes persistent immediately, so the next chat
+          // instruction receives the updated graph instead of a stale copy.
+          persistCurrentFlow();
 
           appendChatMessage('bot', `
             <div class="space-y-2">

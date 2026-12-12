@@ -999,7 +999,10 @@ def chat_message_handler(req: ChatMessageRequest):
         + (f"\n\n{mem_ctx}" if mem_ctx else "")
     )
     
-    if openrouter.is_configured():
+    # Existing-canvas edits are executed by the deterministic graph editor
+    # below. Do not spend a slow/possibly rate-limited LLM request generating
+    # a reply before applying a simple repeated node change.
+    if openrouter.is_configured() and not req.current_nodes:
         try:
             messages = [{"role": "system", "content": system_prompt}]
             if req.history:

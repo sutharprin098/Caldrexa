@@ -236,6 +236,24 @@ class TestSixNodeArchitecture(unittest.TestCase):
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
 
+    def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
+        compiler = DynamicCompilerEngine()
+        nodes = [
+            {"id": "trigger", "type": "trigger", "position": {"x": 40, "y": 180}, "data": {"title": "Trigger", "node_type": "trigger", "config": {}}},
+            {"id": "python", "type": "python_process", "position": {"x": 300, "y": 180}, "data": {"title": "Python Analysis", "node_type": "python_process", "config": {}}},
+        ]
+        edges = [{"source": "trigger", "target": "python", "sourceHandle": "event", "targetHandle": "data"}]
+
+        moved = compiler.modify_flow(nodes, edges, "Move the Python node to the right side")
+        python_node = next(node for node in moved["nodes"] if node["id"] == "python")
+        self.assertGreater(python_node["position"]["x"], 300)
+        self.assertEqual(len(moved["nodes"]), 2)
+
+        renamed = compiler.modify_flow(moved["nodes"], moved["edges"], "Rename the Python node to Rain Analysis")
+        python_node = next(node for node in renamed["nodes"] if node["id"] == "python")
+        self.assertEqual(python_node["data"]["title"], "Rain Analysis")
+        self.assertEqual(len(renamed["nodes"]), 2)
+
     def test_persistent_ai_memory_and_free_alert_channels(self):
         from unittest.mock import patch
         from core.memory_store import MemoryStore
