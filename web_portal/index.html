@@ -92,7 +92,7 @@
     .reveal-delay-1 { transition-delay: 0.08s; }
     .reveal-delay-2 { transition-delay: 0.16s; }
     .reveal-delay-3 { transition-delay: 0.24s; }
-    .pc-tilt-wrap { transform-style: preserve-3d; will-change: transform; transition: transform 0.12s ease-out; }
+    .pc-tilt-wrap { transform-style: flat; will-change: transform; transition: transform 0.12s ease-out; }
     @keyframes scrollRTL { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
     .rtl-track { display: flex; width: max-content; animation: scrollRTL 38s linear infinite; }
     .rtl-wrap:hover .rtl-track { animation-play-state: paused; }
@@ -230,7 +230,7 @@
         </span>
       </div>
 
-      <!-- Large Realistic Apple Studio Display Frame (3D scroll tilt) -->
+      <!-- Large Realistic Apple Studio Display Frame -->
       <div id="pcTiltWrap" class="w-full pc-tilt-wrap">
         <div class="rounded-[28px] p-3 md:p-4 bg-gradient-to-b from-[#2c2c2e] to-[#141416] border border-[#48484a] shadow-[0_36px_90px_rgba(23,23,23,0.28)]">
           <div class="flex items-center justify-between px-3 pb-2.5">
@@ -770,7 +770,7 @@
     }
     checkAuth();
 
-    // Scroll reveal + 3D Apple Studio Display scroll tilt
+    // Scroll reveal + Apple Studio Display scroll tilt
     const io = new IntersectionObserver((entries) => {
       entries.forEach(e => {
         if (e.isIntersecting) {
