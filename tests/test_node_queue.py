@@ -244,6 +244,19 @@ class TestCoreNodeArchitecture(unittest.TestCase):
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
 
+    def test_ai_synthesizer_builds_supabase_sql_and_vercel_deploy_nodes(self):
+        from unittest.mock import patch
+        import core.dashboard_synthesizer as ds
+        with patch.object(ds, "PROJECTS_ROOT", os.path.join(self.tmp_dir.name, "projects")):
+            flow = DynamicCompilerEngine().synthesize_flow("Create a Delhi weather SQL table in Supabase and deploy the dashboard to Vercel")
+        types = [node["type"] for node in flow["nodes"]]
+        self.assertEqual(types, ["trigger", "data_source", "supabase_database", "output_dashboard", "vercel_deploy"])
+        supabase = next(node for node in flow["nodes"] if node["type"] == "supabase_database")
+        vercel = next(node for node in flow["nodes"] if node["type"] == "vercel_deploy")
+        self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
+        self.assertEqual(vercel["data"]["config"]["project_id"], flow["project_id"])
+        self.assertEqual(flow["edges"][-1]["target"], vercel["id"])
+
     def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
         compiler = DynamicCompilerEngine()
         nodes = [

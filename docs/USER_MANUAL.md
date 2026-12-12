@@ -28,9 +28,11 @@ Interactive web manual: `/manual` (or `/guide`)
 | `data_source` | Data | Fetches live feeds (Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, OpenStreetMap). |
 | `http_request` / `api_request` | Data | First-class universal API node: call REST APIs/webhooks with method, headers, query params, JSON body, retries, bounded responses, and secret-backed auth. Insert it anywhere in a DAG and connect its result to any node. |
 | `data_storage` | Storage | Persists GeoJSON/JSON records locally and deduplicates via `dedup_key`. |
+| `supabase_database` | Cloud Data | Runs SQL through the Supabase Management API and manages Storage buckets using protected credentials. |
 | `python_process` | Compute | Executes `def run(inputs, config, ctx):` with NumPy, Pandas, ML/physics models, and upstream outputs. |
 | `ai_prompt` | AI | Sends prompts and upstream context to the configured local FreeLLMAPI gateway. |
 | `output_dashboard` | Output | Updates `live_data.json` and renders `/<project_id>/dashboard` while preserving Visual Designer layouts. |
+| `vercel_deploy` | Cloud Output | Deploys the current dashboard snapshot to Vercel using a protected access token. |
 | `alert` | Alert | Evaluates metric thresholds (`>=`, `>`, `<`, `==`) and dispatches Desktop, Email, Telegram, or Webhook alerts. |
 
 ---
