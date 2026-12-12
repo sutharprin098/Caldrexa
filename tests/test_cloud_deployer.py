@@ -1,12 +1,14 @@
 import os
+import io
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend import server
-from core.cloud_deployer import _static_dashboard_html, one_click_deploy, validate_credentials
+from core.cloud_deployer import _static_dashboard_html, _upload_vercel_file, one_click_deploy, validate_credentials, CloudDeploymentError
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import SupabaseDatabaseNode, VercelDeployNode
 
@@ -89,6 +91,23 @@ class TestCloudDeployer(unittest.TestCase):
         self.assertEqual(result.status, "success")
         deploy.assert_called_once()
         self.assertEqual(result.outputs["result"]["vercel"]["url"], "https://demo.vercel.app")
+
+    def test_vercel_upload_routes_team_scoped_tokens_to_team_endpoint(self):
+        response = type("Response", (), {"status": 200, "read": lambda self: b"{}", "__enter__": lambda self: self, "__exit__": lambda self, *args: None})()
+        with patch("core.cloud_deployer.urllib.request.urlopen", return_value=response) as urlopen:
+            digest = _upload_vercel_file("vercel-token", "index.html", b"<html></html>", team_id="team_demo")
+        request = urlopen.call_args.args[0]
+        self.assertIn("teamId=team_demo", request.full_url)
+        self.assertTrue(digest)
+
+    def test_vercel_forbidden_upload_returns_actionable_permission_error(self):
+        error = urllib.error.HTTPError(
+            "https://api.vercel.com/v2/files", 403, "Forbidden", {},
+            io.BytesIO(b'{"error":{"code":"forbidden","resource":"fileUpload"}}'),
+        )
+        with patch("core.cloud_deployer.urllib.request.urlopen", side_effect=error):
+            with self.assertRaisesRegex(CloudDeploymentError, "deployment/file-upload permission"):
+                _upload_vercel_file("restricted-token", "index.html", b"content")
 
 
 if __name__ == "__main__":

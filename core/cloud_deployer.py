@@ -181,10 +181,11 @@ def _static_dashboard_html(project_id: str, html: str, snapshot: Dict[str, Any],
     return shim + (html or "")
 
 
-def _upload_vercel_file(token: str, filename: str, content: bytes) -> str:
+def _upload_vercel_file(token: str, filename: str, content: bytes, team_id: str = "") -> str:
     digest = hashlib.sha1(content).hexdigest()
+    query = ("?" + urllib.parse.urlencode({"teamId": team_id})) if team_id else ""
     request = urllib.request.Request(
-        "https://api.vercel.com/v2/files",
+        f"https://api.vercel.com/v2/files{query}",
         data=content,
         headers={
             "Authorization": f"Bearer {token}",
@@ -203,6 +204,11 @@ def _upload_vercel_file(token: str, filename: str, content: bytes) -> str:
         raw = exc.read().decode("utf-8", errors="replace")
         # A digest already present is safe to reuse.
         if exc.code not in (409,):
+            if exc.code == 403:
+                raise CloudDeploymentError(
+                    "Vercel denied file upload (403). Use a Vercel token with deployment/file-upload permission "
+                    "and set the matching Vercel Team ID when the token belongs to a team."
+                ) from exc
             raise CloudDeploymentError(f"Vercel file upload failed ({exc.code}): {raw[:400]}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise CloudDeploymentError(f"Vercel file upload connection failed: {exc}") from exc
@@ -276,7 +282,7 @@ def deploy_static_dashboard(
         project_name = f"caldrexa-{pid}"[:52]
 
     content = static_html.encode("utf-8")
-    digest = _upload_vercel_file(vercel_token, "index.html", content)
+    digest = _upload_vercel_file(vercel_token, "index.html", content, team_id=vercel_team_id)
     deployment = _create_vercel_deployment(
         vercel_token,
         project_name,
