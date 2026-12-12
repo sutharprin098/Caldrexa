@@ -1091,7 +1091,7 @@
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
       if (nt === 'vercel_deploy') return `${cfg.vercel_target || 'production'} deployment`;
-      if (nt === 'supabase_database') return `${cfg.operation || 'run_sql'} • ${cfg.supabase_project_ref || 'project ref required'}`;
+      if (nt === 'supabase_database') return `SQL / API • ${cfg.supabase_project_ref || 'project ref required'}`;
       if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
       if (nt === 'ai_prompt') return `${String(cfg.user_prompt || 'Prompt AI').slice(0, 28)}`;
       if (nt === 'data_source') return `${cfg.source || 'planetary_computer'} • ${cfg.collection || 'dataset'}`;

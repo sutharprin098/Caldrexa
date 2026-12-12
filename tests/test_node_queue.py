@@ -254,6 +254,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         supabase = next(node for node in flow["nodes"] if node["type"] == "supabase_database")
         vercel = next(node for node in flow["nodes"] if node["type"] == "vercel_deploy")
         self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
+        self.assertEqual(set(supabase["data"]["config"]), {"supabase_access_token", "supabase_project_ref", "sql"})
         self.assertEqual(vercel["data"]["config"]["project_id"], flow["project_id"])
         self.assertEqual(flow["edges"][-1]["target"], vercel["id"])
 

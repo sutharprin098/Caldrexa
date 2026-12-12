@@ -76,7 +76,6 @@ class TestCloudDeployer(unittest.TestCase):
             result = node.run({}, {
                 "supabase_access_token": "sbp-test",
                 "supabase_project_ref": "abcde",
-                "operation": "run_sql",
                 "sql": "select 1 as ok;",
             }, ctx)
         self.assertEqual(result.status, "success")
