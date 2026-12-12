@@ -1719,18 +1719,23 @@ class HttpRequestNode(BaseNode):
             default="Open-Meteo Weather (Delhi)",
             options=["Custom URL (use Endpoint URL)"] + list(HTTP_PRESETS.keys()),
         ),
-        NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "DELETE"]),
+        NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
         NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default="https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"),
         NodeConfigField(name="headers_json", label="Headers (JSON)", field_type="code", default="{}"),
         NodeConfigField(name="body_json", label="Body (JSON for POST/PUT)", field_type="code", default=""),
+        NodeConfigField(name="query_params_json", label="Query Parameters (JSON)", field_type="code", default="{}", description="Merged into the endpoint URL at runtime."),
         NodeConfigField(name="secret_name", label="Saved API Secret (optional)", field_type="text", default="", placeholder="e.g. WEATHER_API_KEY"),
         NodeConfigField(name="secret_auth", label="Saved Secret Auth", field_type="select", default="none", options=["none", "bearer", "api_key"]),
         NodeConfigField(name="secret_header", label="API-Key Header", field_type="text", default="X-API-Key"),
+        NodeConfigField(name="response_path", label="Response Data Path (optional)", field_type="text", default="", placeholder="e.g. hourly.temperature_2m", description="Safe dotted path; no code execution."),
+        NodeConfigField(name="timeout_seconds", label="Timeout (seconds)", field_type="number", default=25),
+        NodeConfigField(name="max_response_bytes", label="Maximum Response Bytes", field_type="number", default=10485760),
+        NodeConfigField(name="retries", label="Retries", field_type="number", default=2),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        import urllib.request
         from core.secrets_vault import resolve_secrets
+        from core.api_client import ApiRequestError, extract_path, request_json
         cfg = resolve_secrets(config)
         preset = cfg.get("api_preset")
         url = HTTP_PRESETS.get(preset) or (cfg.get("url") or "").strip()
@@ -1759,29 +1764,65 @@ class HttpRequestNode(BaseNode):
             elif auth == "api_key":
                 headers[cfg.get("secret_header") or "X-API-Key"] = secret
 
-        body_bytes = None
-        body_str = (cfg.get("body_json") or "").strip()
-        if method in ("POST", "PUT"):
-            if body_str:
-                body_bytes = body_str.encode("utf-8")
-            elif inputs:
-                body_bytes = json.dumps(inputs.get("data") or inputs.get("result") or inputs).encode("utf-8")
-            headers.setdefault("Content-Type", "application/json")
-
-        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw_text = resp.read().decode("utf-8", errors="replace")
-            status_code = resp.status
         try:
-            parsed = json.loads(raw_text)
-        except Exception:
-            parsed = {"text": raw_text}
+            query = json.loads(cfg.get("query_params_json") or "{}")
+            if query and not isinstance(query, dict):
+                raise ValueError("query parameters must be a JSON object")
+            if query:
+                parts = urllib.parse.urlsplit(url)
+                existing = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+                merged = existing + [(str(k), str(v)) for k, v in query.items()]
+                url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(merged, doseq=True)))
+        except (ValueError, json.JSONDecodeError) as exc:
+            return NodeResult(status="failed", error=f"Invalid query parameters JSON: {exc}")
 
-        ctx.log(f"{method} {url} -> {status_code}")
-        out = parsed if isinstance(parsed, dict) else {"items": parsed, "count": len(parsed)}
+        body: Any = None
+        body_str = (cfg.get("body_json") or "").strip()
+        if method in ("POST", "PUT", "PATCH"):
+            if body_str:
+                try:
+                    body = json.loads(body_str)
+                except json.JSONDecodeError as exc:
+                    return NodeResult(status="failed", error=f"Invalid body JSON: {exc}")
+            elif inputs:
+                body = inputs.get("data") or inputs.get("result") or inputs
+
+        try:
+            response = request_json(
+                url,
+                method=method,
+                headers=headers,
+                body=body,
+                timeout=cfg.get("timeout_seconds") or 25,
+                max_response_bytes=cfg.get("max_response_bytes") or 10 * 1024 * 1024,
+                retries=cfg.get("retries") if cfg.get("retries") is not None else 2,
+                cancel_check=ctx.is_cancelled,
+            )
+        except ApiRequestError as exc:
+            ctx.log(str(exc), "error")
+            return NodeResult(status="failed", error=str(exc), summary=f"{method} API request failed")
+
+        parsed = response.get("data")
+        selected = extract_path(parsed, str(cfg.get("response_path") or "")) if cfg.get("response_path") else parsed
+        ctx.log(f"{method} {url} -> {response['status_code']} ({response['bytes']} bytes)")
+        out = selected if isinstance(selected, dict) else {"items": selected, "count": len(selected) if isinstance(selected, list) else 1}
         if "metrics" not in out:
-            out["metrics"] = {"http_status": status_code}
-        return NodeResult(status="success", outputs={"result": out}, metrics={"http_status": status_code}, summary=f"{method} {status_code}")
+            out["metrics"] = {"http_status": response["status_code"], "response_bytes": response["bytes"]}
+        return NodeResult(
+            status="success",
+            outputs={"result": out, "raw": parsed},
+            metrics={"http_status": response["status_code"], "response_bytes": response["bytes"]},
+            summary=f"{method} {response['status_code']}",
+        )
+
+
+@register_node
+class ApiRequestNode(HttpRequestNode):
+    """Explicit catalog alias: API calls are first-class workflow nodes."""
+
+    node_type = "api_request"
+    title = "API Request (Universal)"
+    description = "Secure, retryable REST API node that can be inserted anywhere in a workflow and chained to any node."
 
 
 # ============================================================

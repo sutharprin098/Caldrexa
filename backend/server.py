@@ -7,6 +7,7 @@ import sys
 import json
 import time
 import logging
+import secrets as _secrets
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,10 +61,14 @@ def _startup_worker():
     if _background_worker is None:
         _background_worker = start_background_worker(store=job_store)
 
+_cors_origins = [origin.strip() for origin in os.environ.get(
+    "CALDREXA_CORS_ORIGINS",
+    "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173",
+).split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -71,6 +76,19 @@ app.add_middleware(
 
 @app.middleware("http")
 async def web_only_auth_guard(request: Request, call_next):
+    # Cloud deployments can require a bearer token without changing the
+    # desktop development flow.  Never accept a token from a query string.
+    configured_token = os.environ.get("CALDREXA_API_TOKEN", "").strip()
+    if configured_token and request.url.path.startswith("/api/") and request.url.path not in {"/api/health"} and not request.url.path.startswith("/api/auth/"):
+        supplied = request.headers.get("authorization", "")
+        if supplied.lower().startswith("bearer "):
+            supplied = supplied[7:].strip()
+        else:
+            supplied = request.headers.get("x-caldrexa-token", "")
+        if not _secrets.compare_digest(supplied, configured_token):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+
+    response = None
     if os.environ.get("CALDREXA_WEB_ONLY", "").strip() in ("1", "true", "True"):
         path = request.url.path
         allowed_prefixes = ("/api/auth/", "/assets/", "/api/health")
@@ -79,7 +97,12 @@ async def web_only_auth_guard(request: Request, call_next):
             if path.startswith("/api/"):
                 return JSONResponse({"detail": "Available in Caldrexa Desktop (.exe) only"}, status_code=404)
             return RedirectResponse(url="/")
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -88,6 +111,32 @@ app.mount("/user_uploads", StaticFiles(directory=UPLOAD_DIR), name="user_uploads
 EXPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "exports")
 os.makedirs(EXPORTS_DIR, exist_ok=True)
 app.mount("/exports", StaticFiles(directory=EXPORTS_DIR), name="exports")
+
+
+def _safe_raster_path(raw_path: str) -> str:
+    """Resolve a raster only inside Caldrexa-managed data directories."""
+    candidate = os.path.realpath((raw_path or "").strip().strip('"'))
+    if not candidate:
+        raise HTTPException(status_code=400, detail="Raster path is required")
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    configured_projects = os.environ.get("CALDREXA_PROJECTS_DIR", os.path.join(project_root, "projects"))
+    allowed_roots = [
+        os.path.realpath(os.path.join(project_root, "data")),
+        os.path.realpath(os.path.expandvars(os.path.expanduser(configured_projects))),
+        os.path.realpath(EXPORTS_DIR),
+        os.path.realpath(UPLOAD_DIR),
+    ]
+    def _under_root(root: str) -> bool:
+        try:
+            return os.path.commonpath([candidate, root]) == root
+        except ValueError:
+            return False
+
+    if not any(_under_root(root) for root in allowed_roots):
+        raise HTTPException(status_code=403, detail="Raster path is outside Caldrexa managed storage")
+    if not os.path.isfile(candidate):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    return candidate
 
 ACTIVE_FLOW_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "active_flow.json")
 
@@ -1608,9 +1657,7 @@ async def upload_geo_or_data_file(file: UploadFile = File(...)):
 @app.get("/api/raster/preview")
 def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_dim: int = 1024):
     from core.raster_renderer import render_raster_preview_png
-    fp = (path or "").strip().strip('"')
-    if not fp or not os.path.exists(fp):
-        raise HTTPException(status_code=404, detail="Raster file not found")
+    fp = _safe_raster_path(path)
     png = render_raster_preview_png(fp, band=band, cmap=cmap, max_dim=max_dim)
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
@@ -1618,9 +1665,7 @@ def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_di
 @app.get("/api/raster/tiles/{z}/{x}/{y}.png")
 def get_raster_tile(z: int, x: int, y: int, path: str = "", band: str = "1", cmap: str = "viridis"):
     from core.raster_renderer import render_raster_tile_png
-    fp = (path or "").strip().strip('"')
-    if not fp or not os.path.exists(fp):
-        raise HTTPException(status_code=404, detail="Raster file not found")
+    fp = _safe_raster_path(path)
     png = render_raster_tile_png(fp, z=z, x=x, y=y, band=band, cmap=cmap)
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 

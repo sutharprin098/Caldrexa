@@ -217,6 +217,25 @@ class JobStore:
 
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE;")
+            # A process crash must not leave a deployment with permanently
+            # running jobs and downstream nodes stuck in pending forever.
+            # Marking the stale node failed is safer than replaying a possibly
+            # non-idempotent external API call.
+            stale_after = min(max(float(os.environ.get("CALDREXA_JOB_STALE_SECONDS", "900")), 60.0), 86400.0)
+            stale_before = now - stale_after
+            stale_rows = conn.execute(
+                "SELECT DISTINCT run_id FROM jobs WHERE status = 'running' AND started_at IS NOT NULL AND started_at < ?",
+                (stale_before,),
+            ).fetchall()
+            if stale_rows:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running' AND started_at IS NOT NULL AND started_at < ?",
+                    (f"Worker heartbeat expired after {int(stale_after)} seconds", now, stale_before),
+                )
+                conn.executemany(
+                    "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE run_id = ? AND status = 'running'",
+                    [(now, row["run_id"]) for row in stale_rows],
+                )
             if "*" in tags:
                 row = conn.execute(
                     """

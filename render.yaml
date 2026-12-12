@@ -9,6 +9,12 @@ services:
         value: "0.0.0.0"
       - key: PORT
         value: "8765"
+      - key: CALDREXA_API_TOKEN
+        sync: false
+      - key: CALDREXA_CORS_ORIGINS
+        sync: false
+      - key: CALDREXA_API_HOST_ALLOWLIST
+        sync: false
       - key: CALDREXA_WEB_ONLY
         value: "1"
       - key: CALDREXA_PROJECTS_DIR

@@ -17,6 +17,8 @@ import sys
 import time
 from typing import Any, Dict, List
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -71,14 +73,23 @@ def _xor_stream(data: bytes, key: bytes, nonce: bytes) -> bytes:
 
 def _encrypt(plaintext: str) -> str:
     key = _get_master_key()
-    nonce = _secrets.token_bytes(16)
-    ct = _xor_stream(plaintext.encode("utf-8"), key, nonce)
-    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(nonce + tag + ct).decode("ascii")
+    nonce = _secrets.token_bytes(12)
+    # AES-GCM provides authenticated encryption. The v2 marker allows old
+    # desktop vaults to be read and upgraded without silently losing secrets.
+    encrypted = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), b"caldrexa-secrets-v2")
+    return "v2." + base64.urlsafe_b64encode(nonce + encrypted).decode("ascii")
 
 
 def _decrypt(token: str) -> str:
     key = _get_master_key()
+    if token.startswith("v2."):
+        raw = base64.urlsafe_b64decode(token[3:].encode("ascii"))
+        if len(raw) < 13:
+            raise ValueError("Corrupted vault token")
+        return AESGCM(key).decrypt(raw[:12], raw[12:], b"caldrexa-secrets-v2").decode("utf-8")
+
+    # Backward-compatible read path for vaults created before AES-GCM. New
+    # writes always use v2, so the legacy stream is not used for new secrets.
     raw = base64.urlsafe_b64decode(token.encode("ascii"))
     if len(raw) < 48:
         raise ValueError("Corrupted vault token")

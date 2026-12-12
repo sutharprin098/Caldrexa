@@ -25,7 +25,7 @@ Interactive web manual: `/manual` (or `/guide`)
 | `trigger` | Control | Starts workflows manually, via webhook (`POST /api/webhooks/{flow_name}`), or on a schedule (`every_1_min`, `every_5_min`, `hourly`, `daily`). |
 | `condition_if` | Control | Evaluates boolean conditions on upstream payloads to route execution along matching branches. |
 | `data_source` | Data | Fetches live feeds (Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, OpenStreetMap). |
-| `http_request` | Data | Calls any REST API or webhook with custom method, headers, query params, and JSON body. |
+| `http_request` / `api_request` | Data | First-class universal API node: call REST APIs/webhooks with method, headers, query params, JSON body, retries, bounded responses, and secret-backed auth. Insert it anywhere in a DAG and connect its result to any node. |
 | `data_storage` | Storage | Persists GeoJSON/JSON records locally and deduplicates via `dedup_key`. |
 | `db_query` | Data | Runs structured queries against connected SQL/local stores. |
 | `python_process` | Compute | Executes `def run(inputs, config, ctx):` with NumPy, Pandas, ML/physics models, and upstream outputs. |
