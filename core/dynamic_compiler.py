@@ -67,7 +67,7 @@ class DynamicCompilerEngine:
     def synthesize_flow(self, user_prompt: str) -> Dict[str, Any]:
         prompt = user_prompt.strip()
         sel = self._select_data_source_and_bbox(prompt)
-        title = self._generate_title(prompt)
+        title = self._generate_project_title(prompt)
 
         from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
         from core.dashboard_synthesizer import next_project_id, get_project_dir, synthesize_project_dashboard
@@ -931,6 +931,36 @@ class DynamicCompilerEngine:
         if not words:
             return "Autonomous Custom Studio"
         return " ".join(words).title()
+
+    def _generate_project_title(self, intent: str) -> str:
+        """Create a concise automatic project name with five or six words."""
+        stop_words = {
+            "build", "create", "make", "new", "workflow", "pipeline", "project", "please",
+            "using", "with", "and", "then", "from", "for", "the", "a", "an", "to", "of",
+            "show", "display", "fetch", "get", "run", "execute", "local", "real", "data",
+        }
+        raw_words = re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]*", intent or "")
+        words = []
+        seen = set()
+        for word in raw_words:
+            low = word.lower()
+            if len(low) <= 2 or low in stop_words or low in seen:
+                continue
+            seen.add(low)
+            words.append(word)
+            if len(words) == 4:
+                break
+
+        if not words:
+            words = ["Autonomous", "Geospatial"]
+        suffix = "Dashboard" if any(k in (intent or "").lower() for k in ("dashboard", "map", "visual", "monitor")) else "Analysis"
+        if suffix.lower() not in {w.lower() for w in words}:
+            words.append(suffix)
+        if len(words) < 5:
+            words.append("Workflow")
+        if len(words) < 5:
+            words.append("Project")
+        return " ".join(words[:6]).title()
 
     def _generate_ui_controls(self, studio_type: str, intent: str) -> List[Dict[str, Any]]:
         if studio_type == "training_studio":

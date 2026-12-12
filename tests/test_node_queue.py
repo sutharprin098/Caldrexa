@@ -216,6 +216,7 @@ class TestSixNodeArchitecture(unittest.TestCase):
             pid = flow.get("project_id", "")
             self.assertEqual(pid, "001")
             self.assertEqual(flow.get("dashboard_url"), f"/{pid}/dashboard")
+            self.assertIn(len(flow["flow_title"].split()), (5, 6))
             types = [n["type"] for n in flow["nodes"]]
             self.assertEqual(types, ["trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert"])
             data_node = flow["nodes"][1]
