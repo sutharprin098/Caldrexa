@@ -1068,7 +1068,7 @@
       const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
       const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
-      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || t === 'db_query' || c === 'data') return { color: '#18181B', label: t === 'db_query' ? 'SQL / DB' : 'DATA / API' };
+      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') return { color: '#18181B', label: 'DATA / API' };
       if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
       if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
       if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
@@ -1087,7 +1087,6 @@
         if (cfg.schedule_interval && cfg.schedule_interval !== 'none (manual)') return `${cfg.schedule_interval.replace(/_/g, ' ')}`;
         return `${cfg.mode || 'manual'} trigger`;
       }
-      if (nt === 'db_query') return `${cfg.db_type || 'sqlite'} • ${String(cfg.query || '').slice(0, 22)}`;
       if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;

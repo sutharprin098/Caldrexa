@@ -136,7 +136,7 @@ def _remove_control_pause_nodes(nodes: List[Dict[str, Any]], edges: List[Dict[st
         node.get("id")
         for node in nodes
         if str(node.get("type") or node.get("data", {}).get("node_type") or "").lower()
-        in {"human_approval", "approval", "wait", "resume"}
+        in {"human_approval", "approval", "wait", "resume", "db_query"}
     }
     removed_ids.discard(None)
     if not removed_ids:

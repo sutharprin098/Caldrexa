@@ -54,6 +54,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertEqual(node_types, expected)
         self.assertNotIn("wait", node_types)
         self.assertNotIn("resume", node_types)
+        self.assertNotIn("db_query", node_types)
 
     def test_inspect_python_parameters(self):
         code = "def main(data: dict, threshold: float = 0.3):\n    return data\n"
