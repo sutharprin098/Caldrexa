@@ -1231,7 +1231,7 @@ def invoke_gas_agent(req: SynthesizeRequest):
         result = bridge.dispatch_to_agent(agent_id, req.prompt, req.context or {})
         return {"status": "success", "agent_id": agent_id, "result": result}
     except Exception as e:
-        return {"status": "error", "agent_id": agent_id, "error": str(e), "result": {"summary": f"GAS agent {agent_id} simulated execution", "agent": agent_id, "task": req.prompt}}
+        return {"status": "error", "agent_id": agent_id, "error": str(e), "result": {"summary": f"GAS agent {agent_id} execution failed", "agent": agent_id, "task": req.prompt}}
 
 # ============================================================
 # REAL-TIME PIPELINE STREAMING (SSE)
