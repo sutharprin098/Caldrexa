@@ -227,6 +227,10 @@ def uc_env_page():
 def uc_custom_page():
     return _serve_html("uc_custom.html")
 
+@app.get("/use-cases/defense", response_class=HTMLResponse)
+def uc_defense_page():
+    return _serve_html("uc_defense.html")
+
 
 @app.get("/blog")
 def blog_page():

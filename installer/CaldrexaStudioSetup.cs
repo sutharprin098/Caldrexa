@@ -14,7 +14,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Caldrexa Studio Setup")]
 [assembly: AssemblyProduct("Caldrexa Studio")]
 [assembly: AssemblyCompany("Caldrexa")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace CaldrexaSetup
 {
@@ -129,7 +129,9 @@ namespace CaldrexaSetup
 
     public class SetupForm : Form
     {
-        private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa-Releases/releases/download/v1.0.0/CaldrexaStudio-win64.zip";
+        // The setup executable is intentionally a small bootstrapper. GitHub's latest
+        // endpoint keeps it current without embedding a large application payload.
+        private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio-win64.zip";
         private string _installDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CaldrexaStudio"
@@ -210,7 +212,7 @@ namespace CaldrexaSetup
             };
             var sub = new Label
             {
-                Text = "Geospatial AI & Real-Time GIS Studio  •  v1.0.0",
+                Text = "Geospatial AI & Real-Time GIS Studio  •  v1.1.0",
                 UseMnemonic = false,
                 BackColor = Color.Transparent,
                 ForeColor = Color.FromArgb(168, 219, 145),
@@ -354,7 +356,7 @@ namespace CaldrexaSetup
             // Status & Percentage row
             _statusLbl = new Label
             {
-                Text = "Ready to install Caldrexa Studio (~222 MB).",
+                Text = "Ready to install the latest Caldrexa Studio release.",
                 UseMnemonic = false,
                 AutoEllipsis = true,
                 ForeColor = Color.FromArgb(62, 68, 59),
