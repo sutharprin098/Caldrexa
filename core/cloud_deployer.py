@@ -205,9 +205,12 @@ def _upload_vercel_file(token: str, filename: str, content: bytes, team_id: str 
         # A digest already present is safe to reuse.
         if exc.code not in (409,):
             if exc.code == 403:
+                token_hint = ""
+                if token.startswith("vck_"):
+                    token_hint = " The supplied vck_ credential is a Vercel API key; create a vcp_ Personal Access Token with deployment write permission instead."
                 raise CloudDeploymentError(
                     "Vercel denied file upload (403). Use a Vercel token with deployment/file-upload permission "
-                    "and set the matching Vercel Team ID when the token belongs to a team."
+                    "and set the matching Vercel Team ID when the token belongs to a team." + token_hint
                 ) from exc
             raise CloudDeploymentError(f"Vercel file upload failed ({exc.code}): {raw[:400]}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:

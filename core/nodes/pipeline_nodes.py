@@ -2137,11 +2137,12 @@ class VercelDeployNode(BaseNode):
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         from core.cloud_deployer import CloudDeploymentError, deploy_static_dashboard
-        from core.secrets_vault import resolve_secrets
+        from core.secrets_vault import get_secret, resolve_secrets
 
         cfg = resolve_secrets(config)
         project_id = str(cfg.get("project_id") or ctx.metadata.get("project_id") or "").strip()
-        token = str(cfg.get("vercel_token") or "").strip()
+        token = str(cfg.get("vercel_token") or get_secret("VERCEL_ACCESS_TOKEN") or "").strip()
+        team_id = str(cfg.get("vercel_team_id") or get_secret("VERCEL_TEAM_ID") or "").strip()
         if not project_id:
             return NodeResult(status="failed", error="Caldrexa Project ID is required for the Vercel deploy node.")
         if not token:
@@ -2154,7 +2155,7 @@ class VercelDeployNode(BaseNode):
                 project_id=project_id,
                 vercel_token=token,
                 vercel_project_name=str(cfg.get("vercel_project_name") or ""),
-                vercel_team_id=str(cfg.get("vercel_team_id") or ""),
+                vercel_team_id=team_id,
                 vercel_target=str(cfg.get("vercel_target") or "production"),
                 snapshot_override=snapshot,
             )

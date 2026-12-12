@@ -86,8 +86,9 @@ class TestCloudDeployer(unittest.TestCase):
     def test_vercel_node_deploys_through_shared_provider_helper(self):
         node = VercelDeployNode()
         ctx = ExecutionContext("job", "run", "vercel", tempfile.gettempdir(), metadata={"project_id": "abc"})
-        with patch("core.cloud_deployer.deploy_static_dashboard", return_value={"status": "deployed", "vercel": {"url": "https://demo.vercel.app"}}) as deploy:
-            result = node.run({}, {"vercel_token": "vercel-test", "project_id": "abc"}, ctx)
+        with patch("core.cloud_deployer.deploy_static_dashboard", return_value={"status": "deployed", "vercel": {"url": "https://demo.vercel.app"}}) as deploy, \
+             patch("core.secrets_vault.get_secret", side_effect=lambda name: "vercel-test" if name == "VERCEL_ACCESS_TOKEN" else ""):
+            result = node.run({}, {"project_id": "abc"}, ctx)
         self.assertEqual(result.status, "success")
         deploy.assert_called_once()
         self.assertEqual(result.outputs["result"]["vercel"]["url"], "https://demo.vercel.app")
@@ -108,6 +109,15 @@ class TestCloudDeployer(unittest.TestCase):
         with patch("core.cloud_deployer.urllib.request.urlopen", side_effect=error):
             with self.assertRaisesRegex(CloudDeploymentError, "deployment/file-upload permission"):
                 _upload_vercel_file("restricted-token", "index.html", b"content")
+
+    def test_vercel_api_key_error_identifies_non_deployment_credential(self):
+        error = urllib.error.HTTPError(
+            "https://api.vercel.com/v2/files", 403, "Forbidden", {},
+            io.BytesIO(b'{"error":{"code":"forbidden","resource":"fileUpload"}}'),
+        )
+        with patch("core.cloud_deployer.urllib.request.urlopen", side_effect=error):
+            with self.assertRaisesRegex(CloudDeploymentError, "vck_ credential.*vcp_ Personal Access Token"):
+                _upload_vercel_file("vck_restricted", "index.html", b"content")
 
 
 if __name__ == "__main__":
