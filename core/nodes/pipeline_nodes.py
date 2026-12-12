@@ -393,13 +393,22 @@ class DataSourceNode(BaseNode):
             lon = (bbox[0] + bbox[2]) / 2.0
             url = (
                 f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-                "&hourly=temperature_2m,precipitation,rain&forecast_days=1"
+                "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+                "&hourly=temperature_2m,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m&forecast_days=1"
             )
             meteo = self._http_json(url)
+            current = meteo.get("current", {}) or {}
             hourly = meteo.get("hourly", {})
             times = hourly.get("time", [])[:12]
             temps = hourly.get("temperature_2m", [])[:12]
             rain = hourly.get("rain", [])[:12]
+            wind = hourly.get("wind_speed_10m", [])[:12]
+            weather_codes = hourly.get("weather_code", [])[:12]
+            current_temp = current.get("temperature_2m", temps[0] if temps else None)
+            current_rain = current.get("rain", current.get("precipitation", rain[0] if rain else None))
+            current_wind = current.get("wind_speed_10m", wind[0] if wind else None)
+            current_code = current.get("weather_code", weather_codes[0] if weather_codes else None)
+            code_names = {0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Depositing rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Dense drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 80: "Rain showers", 81: "Rain showers", 82: "Heavy rain showers", 95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with hail"}
             fc = {
                 "type": "FeatureCollection",
                 "features": [{
@@ -407,11 +416,21 @@ class DataSourceNode(BaseNode):
                     "geometry": {"type": "Point", "coordinates": [lon, lat]},
                     "properties": {
                         "source": "open_meteo",
-                        "latest_temp_c": temps[0] if temps else None,
-                        "latest_rain_mm": rain[0] if rain else 0,
+                        "latitude": lat, "longitude": lon,
+                        "latest_temp_c": current_temp,
+                        "latest_rain_mm": current_rain,
+                        "latest_wind_speed_kmh": current_wind,
+                        "latest_wind_direction_deg": current.get("wind_direction_10m"),
+                        "latest_wind_gusts_kmh": current.get("wind_gusts_10m"),
+                        "weather_code": current_code,
+                        "weather_condition": code_names.get(current_code, "Unknown") if current_code is not None else None,
+                        "current_humidity_pct": current.get("relative_humidity_2m"),
+                        "apparent_temperature_c": current.get("apparent_temperature"),
                         "times": times,
                         "temperatures": temps,
                         "rain": rain,
+                        "wind_speed": wind,
+                        "weather_codes": weather_codes,
                     },
                 }],
             }
@@ -420,8 +439,8 @@ class DataSourceNode(BaseNode):
                 status="success",
                 outputs={"data": fc, "dedup_key": dedup_key, "source": source},
                 preview={"type": "geojson", "geojson": fc},
-                metrics={"temp_c": temps[0] if temps else 0, "rain_mm": rain[0] if rain else 0},
-                summary=f"Open-Meteo: {temps[0] if temps else '?'}°C",
+                metrics={"current_temp_c": current_temp, "current_rain_mm": current_rain, "wind_speed_kmh": current_wind, "weather_code": current_code, "weather_condition": code_names.get(current_code, "Unknown") if current_code is not None else None},
+                summary=f"Open-Meteo: {current_temp if current_temp is not None else '?'}°C, {code_names.get(current_code, 'Unknown') if current_code is not None else 'Unknown'}",
             )
 
         if source == "usgs_feeds":
@@ -763,16 +782,24 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
         times = [t.split("T")[-1] for t in first_props.get("times", [])]
         temps = [float(x) for x in first_props.get("temperatures", []) if x is not None]
         rain = [float(x) for x in first_props.get("rain", []) if x is not None]
+        wind = [float(x) for x in first_props.get("wind_speed", []) if x is not None]
+        weather_codes = first_props.get("weather_codes", [])
         cur_temp = temps[0] if temps else None
         max_temp = max(temps) if temps else None
         min_temp = min(temps) if temps else None
         total_rain = round(sum(rain), 2) if rain else None
-        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn} for t, tp, rn in zip(times, temps, rain)]
+        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn, "Wind (km/h)": ws, "Weather code": wc} for t, tp, rn, ws, wc in zip(times, temps, rain, wind or [None] * len(times), weather_codes or [None] * len(times))]
         metrics = {
-            "current_temp_c": cur_temp,
+            "current_temp_c": first_props.get("latest_temp_c", cur_temp),
             "max_temp_c": max_temp,
             "min_temp_c": min_temp,
+            "current_rain_mm": first_props.get("latest_rain_mm"),
             "total_rain_mm": total_rain,
+            "wind_speed_kmh": first_props.get("latest_wind_speed_kmh", wind[0] if wind else None),
+            "wind_gusts_kmh": first_props.get("latest_wind_gusts_kmh"),
+            "weather_code": first_props.get("weather_code"),
+            "weather_condition": first_props.get("weather_condition"),
+            "humidity_pct": first_props.get("current_humidity_pct"),
             "feature_count": len(features),
         }
         return {
@@ -780,7 +807,7 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
                 "result": {
                     "geojson": data,
                     "chart_type": "line",
-                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps},
+                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps, "series": [{"label": "Temperature (°C)", "values": temps}, {"label": "Wind (km/h)", "values": wind}]},
                     "table": rows,
                     "metrics": metrics,
                 }
