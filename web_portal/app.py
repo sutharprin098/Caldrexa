@@ -16,7 +16,10 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from aircraft_api import cancel_prediction, connection, create_prediction, get_prediction
+try:
+    from .aircraft_api import cancel_prediction, connection, create_prediction, get_prediction
+except ImportError:
+    from aircraft_api import cancel_prediction, connection, create_prediction, get_prediction
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
