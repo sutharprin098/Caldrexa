@@ -2857,41 +2857,7 @@ def execute_node(input_data=None, config=None):
       renderChatAttachments();
 
       const loadingId = 'loading_' + Date.now();
-      const pLow = finalPrompt.toLowerCase();
-      const isCasualMsg = !sentAttachments.length && pLow.split(/\s+/).length <= 2 && !/(build|create|banao|automate|monitor|fetch|glof|dnbr|ndvi|ndwi|sikkim|himachal|dashboard|alert)/.test(pLow);
-      const thinkingSteps = isCasualMsg
-        ? ['Thinking...']
-        : (chatMode === 'ask'
-          ? [
-              sentAttachments.length ? 'Reading question & attached files...' : 'Reading question...',
-              'Inspecting active canvas & telemetry...',
-              'Preparing response...'
-            ]
-          : [
-              sentAttachments.length ? 'Reading prompt & extracting PDF/image context...' : 'Analyzing geospatial intent...',
-              'Selecting region bounds & satellite data feeds...',
-              'Writing Python analytics & wiring workflow DAG...',
-              'Generating live dashboard & alert rules...'
-            ]);
-      let activeStepIdx = 0;
-      const renderThinkingHtml = () => {
-        const rows = thinkingSteps.slice(0, activeStepIdx + 1).map((step, idx) => {
-          if (idx < activeStepIdx) {
-            return `<div class="flex items-center gap-2 text-[11px] font-mono text-emerald-600 dark:text-emerald-400"><span>&#10003;</span><span>${step}</span></div>`;
-          }
-          return `<div class="flex items-center gap-2 text-[11px] font-mono text-[#18181B] dark:text-[#FAFAFA]"><span class="w-2 h-2 rounded-full bg-[#F472B6] animate-ping flex-shrink-0"></span><span>${step}</span></div>`;
-        }).join('');
-        return `<div class="space-y-1.5 py-1">${rows}</div>`;
-      };
-
-      appendChatMessage('bot', `<div id="${loadingId}">${renderThinkingHtml()}</div>`);
-      const thinkingTimer = setInterval(() => {
-        if (activeStepIdx < thinkingSteps.length - 1) {
-          activeStepIdx++;
-          const el = document.getElementById(loadingId);
-          if (el) el.innerHTML = renderThinkingHtml();
-        }
-      }, 900);
+      appendChatMessage('bot', `<div id="${loadingId}" class="flex items-center gap-2 text-[11px] font-mono text-[#71717A]"><span class="w-2 h-2 rounded-full bg-[#F472B6] animate-ping flex-shrink-0"></span><span>Waiting for the Caldrexa engine response…</span></div>`);
 
       try {
         const resp = await fetch(`${API_BASE}/api/chat/message`, {
@@ -2910,7 +2876,6 @@ def execute_node(input_data=None, config=None):
         });
         const data = await resp.json();
 
-        clearInterval(thinkingTimer);
         // Remove loading placeholder cleanly
         const loadElem = document.getElementById(loadingId);
         if (loadElem) {
