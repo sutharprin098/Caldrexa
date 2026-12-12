@@ -11,6 +11,12 @@ python -m uvicorn backend.server:app --host 127.0.0.1 --port 8765
 
 Open <http://127.0.0.1:8765>.
 
+The local dashboard uses the official single-host OpenStreetMap tile endpoint
+by default and includes the required attribution. Set `CALDREXA_MAP_TILE_URL`
+to a permitted OSM-compatible or self-hosted provider for production traffic.
+If a tile provider returns repeated errors, the dashboard stops requesting
+tiles and displays the real provider error instead of retrying forever.
+
 For the public web portal:
 
 ```powershell

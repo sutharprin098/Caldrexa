@@ -1661,7 +1661,10 @@ def generate_sandbox_ui(req: SandboxUIRequest):
       if (coords || payload.geojson) {{
         document.getElementById('mapWrap').classList.remove('hidden');
         const map = L.map('sandboxMap').setView([28.6139, 77.2090], 6);
-        L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png').addTo(map);
+        L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+        }}).addTo(map);
         if (payload.geojson) {{
           const layer = L.geoJSON(payload.geojson).addTo(map);
           try {{ map.fitBounds(layer.getBounds()); }} catch (e) {{}}
@@ -1985,7 +1988,7 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _validate_dashboard_runtime, synthesize_project_dashboard
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _prepare_dashboard_html, _validate_dashboard_runtime, synthesize_project_dashboard
     from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
@@ -2019,7 +2022,7 @@ def serve_project_dashboard(project_id: str):
             )
             with open(dash_file, "r", encoding="utf-8") as f:
                 dashboard_html = f.read()
-    dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
+    dashboard_html = _prepare_dashboard_html(strip_platform_dashboard_chrome(dashboard_html, project_id))
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
@@ -2508,7 +2511,7 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
       satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',
       terrain: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{{z}}/{{y}}/{{x}}',
       street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}',
-      osm: 'https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png'
+      osm: 'https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png'
     }};
     const maps = [];
     document.querySelectorAll('.designer-map').forEach(el => {{

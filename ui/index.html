@@ -2293,7 +2293,7 @@
             const mapDiv = document.getElementById('inspectorLeafletMap');
             if (!mapDiv) return;
             _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(_inspectorMap);
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }).addTo(_inspectorMap);
             if (rasterLayer && (rasterLayer.tile_url || rasterLayer.url)) {
               const useTiles = rasterLayer.tile_url && ((rasterLayer.width || 0) * (rasterLayer.height || 0) > 4000000);
               if (useTiles) {
@@ -2641,8 +2641,9 @@ def execute_node(input_data=None, config=None):
 
           if (!inspectorMapInstance) {
             inspectorMapInstance = L.map('inspectorLeafletMap').setView([lat, lng], zoomLevel);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              attribution: '&copy; OpenStreetMap'
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19,
+              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
             }).addTo(inspectorMapInstance);
           } else {
             inspectorMapInstance.setView([lat, lng], zoomLevel);
@@ -3853,8 +3854,9 @@ if __name__ == '__main__':
       setTimeout(() => {
         if (!unifiedMap) {
           unifiedMap = L.map('unifiedDashboardMap').setView([28.6139, 77.2090], 5);
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; OpenStreetMap'
+          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
           }).addTo(unifiedMap);
         } else {
           unifiedMap.invalidateSize();

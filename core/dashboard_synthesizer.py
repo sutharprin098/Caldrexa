@@ -22,6 +22,84 @@ from core.project_store import get_projects_root
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECTS_ROOT = get_projects_root()
 GIS_SKILL_PATH = os.path.join(PROJECT_ROOT, "skills", "gis-dashboard", "SKILL.md")
+DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+
+def _configured_map_tile_url() -> str:
+    """Return the configured tile template for generated maps."""
+    value = (os.getenv("CALDREXA_MAP_TILE_URL") or DEFAULT_MAP_TILE_URL).strip()
+    if not value or any(token not in value for token in ("{z}", "{x}", "{y}")):
+        return DEFAULT_MAP_TILE_URL
+    return value
+
+
+def _normalize_map_tile_urls(html: str) -> str:
+    """Normalize legacy OSM subdomain URLs in AI/generated HTML."""
+    configured = _configured_map_tile_url()
+    patterns = (
+        r"https?://\{s\}\.tile\.openstreetmap\.org/\{z\}/\{x\}/\{y\}(?:\.png)?",
+        r"https?://tile\.openstreetmap\.org/\{z\}/\{x\}/\{y\}(?:\.png)?",
+    )
+    normalized = html or ""
+    for pattern in patterns:
+        normalized = re.sub(pattern, lambda _match: configured, normalized, flags=re.IGNORECASE)
+    return normalized
+
+
+def _prepare_dashboard_html(html: str) -> str:
+    """Normalize map URLs and install a finite guard for blocked OSM tiles."""
+    normalized = _normalize_map_tile_urls(html)
+    if "id=\"caldrexa-map-tile-guard\"" in normalized:
+        return normalized
+    guard = r'''<script id="caldrexa-map-tile-guard">
+(() => {
+  if (window.__CALDREXA_TILE_GUARD__ || !window.L || !L.tileLayer) return;
+  window.__CALDREXA_TILE_GUARD__ = true;
+  const createNotice = (map) => {
+    let notice = document.getElementById('caldrexa-map-provider-error');
+    if (!notice) {
+      notice = document.createElement('div');
+      notice.id = 'caldrexa-map-provider-error';
+      notice.setAttribute('role', 'status');
+      notice.style.cssText = 'position:absolute;z-index:1000;left:12px;bottom:12px;max-width:360px;padding:8px 10px;border:1px solid #f59e0b;border-radius:8px;background:#fff7ed;color:#9a3412;font:12px/1.35 system-ui,sans-serif;box-shadow:0 2px 8px #0002;';
+      (map && map.getContainer ? map.getContainer() : document.body).appendChild(notice);
+    }
+    notice.textContent = 'OpenStreetMap tiles are unavailable or blocked by the provider. Tile requests were stopped.';
+  };
+  const originalTileLayer = L.tileLayer;
+  L.tileLayer = function(url, options) {
+    if (typeof url !== 'string' || !/openstreetmap\.org/i.test(url)) {
+      return originalTileLayer.call(this, url, options);
+    }
+    const tileOptions = Object.assign({}, options || {});
+    const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>';
+    if (!/openstreetmap contributors/i.test(String(tileOptions.attribution || ''))) {
+      tileOptions.attribution = tileOptions.attribution ? `${tileOptions.attribution} | ${attribution}` : attribution;
+    }
+    tileOptions.maxZoom = Math.min(Number(tileOptions.maxZoom) || 19, 19);
+    const layer = originalTileLayer.call(this, url, tileOptions);
+    let errors = 0;
+    let stopped = false;
+    const onTileError = () => {
+      if (stopped || ++errors < 3) return;
+      stopped = true;
+      layer.off('tileerror', onTileError);
+      const map = layer._map;
+      if (map) {
+        map.removeLayer(layer);
+        createNotice(map);
+      }
+    };
+    layer.on('tileerror', onTileError);
+    return layer;
+  };
+})();
+</script>
+'''
+    if "</head>" in normalized.lower():
+        head_end = re.search(r"</head>", normalized, flags=re.IGNORECASE)
+        return normalized[:head_end.start()] + guard + normalized[head_end.start():]
+    return guard + normalized
 
 
 def _load_gis_dashboard_skill() -> str:
@@ -235,7 +313,7 @@ def _llm_write_dashboard_html(
         "- The central Leaflet map (`#map`) fills the entire center pane (`position:absolute;inset:0;width:100%;height:100%`). It must be the dominant surface; do not place a page header above it or a full-width chart strip below it. Put project title, live state, filters, basemap switcher, legend, and compact charts in floating map overlays or scrollable side panels.\n"
         "- Left panel: project title + LIVE status + `<button id=\"run-btn\">Run Pipeline</button>` + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`). Right panel is optional and holds layer/detail controls and compact analytics. Use `min-height:0` so only panel interiors scroll.\n"
         "- At widths below 1000px, collapse side panels behind accessible toggle buttons or overlay them on the map; do not stack the dashboard into a vertically scrolling page.\n"
-        "- Provide Street (OpenStreetMap `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use cartocdn.com. Include a compact severity legend and map-resize handling when panels open/close.\n"
+        "- Provide Street (OpenStreetMap `https://tile.openstreetmap.org/{z}/{x}/{y}.png`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use `{s}.tile.openstreetmap.org`, cartocdn.com, fake tiles, or placeholder imagery. Configure the OSM layer with maxZoom 19 and clickable `&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap contributors</a>` attribution. Attach one `tileerror` listener: after 3 errors remove that layer, stop requesting it, and show a visible provider-error message; never retry blocked tiles continuously. Include a compact severity legend and map-resize handling when panels open/close.\n"
         "EXACT LIVE DATA CONTRACT (`GET /api/apps/" + project_id + "/live`):\n"
         "Response JSON shape: `{ dashboard: { title, metrics: {key: val}, chart: {label, labels: [], values: []}, geojson: {type:'FeatureCollection', features:[]}, table: [] }, alerts: [{title, severity, message, timestamp}], running: boolean, audit: [{node_title, status, error, logs: [{level, message}]}] }`.\n"
         "MANDATORY JS RULES:\n"
@@ -300,7 +378,7 @@ def synthesize_project_dashboard(
         ai_error = f"{type(exc).__name__}: {exc}"
         from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
         html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg=builder_cfg or {})
-    html = strip_platform_dashboard_chrome(html, project_id)
+    html = _prepare_dashboard_html(strip_platform_dashboard_chrome(html, project_id))
     _validate_dashboard_runtime(html)
     build_id = str(time.time_ns())
     html = _inject_bridge(html, project_id, build_id)
@@ -403,7 +481,7 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
         return result
 
     build_id = str(time.time_ns())
-    updated_html = _inject_bridge(updated_html, project_id, build_id)
+    updated_html = _prepare_dashboard_html(_inject_bridge(updated_html, project_id, build_id))
     with open(dash_file, "w", encoding="utf-8") as f:
         f.write(updated_html)
 

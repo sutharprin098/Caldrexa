@@ -523,7 +523,7 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
     document.getElementById('markerCount').textContent = mapMarkers.length + ' zones';
 
     const map = L.map('projMap').setView(mapCenter, {zoom});
-    L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ attribution: '&copy; OpenStreetMap' }}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }}).addTo(map);
     const bounds = [];
     mapMarkers.forEach(m => {{
       const c = L.circleMarker([m.lat, m.lng], {{ radius: 9, color: '#18181B', fillColor: '#F472B6', fillOpacity: 0.85, weight: 2 }}).addTo(map);
@@ -665,7 +665,7 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
     document.getElementById('nodeCodeEditor').value = {safe_code};
 
     const m = L.map('nodeMap').setView([28.6139, 77.2090], 6);
-    L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png').addTo(m);
+    L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }}).addTo(m);
     L.circleMarker([28.6139, 77.2090], {{ radius: 8, color: '#18181B', fillColor: '#F472B6', fillOpacity: 0.85 }}).addTo(m).bindPopup({safe_title});
 
     async function runNodeNow() {{
