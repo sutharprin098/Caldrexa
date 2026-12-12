@@ -682,15 +682,19 @@ def get_freellmapi_config():
 
 @app.get("/api/freellmapi/models")
 def get_freellmapi_models():
-    models = openrouter.freellmapi.fetch_available_models()
-    return {"models": models, "configured": openrouter.freellmapi.is_configured()}
+    # Keep the Studio selector intentionally simple. FreeLLMAPI may expose a
+    # large catalog, but Caldrexa uses one stable router model so users do not
+    # accidentally switch providers/models mid-workflow.
+    model_id = openrouter.freellmapi._model()
+    return {
+        "models": [{"id": model_id, "name": "FreeLLMAPI • Auto", "is_free": True}],
+        "configured": openrouter.freellmapi.is_configured(),
+    }
 
 @app.get("/api/openrouter/models")
 def get_openrouter_models():
-    """Return local and OpenRouter free models for the in-app chat selector."""
-    models = openrouter.fetch_available_models()
-    local = [m for m in openrouter.RECOMMENDED_MODELS if m not in models]
-    return {"models": local + [m for m in models if m.get("is_free")], "configured": openrouter.is_configured()}
+    """Compatibility alias for the single FreeLLMAPI router model."""
+    return get_freellmapi_models()
 
 @app.post("/api/openrouter/config")
 def save_openrouter_config(req: OpenRouterConfigRequest):

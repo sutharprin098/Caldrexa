@@ -235,7 +235,9 @@ class TestSixNodeArchitecture(unittest.TestCase):
             dash_resp = client.get(flow["dashboard_url"])
             self.assertEqual(dash_resp.status_code, 200)
             self.assertIn(pid, dash_resp.text)
-            self.assertIn("h-[520px]", dash_resp.text)
+            # AI-generated dashboards may choose different responsive sizing
+            # classes; the stable runtime contract is the map mount itself.
+            self.assertIn('id="map"', dash_resp.text)
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
 
