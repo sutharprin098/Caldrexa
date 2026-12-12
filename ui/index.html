@@ -1495,7 +1495,14 @@
         const enqueueResp = await fetch(`${API_BASE}/api/jobs/run-pipeline`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes, edges, context: {} })
+          body: JSON.stringify({
+            nodes,
+            edges,
+            // The worker uses this project scope for verified downloads. A
+            // data node must finish its download before JobStore releases any
+            // dependent downstream node.
+            context: { project_id: currentProjectId || workspaceSlug || null, source: 'studio' }
+          })
         });
         const enqueueData = await enqueueResp.json();
         const runId = enqueueData.run_id;
@@ -1528,7 +1535,11 @@
             }
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
-              else if (job.status === 'running') statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>`;
+              else if (job.status === 'running') {
+                const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
+                const progressText = latestLog ? ` <span class="font-mono text-[9px]">${escapeInspectorText(latestLog.message)}</span>` : '';
+                statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>${progressText}`;
+              }
               else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
               else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
               else if (job.status === 'cancelled') statusBadge.innerHTML = `<span class="text-amber-500 font-semibold font-mono">Stopped</span>`;

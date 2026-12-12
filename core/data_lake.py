@@ -8,7 +8,7 @@ import urllib.request
 import urllib.error
 import urllib.parse
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core.project_store import get_project_root
 
@@ -81,7 +81,13 @@ def get_manifest(project_id: str, asset_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def download_asset(project_id: str, url: str, filename: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def download_asset(
+    project_id: str,
+    url: str,
+    filename: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+    progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Dict[str, Any]:
     if not url.startswith(("https://", "http://")):
         raise ValueError("Only HTTP(S) data assets can be downloaded.")
     asset_id = uuid.uuid4().hex
@@ -98,8 +104,16 @@ def download_asset(project_id: str, url: str, filename: Optional[str] = None, me
     started = time.time()
     digest = hashlib.sha256()
     size = 0
+    last_report_at = 0.0
+    total_bytes = 0
     try:
         with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as output:
+            try:
+                total_bytes = int(response.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                total_bytes = 0
+            if progress_callback:
+                progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": total_bytes, "percent": 0.0 if total_bytes else None})
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
@@ -107,8 +121,19 @@ def download_asset(project_id: str, url: str, filename: Optional[str] = None, me
                 output.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
+                now = time.time()
+                if progress_callback and (now - last_report_at >= 0.35 or (total_bytes and size >= total_bytes)):
+                    progress_callback({
+                        "status": "downloading",
+                        "downloaded_bytes": size,
+                        "total_bytes": total_bytes,
+                        "percent": round((size / total_bytes) * 100, 2) if total_bytes else None,
+                    })
+                    last_report_at = now
         if size == 0:
             raise RuntimeError("Downloaded asset is empty.")
+        if progress_callback:
+            progress_callback({"status": "verified", "downloaded_bytes": size, "total_bytes": total_bytes or size, "percent": 100.0})
         os.replace(partial, raw_path)
     except Exception:
         if os.path.exists(partial):

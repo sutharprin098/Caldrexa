@@ -44,8 +44,16 @@ class TestRealSatelliteAssetDownload(unittest.TestCase):
             metadata={"project_id": "demo"},
         )
 
+        progress_events = []
+
+        def fake_download(*args, **kwargs):
+            progress_events.append(kwargs["progress_callback"])
+            kwargs["progress_callback"]({"status": "downloading", "downloaded_bytes": 512, "total_bytes": 1024, "percent": 50.0})
+            kwargs["progress_callback"]({"status": "verified", "downloaded_bytes": 1024, "total_bytes": 1024, "percent": 100.0})
+            return manifest
+
         with patch.object(DataSourceNode, "_http_json", return_value=stac_response), patch(
-            "core.data_lake.download_asset", return_value=manifest
+            "core.data_lake.download_asset", side_effect=fake_download
         ) as download:
             result = DataSourceNode().run(
                 {},
@@ -66,6 +74,8 @@ class TestRealSatelliteAssetDownload(unittest.TestCase):
         feature_props = result.outputs["data"]["features"][0]["properties"]
         self.assertEqual(feature_props["downloaded_asset"]["filename"], "scene-1_rendered_preview.png")
         self.assertEqual(len(feature_props["asset_details"]), 1)
+        self.assertEqual(len(progress_events), 1)
+        self.assertTrue(any("50.00%" in entry["message"] for entry in ctx.logs))
         self.assertEqual(download.call_args.args[0], "demo")
         self.assertIn("scene.png", download.call_args.args[1])
 

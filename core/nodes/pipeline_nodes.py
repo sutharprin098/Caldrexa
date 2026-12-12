@@ -423,6 +423,19 @@ class DataSourceNode(BaseNode):
                     media_type = str(chosen.get("type") or "").lower()
                     ext = ".tif" if "tif" in media_type else (".png" if "png" in media_type else (".jpg" if "jpeg" in media_type or "jpg" in media_type else ".bin"))
                     filename = f"{scene_id}_{chosen['key']}{ext}"
+
+                    def _download_progress(event: Dict[str, Any]) -> None:
+                        if ctx.is_cancelled():
+                            raise RuntimeError("Raster download cancelled before downstream processing.")
+                        downloaded_bytes = int(event.get("downloaded_bytes") or 0)
+                        total_bytes = int(event.get("total_bytes") or 0)
+                        percent = event.get("percent")
+                        if percent is None:
+                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes} bytes")
+                        else:
+                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes}/{total_bytes} bytes ({percent:.2f}%)")
+
+                    ctx.log(f"Waiting for verified raster download '{chosen['key']}' before downstream nodes.")
                     downloaded = download_asset(
                         project_id,
                         chosen["href"],
@@ -438,6 +451,7 @@ class DataSourceNode(BaseNode):
                             "gsd": chosen.get("gsd"),
                             "native_shape": chosen.get("shape"),
                         },
+                        progress_callback=_download_progress,
                     )
                     downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
                     downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
