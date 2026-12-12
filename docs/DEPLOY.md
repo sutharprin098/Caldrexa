@@ -42,6 +42,13 @@ Works on DigitalOcean, AWS EC2, Hetzner, Contabo, or any Linux server with Docke
 3. Review the services and persistent disk, then click **Apply**. Add optional API keys only for the integrations you plan to use.
 4. Persistent disk (`/app/data`) stores projects and workflow data. Render supplies the service port; do not set a fixed `PORT`.
 
+Remote package installs are off by default on cloud deployments. If they are
+required, deploy `Dockerfile.package-worker` as a private service, set its
+`CALDREXA_PACKAGE_WORKER_TOKEN`, then configure the web service with the same
+token, its private `CALDREXA_PACKAGE_WORKER_URL`,
+`CALDREXA_PACKAGE_INSTALL_ALLOW_REMOTE=true`, and a strong
+`CALDREXA_API_TOKEN`. Do not expose the package worker publicly.
+
 ---
 
 ## Option 3: Railway (1-Click Repo Deploy)

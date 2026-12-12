@@ -150,14 +150,21 @@ def _compatible_python_command():
     )
 
 
-def _install_command(package: str, project_id: Optional[str]):
+def _install_command(package: str, project_id: Optional[str] = None):
+    if getattr(sys, "frozen", False):
+        # Desktop builds do not ship a writable project venv beside the
+        # executable. Keep the persistent user package directory contract.
+        return [
+            *_compatible_python_command(),
+            "-m", "pip", "install",
+            "--disable-pip-version-check", "--no-input", "--progress-bar", "off",
+            "--upgrade", "--target", str(_user_package_dir()), package,
+        ]
     env_root = project_environment_root(project_id)
     venv_dir = env_root / "python-venv"
     if not venv_dir.exists():
         subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120)
     python_bin = venv_dir / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
-    if getattr(sys, "frozen", False):
-        python_bin = Path(_compatible_python_command()[0])
     return [
             str(python_bin),
             "-m",
@@ -265,12 +272,20 @@ def _run_install(job_id: str, package: str, manager: str = "python", project_id:
 
 def start_package_install(package: str, manager: str = "python", project_id: Optional[str] = None) -> Dict[str, str]:
     worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    worker_headers = {}
+    worker_token = os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip()
+    if worker_token:
+        worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
-        response = requests.post(
-            f"{worker_url}/install",
-            json={"package": package, "manager": manager, "project_id": project_id or "default"},
-            timeout=20,
-        )
+        try:
+            response = requests.post(
+                f"{worker_url}/install",
+                json={"package": package, "manager": manager, "project_id": project_id or "default"},
+                timeout=20,
+                headers=worker_headers,
+            )
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Isolated package worker is unavailable: {exc}") from exc
         if response.status_code >= 400:
             raise RuntimeError(response.json().get("detail", "Package worker rejected the request."))
         return response.json()
@@ -307,8 +322,15 @@ def start_package_install(package: str, manager: str = "python", project_id: Opt
 
 def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
     worker_url = (os.environ.get("CALDREXA_PACKAGE_WORKER_URL") or "").strip().rstrip("/")
+    worker_headers = {}
+    worker_token = os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip()
+    if worker_token:
+        worker_headers["X-Caldrexa-Worker-Token"] = worker_token
     if worker_url:
-        response = requests.get(f"{worker_url}/install/{install_id}", timeout=15)
+        try:
+            response = requests.get(f"{worker_url}/install/{install_id}", timeout=15, headers=worker_headers)
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Isolated package worker is unavailable: {exc}") from exc
         if response.status_code == 404:
             return None
         if response.status_code >= 400:

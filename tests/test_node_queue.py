@@ -68,6 +68,118 @@ class TestSixNodeArchitecture(unittest.TestCase):
             [-122.5, 37.5, -122.0, 38.0],
         )
 
+    def test_pipeline_validation_rejects_cycles_before_jobs_are_created(self):
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            self.store.enqueue_pipeline(
+                [{"id": "a", "type": "trigger"}, {"id": "b", "type": "trigger"}],
+                [{"source": "a", "target": "b"}, {"source": "b", "target": "a"}],
+            )
+
+    def test_local_raster_runs_through_downstream_python_and_dashboard(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_bounds
+
+        raster_path = os.path.join(self.tmp_dir.name, "local_scene.tif")
+        with rasterio.open(
+            raster_path,
+            "w",
+            driver="GTiff",
+            height=12,
+            width=12,
+            count=1,
+            dtype="float32",
+            crs="EPSG:4326",
+            transform=from_bounds(77.0, 28.0, 77.2, 28.2, 12, 12),
+        ) as dst:
+            dst.write(np.arange(144, dtype=np.float32).reshape(12, 12), 1)
+
+        nodes = [
+            {"id": "t", "type": "trigger", "data": {"title": "Trigger", "config": {"mode": "manual"}}},
+            {"id": "local", "type": "local_data", "data": {"title": "Local Raster", "worker_tag": "gis", "config": {"file_path": raster_path, "data_type": "raster"}}},
+            {"id": "python", "type": "python_process", "data": {"title": "Raster Analysis", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Raster Dashboard", "config": {"project_id": "local-raster-e2e", "render_mode": "instant_no_ai"}}},
+        ]
+        edges = [
+            {"source": "t", "target": "local", "sourceHandle": "event", "targetHandle": "event"},
+            {"source": "local", "target": "python", "sourceHandle": "data", "targetHandle": "data"},
+            {"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
+        ]
+
+        run_id = self.store.enqueue_pipeline(nodes, edges, {"project_id": "local-raster-e2e"})
+        while self.worker.run_once():
+            pass
+
+        status = self.store.get_run_status(run_id)
+        self.assertEqual(status["status"], "completed")
+        by_id = {job["node_id"]: job for job in status["jobs"]}
+        self.assertTrue(all(job["status"] == "completed" for job in by_id.values()))
+        raster_result = by_id["local"]["result"]
+        self.assertEqual(raster_result["metrics"]["width"], 12)
+        self.assertEqual(raster_result["outputs"]["data"]["raster_layer"]["bounds"], [[77.0, 28.0], [77.2, 28.2]])
+        self.assertGreater(by_id["python"]["result"]["outputs"]["result"]["metrics"]["feature_count"], 0)
+        dashboard_snapshot = by_id["dashboard"]["result"]["outputs"]["dashboard"]
+        self.assertEqual(dashboard_snapshot["raster_layer"]["bounds"], [[77.0, 28.0], [77.2, 28.2]])
+
+    def test_large_dag_and_unregistered_worker_tag_are_executable(self):
+        code = "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'metrics': {'step': config.get('step')}}}}\n"
+        nodes = [{"id": "trigger", "type": "trigger", "data": {"title": "Trigger", "worker_tag": "research", "config": {"mode": "manual"}}}]
+        edges = []
+        previous = "trigger"
+        for index in range(25):
+            node_id = f"step_{index}"
+            nodes.append({"id": node_id, "type": "python_process", "data": {"title": node_id, "worker_tag": "research", "config": {"code": code, "step": index}}})
+            edges.append({"source": previous, "target": node_id, "sourceHandle": "result" if previous != "trigger" else "event", "targetHandle": "data"})
+            previous = node_id
+
+        worker = CaldrexaWorker(store=self.store, work_dir=self.work_dir)
+        run_id = self.store.enqueue_pipeline(nodes, edges)
+        processed = 0
+        while worker.run_once():
+            processed += 1
+        status = self.store.get_run_status(run_id)
+        self.assertEqual(processed, 26)
+        self.assertEqual(status["status"], "completed")
+        self.assertEqual(status["jobs"][-1]["result"]["outputs"]["result"]["metrics"]["step"], 24)
+
+    def test_multiple_local_inputs_are_combined_at_a_single_downstream_port(self):
+        paths = []
+        for index in range(2):
+            path = os.path.join(self.tmp_dir.name, f"local_{index}.geojson")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "type": "FeatureCollection",
+                    "features": [{
+                        "type": "Feature",
+                        "id": f"feature-{index}",
+                        "geometry": {"type": "Point", "coordinates": [77.0 + index, 28.0]},
+                        "properties": {"source_index": index},
+                    }],
+                }, handle)
+            paths.append(path)
+
+        nodes = [
+            {"id": "trigger", "type": "trigger", "data": {"title": "Trigger", "config": {"mode": "manual"}}},
+            {"id": "local_a", "type": "local_data", "data": {"title": "Local A", "worker_tag": "gis", "config": {"file_path": paths[0], "data_type": "vector"}}},
+            {"id": "local_b", "type": "local_data", "data": {"title": "Local B", "worker_tag": "gis", "config": {"file_path": paths[1], "data_type": "vector"}}},
+            {"id": "python", "type": "python_process", "data": {"title": "Combined Analysis", "config": {}}},
+        ]
+        edges = [
+            {"source": "trigger", "target": "local_a", "sourceHandle": "event", "targetHandle": "event"},
+            {"source": "trigger", "target": "local_b", "sourceHandle": "event", "targetHandle": "event"},
+            {"source": "local_a", "target": "python", "sourceHandle": "data", "targetHandle": "data"},
+            {"source": "local_b", "target": "python", "sourceHandle": "data", "targetHandle": "data"},
+        ]
+
+        run_id = self.store.enqueue_pipeline(nodes, edges)
+        while self.worker.run_once():
+            pass
+
+        status = self.store.get_run_status(run_id)
+        self.assertEqual(status["status"], "completed")
+        python_result = next(job for job in status["jobs"] if job["node_id"] == "python")["result"]
+        self.assertEqual(python_result["outputs"]["result"]["metrics"]["feature_count"], 2)
+
     def test_dashboard_outputs_only_real_metrics_and_chart_values(self):
         ctx = ExecutionContext(job_id="j-real-output", run_id="r-real-output", node_id="python", work_dir=self.work_dir)
         input_data = {
@@ -106,6 +218,7 @@ class TestSixNodeArchitecture(unittest.TestCase):
             pid = flow.get("project_id", "")
             self.assertEqual(pid, "001")
             self.assertEqual(flow.get("dashboard_url"), f"/{pid}/dashboard")
+            self.assertIn(len(flow["flow_title"].split()), (5, 6))
             types = [n["type"] for n in flow["nodes"]]
             self.assertEqual(types, ["trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert"])
             data_node = flow["nodes"][1]
@@ -125,6 +238,24 @@ class TestSixNodeArchitecture(unittest.TestCase):
             self.assertIn("h-[520px]", dash_resp.text)
             live_resp = client.get(f"/api/apps/{pid}/live")
             self.assertEqual(live_resp.status_code, 200)
+
+    def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
+        compiler = DynamicCompilerEngine()
+        nodes = [
+            {"id": "trigger", "type": "trigger", "position": {"x": 40, "y": 180}, "data": {"title": "Trigger", "node_type": "trigger", "config": {}}},
+            {"id": "python", "type": "python_process", "position": {"x": 300, "y": 180}, "data": {"title": "Python Analysis", "node_type": "python_process", "config": {}}},
+        ]
+        edges = [{"source": "trigger", "target": "python", "sourceHandle": "event", "targetHandle": "data"}]
+
+        moved = compiler.modify_flow(nodes, edges, "Move the Python node to the right side")
+        python_node = next(node for node in moved["nodes"] if node["id"] == "python")
+        self.assertGreater(python_node["position"]["x"], 300)
+        self.assertEqual(len(moved["nodes"]), 2)
+
+        renamed = compiler.modify_flow(moved["nodes"], moved["edges"], "Rename the Python node to Rain Analysis")
+        python_node = next(node for node in renamed["nodes"] if node["id"] == "python")
+        self.assertEqual(python_node["data"]["title"], "Rain Analysis")
+        self.assertEqual(len(renamed["nodes"]), 2)
 
     def test_persistent_ai_memory_and_free_alert_channels(self):
         from unittest.mock import patch

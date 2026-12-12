@@ -13,7 +13,7 @@ import traceback
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any, Dict, List, Optional
 
-from core.nodes.base import ExecutionContext, NodeRegistry
+from core.nodes.base import ExecutionContext, NodeRegistry, merge_input_values
 from core.queue.job_store import JobStore
 
 logger = logging.getLogger("CaldrexaWorker")
@@ -43,7 +43,10 @@ class CaldrexaWorker:
         work_dir: Optional[str] = None,
     ):
         self.store = store or JobStore()
-        self.worker_tags = worker_tags or ["default", "gis", "gpu"]
+        # The built-in worker can execute any registered/custom node. A
+        # wildcard prevents an AI-generated worker tag from leaving a job
+        # queued forever; deployments may still pass a restricted tag list.
+        self.worker_tags = worker_tags or ["*"]
         self.poll_interval = poll_interval
         self.work_dir = work_dir or os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -100,11 +103,13 @@ class CaldrexaWorker:
                 tgt_port = b.get("target_port", "input")
                 src_out = upstream.get(src_node, {})
                 if src_port in src_out:
-                    resolved_inputs[tgt_port] = src_out[src_port]
+                    value = src_out[src_port]
                 elif src_out:
                     # Fallback to first available output if edge didn't specify exact handle
-                    first_val = next(iter(src_out.values()))
-                    resolved_inputs[tgt_port] = first_val
+                    value = next(iter(src_out.values()))
+                else:
+                    continue
+                resolved_inputs[tgt_port] = merge_input_values(resolved_inputs.get(tgt_port), value)
 
             # Also expose raw upstream outputs by node_id for flexible scripts
             resolved_inputs["_upstream"] = upstream

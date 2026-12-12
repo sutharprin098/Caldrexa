@@ -98,7 +98,8 @@ def load_project_flow(project_id: str) -> Dict[str, Any]:
 
 def save_project_flow(project_id: str, flow: Dict[str, Any]) -> Dict[str, Any]:
     pid = sanitize_project_id(project_id)
-    payload = dict(flow or {})
+    from core.secrets_vault import protect_workflow_secrets
+    payload = protect_workflow_secrets(flow or {})
     payload["project_id"] = pid
     _write_json(os.path.join(get_project_root(pid), "flow.json"), payload)
     return payload

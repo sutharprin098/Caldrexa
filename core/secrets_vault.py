@@ -7,6 +7,7 @@ Stores secrets encrypted at rest in `data/secrets.vault.json` and resolves
 `{{SECRET_NAME}}` placeholders inside node configs at runtime.
 """
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -15,7 +16,10 @@ import re
 import secrets as _secrets
 import sys
 import time
+import urllib.parse
 from typing import Any, Dict, List
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -37,6 +41,11 @@ VAULT_FILE = os.path.join(DATA_DIR, "secrets.vault.json")
 KEY_FILE = os.path.join(DATA_DIR, ".vault.key")
 
 _PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z0-9_.-]+)\}\}")
+_SENSITIVE_HEADER_NAMES = {
+    "authorization", "proxy-authorization", "api-key", "apikey", "x-api-key",
+    "x-auth-token", "access-token", "x-access-token", "token", "secret",
+}
+_SENSITIVE_QUERY_NAMES = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
 
 
 def _get_master_key() -> bytes:
@@ -71,14 +80,23 @@ def _xor_stream(data: bytes, key: bytes, nonce: bytes) -> bytes:
 
 def _encrypt(plaintext: str) -> str:
     key = _get_master_key()
-    nonce = _secrets.token_bytes(16)
-    ct = _xor_stream(plaintext.encode("utf-8"), key, nonce)
-    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(nonce + tag + ct).decode("ascii")
+    nonce = _secrets.token_bytes(12)
+    # AES-GCM provides authenticated encryption. The v2 marker allows old
+    # desktop vaults to be read and upgraded without silently losing secrets.
+    encrypted = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), b"caldrexa-secrets-v2")
+    return "v2." + base64.urlsafe_b64encode(nonce + encrypted).decode("ascii")
 
 
 def _decrypt(token: str) -> str:
     key = _get_master_key()
+    if token.startswith("v2."):
+        raw = base64.urlsafe_b64decode(token[3:].encode("ascii"))
+        if len(raw) < 13:
+            raise ValueError("Corrupted vault token")
+        return AESGCM(key).decrypt(raw[:12], raw[12:], b"caldrexa-secrets-v2").decode("utf-8")
+
+    # Backward-compatible read path for vaults created before AES-GCM. New
+    # writes always use v2, so the legacy stream is not used for new secrets.
     raw = base64.urlsafe_b64decode(token.encode("ascii"))
     if len(raw) < 48:
         raise ValueError("Corrupted vault token")
@@ -117,6 +135,63 @@ def set_secret(name: str, value: str) -> Dict[str, Any]:
     }
     _save_vault(vault)
     return {"name": clean, "updated_at": vault[clean]["updated_at"]}
+
+
+def _protected_value(value: str, prefix: str) -> str:
+    if not isinstance(value, str) or not value or "{{" in value:
+        return value
+    name = f"{prefix}_{hashlib.sha256(value.encode('utf-8')).hexdigest()[:16].upper()}"
+    set_secret(name, value)
+    return "{{" + name + "}}"
+
+
+def protect_api_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of an API config with credentials replaced by vault refs."""
+    safe = copy.deepcopy(config or {})
+    url = safe.get("url")
+    if isinstance(url, str) and url:
+        parts = urllib.parse.urlsplit(url)
+        query = []
+        for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+            if key.lower() in _SENSITIVE_QUERY_NAMES:
+                value = _protected_value(value, "API_QUERY")
+            query.append((key, value))
+        encoded_query = "&".join(
+            urllib.parse.quote(str(key), safe="") + "=" + (
+                value if str(value).startswith("{{") and str(value).endswith("}}")
+                else urllib.parse.quote(str(value), safe="")
+            )
+            for key, value in query
+        )
+        safe["url"] = urllib.parse.urlunsplit(parts._replace(query=encoded_query))
+
+    raw_headers = safe.get("headers_json")
+    if isinstance(raw_headers, str) and raw_headers.strip():
+        try:
+            headers = json.loads(raw_headers)
+        except json.JSONDecodeError:
+            headers = None
+        if isinstance(headers, dict):
+            for key, value in list(headers.items()):
+                if str(key).lower() in _SENSITIVE_HEADER_NAMES:
+                    headers[key] = _protected_value(str(value), "API_HEADER")
+            safe["headers_json"] = json.dumps(headers, separators=(",", ":"))
+
+    if isinstance(safe.get("api_key"), str) and safe.get("api_key"):
+        safe["secret_name"] = _protected_value(str(safe["api_key"]), "API_KEY").strip("{}")
+        safe["api_key"] = None
+    return safe
+
+
+def protect_workflow_secrets(flow: Dict[str, Any]) -> Dict[str, Any]:
+    """Sanitize every HTTP/API node before flow or queue persistence."""
+    safe_flow = copy.deepcopy(flow or {})
+    for node in safe_flow.get("nodes", []) if isinstance(safe_flow.get("nodes"), list) else []:
+        node_data = node.get("data", {}) if isinstance(node, dict) else {}
+        node_type = str(node.get("type") or node_data.get("node_type") or "").lower() if isinstance(node, dict) else ""
+        if node_type in {"http_request", "api_request"} and isinstance(node_data, dict):
+            node_data["config"] = protect_api_config(node_data.get("config") or {})
+    return safe_flow
 
 
 def delete_secret(name: str) -> bool:

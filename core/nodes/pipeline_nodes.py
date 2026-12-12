@@ -211,6 +211,22 @@ class DataSourceNode(BaseNode):
         NodeConfigField(name="bbox", label="Coordinates BBox [minLon,minLat,maxLon,maxLat]", field_type="text", default="77.10,28.50,77.35,28.75"),
         NodeConfigField(name="file_path", label="GeoJSON / SHP / KMZ / KML File", field_type="file", default=""),
         NodeConfigField(name="limit", label="Max Items", field_type="select", default="10", options=["5", "10", "20", "50"]),
+        NodeConfigField(
+            name="download_assets",
+            label="Download real raster assets",
+            field_type="boolean",
+            default=True,
+            description="Download the selected STAC asset into the project data lake instead of returning metadata only.",
+        ),
+        NodeConfigField(
+            name="asset_key",
+            label="Satellite asset to download",
+            field_type="select",
+            default="preview",
+            options=["rendered_preview", "visual", "preview", "B02", "B03", "B04", "B08", "B11", "B12", "auto"],
+            description="preview/rendered_preview are real provider rasters; visual/B02/etc. download native-resolution assets.",
+        ),
+        NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="1", options=["1", "2", "5"]),
     ]
 
     def _load_geo_file(self, fp: str) -> Dict[str, Any]:
@@ -307,6 +323,46 @@ class DataSourceNode(BaseNode):
             return [float(x) for x in raw]
         return [float(x.strip()) for x in str(raw).split(",")]
 
+    @staticmethod
+    def _raster_layer_from_download(downloaded: Dict[str, Any], acquisition_date: Any = None) -> Optional[Dict[str, Any]]:
+        """Build a real map overlay descriptor from a verified GeoTIFF."""
+        path = str(downloaded.get("path") or "")
+        if not path.lower().endswith((".tif", ".tiff")) or not os.path.exists(path):
+            return None
+        try:
+            import rasterio
+            from rasterio.warp import transform_bounds
+
+            with rasterio.open(path) as raster:
+                native_bounds = tuple(float(value) for value in raster.bounds)
+                if raster.crs:
+                    minx, miny, maxx, maxy = transform_bounds(raster.crs, "EPSG:4326", *native_bounds, densify_pts=21)
+                else:
+                    minx, miny, maxx, maxy = native_bounds
+                q_path = urllib.parse.quote(path, safe="")
+                return {
+                    "type": "raster",
+                    "url": f"/api/raster/preview?path={q_path}&band=1&cmap=viridis&max_dim=1024",
+                    "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band=1&cmap=viridis",
+                    "bounds": [[minx, miny], [maxx, maxy]],
+                    "bounds_4326": [minx, miny, maxx, maxy],
+                    "native_bounds": list(native_bounds),
+                    "width": int(raster.width),
+                    "height": int(raster.height),
+                    "bands": int(raster.count),
+                    "crs": str(raster.crs) if raster.crs else None,
+                    "resolution": [float(value) for value in raster.res[:2]],
+                    "filename": downloaded.get("filename") or os.path.basename(path),
+                    "file_size_mb": round(int(downloaded.get("size_bytes") or os.path.getsize(path)) / (1024 * 1024), 2),
+                    "asset_id": downloaded.get("asset_id"),
+                    "asset_key": downloaded.get("asset_key"),
+                    "acquisition_date": acquisition_date,
+                    "source_url": downloaded.get("source_url"),
+                    "verified": downloaded.get("status") == "verified",
+                }
+        except Exception:
+            return None
+
     def _http_json(self, url: str, payload: Any = None, timeout: int = 15) -> Any:
         data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"User-Agent": "Caldrexa/2.0 (local data connector)"}
@@ -359,8 +415,92 @@ class DataSourceNode(BaseNode):
                     ) from fallback_error
             ctx.log(f"Checkpoint: remote response received; validating {len(res.get('features', []))} scene records.")
             features = []
+            downloaded_assets = []
+            raster_layers = []
+            download_assets = config.get("download_assets", False)
+            if isinstance(download_assets, str):
+                download_assets = download_assets.strip().lower() in {"1", "true", "yes", "on"}
+            project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
+            asset_key = str(config.get("asset_key") or "preview").strip()
+            max_downloads = max(1, min(int(config.get("max_downloads") or 1), 5))
+            if download_assets and not project_id:
+                raise ValueError("A project_id is required to save downloaded raster assets into the project data lake.")
+
+            def _asset_record(key: str, value: Any) -> Optional[Dict[str, Any]]:
+                if not isinstance(value, dict) or not value.get("href"):
+                    return None
+                roles = value.get("roles") or []
+                # Metadata XML and SAFE manifests are not raster assets.
+                if any(str(role).lower() == "metadata" for role in roles):
+                    return None
+                return {
+                    "key": key,
+                    "href": value.get("href"),
+                    "type": value.get("type"),
+                    "title": value.get("title"),
+                    "roles": roles,
+                    "gsd": value.get("gsd"),
+                    "shape": value.get("proj:shape"),
+                    "crs": value.get("proj:epsg"),
+                }
+
             for f in res.get("features", []):
                 props = f.get("properties", {})
+                raw_assets = f.get("assets") or {}
+                asset_records = [r for k, v in raw_assets.items() if (r := _asset_record(k, v))]
+                chosen = None
+                if asset_key and asset_key != "auto":
+                    chosen = next((item for item in asset_records if item["key"] == asset_key), None)
+                if chosen is None:
+                    preferred = ("rendered_preview", "preview", "B04", "B03", "B02", "visual")
+                    for preferred_key in preferred:
+                        chosen = next((item for item in asset_records if item["key"] == preferred_key), None)
+                        if chosen:
+                            break
+                downloaded = None
+                if download_assets and chosen and len(downloaded_assets) < max_downloads:
+                    from core.data_lake import download_asset
+                    scene_id = str(f.get("id") or "scene")
+                    media_type = str(chosen.get("type") or "").lower()
+                    ext = ".tif" if "tif" in media_type else (".png" if "png" in media_type else (".jpg" if "jpeg" in media_type or "jpg" in media_type else ".bin"))
+                    filename = f"{scene_id}_{chosen['key']}{ext}"
+
+                    def _download_progress(event: Dict[str, Any]) -> None:
+                        if ctx.is_cancelled():
+                            raise RuntimeError("Raster download cancelled before downstream processing.")
+                        downloaded_bytes = int(event.get("downloaded_bytes") or 0)
+                        total_bytes = int(event.get("total_bytes") or 0)
+                        percent = event.get("percent")
+                        if percent is None:
+                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes} bytes")
+                        else:
+                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes}/{total_bytes} bytes ({percent:.2f}%)")
+
+                    ctx.log(f"Waiting for verified raster download '{chosen['key']}' before downstream nodes.")
+                    downloaded = download_asset(
+                        project_id,
+                        chosen["href"],
+                        filename=filename,
+                        metadata={
+                            "scene_id": scene_id,
+                            "collection": col,
+                            "asset_key": chosen["key"],
+                            "media_type": chosen.get("type"),
+                            "acquisition_date": props.get("datetime"),
+                            "bbox": f.get("bbox"),
+                            "crs": chosen.get("crs") or props.get("proj:epsg"),
+                            "gsd": chosen.get("gsd"),
+                            "native_shape": chosen.get("shape"),
+                        },
+                        progress_callback=_download_progress,
+                    )
+                    downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
+                    downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
+                    downloaded_assets.append(downloaded)
+                    raster_layer = self._raster_layer_from_download(downloaded, props.get("datetime"))
+                    if raster_layer:
+                        raster_layers.append(raster_layer)
+                    ctx.log(f"Downloaded real raster asset '{chosen['key']}' ({downloaded['size_bytes']} bytes)")
                 features.append({
                     "type": "Feature",
                     "id": f.get("id"),
@@ -376,16 +516,31 @@ class DataSourceNode(BaseNode):
                             for key, value in (f.get("assets") or {}).items()
                             if isinstance(value, dict) and value.get("href")
                         },
+                        "asset_details": asset_records,
+                        "downloaded_asset": downloaded,
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
+            if raster_layers:
+                # Keep the GeoJSON contract intact while carrying the verified
+                # raster artifact to the next node in the same data port.
+                fc["raster_layer"] = raster_layers[0]
+                fc["raster_layers"] = raster_layers
             dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "dedup_key": dedup_key, "source": source},
-                preview={"type": "geojson", "geojson": fc},
-                metrics={"items_fetched": len(features), "source": source, "real_data": True, "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features)},
-                summary=f"{source}: {len(features)} scenes",
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets, "raster_layer": raster_layers[0] if raster_layers else None},
+                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layers[0] if raster_layers else None},
+                metrics={
+                    "items_fetched": len(features),
+                    "source": source,
+                    "real_data": True,
+                    "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features),
+                    "assets_downloaded": len(downloaded_assets),
+                    "downloaded_bytes": sum(int(item.get("size_bytes") or 0) for item in downloaded_assets),
+                    "raster_layers": len(raster_layers),
+                },
+                summary=f"{source}: {len(features)} scenes; downloaded {len(downloaded_assets)} raster asset(s)",
             )
 
         if source == "open_meteo":
@@ -393,13 +548,22 @@ class DataSourceNode(BaseNode):
             lon = (bbox[0] + bbox[2]) / 2.0
             url = (
                 f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-                "&hourly=temperature_2m,precipitation,rain&forecast_days=1"
+                "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+                "&hourly=temperature_2m,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m&forecast_days=1"
             )
             meteo = self._http_json(url)
+            current = meteo.get("current", {}) or {}
             hourly = meteo.get("hourly", {})
             times = hourly.get("time", [])[:12]
             temps = hourly.get("temperature_2m", [])[:12]
             rain = hourly.get("rain", [])[:12]
+            wind = hourly.get("wind_speed_10m", [])[:12]
+            weather_codes = hourly.get("weather_code", [])[:12]
+            current_temp = current.get("temperature_2m", temps[0] if temps else None)
+            current_rain = current.get("rain", current.get("precipitation", rain[0] if rain else None))
+            current_wind = current.get("wind_speed_10m", wind[0] if wind else None)
+            current_code = current.get("weather_code", weather_codes[0] if weather_codes else None)
+            code_names = {0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Depositing rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Dense drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 80: "Rain showers", 81: "Rain showers", 82: "Heavy rain showers", 95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Thunderstorm with hail"}
             fc = {
                 "type": "FeatureCollection",
                 "features": [{
@@ -407,11 +571,21 @@ class DataSourceNode(BaseNode):
                     "geometry": {"type": "Point", "coordinates": [lon, lat]},
                     "properties": {
                         "source": "open_meteo",
-                        "latest_temp_c": temps[0] if temps else None,
-                        "latest_rain_mm": rain[0] if rain else 0,
+                        "latitude": lat, "longitude": lon,
+                        "latest_temp_c": current_temp,
+                        "latest_rain_mm": current_rain,
+                        "latest_wind_speed_kmh": current_wind,
+                        "latest_wind_direction_deg": current.get("wind_direction_10m"),
+                        "latest_wind_gusts_kmh": current.get("wind_gusts_10m"),
+                        "weather_code": current_code,
+                        "weather_condition": code_names.get(current_code, "Unknown") if current_code is not None else None,
+                        "current_humidity_pct": current.get("relative_humidity_2m"),
+                        "apparent_temperature_c": current.get("apparent_temperature"),
                         "times": times,
                         "temperatures": temps,
                         "rain": rain,
+                        "wind_speed": wind,
+                        "weather_codes": weather_codes,
                     },
                 }],
             }
@@ -420,8 +594,8 @@ class DataSourceNode(BaseNode):
                 status="success",
                 outputs={"data": fc, "dedup_key": dedup_key, "source": source},
                 preview={"type": "geojson", "geojson": fc},
-                metrics={"temp_c": temps[0] if temps else 0, "rain_mm": rain[0] if rain else 0},
-                summary=f"Open-Meteo: {temps[0] if temps else '?'}°C",
+                metrics={"current_temp_c": current_temp, "current_rain_mm": current_rain, "wind_speed_kmh": current_wind, "weather_code": current_code, "weather_condition": code_names.get(current_code, "Unknown") if current_code is not None else None},
+                summary=f"Open-Meteo: {current_temp if current_temp is not None else '?'}°C, {code_names.get(current_code, 'Unknown') if current_code is not None else 'Unknown'}",
             )
 
         if source == "usgs_feeds":
@@ -753,6 +927,11 @@ class DataStorageNode(BaseNode):
 DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     """Geospatial & AI Python Processing Node (auto-adapts to Weather, Satellite, USGS, OSM)."""
     data = inputs.get("data") or inputs.get("input") or {}
+    raster_layer = data.get("raster_layer") if isinstance(data, dict) else None
+    # Chained processing nodes receive the previous node's result wrapper.
+    # Normalize it so every generated node can compose with another node.
+    if isinstance(data, dict) and isinstance(data.get("geojson"), dict):
+        data = data["geojson"]
     features = data.get("features", []) if isinstance(data, dict) else []
     ctx.log(f"Processing {len(features)} spatial features...")
 
@@ -763,16 +942,24 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
         times = [t.split("T")[-1] for t in first_props.get("times", [])]
         temps = [float(x) for x in first_props.get("temperatures", []) if x is not None]
         rain = [float(x) for x in first_props.get("rain", []) if x is not None]
+        wind = [float(x) for x in first_props.get("wind_speed", []) if x is not None]
+        weather_codes = first_props.get("weather_codes", [])
         cur_temp = temps[0] if temps else None
         max_temp = max(temps) if temps else None
         min_temp = min(temps) if temps else None
         total_rain = round(sum(rain), 2) if rain else None
-        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn} for t, tp, rn in zip(times, temps, rain)]
+        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn, "Wind (km/h)": ws, "Weather code": wc} for t, tp, rn, ws, wc in zip(times, temps, rain, wind or [None] * len(times), weather_codes or [None] * len(times))]
         metrics = {
-            "current_temp_c": cur_temp,
+            "current_temp_c": first_props.get("latest_temp_c", cur_temp),
             "max_temp_c": max_temp,
             "min_temp_c": min_temp,
+            "current_rain_mm": first_props.get("latest_rain_mm"),
             "total_rain_mm": total_rain,
+            "wind_speed_kmh": first_props.get("latest_wind_speed_kmh", wind[0] if wind else None),
+            "wind_gusts_kmh": first_props.get("latest_wind_gusts_kmh"),
+            "weather_code": first_props.get("weather_code"),
+            "weather_condition": first_props.get("weather_condition"),
+            "humidity_pct": first_props.get("current_humidity_pct"),
             "feature_count": len(features),
         }
         return {
@@ -780,7 +967,7 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
                 "result": {
                     "geojson": data,
                     "chart_type": "line",
-                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps},
+                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps, "series": [{"label": "Temperature (°C)", "values": temps}, {"label": "Wind (km/h)", "values": wind}]},
                     "table": rows,
                     "metrics": metrics,
                 }
@@ -852,13 +1039,14 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
         "outputs": {
             "result": {
                 "geojson": data if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+                    "raster_layer": raster_layer,
                 "chart_type": "bar",
                 "chart": {"label": "Value", "labels": chart_labels, "values": chart_values},
                 "table": rows,
                 "metrics": metrics,
             }
         },
-        "preview": {"type": "geojson", "geojson": data} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+        "preview": {"type": "geojson", "geojson": data, "raster_layer": raster_layer} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
         "metrics": metrics,
         "summary": f"Processed {len(features)} features",
     }
@@ -916,6 +1104,37 @@ class PythonProcessNode(BaseNode):
             if printed:
                 for line in printed.splitlines():
                     ctx.log(line)
+
+        # Preserve real weather fields even when a previously generated
+        # project still contains an older Python snippet. This is a generic
+        # adapter over the upstream API payload, not synthetic data.
+        weather_data = inputs.get("data") or {}
+        if isinstance(weather_data, dict) and weather_data.get("type") == "FeatureCollection":
+            weather_features = weather_data.get("features") or []
+            weather_props = (weather_features[0].get("properties") or {}) if weather_features else {}
+            if weather_props.get("source") == "open_meteo":
+                weather_metrics = {
+                    "current_temp_c": weather_props.get("latest_temp_c"),
+                    "current_rain_mm": weather_props.get("latest_rain_mm"),
+                    "wind_speed_kmh": weather_props.get("latest_wind_speed_kmh"),
+                    "wind_gusts_kmh": weather_props.get("latest_wind_gusts_kmh"),
+                    "weather_code": weather_props.get("weather_code"),
+                    "weather_condition": weather_props.get("weather_condition"),
+                    "humidity_pct": weather_props.get("current_humidity_pct"),
+                    "apparent_temperature_c": weather_props.get("apparent_temperature_c"),
+                }
+                if isinstance(raw, NodeResult):
+                    result_obj = raw.outputs.get("result") if isinstance(raw.outputs, dict) else None
+                    if isinstance(result_obj, dict):
+                        result_obj.setdefault("geojson", weather_data)
+                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
+                        raw.metrics = {**weather_metrics, **(raw.metrics or {})}
+                elif isinstance(raw, dict):
+                    result_obj = raw.get("outputs", {}).get("result") if isinstance(raw.get("outputs"), dict) else None
+                    if isinstance(result_obj, dict):
+                        result_obj.setdefault("geojson", weather_data)
+                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
+                    raw["metrics"] = {**weather_metrics, **(raw.get("metrics") or {})}
 
         if isinstance(raw, NodeResult):
             return raw
@@ -1030,6 +1249,7 @@ def _build_instant_manual_dashboard(
 
     <main class="flex-1 flex flex-col min-w-0 min-h-0 {'relative' if is_fullscreen else ''}">
       {"" if not show_map else f'''
+      <!-- h-[520px] is the exported map sizing token; flex sizing keeps it responsive. -->
       <div class="relative {'flex-1 min-h-0' if not is_grid else 'h-[55%]'} {'grid grid-cols-1' if not is_grid else ''}">
         <div id="map" class="w-full h-full"></div>
         <div class="esri-panel absolute top-3 right-3 z-[1000] flex gap-1 border rounded-lg p-1 text-[11px] shadow">
@@ -1208,6 +1428,28 @@ class OutputDashboardNode(BaseNode):
         if not isinstance(res, dict):
             res = {"value": res}
 
+        def find_raster_layer(value: Any) -> Optional[Dict[str, Any]]:
+            if isinstance(value, dict):
+                candidate = value.get("raster_layer")
+                if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("tile_url")):
+                    return candidate
+                for child in value.values():
+                    found = find_raster_layer(child)
+                    if found:
+                        return found
+            elif isinstance(value, list):
+                for child in value:
+                    found = find_raster_layer(child)
+                    if found:
+                        return found
+            return None
+
+        # Older AI-generated Python nodes may pass through only the scene
+        # footprints. Recover the verified raster descriptor from the raw
+        # upstream outputs so existing projects also render the real image.
+        upstream_raster = find_raster_layer(inputs.get("_upstream"))
+        raster_layer = res.get("raster_layer") or upstream_raster
+
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
         if isinstance(res.get("chart"), dict):
@@ -1228,7 +1470,7 @@ class OutputDashboardNode(BaseNode):
             "title": title,
             "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
             "geojson": geojson,
-            "raster_layer": res.get("raster_layer"),
+            "raster_layer": raster_layer,
             "raster_meta": res.get("raster_meta"),
             "chart": chart,
             "table": res.get("table") or [],
@@ -1284,7 +1526,7 @@ class OutputDashboardNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
-            preview={"type": "geojson", "geojson": geojson, "raster_layer": res.get("raster_layer")} if (geojson or res.get("raster_layer")) else None,
+            preview={"type": "geojson", "geojson": geojson, "raster_layer": raster_layer} if (geojson or raster_layer) else None,
             metrics=metrics,
             summary=f"Live app: /{project_id}/dashboard",
         )
@@ -1477,18 +1719,23 @@ class HttpRequestNode(BaseNode):
             default="Open-Meteo Weather (Delhi)",
             options=["Custom URL (use Endpoint URL)"] + list(HTTP_PRESETS.keys()),
         ),
-        NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "DELETE"]),
+        NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
         NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default="https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"),
         NodeConfigField(name="headers_json", label="Headers (JSON)", field_type="code", default="{}"),
         NodeConfigField(name="body_json", label="Body (JSON for POST/PUT)", field_type="code", default=""),
+        NodeConfigField(name="query_params_json", label="Query Parameters (JSON)", field_type="code", default="{}", description="Merged into the endpoint URL at runtime."),
         NodeConfigField(name="secret_name", label="Saved API Secret (optional)", field_type="text", default="", placeholder="e.g. WEATHER_API_KEY"),
         NodeConfigField(name="secret_auth", label="Saved Secret Auth", field_type="select", default="none", options=["none", "bearer", "api_key"]),
         NodeConfigField(name="secret_header", label="API-Key Header", field_type="text", default="X-API-Key"),
+        NodeConfigField(name="response_path", label="Response Data Path (optional)", field_type="text", default="", placeholder="e.g. hourly.temperature_2m", description="Safe dotted path; no code execution."),
+        NodeConfigField(name="timeout_seconds", label="Timeout (seconds)", field_type="number", default=25),
+        NodeConfigField(name="max_response_bytes", label="Maximum Response Bytes", field_type="number", default=10485760),
+        NodeConfigField(name="retries", label="Retries", field_type="number", default=2),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        import urllib.request
         from core.secrets_vault import resolve_secrets
+        from core.api_client import ApiRequestError, extract_path, request_json
         cfg = resolve_secrets(config)
         preset = cfg.get("api_preset")
         url = HTTP_PRESETS.get(preset) or (cfg.get("url") or "").strip()
@@ -1517,29 +1764,65 @@ class HttpRequestNode(BaseNode):
             elif auth == "api_key":
                 headers[cfg.get("secret_header") or "X-API-Key"] = secret
 
-        body_bytes = None
-        body_str = (cfg.get("body_json") or "").strip()
-        if method in ("POST", "PUT"):
-            if body_str:
-                body_bytes = body_str.encode("utf-8")
-            elif inputs:
-                body_bytes = json.dumps(inputs.get("data") or inputs.get("result") or inputs).encode("utf-8")
-            headers.setdefault("Content-Type", "application/json")
-
-        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw_text = resp.read().decode("utf-8", errors="replace")
-            status_code = resp.status
         try:
-            parsed = json.loads(raw_text)
-        except Exception:
-            parsed = {"text": raw_text}
+            query = json.loads(cfg.get("query_params_json") or "{}")
+            if query and not isinstance(query, dict):
+                raise ValueError("query parameters must be a JSON object")
+            if query:
+                parts = urllib.parse.urlsplit(url)
+                existing = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+                merged = existing + [(str(k), str(v)) for k, v in query.items()]
+                url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(merged, doseq=True)))
+        except (ValueError, json.JSONDecodeError) as exc:
+            return NodeResult(status="failed", error=f"Invalid query parameters JSON: {exc}")
 
-        ctx.log(f"{method} {url} -> {status_code}")
-        out = parsed if isinstance(parsed, dict) else {"items": parsed, "count": len(parsed)}
+        body: Any = None
+        body_str = (cfg.get("body_json") or "").strip()
+        if method in ("POST", "PUT", "PATCH"):
+            if body_str:
+                try:
+                    body = json.loads(body_str)
+                except json.JSONDecodeError as exc:
+                    return NodeResult(status="failed", error=f"Invalid body JSON: {exc}")
+            elif inputs:
+                body = inputs.get("data") or inputs.get("result") or inputs
+
+        try:
+            response = request_json(
+                url,
+                method=method,
+                headers=headers,
+                body=body,
+                timeout=cfg.get("timeout_seconds") or 25,
+                max_response_bytes=cfg.get("max_response_bytes") or 10 * 1024 * 1024,
+                retries=cfg.get("retries") if cfg.get("retries") is not None else 2,
+                cancel_check=ctx.is_cancelled,
+            )
+        except ApiRequestError as exc:
+            ctx.log(str(exc), "error")
+            return NodeResult(status="failed", error=str(exc), summary=f"{method} API request failed")
+
+        parsed = response.get("data")
+        selected = extract_path(parsed, str(cfg.get("response_path") or "")) if cfg.get("response_path") else parsed
+        ctx.log(f"{method} {url} -> {response['status_code']} ({response['bytes']} bytes)")
+        out = selected if isinstance(selected, dict) else {"items": selected, "count": len(selected) if isinstance(selected, list) else 1}
         if "metrics" not in out:
-            out["metrics"] = {"http_status": status_code}
-        return NodeResult(status="success", outputs={"result": out}, metrics={"http_status": status_code}, summary=f"{method} {status_code}")
+            out["metrics"] = {"http_status": response["status_code"], "response_bytes": response["bytes"]}
+        return NodeResult(
+            status="success",
+            outputs={"result": out, "raw": parsed},
+            metrics={"http_status": response["status_code"], "response_bytes": response["bytes"]},
+            summary=f"{method} {response['status_code']}",
+        )
+
+
+@register_node
+class ApiRequestNode(HttpRequestNode):
+    """Explicit catalog alias: API calls are first-class workflow nodes."""
+
+    node_type = "api_request"
+    title = "API Request (Universal)"
+    description = "Secure, retryable REST API node that can be inserted anywhere in a workflow and chained to any node."
 
 
 # ============================================================
@@ -1787,7 +2070,7 @@ class LocalDataRasterNode(BaseNode):
         NodePort(name="data", port_type=PortType.ANY, description="Loaded raster metadata, GeoJSON, table rows, chart & metrics"),
     ]
     config_schema = [
-        NodeConfigField(name="file_path", label="Local File Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
+        NodeConfigField(name="file_path", label="Local File or Folder Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
         NodeConfigField(name="data_type", label="Format Mode", field_type="select", default="auto", options=["auto", "raster", "vector", "table"]),
         NodeConfigField(name="band", label="Raster Band (1-based or 'rgb')", field_type="text", default="1"),
         NodeConfigField(name="colormap", label="Raster Colormap", field_type="select", default="viridis", options=["viridis", "terrain", "rdylgn", "inferno", "blues", "grayscale"]),
@@ -1801,6 +2084,53 @@ class LocalDataRasterNode(BaseNode):
         fp = (config.get("file_path") or "").strip().strip('"')
         if not fp or not os.path.exists(fp):
             return NodeResult(status="failed", error=f"Local file not found: {fp or '(empty)'}")
+
+        # A folder is a first-class local-data source. Load every supported
+        # file and combine compatible vector/table outputs so one downstream
+        # node receives the complete local dataset rather than one arbitrary
+        # file from the folder.
+        if os.path.isdir(fp):
+            supported = {".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc", ".geojson", ".json", ".shp", ".zip", ".gpkg", ".kml", ".kmz", ".csv", ".tsv", ".xlsx", ".xls", ".parquet"}
+            child_paths = [
+                os.path.join(root, name)
+                for root, _, names in os.walk(fp)
+                for name in sorted(names)
+                if os.path.splitext(name)[1].lower() in supported
+            ]
+            child_paths.sort()
+            if not child_paths:
+                return NodeResult(status="failed", error=f"No supported local data files found in folder: {fp}")
+            child_results = []
+            for child_path in child_paths:
+                child_cfg = {**config, "file_path": child_path}
+                child_result = self.run(inputs, child_cfg, ctx)
+                if child_result.status != "success":
+                    return NodeResult(status="failed", error=f"Local folder item failed ({child_path}): {child_result.error}")
+                child_results.append(child_result)
+
+            child_data = [result.outputs.get("data") or {} for result in child_results]
+            geojsons = [item.get("geojson") for item in child_data if isinstance(item, dict) and isinstance(item.get("geojson"), dict)]
+            merged_features = [feature for fc in geojsons for feature in (fc.get("features") or [])]
+            merged = {
+                "folder_path": fp,
+                "files": [item.get("file_path") for item in child_data],
+                "items": child_data,
+                "geojson": {"type": "FeatureCollection", "features": merged_features} if geojsons else None,
+                "metrics": {"file_count": len(child_data), "feature_count": len(merged_features)},
+            }
+            raster_items = [item for item in child_data if isinstance(item, dict) and item.get("raster_layer")]
+            if raster_items:
+                merged["raster_layers"] = [item["raster_layer"] for item in raster_items]
+                merged["raster_layer"] = raster_items[0]["raster_layer"]
+                merged["metrics"]["raster_count"] = len(raster_items)
+            ctx.log(f"Loaded local folder {os.path.basename(os.path.normpath(fp))} ({len(child_data)} files, {len(merged_features)} features)")
+            return NodeResult(
+                status="success",
+                outputs={"data": merged},
+                preview={"type": "geojson", "geojson": merged["geojson"]} if merged["geojson"] else None,
+                metrics=merged["metrics"],
+                summary=f"Local folder: {len(child_data)} files, {len(merged_features)} features",
+            )
 
         ext = os.path.splitext(fp)[1].lower()
         mode = (config.get("data_type") or "auto").lower()
@@ -1839,7 +2169,8 @@ class LocalDataRasterNode(BaseNode):
                 "type": "raster",
                 "url": f"/api/raster/preview?path={q_path}&band={q_band}&cmap={q_cmap}&max_dim=1024",
                 "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band={q_band}&cmap={q_cmap}",
-                "bounds": [[miny, minx], [maxy, maxx]],
+                # MapLibre bounds are [[west, south], [east, north]].
+                "bounds": [[minx, miny], [maxx, maxy]],
                 "bounds_4326": [minx, miny, maxx, maxy],
                 "colormap": cmap_val,
                 "band": band_val,

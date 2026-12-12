@@ -20,6 +20,8 @@ class CaldrexaPipelineExecutor:
 
     def execute_graph(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         context = dict(context or {})
+        from core.queue.job_store import JobStore
+        JobStore.validate_pipeline(nodes, edges)
         cancel_check = context.get("cancel_check")
         max_retries = max(0, int(context.get("max_retries", 0) or 0))
         node_map = {n['id']: n for n in nodes}
@@ -71,6 +73,7 @@ class CaldrexaPipelineExecutor:
                         job_id=context.get("job_id", "sync"), run_id=context.get("run_id", uuid.uuid4().hex),
                         node_id=node_id, work_dir=work_dir, cancel_check=cancel_check,
                         log_fn=lambda level, message: log_entry.setdefault("logs", []).append({"level": level, "message": message}),
+                        metadata=context,
                     )
                     node_res = registered.run(input_data, node_config, ctx)
                     if node_res.status != "success":
@@ -167,17 +170,25 @@ class CaldrexaPipelineExecutor:
                     queue.append(neighbor)
                     
         if len(sorted_order) < len(nodes):
-            for n in nodes:
-                if n['id'] not in sorted_order:
-                    sorted_order.append(n['id'])
+            raise ValueError("Pipeline contains a cycle; connect nodes as a directed acyclic graph")
                     
         return sorted_order
 
     def _gather_inputs(self, node_id: str, edges: List[Dict[str, Any]], results: Dict[str, Any]) -> Dict[str, Any]:
+        from core.nodes.base import merge_input_values
         inputs = {}
+        upstream = {}
         for edge in edges:
             if edge.get('target') == node_id:
                 src_id = edge.get('source')
                 if src_id in results:
-                    inputs[src_id] = results[src_id]
+                    src_output = results[src_id]
+                    upstream[src_id] = src_output
+                    src_port = edge.get('sourceHandle') or edge.get('source_port') or 'output'
+                    target_port = edge.get('targetHandle') or edge.get('target_port') or 'input'
+                    value = src_output.get(src_port) if isinstance(src_output, dict) and src_port in src_output else (next(iter(src_output.values())) if isinstance(src_output, dict) and src_output else src_output)
+                    inputs[target_port] = merge_input_values(inputs.get(target_port), value)
+                    # Preserve the legacy source-keyed view for custom code.
+                    inputs[src_id] = src_output
+        inputs['_upstream'] = upstream
         return inputs

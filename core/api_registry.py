@@ -6,7 +6,6 @@ import sys
 import re
 import json
 import time
-import urllib.request
 import urllib.parse
 from typing import Dict, List, Any, Optional
 
@@ -107,7 +106,9 @@ class DynamicApiRegistry:
             json.dump(apis, f, indent=2)
 
     def get_all_apis(self) -> List[Dict[str, Any]]:
-        return self._load_apis()
+        # Never return credentials through a catalog endpoint. Older local
+        # registries may still contain api_key from before the vault existed.
+        return [{k: v for k, v in api.items() if k != "api_key"} | {"api_key": None} for api in self._load_apis()]
 
     def probe_endpoint(
         self,
@@ -121,43 +122,36 @@ class DynamicApiRegistry:
         schema_sample = []
 
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "CaldrexaAutonomousOS/3.0"})
+            from core.api_client import request_json
+            headers = {"User-Agent": "CaldrexaAutonomousOS/3.0"}
             if auth_type == "bearer" and api_key:
-                req.add_header("Authorization", f"Bearer {api_key}")
+                headers["Authorization"] = f"Bearer {api_key}"
             elif (auth_type in ["api_key", "header"]) and api_key and header_name:
-                req.add_header(header_name, api_key)
+                headers[header_name] = api_key
+            response = request_json(url, headers=headers, timeout=3.5, retries=0, max_response_bytes=4096)
+            content_type = response.get("content_type", "")
+            status_code = response.get("status_code", 0)
+            status_msg = f"HTTP {status_code} Active"
+            parsed = response.get("data")
+            raw_data = json.dumps(parsed) if isinstance(parsed, (dict, list)) else str(parsed or "")
 
-            with urllib.request.urlopen(req, timeout=3.5) as resp:
-                content_type = resp.headers.get("Content-Type", "").lower()
-                status_code = resp.status
-                status_msg = f"HTTP {status_code} Active"
-                raw_chunk = resp.read(4096)
-                raw_data = raw_chunk.decode("utf-8", errors="ignore")
-
-                if "json" in content_type or raw_data.strip().startswith(("{", "[")):
+            if "json" in content_type or isinstance(parsed, (dict, list)):
                     detected_format = "GeoJSON / JSON" if ("features" in raw_data or "geometry" in raw_data) else "REST JSON"
-                    try:
-                        parsed = json.loads(raw_data)
-                        if isinstance(parsed, dict):
-                            schema_sample = list(parsed.keys())[:10]
-                        elif isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], dict):
-                            schema_sample = list(parsed[0].keys())[:10]
-                    except Exception:
-                        pass
-                elif "tiff" in content_type or raw_chunk.startswith(b"II*") or raw_chunk.startswith(b"MM*"):
+                    if isinstance(parsed, dict):
+                        schema_sample = list(parsed.keys())[:10]
+                    elif isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+                        schema_sample = list(parsed[0].keys())[:10]
+            elif "tiff" in content_type:
                     detected_format = "GeoTIFF Raster"
-                elif "xml" in content_type or "<" in raw_data:
+            elif "xml" in content_type or "<" in raw_data:
                     detected_format = "XML / GML"
-                elif "csv" in content_type or "," in raw_data:
+            elif "csv" in content_type or "," in raw_data:
                     detected_format = "CSV Telemetry"
-                elif "hdf" in content_type or raw_chunk.startswith(b"\x89HDF"):
+            elif "hdf" in content_type:
                     detected_format = "HDF5 Hyperspectral"
-        except urllib.error.HTTPError as he:
-            status_msg = f"HTTP {he.code} (Auth/Param needed)"
-            detected_format = "REST API"
         except Exception as e:
-            status_msg = f"Reachable (Deferred probe: {str(e)[:35]})"
-            detected_format = "Custom Stream"
+            status_msg = f"Probe failed: {str(e)[:120]}"
+            detected_format = "Unavailable"
 
         return {
             "status": status_msg,
@@ -184,7 +178,11 @@ class DynamicApiRegistry:
             existing["title"] = title
             existing["auth_type"] = auth_type
             if api_key:
-                existing["api_key"] = api_key
+                secret_name = existing.get("secret_name") or f"API_{existing['api_id']}"
+                from core.secrets_vault import set_secret
+                set_secret(secret_name, api_key)
+                existing["secret_name"] = secret_name
+                existing["api_key"] = None
             if header_name:
                 existing["header_name"] = header_name
             if domain and domain != "custom":
@@ -195,12 +193,19 @@ class DynamicApiRegistry:
         probe_res = self.probe_endpoint(url, auth_type, api_key, header_name)
         fmt = format_hint if format_hint != "auto" else probe_res["format"]
 
+        api_id = f"api_{int(time.time())}_{len(apis) + 1}"
+        secret_name = None
+        if api_key:
+            secret_name = f"API_{api_id}"
+            from core.secrets_vault import set_secret
+            set_secret(secret_name, api_key)
         new_entry = {
-            "api_id": f"api_{int(time.time())}_{len(apis) + 1}",
+            "api_id": api_id,
             "title": title,
             "url": url,
             "auth_type": auth_type,
-            "api_key": api_key,
+            "api_key": None,
+            "secret_name": secret_name,
             "header_name": header_name,
             "format": fmt,
             "domain": domain,
@@ -229,7 +234,8 @@ class DynamicApiRegistry:
         matches = []
         for a in apis:
             combined = f"{a['title']} {a['domain']} {a['description']} {a['url']}".lower()
-            tokens = [t for t in q_lower.split() if len(t) > 2]
+            stop_words = {"api", "rest", "http", "https", "workflow", "build", "create", "using", "from", "with", "data", "source", "dashboard", "research", "and", "the"}
+            tokens = [t.strip(".,:;()[]{}") for t in q_lower.split() if len(t.strip(".,:;()[]{}")) > 3 and t.strip(".,:;()[]{}").lower() not in stop_words]
             if any(t in combined for t in tokens):
                 matches.append(a)
         return matches
@@ -243,6 +249,7 @@ class DynamicApiRegistry:
         found_key = key_match.group(1) if key_match else None
 
         for u in urls:
+            u = u.rstrip(".,;:)")
             domain_name = urllib.parse.urlparse(u).netloc.split(".")[0]
             title = f"Prompt-Discovered Sensor ({domain_name.capitalize()})"
             auth_type = "bearer" if found_key and "token" in prompt.lower() else ("api_key" if found_key else "none")

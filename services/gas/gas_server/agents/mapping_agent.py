@@ -1075,11 +1075,30 @@ class MappingAgent(GeoAgent):
                                 "missing_kwds": {"color": "#eeeeee"},
                             }
                             if unique_count >= 2:
-                                plot_kwargs["scheme"] = self._requested_classification_scheme(task)
-                                plot_kwargs["k"] = min(5, unique_count)
+                                # mapclassify is an optional GeoPandas extra.
+                                # Keep the real numeric values and render a
+                                # reliable continuous choropleth when that
+                                # classifier is unavailable instead of
+                                # returning a false visualization failure.
+                                try:
+                                    import mapclassify  # noqa: F401
+                                    plot_kwargs["scheme"] = self._requested_classification_scheme(task)
+                                    plot_kwargs["k"] = min(5, unique_count)
+                                except ImportError:
+                                    pass
                                 plot_kwargs["legend_kwds"] = {"loc": "lower left", "title": value_column}
 
-                            plot_gdf.plot(**plot_kwargs)
+                            try:
+                                plot_gdf.plot(**plot_kwargs)
+                            except (ImportError, ValueError, TypeError):
+                                # GeoPandas raises from inside its plotting
+                                # accessor when an optional classifier is not
+                                # installed. Retry as a continuous choropleth
+                                # while preserving the actual numeric values.
+                                plot_kwargs.pop("scheme", None)
+                                plot_kwargs.pop("k", None)
+                                plot_kwargs.pop("legend_kwds", None)
+                                plot_gdf.plot(**plot_kwargs)
                             ax.set_title(task[:120] or "Generated Map")
                             ax.set_axis_off()
                             fig.savefig(target_output_path, dpi=180, bbox_inches="tight", facecolor="white")

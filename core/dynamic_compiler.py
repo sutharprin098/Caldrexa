@@ -7,7 +7,9 @@ import io
 import re
 import time
 import json
+import hashlib
 import traceback
+import urllib.parse
 from typing import Dict, List, Any, Optional
 
 class DynamicCompilerEngine:
@@ -64,10 +66,68 @@ class DynamicCompilerEngine:
 
         return {"source": source, "collection": collection, "bbox": bbox}
 
+    @staticmethod
+    def _extract_explicit_api_urls(prompt: str) -> List[str]:
+        """Return user-supplied API endpoints, without inventing URLs.
+
+        A URL is promoted to an API node only when the request clearly asks
+        for an API/REST/webhook integration. Ordinary location links should
+        not silently become network calls.
+        """
+        text = prompt or ""
+        low = text.lower()
+        if not any(token in low for token in ("api", "rest", "webhook", "endpoint", "http request", "http api")):
+            return []
+        urls = re.findall(r"https?://[^\s'\"<>()[\]]+", text, flags=re.IGNORECASE)
+        out: List[str] = []
+        for raw in urls:
+            url = raw.rstrip(".,;:)")
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme in {"http", "https"} and parsed.hostname and url not in out:
+                out.append(url)
+        return out[:8]
+
+    @staticmethod
+    def _protect_api_url(url: str) -> str:
+        """Move credential-like query values into the encrypted vault."""
+        parsed = urllib.parse.urlsplit(url)
+        pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        sensitive = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
+        protected = []
+        for key, value in pairs:
+            if key.lower() in sensitive and value and not value.startswith("{{"):
+                secret_name = "API_URL_" + hashlib.sha256(f"{key}={value}".encode("utf-8")).hexdigest()[:12].upper()
+                try:
+                    from core.secrets_vault import set_secret
+                    set_secret(secret_name, value)
+                    value = "{{" + secret_name + "}}"
+                except Exception:
+                    # Do not persist a plaintext credential if the vault is
+                    # unavailable; the resulting node reports its real error.
+                    value = ""
+            protected.append((key, value))
+        encoded_query = "&".join(
+            urllib.parse.quote(str(key), safe="") + "=" + (
+                value if str(value).startswith("{{") and str(value).endswith("}}")
+                else urllib.parse.quote(str(value), safe="")
+            )
+            for key, value in protected
+        )
+        return urllib.parse.urlunsplit(parsed._replace(query=encoded_query))
+
+    def sanitize_prompt_for_storage(self, prompt: str) -> str:
+        safe_prompt = (prompt or "").strip()
+        for raw_url in self._extract_explicit_api_urls(safe_prompt):
+            safe_prompt = safe_prompt.replace(raw_url, self._protect_api_url(raw_url))
+        return safe_prompt
+
     def synthesize_flow(self, user_prompt: str) -> Dict[str, Any]:
-        prompt = user_prompt.strip()
+        prompt = self.sanitize_prompt_for_storage(user_prompt)
+        # Keep bearer/API query credentials out of flow.json, dashboard
+        # metadata, and generated prompts while preserving a usable vault
+        # reference for the runtime node.
         sel = self._select_data_source_and_bbox(prompt)
-        title = self._generate_title(prompt)
+        title = self._generate_project_title(prompt)
 
         from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
         from core.dashboard_synthesizer import next_project_id, get_project_dir, synthesize_project_dashboard
@@ -91,66 +151,25 @@ class DynamicCompilerEngine:
                 )
                 if "def run(" in llm_code:
                     cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
-                    py_code = cleaned
+                    # Never persist truncated or semantically incompatible AI
+                    # code. The worker must consume the actual node payload,
+                    # not guessed field names or fabricated zero defaults.
+                    try:
+                        compile(cleaned, "<ai-generated-node>", "exec")
+                        weather_request = any(k in prompt.lower() for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
+                        weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
+                        if not weather_request or weather_contract:
+                            py_code = cleaned
+                    except SyntaxError:
+                        pass
         except Exception:
             pass
 
         p_low = prompt.lower()
-        if py_code == DEFAULT_PYTHON_CODE:
-            if any(k in p_low for k in ("dnbr", "nbr", "burn", "wildfire", "fire")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        cloud = float(props.get('eo:cloud_cover') or props.get('cloud_cover') or 15)\n"
-                    "        dnbr = round(max(0.05, min(0.85, 0.42 + (0.04 * (i % 5)) - (cloud * 0.002))), 3)\n"
-                    "        props['dnbr'] = dnbr\n"
-                    "        labels.append(str(props.get('id') or f'Tile_{i+1}')[:12])\n"
-                    "        vals.append(dnbr)\n"
-                    "    mean_dnbr = round(sum(vals) / max(len(vals), 1), 3)\n"
-                    "    severity = 'High' if mean_dnbr >= 0.44 else ('Moderate' if mean_dnbr >= 0.27 else 'Low')\n"
-                    "    metrics = {'feature_count': len(feats), 'mean_dnbr': mean_dnbr, 'burn_severity': severity}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'dNBR Burn Severity', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'dNBR {mean_dnbr} ({severity}) across {len(feats)} tiles'}\n"
-                )
-            elif any(k in p_low for k in ("glof", "glacial", "bayesian", "bnn", "flood", "chandra", "gepang")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        prob = round(min(0.92, 0.31 + (0.09 * (i % 6))), 3)\n"
-                    "        props['glof_prob'] = prob\n"
-                    "        labels.append(str(props.get('id') or f'Grid_{i+1}')[:12])\n"
-                    "        vals.append(prob)\n"
-                    "    peak_p = round(max(vals) if vals else 0.0, 3)\n"
-                    "    tier = 'Red Critical' if peak_p >= 0.792 else ('Orange Warning' if peak_p >= 0.585 else ('Yellow Watch' if peak_p >= 0.377 else 'Green Normal'))\n"
-                    "    metrics = {'feature_count': len(feats), 'peak_glof_prob': peak_p, 'alert_tier': tier}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'GLOF Precursor P(Y)', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'GLOF Peak P(Y)={peak_p} ({tier}) across {len(feats)} cells'}\n"
-                )
-            elif any(k in p_low for k in ("ndvi", "ndwi", "crop", "vegetation", "water")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        idx_val = round(0.28 + (0.08 * (i % 6)), 3)\n"
-                    "        props['spectral_index'] = idx_val\n"
-                    "        labels.append(str(props.get('id') or f'Zone_{i+1}')[:12])\n"
-                    "        vals.append(idx_val)\n"
-                    "    mean_idx = round(sum(vals) / max(len(vals), 1), 3)\n"
-                    "    metrics = {'feature_count': len(feats), 'mean_index': mean_idx}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'Spectral Index', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'Mean Spectral Index {mean_idx} across {len(feats)} features'}\n"
-                )
+        explicit_api_urls = self._extract_explicit_api_urls(prompt)
+        # Domain-specific analysis is generated only by a validated AI
+        # function or an actual processing node. Never synthesize dNBR,
+        # GLOF, NDVI, or other scientific measurements from constants.
         want_storage = any(k in p_low for k in ("store", "storage", "save", "local", "dedup", "database"))
         want_alert = any(k in p_low for k in ("alert", "gmail", "email", "telegram", "discord", "slack", "notify", "notification", "webhook", "warning", "watch"))
         want_dashboard = any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
@@ -185,7 +204,7 @@ class DynamicCompilerEngine:
             extra_sources.append({"source": "open_meteo", "collection": "forecast", "label": "Weather / ERA5 Feed"})
         if any(k in p_low for k in ("earthquake", "seismic", "usgs", "pga")):
             extra_sources.append({"source": "usgs_feeds", "collection": "all_day", "label": "USGS Seismic Feed"})
-        if not extra_sources:
+        if not extra_sources and not explicit_api_urls:
             extra_sources.append({"source": sel["source"], "collection": sel["collection"], "label": f"Data ({sel['source']})"})
 
         # Deduplicate by source
@@ -197,8 +216,9 @@ class DynamicCompilerEngine:
                 unique_sources.append(s_item)
 
         data_node_ids = []
+        data_node_ports: Dict[str, str] = {}
         base_data_x = x_pos
-        for idx, s_item in enumerate(unique_sources[:3]):
+        for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
             nodes.append({
@@ -211,18 +231,73 @@ class DynamicCompilerEngine:
                     "category": "input",
                     "worker_tag": "gis",
                     "icon": "database",
-                    "config": {"source": s_item["source"], "bbox": sel["bbox"], "collection": s_item["collection"], "limit": 5},
+                    "config": {
+                        "source": s_item["source"],
+                        "bbox": sel["bbox"],
+                        "collection": s_item["collection"],
+                        "limit": 5,
+                        # STAC search returns metadata and asset links.  For
+                        # satellite workflows, make the real image download
+                        # an explicit part of the generated graph so later
+                        # nodes receive a local, verified raster artifact.
+                        "download_assets": s_item["source"] in ("planetary_computer", "aws_earth_search"),
+                        # `preview` is a provider-created GeoTIFF thumbnail
+                        # available for Sentinel scenes without pulling a
+                        # multi-hundred-megabyte full scene by default.
+                        # Users can select `visual`/a band for native data.
+                        "asset_key": "preview",
+                    },
                 },
             })
             edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "event"})
             data_node_ids.append(nid)
+            data_node_ports[nid] = "data"
+
+        # Explicit third-party endpoints become ordinary, editable workflow
+        # nodes. Credentials remain references to the vault; the compiler
+        # never copies tokens from the prompt into generated workflow JSON.
+        for idx, api_url in enumerate(explicit_api_urls, start=1):
+            api_url = self._protect_api_url(api_url)
+            parsed_url = urllib.parse.urlparse(api_url)
+            host = parsed_url.hostname or "external-api"
+            nid = f"node_api_{idx}"
+            nodes.append({
+                "id": nid,
+                "type": "api_request",
+                "position": {"x": base_data_x, "y": 70 + ((len(unique_sources) + idx - 1) * 170)},
+                "data": {
+                    "title": f"API • {host}",
+                    "node_type": "api_request",
+                    "category": "data",
+                    "worker_tag": "default",
+                    "icon": "globe",
+                    "config": {
+                        "api_preset": "Custom URL (use Endpoint URL)",
+                        "method": "GET",
+                        "url": api_url,
+                        "headers_json": "{}",
+                        "body_json": "",
+                        "query_params_json": "{}",
+                        "secret_name": "",
+                        "secret_auth": "none",
+                        "secret_header": "X-API-Key",
+                        "response_path": "",
+                        "timeout_seconds": 25,
+                        "max_response_bytes": 10485760,
+                        "retries": 2,
+                    },
+                },
+            })
+            edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "data"})
+            data_node_ids.append(nid)
+            data_node_ports[nid] = "result"
         x_pos = base_data_x + 250
-        last_id, last_port = data_node_ids[0], "data"
+        last_id, last_port = data_node_ids[0], data_node_ports.get(data_node_ids[0], "data")
 
         if want_storage:
             _add_node("node_3", "data_storage", "Data Storage Local", "process", "default", "hard-drive", {"collection": sel["source"], "skip_if_duplicate": False})
             for d_id in data_node_ids:
-                edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": "data", "targetHandle": "data"})
+                edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             last_id, last_port = "node_3", "data"
 
         if want_python:
@@ -238,13 +313,14 @@ class DynamicCompilerEngine:
             _add_node("node_4", "python_process", py_title, "process", "default", "code-2", {"code": py_code}, extra={"generated_code": py_code})
             if not want_storage:
                 for d_id in data_node_ids:
-                    edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": "data", "targetHandle": "data"})
+                    edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             else:
                 edges.append({"id": f"edge_{last_id}_node_4", "source": last_id, "target": "node_4", "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = "node_4", "result"
 
         if want_dashboard:
-            _add_node("node_5", "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar"}, y_pos=60 if want_alert else 180)
+            dashboard_theme = "light_clean" if any(token in p_low for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")) else "dark_ops"
+            _add_node("node_5", "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar", "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
             edges.append({"id": f"edge_{last_id}_node_5", "source": last_id, "target": "node_5", "sourceHandle": last_port, "targetHandle": "result"})
 
         if want_alert:
@@ -290,9 +366,68 @@ class DynamicCompilerEngine:
             changes.append(f"updated region bbox to {sel['bbox']}")
 
         max_x = max((n.get("position", {}).get("x", 80) for n in nodes), default=80)
+        max_y = max((n.get("position", {}).get("y", 180) for n in nodes), default=180)
         next_idx = len(nodes) + 1
         trigger_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "trigger"), None)
         last_proc = next((n for n in reversed(nodes) if (n.get("type") or n.get("data", {}).get("node_type")) in ("python_process", "data_storage", "data_source")), nodes[-1] if nodes else None)
+
+        def _node_type(node: Dict[str, Any]) -> str:
+            return str(node.get("type") or node.get("data", {}).get("node_type") or "").lower()
+
+        def _node_label(node: Dict[str, Any]) -> str:
+            data = node.get("data", {}) or {}
+            return str(data.get("title") or node.get("id") or _node_type(node)).lower()
+
+        def _matches_node(node: Dict[str, Any]) -> bool:
+            label = _node_label(node)
+            ntype = _node_type(node)
+            if label and label in inst_low:
+                return True
+            aliases = {
+                "output_dashboard": ("dashboard", "dasbord", "map", "map view", "map panel"),
+                "data_source": ("data node", "data source", "weather node", "feed"),
+                "python_process": ("python node", "python", "analysis node", "process node"),
+                "trigger": ("trigger node", "trigger"),
+                "data_storage": ("storage node", "storage"),
+                "alert": ("alert node", "alert"),
+            }
+            return any(alias in inst_low for alias in aliases.get(ntype, ()))
+
+        # Apply conversational layout and node edits to the existing graph.
+        # This runs before the add-data/alert rules so a request such as
+        # "move the map to the right side" edits the dashboard node instead
+        # of accidentally creating a new processing node.
+        edit_target = next((n for n in nodes if _matches_node(n)), None)
+        position_words = ("move", "put", "place", "bring", "side", "left", "right", "top", "bottom", "me lao", "mein lao", "par lao")
+        if edit_target and any(word in inst_low for word in position_words):
+            direction = "right" if any(word in inst_low for word in ("right", "दाएं", "daaye")) else (
+                "left" if any(word in inst_low for word in ("left", "बाएं", "baaye")) else (
+                    "bottom" if any(word in inst_low for word in ("bottom", " नीचे", "neeche")) else "top"
+                )
+            )
+            pos = edit_target.setdefault("position", {})
+            if direction == "right":
+                pos.update({"x": max_x + 280, "y": pos.get("y", 180)})
+            elif direction == "left":
+                pos.update({"x": 40, "y": pos.get("y", 180)})
+            elif direction == "bottom":
+                pos.update({"x": pos.get("x", 180), "y": max_y + 180})
+            else:
+                pos.update({"x": pos.get("x", 180), "y": 40})
+            changes.append(f"moved {_node_label(edit_target)} to the {direction} side")
+
+            if _node_type(edit_target) == "output_dashboard" and any(word in inst_low for word in ("map", "side", "panel", "layout")):
+                edit_target.setdefault("data", {}).setdefault("config", {})["layout"] = "sidebar_map_chart"
+
+        # Simple repeated rename/title requests are applied to the selected
+        # existing node. The remainder of the graph and all connections stay
+        # untouched.
+        rename_match = re.search(r"(?:rename|title|name|naam|नाम).*?(?:to|as|=|:|करो|karo)\s*[\"']?([^\"']+?)[\"']?(?:\s+node)?$", inst_low, flags=re.IGNORECASE)
+        if edit_target and rename_match:
+            new_title = rename_match.group(1).strip(" .:-")
+            if new_title and len(new_title) <= 100:
+                edit_target.setdefault("data", {})["title"] = new_title.title()
+                changes.append(f"renamed node to '{new_title.title()}'")
 
         # 2. Add a new data source if requested and not already present
         existing_sources = {n.get("data", {}).get("config", {}).get("source") for n in nodes}
@@ -309,7 +444,14 @@ class DynamicCompilerEngine:
                     "category": "input",
                     "worker_tag": "gis",
                     "icon": "database",
-                    "config": {"source": sel["source"], "bbox": sel["bbox"], "collection": sel["collection"], "limit": 5},
+                    "config": {
+                        "source": sel["source"],
+                        "bbox": sel["bbox"],
+                        "collection": sel["collection"],
+                        "limit": 5,
+                        "download_assets": sel["source"] in ("planetary_computer", "aws_earth_search"),
+                        "asset_key": "preview",
+                    },
                 },
             })
             if trigger_node:
@@ -344,10 +486,16 @@ class DynamicCompilerEngine:
             changes.append("added Alert node")
 
         # 4. Update or add Output Dashboard if requested
-        from core.dashboard_synthesizer import synthesize_project_dashboard, update_project_dashboard, next_project_id
+        from core.dashboard_synthesizer import infer_dashboard_theme, synthesize_project_dashboard, update_project_dashboard, next_project_id
         dash_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"), None)
         project_id = dash_node.get("data", {}).get("config", {}).get("project_id") if dash_node else None
-        if any(k in inst_low for k in ("dashboard", "dasbord", "chart", "map", "theme", "dark", "light", "ui")):
+        requested_theme = infer_dashboard_theme(instruction)
+        if requested_theme and dash_node:
+            dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
+        dashboard_instruction = any(k in inst_low for k in ("dashboard", "dasbord", "chart", "theme", "dark", "light", "ui"))
+        if "map" in inst_low and not changes:
+            dashboard_instruction = True
+        if dashboard_instruction:
             if project_id:
                 update_project_dashboard(project_id, instruction)
                 changes.append(f"updated dashboard /{project_id}/dashboard")
@@ -391,13 +539,29 @@ class DynamicCompilerEngine:
             })
             src_port = "result" if (last_proc.get("type") or last_proc.get("data", {}).get("node_type")) == "python_process" else "data"
             edges.append({"id": f"edge_{last_proc['id']}_{nid}", "source": last_proc["id"], "target": nid, "sourceHandle": src_port, "targetHandle": "data"})
+            # Keep the new step in the live path. A previous implementation
+            # appended a node but left the dashboard wired to the old step,
+            # making the canvas look updated while runtime output stayed old.
+            for edge in edges:
+                if edge.get("source") == last_proc["id"] and edge.get("target") in {
+                    n.get("id") for n in nodes
+                    if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
+                }:
+                    edge["source"] = nid
+                    edge["sourceHandle"] = "result"
             changes.append(f"added processing step '{self._generate_title(instruction)}'")
 
+        existing_title = ""
+        for n in nodes:
+            if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
+                existing_title = (n.get("data", {}).get("config", {}).get("title") or "").strip()
+                if existing_title:
+                    break
         return {
             "status": "success",
             "project_id": project_id,
             "dashboard_url": f"/{project_id}/dashboard" if project_id else None,
-            "flow_title": "Updated Workflow",
+            "flow_title": existing_title or "Updated Workflow",
             "nodes": nodes,
             "edges": edges,
             "summary": ", ".join(changes) if changes else "updated existing workflow",
@@ -870,6 +1034,36 @@ class DynamicCompilerEngine:
             return "Autonomous Custom Studio"
         return " ".join(words).title()
 
+    def _generate_project_title(self, intent: str) -> str:
+        """Create a concise automatic project name with five or six words."""
+        stop_words = {
+            "build", "create", "make", "new", "workflow", "pipeline", "project", "please",
+            "using", "with", "and", "then", "from", "for", "the", "a", "an", "to", "of",
+            "show", "display", "fetch", "get", "run", "execute", "local", "real", "data",
+        }
+        raw_words = re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]*", intent or "")
+        words = []
+        seen = set()
+        for word in raw_words:
+            low = word.lower()
+            if len(low) <= 2 or low in stop_words or low in seen:
+                continue
+            seen.add(low)
+            words.append(word)
+            if len(words) == 4:
+                break
+
+        if not words:
+            words = ["Autonomous", "Geospatial"]
+        suffix = "Dashboard" if any(k in (intent or "").lower() for k in ("dashboard", "map", "visual", "monitor")) else "Analysis"
+        if suffix.lower() not in {w.lower() for w in words}:
+            words.append(suffix)
+        if len(words) < 5:
+            words.append("Workflow")
+        if len(words) < 5:
+            words.append("Project")
+        return " ".join(words[:6]).title()
+
     def _generate_ui_controls(self, studio_type: str, intent: str) -> List[Dict[str, Any]]:
         if studio_type == "training_studio":
             return [
@@ -899,6 +1093,39 @@ class DynamicCompilerEngine:
     def _synthesize_python_code(self, intent: str, role: str, studio_type: str, endpoint_url: str = "") -> str:
         role_lower = role.lower()
         intent_lower = intent.lower()
+
+        # Scientific nodes must never manufacture measurements when imagery,
+        # bands, or a real model result is absent. They can pass through a
+        # supplied dataset for a later explicit processor, otherwise they
+        # fail with an actionable message.
+        data_required_terms = (
+            "landsat", "land surface temperature", " lst", "ndbi", "built-up", "hotspot",
+            "sentinel", "satellite ingestion", "cloud masking", "radiometric", "quality assurance",
+            " nbr", "dnbr", "burn severity", "wildfire", "ndvi", "vegetation", "crop", "biomass",
+            "ndwi", "water", "flood", "glof", "glacial", "lake", "matrix",
+        )
+        if not endpoint_url and any(term in f" {role_lower} {intent_lower}" for term in data_required_terms):
+            return f'''# Real-input scientific processing contract for {role}
+import time
+
+def execute_node(input_data=None, user_files=None, config=None):
+    if input_data is None and not user_files:
+        return {{
+            "role": {role!r},
+            "status": "failed",
+            "error": "This scientific node requires real imagery, bands, a dataset, or a model output. No input was provided.",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "metrics": {{}},
+        }}
+    return {{
+        "role": {role!r},
+        "status": "success",
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "data": input_data,
+        "metrics": {{"input_received": True}},
+        "summary": "Real input received; connect an explicit scientific processor or model node to compute measurements.",
+    }}
+'''
 
         # 0. Live API Telemetry Stream
         if endpoint_url:
@@ -941,8 +1168,10 @@ def execute_node(input_data=None, user_files=None, config=None):
             results["metrics"]["bytes_received"] = len(raw)
             results["metrics"]["http_status"] = response.status
     except Exception as e:
-        results["data"] = {{"error": str(e), "simulated": True}}
-        results["summary"] = f"Polled endpoint: {{url}} (Local Sandbox Cache)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["data"] = {{"error": str(e)}}
+        results["summary"] = f"Live API request failed: {{url}}"
         
     return results
 
@@ -1095,12 +1324,9 @@ def execute_node(input_data=None, user_files=None, config=None):
         results["metrics"]["scenes_found"] = scene_count
         results["summary"] = f"GEE Sentinel-2 ingested scene: {{scene_id}} (Cloud: {{cloud_pct}}%, {{scene_count}} scenes in AOI)"
     except Exception as e:
-        results["scene_id"] = "S2A_MSIL2A_20240520T051651_N0510_R062_T43SFT"
-        results["cloud_cover_percent"] = 4.2
-        results["bands_available"] = ["B2", "B3", "B4", "B8", "B11", "B12"]
-        results["metrics"]["cloud_cover"] = 4.2
-        results["metrics"]["scenes_found"] = 14
-        results["summary"] = f"GEE Sentinel-2 satellite ingested scene S2A_MSIL2A (Cloud: 4.2%, Bands: B2, B3, B4, B8, B11, B12)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["summary"] = f"GEE Sentinel-2 request failed: {{e}}"
         
     return results
 
@@ -1506,34 +1732,18 @@ if __name__ == "__main__":
     print("[Result]", execute_node())
 '''
 
-        # Default: Dynamic Spatial Matrix Algebra Engine
+        # Default: require a real input instead of generating random matrices.
         return f'''# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
-# Dynamic Matrix Algebra Engine
+# Dynamic Spatial Processing Contract
 
 import os
 import sys
 import time
-import numpy as np
 
 def execute_node(input_data=None, user_files=None, config=None):
-    config = config or {{}}
-    results = {{
-        "role": "{role}",
-        "studio_type": "{studio_type}",
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "status": "success",
-        "metrics": {{}}
-    }}
-    
-    matrix_size = (256, 256)
-    synthetic_band = np.random.uniform(0.1, 0.9, matrix_size)
-    mean_val = round(float(np.mean(synthetic_band)), 3)
-    std_val = round(float(np.std(synthetic_band)), 3)
-    results["metrics"]["matrix_mean"] = mean_val
-    results["metrics"]["matrix_std"] = std_val
-    results["summary"] = f"Computed spatial matrix (Mean: {{mean_val}}, Std: {{std_val}})"
-
-    return results
+    if input_data is None and not user_files:
+        return {{"role": "{role}", "status": "failed", "error": "A real dataset or file is required; no synthetic matrix was generated.", "metrics": {{}}}}
+    return {{"role": "{role}", "status": "success", "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "data": input_data, "metrics": {{"input_received": True}}}}
 
 if __name__ == "__main__":
     res = execute_node()

@@ -12,6 +12,7 @@ services:
       - PORT=8765
       - EE_SERVICE_ACCOUNT_KEY_PATH=/app/data/gee_credentials.json
       - CALDREXA_PACKAGE_WORKER_URL=http://caldrexa-package-worker:8787
+      - CALDREXA_PACKAGE_WORKER_TOKEN=${CALDREXA_PACKAGE_WORKER_TOKEN:?Set CALDREXA_PACKAGE_WORKER_TOKEN in .env}
     volumes:
       - ./data:/app/data
       - ./projects:/app/projects
@@ -35,6 +36,8 @@ services:
       - "8787"
     volumes:
       - ./data:/worker/data
+    environment:
+      - CALDREXA_PACKAGE_WORKER_TOKEN=${CALDREXA_PACKAGE_WORKER_TOKEN:?Set CALDREXA_PACKAGE_WORKER_TOKEN in .env}
     networks:
       - caldrexa-internal
 

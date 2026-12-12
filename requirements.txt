@@ -10,4 +10,5 @@ geopandas>=0.14.4
 pyogrio>=0.9.0
 earthengine-api>=0.1.400
 requests>=2.31.0
+cryptography>=42.0.0
 pypdf>=4.0.0

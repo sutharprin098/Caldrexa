@@ -405,7 +405,7 @@
         <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
         <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
           <select id="projectSwitcher" onchange="switchProjectWorkspace(this.value)" class="font-mono text-xs bg-transparent text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer max-w-[180px]" title="Switch Isolated Project">
-            <option value="001">001</option>
+            <option value="">New workspace</option>
           </select>
           <button onclick="createIsolatedProjectWorkspace()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] flex items-center gap-1 cursor-pointer" title="New Isolated Project">+ New</button>
           <span id="workflowTitleDisplay" class="font-mono text-xs text-[#71717A] truncate max-w-[150px] ml-1"></span>
@@ -858,10 +858,7 @@
     } else if (window.location.port) {
       activePort = parseInt(window.location.port);
     }
-    if (window.location.protocol !== 'file:' && (window.location.pathname === '/' || urlParams.has('port'))) {
-      window.history.replaceState({}, '', '/001');
-    }
-    const workspaceSlug = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+    const workspaceSlug = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
     const titleDisp = document.getElementById('workflowTitleDisplay');
     if (titleDisp && titleDisp.innerText.includes('Workspace')) {
       titleDisp.innerText = `Workspace • ${workspaceSlug}`;
@@ -1070,7 +1067,7 @@
       const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
       const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
-      if (t === 'http_request' || t === 'data_source' || t === 'db_query' || c === 'data') return { color: '#18181B', label: t === 'db_query' ? 'SQL / DB' : 'DATA / API' };
+      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || t === 'db_query' || c === 'data') return { color: '#18181B', label: t === 'db_query' ? 'SQL / DB' : 'DATA / API' };
       if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
       if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
       if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
@@ -1088,7 +1085,7 @@
         return `${cfg.mode || 'manual'} trigger`;
       }
       if (nt === 'db_query') return `${cfg.db_type || 'sqlite'} • ${String(cfg.query || '').slice(0, 22)}`;
-      if (nt === 'http_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
+      if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
       if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
@@ -1498,7 +1495,14 @@
         const enqueueResp = await fetch(`${API_BASE}/api/jobs/run-pipeline`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes, edges, context: {} })
+          body: JSON.stringify({
+            nodes,
+            edges,
+            // The worker uses this project scope for verified downloads. A
+            // data node must finish its download before JobStore releases any
+            // dependent downstream node.
+            context: { project_id: currentProjectId || workspaceSlug || null, source: 'studio' }
+          })
         });
         const enqueueData = await enqueueResp.json();
         const runId = enqueueData.run_id;
@@ -1531,7 +1535,11 @@
             }
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
-              else if (job.status === 'running') statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>`;
+              else if (job.status === 'running') {
+                const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
+                const progressText = latestLog ? ` <span class="font-mono text-[9px]">${escapeInspectorText(latestLog.message)}</span>` : '';
+                statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>${progressText}`;
+              }
               else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
               else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
               else if (job.status === 'cancelled') statusBadge.innerHTML = `<span class="text-amber-500 font-semibold font-mono">Stopped</span>`;
@@ -1573,7 +1581,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                project_id: currentProjectId || '001',
+                project_id: currentProjectId || null,
                 nodes,
                 edges,
                 failed_jobs: failedJobs,
@@ -1614,7 +1622,9 @@
       showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
     }
 
-    let currentProjectId = (window.location.pathname || '/001').replace(/^\/+|\/+$/g, '') || '001';
+    // '/' is an unassigned landing workspace. The first workflow request
+    // creates a project; existing project URLs keep their own identity.
+    let currentProjectId = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '');
 
     function showProjectDashboardButton(pid) {
       if (pid) currentProjectId = pid;
@@ -1628,13 +1638,15 @@
     }
 
     function openVisualDesigner() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { showToast('Create a workflow first to open its designer.'); return; }
       window.location.href = `${API_BASE}/${encodeURIComponent(pid)}/designer`;
     }
 
     function openMainDashboard() {
       const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
-      const pid = dashNode?.data?.config?.project_id || currentProjectId || '001';
+      const pid = dashNode?.data?.config?.project_id || currentProjectId || '';
+      if (!pid) { showToast('Create a workflow first to open its dashboard.'); return; }
       fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1652,10 +1664,11 @@
         if (!resp.ok) return;
         const data = await resp.json();
         const items = data.projects || [];
-        if (!items.some(p => p.project_id === currentProjectId)) {
+        if (currentProjectId && !items.some(p => p.project_id === currentProjectId)) {
           items.unshift({ project_id: currentProjectId, title: '' });
         }
-        sel.innerHTML = items.map(p => {
+        const emptyOption = '<option value="" ' + (!currentProjectId ? 'selected' : '') + '>New workspace</option>';
+        sel.innerHTML = emptyOption + items.map(p => {
           const rawTitle = (p.title || '').replace(`Workspace • ${p.project_id}`, '').trim();
           const label = rawTitle ? `${p.project_id} — ${rawTitle.slice(0, 22)}` : `Project ${p.project_id}`;
           return `<option value="${p.project_id}" ${p.project_id === currentProjectId ? 'selected' : ''}>${label}</option>`;
@@ -1692,6 +1705,11 @@
       }
       if (aiToggle) aiToggle.classList.replace('hidden', 'flex');
       loadChatModels();
+      if (!currentProjectId) {
+        refreshProjectSwitcher();
+        loadCoreNodesCatalog();
+        return;
+      }
       try {
         const resp = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(currentProjectId)}/flow`);
         if (resp.ok) {
@@ -1749,7 +1767,8 @@
     }
 
     function persistCurrentFlow() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) return;
       fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1758,7 +1777,7 @@
     }
 
     function exportWorkflowJson() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : 'new-workspace';
       const blob = new Blob([JSON.stringify({ flow_title: workflowTitle, nodes, edges }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -2117,7 +2136,7 @@
           <input id="inspectorTitleInput" type="text" value="${String(d.title || node.id).replace(/"/g, '&quot;')}"
                  class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
         </div>`;
-      const pidForHook = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pidForHook = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : 'new-workspace';
       const webhookUrl = `${window.location.origin}/api/webhooks/${pidForHook}`;
       const webhookBoxHtml = (d.node_type === 'trigger' || node.type === 'trigger') ? `
         <div class="p-2.5 rounded-xl bg-[#FEF3C7]/40 dark:bg-[#78350F]/20 border border-[#F59E0B]/40 space-y-1.5">
@@ -2815,7 +2834,7 @@ def execute_node(input_data=None, config=None):
       for (const file of fileList) {
         const fd = new FormData();
         fd.append('file', file);
-        fd.append('project_id', currentProjectId || '001');
+        if (currentProjectId) fd.append('project_id', currentProjectId);
         try {
           const resp = await fetch(`${API_BASE}/api/chat/upload`, { method: 'POST', body: fd });
           const data = await resp.json();
@@ -2865,7 +2884,7 @@ def execute_node(input_data=None, config=None):
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: finalPrompt,
-            project_id: currentProjectId || '001',
+            project_id: currentProjectId || null,
             mode: chatMode,
             attachments: sentAttachments,
             history: chatHistory.slice(-8),
@@ -2929,15 +2948,22 @@ def execute_node(input_data=None, config=None):
           nodes.push(data.node);
           if (nodes.length > 1) {
             const prev = nodes[nodes.length - 2];
+            const prevType = prev.type || prev.data?.node_type || '';
+            const nextType = data.node.type || data.node.data?.node_type || '';
+            const sourceHandle = prevType === 'trigger' ? 'event' : (['data_source', 'local_data'].includes(prevType) ? 'data' : 'result');
+            const targetHandle = ['data_source', 'local_data', 'trigger'].includes(nextType) ? 'event' : 'data';
             edges.push({
               id: `edge_${prev.id}_${data.node.id}`,
               source: prev.id,
               target: data.node.id,
-              sourceHandle: 'out',
-              targetHandle: 'in'
+              sourceHandle,
+              targetHandle
             });
           }
           renderCanvasGraph();
+          // Keep AI-added nodes persistent immediately, so the next chat
+          // instruction receives the updated graph instead of a stale copy.
+          persistCurrentFlow();
 
           appendChatMessage('bot', `
             <div class="space-y-2">
@@ -2948,6 +2974,14 @@ def execute_node(input_data=None, config=None):
             </div>
           `);
           lucide.createIcons();
+        } else if (data.action === 'clarification') {
+          const opts = Array.isArray(data.options) ? data.options : [];
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'I need one detail before building this workflow.'}</p>
+              <div class="grid gap-1.5">${opts.map(option => `<button type="button" class="text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-pink-400 text-[11px]" onclick="useStarterPrompt(${JSON.stringify(option)})">${option}</button>`).join('')}</div>
+            </div>
+          `);
         } else if (data.action === 'execute') {
           appendChatMessage('bot', `
             <div class="space-y-1.5">
@@ -3092,8 +3126,10 @@ def execute_node(input_data=None, user_files=None, config=None):
             results["metrics"]["bytes_received"] = len(raw)
             results["metrics"]["http_status"] = response.status
     except Exception as e:
-        results["data"] = {"error": str(e), "simulated": True}
-        results["summary"] = f"Polled endpoint: {url} (Local Sandbox Cache)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["data"] = {"error": str(e)}
+        results["summary"] = f"Live API request failed: {url}"
         
     return results
 
@@ -3581,13 +3617,15 @@ if __name__ == '__main__':
     }
 
     function exportProjectBundleZip() {
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { showToast('Create a workflow first to export it.'); return; }
       window.location.href = `${API_BASE}/api/projects/${encodeURIComponent(pid)}/export-zip`;
     }
 
     async function startOneClickLiveHost() {
       const btn = document.getElementById('btnGoLiveHost');
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { if (btn) btn.textContent = 'Create a workflow first'; return; }
       if (btn) btn.textContent = 'Starting Public Tunnel...';
       try {
         const r = await fetch(`${API_BASE}/api/system/share-live`, {
@@ -3652,7 +3690,8 @@ if __name__ == '__main__':
       const btn = document.getElementById('btnPushCloud');
       const out = document.getElementById('cloudPushResult');
       if (!url) return;
-      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '001';
+      const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
+      if (!pid) { if (out) out.textContent = 'Create a workflow first.'; return; }
       if (btn) btn.textContent = '...';
       try {
         const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/push-to-cloud`, {
@@ -4136,12 +4175,10 @@ if __name__ == '__main__':
       window.location.reload();
     }
 
-    // INITIALIZATION ON LOAD (CLEAN BLANK SLATE — NOTHING PRE-FIXED)
+    // INITIALIZATION ON LOAD. Project loading is handled by DOMContentLoaded;
+    // do not clear the graph here or a loaded project will lose its nodes.
     window.onload = () => {
       lucide.createIcons();
-      nodes = [];
-      edges = [];
-      renderCanvasGraph();
       loadOpenRouterConfig();
       loadDesktopAccount();
     };

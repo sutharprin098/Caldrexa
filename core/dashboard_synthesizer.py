@@ -12,6 +12,8 @@ HTML, a clear RuntimeError is raised rather than falling back to a hardcoded tem
 import json
 import os
 import re
+import subprocess
+import tempfile
 import time
 from typing import Any, Dict, List, Optional
 
@@ -69,6 +71,22 @@ def get_dashboard_build(project_id: str) -> Optional[str]:
         return None
 
 
+def infer_dashboard_theme(instruction: str) -> Optional[str]:
+    """Return an explicit dashboard theme requested in natural language."""
+    text = (instruction or "").lower()
+    if any(token in text for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")):
+        return "light_clean"
+    if any(token in text for token in ("dark theme", "dark mode", "dark ui", "black theme", "night mode")):
+        return "dark_ops"
+    if "navy" in text:
+        return "navy_pro"
+    if "amber" in text or "orange theme" in text:
+        return "amber_tactical"
+    if "emerald" in text or "green theme" in text:
+        return "emerald_forest"
+    return None
+
+
 def _build_live_bridge_script(project_id: str, build_id: str) -> str:
     return f"""
 <script>
@@ -100,6 +118,33 @@ def _extract_valid_html(raw: str) -> Optional[str]:
     if "<html" in cleaned.lower() and "</html>" in cleaned.lower() and len(cleaned) > 400:
         return cleaned
     return None
+
+
+def _validate_dashboard_runtime(html: str) -> None:
+    """Reject HTML whose inline JavaScript cannot parse in a real browser."""
+    required_ids = ("map", "kpi-grid", "alerts-list", "run-btn")
+    missing_ids = [element_id for element_id in required_ids if not re.search(rf'id=["\']{re.escape(element_id)}["\']', html or "")]
+    if missing_ids:
+        raise ValueError(f"dashboard is missing required live controls: {', '.join(missing_ids)}")
+    scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html or "", flags=re.IGNORECASE | re.DOTALL)
+    if not scripts:
+        raise ValueError("dashboard has no inline runtime script")
+    for index, script in enumerate(scripts):
+        if not script.strip():
+            continue
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tmp:
+            tmp.write(script)
+            temp_name = tmp.name
+        try:
+            checked = subprocess.run(["node", "--check", temp_name], capture_output=True, text=True, timeout=8)
+            if checked.returncode:
+                detail = (checked.stderr or checked.stdout or "syntax error").strip().splitlines()[-1]
+                raise ValueError(f"inline script {index + 1}: {detail}")
+        finally:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
 
 
 def strip_platform_dashboard_chrome(html: str, project_id: str) -> str:
@@ -219,7 +264,12 @@ def _llm_write_dashboard_html(
             )
             valid = _extract_valid_html(raw)
             if valid:
-                return valid
+                try:
+                    _validate_dashboard_runtime(valid)
+                    return valid
+                except Exception as exc:
+                    last_err = f"AI returned browser-invalid JavaScript: {exc}"
+                    continue
             last_err = "AI returned incomplete HTML (missing </html>)"
         except Exception as exc:
             last_err = str(exc)
@@ -235,19 +285,23 @@ def synthesize_project_dashboard(
     use_llm: bool = True,
     flow: Optional[Dict[str, Any]] = None,
     full_html_llm: bool = True,
+    builder_cfg: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Generate a brand-new dashboard HTML completely from AI (zero hardcoded templates)."""
     clean_prompt = (prompt or "").split("\n\nUploaded attachments:")[0].strip()
     ai_error = None
     try:
+        if not use_llm:
+            raise RuntimeError("verified live fallback requested")
         html = _llm_write_dashboard_html(project_id, title, clean_prompt, flow=flow, sample_data=sample_data)
     except Exception as exc:
         # Keep workflow creation reliable when a local model emits malformed HTML or
         # is temporarily unavailable. The fallback contains no fabricated data.
         ai_error = f"{type(exc).__name__}: {exc}"
         from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
-        html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg={})
+        html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg=builder_cfg or {})
     html = strip_platform_dashboard_chrome(html, project_id)
+    _validate_dashboard_runtime(html)
     build_id = str(time.time_ns())
     html = _inject_bridge(html, project_id, build_id)
 
@@ -260,7 +314,7 @@ def synthesize_project_dashboard(
     meta = {
         "project_id": project_id,
         "title": title,
-        "generator": "ai_html",
+        "generator": "ai_html" if ai_error is None else "verified_live_fallback",
         "build_id": build_id,
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "ai_error": ai_error,
@@ -284,10 +338,18 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
     proj_dir = get_project_dir(project_id)
     dash_file = os.path.join(proj_dir, "dashboard", "index.html")
     if not os.path.exists(dash_file):
-        return synthesize_project_dashboard(project_id=project_id, title=f"Project {project_id}", prompt=instruction)
+        requested_theme = infer_dashboard_theme(instruction)
+        return synthesize_project_dashboard(
+            project_id=project_id,
+            title=f"Project {project_id}",
+            prompt=instruction,
+            builder_cfg={"theme": requested_theme} if requested_theme else None,
+        )
 
     with open(dash_file, "r", encoding="utf-8") as f:
         current_html = f.read()
+
+    requested_theme = infer_dashboard_theme(instruction)
 
     from core.openrouter_client import OpenRouterClient
     client = OpenRouterClient()
@@ -297,7 +359,8 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
     sys_prompt = (
         "You are an expert GIS frontend engineer. Modify the provided HTML5 dashboard according to the user's instruction. "
         f"Keep `/api/apps/{project_id}/live` and `/api/apps/{project_id}/run` calls working. "
-        "Output ONLY complete valid HTML starting with <!DOCTYPE html> and ending with </html>."
+        + (f"The requested theme is `{requested_theme}`; it must visibly use a light background, readable dark text, light panels, and a light chart/map control surface. " if requested_theme else "")
+        + "Output ONLY complete valid HTML starting with <!DOCTYPE html> and ending with </html>."
     )
 
     last_err = "Empty response"
@@ -314,14 +377,30 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
             )
             valid = _extract_valid_html(raw)
             if valid:
-                updated_html = valid
-                break
+                try:
+                    _validate_dashboard_runtime(valid)
+                    updated_html = valid
+                    break
+                except Exception as exc:
+                    last_err = f"AI returned browser-invalid JavaScript: {exc}"
+                    continue
             last_err = "AI returned incomplete updated HTML"
         except Exception as exc:
             last_err = str(exc)
 
     if not updated_html:
-        raise RuntimeError(f"AI dashboard update failed after 2 attempts: {last_err}")
+        # Keep the project live and truthful if the model's UI patch is not
+        # browser-valid. The verified dashboard still reads the real pipeline
+        # payload and exposes the failed AI attempt in metadata.
+        result = synthesize_project_dashboard(
+            project_id=project_id,
+            title=f"Project {project_id}",
+            prompt=instruction,
+            use_llm=False,
+            builder_cfg={"theme": requested_theme} if requested_theme else None,
+        )
+        result["ai_error"] = f"Dashboard patch rejected: {last_err}"
+        return result
 
     build_id = str(time.time_ns())
     updated_html = _inject_bridge(updated_html, project_id, build_id)

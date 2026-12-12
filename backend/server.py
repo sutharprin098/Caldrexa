@@ -7,6 +7,7 @@ import sys
 import json
 import time
 import logging
+import secrets as _secrets
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,10 +61,14 @@ def _startup_worker():
     if _background_worker is None:
         _background_worker = start_background_worker(store=job_store)
 
+_cors_origins = [origin.strip() for origin in os.environ.get(
+    "CALDREXA_CORS_ORIGINS",
+    "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173",
+).split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -71,6 +76,19 @@ app.add_middleware(
 
 @app.middleware("http")
 async def web_only_auth_guard(request: Request, call_next):
+    # Cloud deployments can require a bearer token without changing the
+    # desktop development flow.  Never accept a token from a query string.
+    configured_token = os.environ.get("CALDREXA_API_TOKEN", "").strip()
+    if configured_token and request.url.path.startswith("/api/") and request.url.path not in {"/api/health"} and not request.url.path.startswith("/api/auth/"):
+        supplied = request.headers.get("authorization", "")
+        if supplied.lower().startswith("bearer "):
+            supplied = supplied[7:].strip()
+        else:
+            supplied = request.headers.get("x-caldrexa-token", "")
+        if not _secrets.compare_digest(supplied, configured_token):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+
+    response = None
     if os.environ.get("CALDREXA_WEB_ONLY", "").strip() in ("1", "true", "True"):
         path = request.url.path
         allowed_prefixes = ("/api/auth/", "/assets/", "/api/health")
@@ -79,7 +97,12 @@ async def web_only_auth_guard(request: Request, call_next):
             if path.startswith("/api/"):
                 return JSONResponse({"detail": "Available in Caldrexa Desktop (.exe) only"}, status_code=404)
             return RedirectResponse(url="/")
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -88,6 +111,32 @@ app.mount("/user_uploads", StaticFiles(directory=UPLOAD_DIR), name="user_uploads
 EXPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "exports")
 os.makedirs(EXPORTS_DIR, exist_ok=True)
 app.mount("/exports", StaticFiles(directory=EXPORTS_DIR), name="exports")
+
+
+def _safe_raster_path(raw_path: str) -> str:
+    """Resolve a raster only inside Caldrexa-managed data directories."""
+    candidate = os.path.realpath((raw_path or "").strip().strip('"'))
+    if not candidate:
+        raise HTTPException(status_code=400, detail="Raster path is required")
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    configured_projects = os.environ.get("CALDREXA_PROJECTS_DIR", os.path.join(project_root, "projects"))
+    allowed_roots = [
+        os.path.realpath(os.path.join(project_root, "data")),
+        os.path.realpath(os.path.expandvars(os.path.expanduser(configured_projects))),
+        os.path.realpath(EXPORTS_DIR),
+        os.path.realpath(UPLOAD_DIR),
+    ]
+    def _under_root(root: str) -> bool:
+        try:
+            return os.path.commonpath([candidate, root]) == root
+        except ValueError:
+            return False
+
+    if not any(_under_root(root) for root in allowed_roots):
+        raise HTTPException(status_code=403, detail="Raster path is outside Caldrexa managed storage")
+    if not os.path.isfile(candidate):
+        raise HTTPException(status_code=404, detail="Raster file not found")
+    return candidate
 
 ACTIVE_FLOW_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "active_flow.json")
 
@@ -308,6 +357,13 @@ def execute_test_step(req: TestStepRequest):
 
 
 def _require_local_package_request(request: Request) -> None:
+    # Remote package installs are disabled by default. In cloud mode they are
+    # opt-in and still require the global CALDREXA_API_TOKEN middleware plus a
+    # separate package-worker token for the internal service hop.
+    if os.environ.get("CALDREXA_PACKAGE_INSTALL_ALLOW_REMOTE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        if not os.environ.get("CALDREXA_API_TOKEN", "").strip() or not os.environ.get("CALDREXA_PACKAGE_WORKER_TOKEN", "").strip():
+            raise HTTPException(status_code=503, detail="Remote package installs require CALDREXA_API_TOKEN and CALDREXA_PACKAGE_WORKER_TOKEN")
+        return
     client_host = request.client.host if request.client else None
     try:
         validate_local_package_request(
@@ -482,7 +538,7 @@ def toggle_automation(enabled: bool = Form(...), interval_seconds: int = Form(20
 
 @app.post("/api/automation/trigger-now")
 def trigger_automation_pass(source: Optional[str] = None):
-    return daemon.trigger_run_now(simulated_source=source)
+    return daemon.trigger_run_now(source_label=source)
 
 @app.get("/api/dashboard/state")
 def get_dashboard_state():
@@ -645,7 +701,9 @@ def chat_with_openrouter(req: OpenRouterChatRequest):
 
 class ChatMessageRequest(BaseModel):
     message: str
-    project_id: Optional[str] = "001"
+    # Empty on the landing workspace: the first workflow request gets a new
+    # isolated project id.  Existing projects always send their own id.
+    project_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
     current_nodes: Optional[List[Dict[str, Any]]] = None
     current_edges: Optional[List[Dict[str, Any]]] = None
@@ -816,10 +874,26 @@ def chat_message_handler(req: ChatMessageRequest):
             if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
                 pid = n.get("data", {}).get("config", {}).get("project_id") or pid
                 break
-        from core.dashboard_synthesizer import update_project_dashboard
-        from core.project_store import append_project_chat
+        from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
+        from core.project_store import append_project_chat, save_project_flow
+        requested_theme = infer_dashboard_theme(prompt)
+        if requested_theme:
+            # Persist the requested theme on the dashboard node as well as the
+            # rendered HTML, so the next pipeline run cannot overwrite it.
+            import copy
+            flow_nodes = copy.deepcopy(req.current_nodes or [])
+            for flow_node in flow_nodes:
+                if (flow_node.get("type") or flow_node.get("data", {}).get("node_type")) == "output_dashboard":
+                    flow_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
+            save_project_flow(pid, {
+                "project_id": pid,
+                "flow_title": f"Workspace • {pid}",
+                "nodes": flow_nodes,
+                "edges": copy.deepcopy(req.current_edges or []),
+                "prompt": prompt,
+            })
         res = update_project_dashboard(pid, prompt)
-        reply_msg = f"Updated dashboard for project '{pid}' at {res['url']}."
+        reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} theme at {res['url']}."
         append_project_chat(pid, "user", prompt)
         append_project_chat(pid, "assistant", reply_msg, action="dashboard_updated")
         return {
@@ -829,6 +903,7 @@ def chat_message_handler(req: ChatMessageRequest):
             "action": "dashboard_updated",
             "dashboard_url": res["url"],
             "project_id": pid,
+            "theme": requested_theme,
         }
 
     # 2. Execution Command
@@ -854,7 +929,15 @@ def chat_message_handler(req: ChatMessageRequest):
                 "action": "chat"
             }
         
-        run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+        try:
+            run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+        except ValueError as exc:
+            return {
+                "status": "error",
+                "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+                "reply": f"Workflow was not started because the graph is invalid: {exc}",
+                "action": "chat",
+            }
         return {
             "status": "queued",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
@@ -873,12 +956,19 @@ def chat_message_handler(req: ChatMessageRequest):
     ]
     edit_verbs = ("change", "update", "add ", "remove", "replace", "badlo", "jodo", "hatao", "modify", "switch", "set ", "make it", "theme", "dark mode", "light mode")
     create_verbs = ("automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "track", "monitor", "compute", "calculate", "from scratch")
+    explicit_new_project = any(w in p_lower for w in (
+        "new project", "new workflow", "start from scratch", "from scratch",
+        "naya project", "naya workflow", "fresh workflow", "brand new",
+    ))
+    # Once a canvas exists, a normal workflow instruction is a patch to that
+    # canvas.  A new graph is created only when the user explicitly asks for
+    # a new/fresh project. This removes the old word-count heuristic.
     is_followup_edit = (
         bool(req.current_nodes)
         and not extracted_details
-        and any(v in p_lower for v in edit_verbs)
-        and not any(v in p_lower for v in create_verbs)
-        and len(p_lower.split()) <= 16
+        and not explicit_new_project
+        and not is_exec_cmd
+        and not is_dash_edit
     )
     is_workflow_request = (any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit
     if not is_workflow_request:
@@ -887,7 +977,24 @@ def chat_message_handler(req: ChatMessageRequest):
             "Respond naturally and briefly (1-2 sentences) in the same language as the user (English or Hinglish). "
             "Do NOT invent actions, regions, or workflows unless the user asked for them."
         )
-        reply = "Hey! Tell me which geospatial workflow or live GIS dashboard you want to build."
+        # Keep a useful local fallback when no hosted/local chat model is
+        # available.  A single canned sentence made every casual message
+        # look like the assistant had ignored the user.
+        casual_fallbacks = {
+            "hi": "Hi! I’m Caldrexa. I’m ready to help with data, maps, or an automated GIS workflow.",
+            "hello": "Hello! I’m Caldrexa. Tell me what you are working on and I’ll help you with it.",
+            "hey": "Hey! I’m here and ready. You can ask me a question or describe a GIS task.",
+            "namaste": "Namaste! I’m Caldrexa. Tell me what you would like to analyze or build.",
+            "lol": "I’m ready when you are. Send me a GIS question or a task and I’ll work through it with you.",
+            "how are you": "I’m running and ready to help. What would you like to do in Caldrexa?",
+            "kaise ho": "Main ready hoon. Aap data, map, ya GIS workflow ka task bhej sakte ho.",
+            "kya haal": "Main ready hoon. Batao Caldrexa mein kya kaam karna hai.",
+            "test": "Test received. I’m online and ready for a real GIS or data workflow.",
+            "ping": "Pong. Caldrexa is online and ready for your next task.",
+        }
+        reply = casual_fallbacks.get(p_lower) or (
+            "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
+        )
         if openrouter.is_configured():
             try:
                 msgs = [{"role": "system", "content": chat_sys}]
@@ -899,13 +1006,37 @@ def chat_message_handler(req: ChatMessageRequest):
                 reply = openrouter.chat_completion(msgs, model=req.model, max_tokens=120)
             except Exception:
                 pass
-        from core.project_store import append_project_chat, sanitize_project_id
-        append_project_chat(sanitize_project_id(req.project_id, "001"), "user", prompt)
-        append_project_chat(sanitize_project_id(req.project_id, "001"), "assistant", reply, action="chat")
+        # Do not silently write casual root-chat messages into legacy project
+        # 001. Persist them only when the user is already inside a project.
+        if req.project_id:
+            from core.project_store import append_project_chat, sanitize_project_id
+            chat_project_id = sanitize_project_id(req.project_id, "")
+            if chat_project_id:
+                append_project_chat(chat_project_id, "user", prompt)
+                append_project_chat(chat_project_id, "assistant", reply, action="chat")
         return {
             "status": "success",
             "reply": reply,
             "action": "chat",
+        }
+
+    # Ask only when a spatial workflow cannot be grounded to a location. Do
+    # not create a project with an invisible Delhi/default assumption.
+    location_terms = (
+        "delhi", "mumbai", "pune", "assam", "bengaluru", "bangalore", "nepal", "sikkim", "ladakh",
+        "himachal", "uttarakhand", "himalaya", "airport", "india", "world", "global", "bbox", "latitude",
+        "longitude", "coordinates", "lat", "lon", "area", "region", "city", "district", "state",
+    )
+    location_needed = any(k in p_lower for k in ("weather", "rain", "wind", "temperature", "satellite", "imagery", "map", "airport"))
+    has_location = any(k in p_lower for k in location_terms) or bool(req.current_nodes) or bool(attachments)
+    if location_needed and not has_location and not explicit_new_project:
+        options = ["Use Delhi", "Use my coordinates", "I will provide a location"]
+        return {
+            "status": "success",
+            "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+            "reply": "Which location should this workflow analyze? Choose an option or type a city, coordinates, or bounding box.",
+            "action": "clarification",
+            "options": options,
         }
 
     # 3. Workflow Synthesis with Local Ollama + Persistent Memory
@@ -924,7 +1055,10 @@ def chat_message_handler(req: ChatMessageRequest):
         + (f"\n\n{mem_ctx}" if mem_ctx else "")
     )
     
-    if openrouter.is_configured():
+    # Existing-canvas edits are executed by the deterministic graph editor
+    # below. Do not spend a slow/possibly rate-limited LLM request generating
+    # a reply before applying a simple repeated node change.
+    if openrouter.is_configured() and not req.current_nodes:
         try:
             messages = [{"role": "system", "content": system_prompt}]
             if req.history:
@@ -962,16 +1096,29 @@ def chat_message_handler(req: ChatMessageRequest):
         node_data = compiler.synthesize_autonomous_node(prompt)
         curr_nodes = req.current_nodes or []
         count = len(curr_nodes)
-        node_data["id"] = f"node_{count + 1}"
-        node_data["position"] = {"x": 120 + (count * 250), "y": 180 + ((count % 2) * 50)}
+        node_id = f"node_{count + 1}"
+        generated_code = node_data.get("generated_code") or ""
+        node_payload = {
+            "id": node_id,
+            "type": "custom_python",
+            "position": {"x": 120 + (count * 250), "y": 180 + ((count % 2) * 50)},
+            "data": {
+                **node_data,
+                "node_type": "custom_python",
+                "category": node_data.get("category") or "process",
+                "worker_tag": "default",
+                "config": {"code": generated_code},
+                "generated_code": generated_code,
+            },
+        }
         
-        reply_text = llm_reply or f"Synthesized and added new step: '{node_data['data']['title']}' to your canvas."
+        reply_text = llm_reply or f"Synthesized and added new step: '{node_payload['data']['title']}' to your canvas."
         return {
             "status": "success",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
             "reply": reply_text,
             "action": "add_node",
-            "node": node_data
+            "node": node_payload
         }
     
     # 5. Casual Chat / Greetings / Questions
@@ -991,16 +1138,26 @@ def chat_message_handler(req: ChatMessageRequest):
     
     # 6. Iterative Follow-up Modification vs Full Pipeline Synthesis
     from core.project_store import sanitize_project_id, save_project_flow, append_project_chat
-    active_pid = sanitize_project_id(req.project_id, "001")
+    active_pid = sanitize_project_id(req.project_id, "")
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
-        flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
+        flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, "")
+        if not flow_pid:
+            from core.dashboard_synthesizer import next_project_id
+            flow_pid = next_project_id()
+        # A follow-up must not rename the project unless the user explicitly
+        # requested a rename. Keep the persisted title and dashboard identity.
+        from core.project_store import load_project_flow
+        existing_flow = load_project_flow(flow_pid)
+        if not any(k in p_lower for k in ("rename project", "rename workflow", "project name", "workflow name", "naam badlo")):
+            flow["flow_title"] = existing_flow.get("flow_title") or flow.get("flow_title") or f"Workspace • {flow_pid}"
+        flow["project_id"] = flow_pid
         save_project_flow(flow_pid, flow)
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")
         reply_msg = f"Updated project '{flow_pid}' ({summary}). Canvas now has {node_count} nodes."
-        append_project_chat(flow_pid, "user", prompt)
+        append_project_chat(flow_pid, "user", compiler.sanitize_prompt_for_storage(prompt))
         append_project_chat(flow_pid, "assistant", reply_msg, action="synthesize_flow")
         return {
             "status": "success",
@@ -1025,7 +1182,7 @@ def chat_message_handler(req: ChatMessageRequest):
     flow_title = flow.get("flow_title", "Synthesized Pipeline")
     reply_text = llm_reply or f"Created isolated project '{new_pid}' ('{flow_title}') with {node_count} nodes."
     auto_exec = any(k in p_lower for k in ("automate", "automet", "autonomous", "atonmos", "full", "chalao", "run", "execute"))
-    append_project_chat(new_pid, "user", prompt)
+    append_project_chat(new_pid, "user", flow.get("prompt") or prompt)
     append_project_chat(new_pid, "assistant", reply_text, action="synthesize_flow")
 
     return {
@@ -1193,7 +1350,7 @@ def invoke_gas_agent(req: SynthesizeRequest):
         result = bridge.dispatch_to_agent(agent_id, req.prompt, req.context or {})
         return {"status": "success", "agent_id": agent_id, "result": result}
     except Exception as e:
-        return {"status": "error", "agent_id": agent_id, "error": str(e), "result": {"summary": f"GAS agent {agent_id} simulated execution", "agent": agent_id, "task": req.prompt}}
+        return {"status": "error", "agent_id": agent_id, "error": str(e), "result": {"summary": f"GAS agent {agent_id} execution failed", "agent": agent_id, "task": req.prompt}}
 
 # ============================================================
 # REAL-TIME PIPELINE STREAMING (SSE)
@@ -1204,10 +1361,34 @@ import asyncio
 @app.get("/api/pipeline/stream/{run_id}")
 async def stream_pipeline_status(run_id: str):
     async def event_generator():
-        for i in range(10):
+        terminal = {"completed", "failed", "cancelled"}
+        while True:
+            snapshot = await asyncio.to_thread(job_store.get_run_status, run_id)
+            if snapshot is None:
+                payload = {"run_id": run_id, "status": "not_found", "error": f"Run '{run_id}' not found"}
+                yield f"data: {json.dumps(payload)}\n\n"
+                break
+            jobs = snapshot.get("jobs") or []
+            completed = sum(1 for job in jobs if job.get("status") == "completed")
+            payload = {
+                "run_id": run_id,
+                "status": snapshot.get("status"),
+                "progress": {"completed": completed, "total": len(jobs)},
+                "jobs": [
+                    {
+                        "node_id": job.get("node_id"),
+                        "node_title": job.get("node_title"),
+                        "status": job.get("status"),
+                        "error": job.get("error"),
+                        "logs": (job.get("logs") or [])[-5:],
+                    }
+                    for job in jobs
+                ],
+            }
+            yield f"data: {json.dumps(payload)}\n\n"
+            if snapshot.get("status") in terminal:
+                break
             await asyncio.sleep(0.5)
-            yield f"data: {{\"run_id\": \"{run_id}\", \"step\": {i}, \"status\": \"running\"}}\n\n"
-        yield f"data: {{\"run_id\": \"{run_id}\", \"status\": \"complete\"}}\n\n"
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 # ============================================================
@@ -1459,33 +1640,38 @@ class InspectPythonRequest(BaseModel):
 def get_nodes_catalog():
     NodeRegistry.load_builtins()
     from core.nodes.pipeline_nodes import SOURCE_DATASETS
-    catalog = NodeRegistry.get_catalog()
+    catalog = NodeRegistry.get_catalog(include_extended=True)
     return {"nodes": catalog, "count": len(catalog), "source_datasets": SOURCE_DATASETS}
 
 
 @app.post("/api/files/upload")
 async def upload_geo_or_data_file(file: UploadFile = File(...)):
-    uploads_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
-    os.makedirs(uploads_dir, exist_ok=True)
+    uploads_dir = UPLOAD_DIR
     safe_name = os.path.basename(file.filename or "upload.geojson")
     dest = os.path.join(uploads_dir, f"{int(time.time())}_{safe_name}")
     total_bytes = 0
-    with open(dest, "wb") as f:
-        while True:
-            chunk = await file.read(4 * 1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-            total_bytes += len(chunk)
-    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/uploads/{os.path.basename(dest)}", "bytes": total_bytes}
+    max_upload_bytes = min(max(int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024))), 1024), 2 * 1024 * 1024 * 1024)
+    try:
+        with open(dest, "wb") as f:
+            while True:
+                chunk = await file.read(4 * 1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_upload_bytes:
+                    raise HTTPException(status_code=413, detail=f"Upload exceeds the {max_upload_bytes} byte limit")
+                f.write(chunk)
+    except HTTPException:
+        if os.path.exists(dest):
+            os.unlink(dest)
+        raise
+    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/user_uploads/{os.path.basename(dest)}", "bytes": total_bytes}
 
 
 @app.get("/api/raster/preview")
 def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_dim: int = 1024):
     from core.raster_renderer import render_raster_preview_png
-    fp = (path or "").strip().strip('"')
-    if not fp or not os.path.exists(fp):
-        raise HTTPException(status_code=404, detail="Raster file not found")
+    fp = _safe_raster_path(path)
     png = render_raster_preview_png(fp, band=band, cmap=cmap, max_dim=max_dim)
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
@@ -1493,9 +1679,7 @@ def get_raster_preview(path: str, band: str = "1", cmap: str = "viridis", max_di
 @app.get("/api/raster/tiles/{z}/{x}/{y}.png")
 def get_raster_tile(z: int, x: int, y: int, path: str = "", band: str = "1", cmap: str = "viridis"):
     from core.raster_renderer import render_raster_tile_png
-    fp = (path or "").strip().strip('"')
-    if not fp or not os.path.exists(fp):
-        raise HTTPException(status_code=404, detail="Raster file not found")
+    fp = _safe_raster_path(path)
     png = render_raster_tile_png(fp, z=z, x=x, y=y, band=band, cmap=cmap)
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
@@ -1596,7 +1780,10 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
 def enqueue_pipeline_run(req: PipelineExecutionRequest):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
-    run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+    try:
+        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"status": "queued", "run_id": run_id}
 
 
@@ -1739,12 +1926,40 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _validate_dashboard_runtime, synthesize_project_dashboard
+    from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
         raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
+    spec = {}
+    spec_file = os.path.join(os.path.dirname(dash_file), "spec.json")
+    if os.path.exists(spec_file):
+        try:
+            with open(spec_file, "r", encoding="utf-8") as f:
+                spec = json.load(f)
+        except Exception:
+            spec = {}
+    # Legacy fragments and intentionally custom visual-designer documents are
+    # passed through unchanged; runtime repair is for AI-generated apps only.
+    repairable = spec.get("generator") not in {"visual_designer", "visual_designer_code"}
+    if repairable and "<html" in dashboard_html.lower():
+        try:
+            _validate_dashboard_runtime(dashboard_html)
+        except Exception:
+            # Repair only the generated dashboard artifact. The user's flow
+            # and node graph remain untouched; the fallback reads live data.
+            flow = load_project_flow(project_id)
+            synthesize_project_dashboard(
+                project_id=project_id,
+                title=flow.get("flow_title") or f"Project {project_id}",
+                prompt=flow.get("prompt") or "Live geospatial dashboard",
+                use_llm=False,
+                flow=flow,
+            )
+            with open(dash_file, "r", encoding="utf-8") as f:
+                dashboard_html = f.read()
     dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
@@ -1838,7 +2053,11 @@ def download_verified_data_file(project_id: str, asset_id: str):
     root = os.path.realpath(os.path.join(__import__("core.project_store", fromlist=["get_project_root"]).get_project_root(project_id), "data"))
     if not manifest or not path.startswith(root + os.sep) or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Verified data file not found.")
-    return FileResponse(path, filename=manifest.get("filename") or os.path.basename(path), media_type="application/octet-stream")
+    return FileResponse(
+        path,
+        filename=manifest.get("filename") or os.path.basename(path),
+        media_type=manifest.get("media_type") or "application/octet-stream",
+    )
 
 @app.post("/api/projects/{project_id}/dnbr/process")
 def process_project_dnbr(project_id: str, req: DnbrProcessRequest):
@@ -2692,7 +2911,14 @@ def root_redirect():
         if os.path.exists(landing_file):
             with open(landing_file, "r", encoding="utf-8") as f:
                 return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
-    return RedirectResponse(url="/001")
+    # Keep '/' as a clean, unassigned workspace. The first workflow request
+    # receives a fresh project id from the compiler; never silently bind it to
+    # the legacy 001 workspace.
+    app_file = os.path.join(UI_DIR, "index.html")
+    if os.path.exists(app_file):
+        with open(app_file, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
+    raise HTTPException(status_code=404, detail="Caldrexa workspace UI not found")
 
 
 @app.get("/landing", response_class=HTMLResponse)

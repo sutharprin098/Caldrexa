@@ -68,14 +68,31 @@ class WebScoutAgent(BaseSwarmAgent):
             if not any(r.get("url") == api.get("url") for r in results):
                 results.append(api)
 
-        # 3. If still empty, fall back to registered endpoints or dynamic live web query
+        # Do not fill an unrelated request with seeded catalog entries. Every
+        # returned endpoint is probed now so the swarm never reports a stale
+        # seed status as a live source.
+        verified = []
+        for source in results:
+            source = dict(source)
+            try:
+                secret = None
+                if source.get("secret_name"):
+                    from core.secrets_vault import get_secret
+                    secret = get_secret(source["secret_name"])
+                probe = self.registry.probe_endpoint(
+                    source.get("url", ""),
+                    source.get("auth_type", "none"),
+                    secret,
+                    source.get("header_name"),
+                )
+                source.update(probe)
+                source["verified_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            except Exception as exc:
+                source.update({"status": "unavailable", "error": str(exc)[:180]})
+            verified.append(source)
+        results = verified
         if not results:
-            all_registered = self.registry.get_all_apis()
-            if all_registered:
-                results.extend(all_registered[:3])
-            else:
-                # Never invent a source or claim a live stream exists.
-                results.append({"status": "unavailable", "reason": "No registered or explicitly configured data source."})
+            results.append({"status": "unavailable", "reason": "No registered or explicitly configured data source."})
 
         return results
 
@@ -106,13 +123,15 @@ class SpatialProtocolAgent(BaseSwarmAgent):
         sources = context.get("sources", [])
         resolved_layers = []
         for s in sources:
+            active = str(s.get("status", "")).lower().startswith("http 2") or str(s.get("status", "")).lower().startswith("http 3")
             resolved_layers.append({
-                "layer_name": s["title"],
-                "protocol": s["format"],
-                "crs": "EPSG:4326",
-                "bbox": [77.10, 31.80, 77.35, 32.05],
-                "bands": ["Band_1", "Band_2", "Band_3"] if "Hyperspectral" not in s["title"] else [f"Band_{i}" for i in range(1, 151)],
-                "ready_for_pipeline": True
+                "layer_name": s.get("title") or s.get("url") or "Unnamed source",
+                "protocol": s.get("format") or "unknown",
+                "crs": s.get("crs"),
+                "bbox": s.get("bbox"),
+                "bands": s.get("bands", []),
+                "ready_for_pipeline": active,
+                "verification_status": s.get("status", "unavailable"),
             })
         self.status = "idle"
         return {
@@ -120,7 +139,7 @@ class SpatialProtocolAgent(BaseSwarmAgent):
             "agent": self.name,
             "layers_resolved": len(resolved_layers),
             "layers": resolved_layers,
-            "summary": f"Normalized {len(resolved_layers)} spatial protocols into unified raster arrays."
+            "summary": f"Inspected {len(resolved_layers)} discovered sources; only verified HTTP sources are marked ready for the pipeline."
         }
 
 class AlgorithmArchitectAgent(BaseSwarmAgent):
@@ -253,7 +272,7 @@ class CaldrexaMultiAgentSwarmCoordinator:
             content=f"New autonomous objective received: '{user_prompt}'. Initiating multi-agent decomposition."
         )
 
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="caldrexa-scout") as pool:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="caldrexa-scout") as pool:
             scout_res = pool.submit(self.scout_agent.process_task, user_prompt, {}).result()
         self.log_collaboration(
             sender=self.scout_agent.name,
@@ -263,16 +282,9 @@ class CaldrexaMultiAgentSwarmCoordinator:
             payload=scout_res
         )
 
-        spatial_res = self.spatial_agent.process_task(user_prompt, {"sources": scout_res.get("sources", [])})
-        self.log_collaboration(
-            sender=self.spatial_agent.name,
-            recipient="Architect-3",
-            role="Protocol Normalization",
-            content=f"Normalized {spatial_res['layers_resolved']} data layers into EPSG:4326 rasters.",
-            payload=spatial_res
-        )
-
-        # Dynamically determine specialist focus based on discovered APIs or prompt
+        # Protocol inspection and specialist planning are independent once
+        # source discovery is complete, so they run concurrently and both
+        # deliver evidence to the final architect.
         specialist_role = None
         if scout_res.get("sources"):
             first_src = scout_res["sources"][0]
@@ -294,7 +306,19 @@ class CaldrexaMultiAgentSwarmCoordinator:
 
         dyn_agent = self.spawner.spawn_specialized_agent(specialist_role, user_prompt)
         self.dynamic_agents[dyn_agent.agent_id] = dyn_agent
-        spawned_agent_result = dyn_agent.process_task(user_prompt, {"sources": scout_res.get("sources", [])})
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="caldrexa-agents") as pool:
+            spatial_future = pool.submit(self.spatial_agent.process_task, user_prompt, {"sources": scout_res.get("sources", [])})
+            specialist_future = pool.submit(dyn_agent.process_task, user_prompt, {"sources": scout_res.get("sources", [])})
+            spatial_res = spatial_future.result()
+            spawned_agent_result = specialist_future.result()
+        self.log_collaboration(
+            sender=self.spatial_agent.name,
+            recipient="Architect-3",
+            role="Protocol Normalization",
+            content=f"Inspected {spatial_res['layers_resolved']} discovered data layers and recorded verification status.",
+            payload=spatial_res
+        )
+
         self.log_collaboration(
             sender="Dynamic Agent Factory",
             recipient=dyn_agent.name,
