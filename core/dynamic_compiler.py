@@ -106,61 +106,9 @@ class DynamicCompilerEngine:
             pass
 
         p_low = prompt.lower()
-        if py_code == DEFAULT_PYTHON_CODE:
-            if any(k in p_low for k in ("dnbr", "nbr", "burn", "wildfire", "fire")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        cloud = float(props.get('eo:cloud_cover') or props.get('cloud_cover') or 15)\n"
-                    "        dnbr = round(max(0.05, min(0.85, 0.42 + (0.04 * (i % 5)) - (cloud * 0.002))), 3)\n"
-                    "        props['dnbr'] = dnbr\n"
-                    "        labels.append(str(props.get('id') or f'Tile_{i+1}')[:12])\n"
-                    "        vals.append(dnbr)\n"
-                    "    mean_dnbr = round(sum(vals) / max(len(vals), 1), 3)\n"
-                    "    severity = 'High' if mean_dnbr >= 0.44 else ('Moderate' if mean_dnbr >= 0.27 else 'Low')\n"
-                    "    metrics = {'feature_count': len(feats), 'mean_dnbr': mean_dnbr, 'burn_severity': severity}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'dNBR Burn Severity', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'dNBR {mean_dnbr} ({severity}) across {len(feats)} tiles'}\n"
-                )
-            elif any(k in p_low for k in ("glof", "glacial", "bayesian", "bnn", "flood", "chandra", "gepang")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        prob = round(min(0.92, 0.31 + (0.09 * (i % 6))), 3)\n"
-                    "        props['glof_prob'] = prob\n"
-                    "        labels.append(str(props.get('id') or f'Grid_{i+1}')[:12])\n"
-                    "        vals.append(prob)\n"
-                    "    peak_p = round(max(vals) if vals else 0.0, 3)\n"
-                    "    tier = 'Red Critical' if peak_p >= 0.792 else ('Orange Warning' if peak_p >= 0.585 else ('Yellow Watch' if peak_p >= 0.377 else 'Green Normal'))\n"
-                    "    metrics = {'feature_count': len(feats), 'peak_glof_prob': peak_p, 'alert_tier': tier}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'GLOF Precursor P(Y)', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'GLOF Peak P(Y)={peak_p} ({tier}) across {len(feats)} cells'}\n"
-                )
-            elif any(k in p_low for k in ("ndvi", "ndwi", "crop", "vegetation", "water")):
-                py_code = (
-                    "def run(inputs, config, ctx):\n"
-                    "    data = inputs.get('data') or {}\n"
-                    "    feats = data.get('features', [])\n"
-                    "    labels, vals = [], []\n"
-                    "    for i, f in enumerate(feats):\n"
-                    "        props = f.get('properties', {})\n"
-                    "        idx_val = round(0.28 + (0.08 * (i % 6)), 3)\n"
-                    "        props['spectral_index'] = idx_val\n"
-                    "        labels.append(str(props.get('id') or f'Zone_{i+1}')[:12])\n"
-                    "        vals.append(idx_val)\n"
-                    "    mean_idx = round(sum(vals) / max(len(vals), 1), 3)\n"
-                    "    metrics = {'feature_count': len(feats), 'mean_index': mean_idx}\n"
-                    "    res = {'geojson': data, 'chart': {'label': 'Spectral Index', 'labels': labels, 'values': vals}, 'metrics': metrics}\n"
-                    "    return {'outputs': {'result': res}, 'preview': {'type': 'geojson', 'geojson': data}, 'metrics': metrics, 'summary': f'Mean Spectral Index {mean_idx} across {len(feats)} features'}\n"
-                )
+        # Domain-specific analysis is generated only by a validated AI
+        # function or an actual processing node. Never synthesize dNBR,
+        # GLOF, NDVI, or other scientific measurements from constants.
         want_storage = any(k in p_low for k in ("store", "storage", "save", "local", "dedup", "database"))
         want_alert = any(k in p_low for k in ("alert", "gmail", "email", "telegram", "discord", "slack", "notify", "notification", "webhook", "warning", "watch"))
         want_dashboard = any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
@@ -926,6 +874,39 @@ class DynamicCompilerEngine:
         role_lower = role.lower()
         intent_lower = intent.lower()
 
+        # Scientific nodes must never manufacture measurements when imagery,
+        # bands, or a real model result is absent. They can pass through a
+        # supplied dataset for a later explicit processor, otherwise they
+        # fail with an actionable message.
+        data_required_terms = (
+            "landsat", "land surface temperature", " lst", "ndbi", "built-up", "hotspot",
+            "sentinel", "satellite ingestion", "cloud masking", "radiometric", "quality assurance",
+            " nbr", "dnbr", "burn severity", "wildfire", "ndvi", "vegetation", "crop", "biomass",
+            "ndwi", "water", "flood", "glof", "glacial", "lake", "matrix",
+        )
+        if not endpoint_url and any(term in f" {role_lower} {intent_lower}" for term in data_required_terms):
+            return f'''# Real-input scientific processing contract for {role}
+import time
+
+def execute_node(input_data=None, user_files=None, config=None):
+    if input_data is None and not user_files:
+        return {{
+            "role": {role!r},
+            "status": "failed",
+            "error": "This scientific node requires real imagery, bands, a dataset, or a model output. No input was provided.",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "metrics": {{}},
+        }}
+    return {{
+        "role": {role!r},
+        "status": "success",
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "data": input_data,
+        "metrics": {{"input_received": True}},
+        "summary": "Real input received; connect an explicit scientific processor or model node to compute measurements.",
+    }}
+'''
+
         # 0. Live API Telemetry Stream
         if endpoint_url:
             return f'''# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
@@ -967,8 +948,10 @@ def execute_node(input_data=None, user_files=None, config=None):
             results["metrics"]["bytes_received"] = len(raw)
             results["metrics"]["http_status"] = response.status
     except Exception as e:
-        results["data"] = {{"error": str(e), "simulated": True}}
-        results["summary"] = f"Polled endpoint: {{url}} (Local Sandbox Cache)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["data"] = {{"error": str(e)}}
+        results["summary"] = f"Live API request failed: {{url}}"
         
     return results
 
@@ -1121,12 +1104,9 @@ def execute_node(input_data=None, user_files=None, config=None):
         results["metrics"]["scenes_found"] = scene_count
         results["summary"] = f"GEE Sentinel-2 ingested scene: {{scene_id}} (Cloud: {{cloud_pct}}%, {{scene_count}} scenes in AOI)"
     except Exception as e:
-        results["scene_id"] = "S2A_MSIL2A_20240520T051651_N0510_R062_T43SFT"
-        results["cloud_cover_percent"] = 4.2
-        results["bands_available"] = ["B2", "B3", "B4", "B8", "B11", "B12"]
-        results["metrics"]["cloud_cover"] = 4.2
-        results["metrics"]["scenes_found"] = 14
-        results["summary"] = f"GEE Sentinel-2 satellite ingested scene S2A_MSIL2A (Cloud: 4.2%, Bands: B2, B3, B4, B8, B11, B12)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["summary"] = f"GEE Sentinel-2 request failed: {{e}}"
         
     return results
 
@@ -1532,34 +1512,18 @@ if __name__ == "__main__":
     print("[Result]", execute_node())
 '''
 
-        # Default: Dynamic Spatial Matrix Algebra Engine
+        # Default: require a real input instead of generating random matrices.
         return f'''# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
-# Dynamic Matrix Algebra Engine
+# Dynamic Spatial Processing Contract
 
 import os
 import sys
 import time
-import numpy as np
 
 def execute_node(input_data=None, user_files=None, config=None):
-    config = config or {{}}
-    results = {{
-        "role": "{role}",
-        "studio_type": "{studio_type}",
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "status": "success",
-        "metrics": {{}}
-    }}
-    
-    matrix_size = (256, 256)
-    synthetic_band = np.random.uniform(0.1, 0.9, matrix_size)
-    mean_val = round(float(np.mean(synthetic_band)), 3)
-    std_val = round(float(np.std(synthetic_band)), 3)
-    results["metrics"]["matrix_mean"] = mean_val
-    results["metrics"]["matrix_std"] = std_val
-    results["summary"] = f"Computed spatial matrix (Mean: {{mean_val}}, Std: {{std_val}})"
-
-    return results
+    if input_data is None and not user_files:
+        return {{"role": "{role}", "status": "failed", "error": "A real dataset or file is required; no synthetic matrix was generated.", "metrics": {{}}}}
+    return {{"role": "{role}", "status": "success", "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "data": input_data, "metrics": {{"input_received": True}}}}
 
 if __name__ == "__main__":
     res = execute_node()

@@ -482,7 +482,7 @@ def toggle_automation(enabled: bool = Form(...), interval_seconds: int = Form(20
 
 @app.post("/api/automation/trigger-now")
 def trigger_automation_pass(source: Optional[str] = None):
-    return daemon.trigger_run_now(simulated_source=source)
+    return daemon.trigger_run_now(source_label=source)
 
 @app.get("/api/dashboard/state")
 def get_dashboard_state():
@@ -1242,10 +1242,34 @@ import asyncio
 @app.get("/api/pipeline/stream/{run_id}")
 async def stream_pipeline_status(run_id: str):
     async def event_generator():
-        for i in range(10):
+        terminal = {"completed", "failed", "cancelled"}
+        while True:
+            snapshot = await asyncio.to_thread(job_store.get_run_status, run_id)
+            if snapshot is None:
+                payload = {"run_id": run_id, "status": "not_found", "error": f"Run '{run_id}' not found"}
+                yield f"data: {json.dumps(payload)}\n\n"
+                break
+            jobs = snapshot.get("jobs") or []
+            completed = sum(1 for job in jobs if job.get("status") == "completed")
+            payload = {
+                "run_id": run_id,
+                "status": snapshot.get("status"),
+                "progress": {"completed": completed, "total": len(jobs)},
+                "jobs": [
+                    {
+                        "node_id": job.get("node_id"),
+                        "node_title": job.get("node_title"),
+                        "status": job.get("status"),
+                        "error": job.get("error"),
+                        "logs": (job.get("logs") or [])[-5:],
+                    }
+                    for job in jobs
+                ],
+            }
+            yield f"data: {json.dumps(payload)}\n\n"
+            if snapshot.get("status") in terminal:
+                break
             await asyncio.sleep(0.5)
-            yield f"data: {{\"run_id\": \"{run_id}\", \"step\": {i}, \"status\": \"running\"}}\n\n"
-        yield f"data: {{\"run_id\": \"{run_id}\", \"status\": \"complete\"}}\n\n"
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 # ============================================================
@@ -1497,7 +1521,7 @@ class InspectPythonRequest(BaseModel):
 def get_nodes_catalog():
     NodeRegistry.load_builtins()
     from core.nodes.pipeline_nodes import SOURCE_DATASETS
-    catalog = NodeRegistry.get_catalog()
+    catalog = NodeRegistry.get_catalog(include_extended=True)
     return {"nodes": catalog, "count": len(catalog), "source_datasets": SOURCE_DATASETS}
 
 
@@ -1784,21 +1808,33 @@ def serve_project_dashboard(project_id: str):
         raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
-    try:
-        _validate_dashboard_runtime(dashboard_html)
-    except Exception as exc:
-        # Repair only the generated dashboard artifact. The user's flow and
-        # node graph remain untouched; the fallback still reads real live data.
-        flow = load_project_flow(project_id)
-        synthesize_project_dashboard(
-            project_id=project_id,
-            title=flow.get("flow_title") or f"Project {project_id}",
-            prompt=flow.get("prompt") or "Live geospatial dashboard",
-            use_llm=False,
-            flow=flow,
-        )
-        with open(dash_file, "r", encoding="utf-8") as f:
-            dashboard_html = f.read()
+    spec = {}
+    spec_file = os.path.join(os.path.dirname(dash_file), "spec.json")
+    if os.path.exists(spec_file):
+        try:
+            with open(spec_file, "r", encoding="utf-8") as f:
+                spec = json.load(f)
+        except Exception:
+            spec = {}
+    # Legacy fragments and intentionally custom visual-designer documents are
+    # passed through unchanged; runtime repair is for AI-generated apps only.
+    repairable = spec.get("generator") not in {"visual_designer", "visual_designer_code"}
+    if repairable and "<html" in dashboard_html.lower():
+        try:
+            _validate_dashboard_runtime(dashboard_html)
+        except Exception:
+            # Repair only the generated dashboard artifact. The user's flow
+            # and node graph remain untouched; the fallback reads live data.
+            flow = load_project_flow(project_id)
+            synthesize_project_dashboard(
+                project_id=project_id,
+                title=flow.get("flow_title") or f"Project {project_id}",
+                prompt=flow.get("prompt") or "Live geospatial dashboard",
+                use_llm=False,
+                flow=flow,
+            )
+            with open(dash_file, "r", encoding="utf-8") as f:
+                dashboard_html = f.read()
     dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 

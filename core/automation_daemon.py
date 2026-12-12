@@ -43,12 +43,12 @@ class CaldrexaAutomationDaemon:
     def _create_initial_state(self) -> Dict[str, Any]:
         return {
             "system_status": "standby",
-            "active_satellite_source": "Pixxel & Sentinel-2 Telemetry",
+            "active_satellite_source": None,
             "kpis": {
-                "hectares_monitored": 65358.36,
-                "anomalies_detected": 14,
+                "hectares_monitored": None,
+                "anomalies_detected": None,
                 "satellite_passes_processed": 0,
-                "active_alerts": 1
+                "active_alerts": 0
             },
             "recent_satellite_passes": [],
             "event_feed": [
@@ -63,11 +63,9 @@ class CaldrexaAutomationDaemon:
         with open(STATE_FILE, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
 
-    def trigger_run_now(self, simulated_source: Optional[str] = None) -> Dict[str, Any]:
-        source = simulated_source or "Pixxel-1 Hyperspectral (Pass 2026-X4)"
-        self.execution_count += 1
+    def trigger_run_now(self, source_label: Optional[str] = None) -> Dict[str, Any]:
+        source = source_label or "active workflow"
         now_str = time.strftime("%H:%M:%S")
-        
         flow_data = None
         if os.path.exists(ACTIVE_FLOW_FILE):
             try:
@@ -77,12 +75,22 @@ class CaldrexaAutomationDaemon:
             except Exception:
                 pass
                 
-        execution_result = None
-        if flow_data and "nodes" in flow_data:
-            execution_result = self.pipeline_executor.execute_graph(
-                nodes=flow_data["nodes"],
-                edges=flow_data.get("edges", [])
-            )
+        if not flow_data or "nodes" not in flow_data or not flow_data.get("nodes"):
+            return {"status": "error", "error": "No active workflow is configured; nothing was executed."}
+
+        execution_result = self.pipeline_executor.execute_graph(
+            nodes=flow_data["nodes"],
+            edges=flow_data.get("edges", [])
+        )
+        if execution_result.get("status") != "success":
+            return {
+                "status": "failed",
+                "timestamp": now_str,
+                "source": source,
+                "pipeline_summary": execution_result,
+            }
+
+        self.execution_count += 1
 
         state = self.get_dashboard_state()
         state["system_status"] = "active"
@@ -93,14 +101,12 @@ class CaldrexaAutomationDaemon:
             "satellite": source,
             "timestamp": now_str,
             "status": "PROCESSED",
-            "burned_area_ha": 65358.36 + (self.execution_count * 12.4),
-            "severity_index": "HIGH",
-            "latency_ms": 320
+            "execution_time_seconds": execution_result.get("execution_time_seconds"),
         }
         state["recent_satellite_passes"].insert(0, new_pass)
         state["recent_satellite_passes"] = state["recent_satellite_passes"][:10]
 
-        event_msg = f"New scene ingested from {source}. Processed 4 DAG nodes autonomously. Alert: DISPATCHED."
+        event_msg = f"Active workflow executed from {source}. Pipeline status: {execution_result.get('status')}."
         state["event_feed"].insert(0, {
             "timestamp": now_str,
             "source": source,
@@ -125,14 +131,7 @@ class CaldrexaAutomationDaemon:
             if not self.is_running:
                 break
             try:
-                sources = [
-                    "Pixxel Hyperspectral Spacecraft-1",
-                    "Sentinel-2 MSI (GEE terraai-486617)",
-                    "Landsat-9 OLI-2 Telemetry",
-                    "Custom UAV Orthomosaic Stream"
-                ]
-                src = sources[(self.execution_count) % len(sources)]
-                self.trigger_run_now(simulated_source=src)
+                self.trigger_run_now()
             except Exception as e:
                 print(f"[Caldrexa Daemon Error] {str(e)}")
 

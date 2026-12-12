@@ -117,6 +117,10 @@ class NodeRegistry:
     """Central registry of all BaseNode implementations."""
 
     _nodes: Dict[str, Type[BaseNode]] = {}
+    CORE_NODE_TYPES = {
+        "trigger", "data_source", "data_storage", "python_process",
+        "output_dashboard", "alert",
+    }
 
     @classmethod
     def register(cls, node_cls: Type[BaseNode]) -> Type[BaseNode]:
@@ -135,8 +139,17 @@ class NodeRegistry:
         return node_cls() if node_cls else None
 
     @classmethod
-    def get_catalog(cls) -> List[Dict[str, Any]]:
-        return [node_cls.to_schema() for node_cls in cls._nodes.values()]
+    def get_catalog(cls, include_extended: bool = False) -> List[Dict[str, Any]]:
+        """Return the stable six-node contract or the full node registry.
+
+        The default preserves the original public core catalog. The studio
+        explicitly requests extended nodes so AI and users can still compose
+        HTTP, conditions, prompts, database, and local-data steps.
+        """
+        classes = cls._nodes.values()
+        if not include_extended:
+            classes = [node_cls for node_cls in classes if node_cls.node_type in cls.CORE_NODE_TYPES]
+        return [node_cls.to_schema() for node_cls in classes]
 
     @classmethod
     def load_builtins(cls) -> None:

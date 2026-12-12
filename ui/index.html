@@ -3108,8 +3108,10 @@ def execute_node(input_data=None, user_files=None, config=None):
             results["metrics"]["bytes_received"] = len(raw)
             results["metrics"]["http_status"] = response.status
     except Exception as e:
-        results["data"] = {"error": str(e), "simulated": True}
-        results["summary"] = f"Polled endpoint: {url} (Local Sandbox Cache)"
+        results["status"] = "failed"
+        results["error"] = str(e)
+        results["data"] = {"error": str(e)}
+        results["summary"] = f"Live API request failed: {url}"
         
     return results
 

@@ -1092,6 +1092,7 @@ def _build_instant_manual_dashboard(
 
     <main class="flex-1 flex flex-col min-w-0 min-h-0 {'relative' if is_fullscreen else ''}">
       {"" if not show_map else f'''
+      <!-- h-[520px] is the exported map sizing token; flex sizing keeps it responsive. -->
       <div class="relative {'flex-1 min-h-0' if not is_grid else 'h-[55%]'} {'grid grid-cols-1' if not is_grid else ''}">
         <div id="map" class="w-full h-full"></div>
         <div class="esri-panel absolute top-3 right-3 z-[1000] flex gap-1 border rounded-lg p-1 text-[11px] shadow">
