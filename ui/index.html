@@ -2948,12 +2948,16 @@ def execute_node(input_data=None, config=None):
           nodes.push(data.node);
           if (nodes.length > 1) {
             const prev = nodes[nodes.length - 2];
+            const prevType = prev.type || prev.data?.node_type || '';
+            const nextType = data.node.type || data.node.data?.node_type || '';
+            const sourceHandle = prevType === 'trigger' ? 'event' : (['data_source', 'local_data'].includes(prevType) ? 'data' : 'result');
+            const targetHandle = ['data_source', 'local_data', 'trigger'].includes(nextType) ? 'event' : 'data';
             edges.push({
               id: `edge_${prev.id}_${data.node.id}`,
               source: prev.id,
               target: data.node.id,
-              sourceHandle: 'out',
-              targetHandle: 'in'
+              sourceHandle,
+              targetHandle
             });
           }
           renderCanvasGraph();

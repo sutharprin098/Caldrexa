@@ -156,7 +156,7 @@ class DynamicCompilerEngine:
 
         data_node_ids = []
         base_data_x = x_pos
-        for idx, s_item in enumerate(unique_sources[:3]):
+        for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
             nodes.append({
@@ -282,7 +282,14 @@ class DynamicCompilerEngine:
                     "category": "input",
                     "worker_tag": "gis",
                     "icon": "database",
-                    "config": {"source": sel["source"], "bbox": sel["bbox"], "collection": sel["collection"], "limit": 5},
+                    "config": {
+                        "source": sel["source"],
+                        "bbox": sel["bbox"],
+                        "collection": sel["collection"],
+                        "limit": 5,
+                        "download_assets": sel["source"] in ("planetary_computer", "aws_earth_search"),
+                        "asset_key": "preview",
+                    },
                 },
             })
             if trigger_node:

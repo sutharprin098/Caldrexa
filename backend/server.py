@@ -856,7 +856,15 @@ def chat_message_handler(req: ChatMessageRequest):
                 "action": "chat"
             }
         
-        run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+        try:
+            run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+        except ValueError as exc:
+            return {
+                "status": "error",
+                "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+                "reply": f"Workflow was not started because the graph is invalid: {exc}",
+                "action": "chat",
+            }
         return {
             "status": "queued",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
@@ -1012,16 +1020,29 @@ def chat_message_handler(req: ChatMessageRequest):
         node_data = compiler.synthesize_autonomous_node(prompt)
         curr_nodes = req.current_nodes or []
         count = len(curr_nodes)
-        node_data["id"] = f"node_{count + 1}"
-        node_data["position"] = {"x": 120 + (count * 250), "y": 180 + ((count % 2) * 50)}
+        node_id = f"node_{count + 1}"
+        generated_code = node_data.get("generated_code") or ""
+        node_payload = {
+            "id": node_id,
+            "type": "custom_python",
+            "position": {"x": 120 + (count * 250), "y": 180 + ((count % 2) * 50)},
+            "data": {
+                **node_data,
+                "node_type": "custom_python",
+                "category": node_data.get("category") or "process",
+                "worker_tag": "default",
+                "config": {"code": generated_code},
+                "generated_code": generated_code,
+            },
+        }
         
-        reply_text = llm_reply or f"Synthesized and added new step: '{node_data['data']['title']}' to your canvas."
+        reply_text = llm_reply or f"Synthesized and added new step: '{node_payload['data']['title']}' to your canvas."
         return {
             "status": "success",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
             "reply": reply_text,
             "action": "add_node",
-            "node": node_data
+            "node": node_payload
         }
     
     # 5. Casual Chat / Greetings / Questions
@@ -1680,7 +1701,10 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
 def enqueue_pipeline_run(req: PipelineExecutionRequest):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
-    run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+    try:
+        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"status": "queued", "run_id": run_id}
 
 

@@ -1955,7 +1955,7 @@ class LocalDataRasterNode(BaseNode):
         NodePort(name="data", port_type=PortType.ANY, description="Loaded raster metadata, GeoJSON, table rows, chart & metrics"),
     ]
     config_schema = [
-        NodeConfigField(name="file_path", label="Local File Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
+        NodeConfigField(name="file_path", label="Local File or Folder Path (Raster / Vector / CSV / Excel)", field_type="file", default=""),
         NodeConfigField(name="data_type", label="Format Mode", field_type="select", default="auto", options=["auto", "raster", "vector", "table"]),
         NodeConfigField(name="band", label="Raster Band (1-based or 'rgb')", field_type="text", default="1"),
         NodeConfigField(name="colormap", label="Raster Colormap", field_type="select", default="viridis", options=["viridis", "terrain", "rdylgn", "inferno", "blues", "grayscale"]),
@@ -1969,6 +1969,53 @@ class LocalDataRasterNode(BaseNode):
         fp = (config.get("file_path") or "").strip().strip('"')
         if not fp or not os.path.exists(fp):
             return NodeResult(status="failed", error=f"Local file not found: {fp or '(empty)'}")
+
+        # A folder is a first-class local-data source. Load every supported
+        # file and combine compatible vector/table outputs so one downstream
+        # node receives the complete local dataset rather than one arbitrary
+        # file from the folder.
+        if os.path.isdir(fp):
+            supported = {".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc", ".geojson", ".json", ".shp", ".zip", ".gpkg", ".kml", ".kmz", ".csv", ".tsv", ".xlsx", ".xls", ".parquet"}
+            child_paths = [
+                os.path.join(root, name)
+                for root, _, names in os.walk(fp)
+                for name in sorted(names)
+                if os.path.splitext(name)[1].lower() in supported
+            ]
+            child_paths.sort()
+            if not child_paths:
+                return NodeResult(status="failed", error=f"No supported local data files found in folder: {fp}")
+            child_results = []
+            for child_path in child_paths:
+                child_cfg = {**config, "file_path": child_path}
+                child_result = self.run(inputs, child_cfg, ctx)
+                if child_result.status != "success":
+                    return NodeResult(status="failed", error=f"Local folder item failed ({child_path}): {child_result.error}")
+                child_results.append(child_result)
+
+            child_data = [result.outputs.get("data") or {} for result in child_results]
+            geojsons = [item.get("geojson") for item in child_data if isinstance(item, dict) and isinstance(item.get("geojson"), dict)]
+            merged_features = [feature for fc in geojsons for feature in (fc.get("features") or [])]
+            merged = {
+                "folder_path": fp,
+                "files": [item.get("file_path") for item in child_data],
+                "items": child_data,
+                "geojson": {"type": "FeatureCollection", "features": merged_features} if geojsons else None,
+                "metrics": {"file_count": len(child_data), "feature_count": len(merged_features)},
+            }
+            raster_items = [item for item in child_data if isinstance(item, dict) and item.get("raster_layer")]
+            if raster_items:
+                merged["raster_layers"] = [item["raster_layer"] for item in raster_items]
+                merged["raster_layer"] = raster_items[0]["raster_layer"]
+                merged["metrics"]["raster_count"] = len(raster_items)
+            ctx.log(f"Loaded local folder {os.path.basename(os.path.normpath(fp))} ({len(child_data)} files, {len(merged_features)} features)")
+            return NodeResult(
+                status="success",
+                outputs={"data": merged},
+                preview={"type": "geojson", "geojson": merged["geojson"]} if merged["geojson"] else None,
+                metrics=merged["metrics"],
+                summary=f"Local folder: {len(child_data)} files, {len(merged_features)} features",
+            )
 
         ext = os.path.splitext(fp)[1].lower()
         mode = (config.get("data_type") or "auto").lower()
@@ -2007,7 +2054,8 @@ class LocalDataRasterNode(BaseNode):
                 "type": "raster",
                 "url": f"/api/raster/preview?path={q_path}&band={q_band}&cmap={q_cmap}&max_dim=1024",
                 "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band={q_band}&cmap={q_cmap}",
-                "bounds": [[miny, minx], [maxy, maxx]],
+                # MapLibre bounds are [[west, south], [east, north]].
+                "bounds": [[minx, miny], [maxx, maxy]],
                 "bounds_4326": [minx, miny, maxx, maxy],
                 "colormap": cmap_val,
                 "band": band_val,

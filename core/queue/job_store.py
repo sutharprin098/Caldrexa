@@ -104,6 +104,7 @@ class JobStore:
         edges: List[Dict[str, Any]],
         context: Optional[Dict[str, Any]] = None,
     ) -> str:
+        self.validate_pipeline(nodes, edges)
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         now = time.time()
 
@@ -169,22 +170,73 @@ class JobStore:
 
         return run_id
 
+    @staticmethod
+    def validate_pipeline(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> None:
+        """Reject malformed DAGs before they can leave jobs pending forever."""
+        if not nodes:
+            raise ValueError("Pipeline has no nodes")
+        node_ids = [str(node.get("id") or "").strip() for node in nodes]
+        if any(not node_id for node_id in node_ids):
+            raise ValueError("Every pipeline node must have a non-empty id")
+        if len(set(node_ids)) != len(node_ids):
+            raise ValueError("Pipeline node ids must be unique")
+
+        known = set(node_ids)
+        indegree = {node_id: 0 for node_id in node_ids}
+        adjacency = {node_id: [] for node_id in node_ids}
+        seen_edges = set()
+        for edge in edges or []:
+            source = str(edge.get("source") or edge.get("source_node") or "").strip()
+            target = str(edge.get("target") or edge.get("target_node") or "").strip()
+            if source not in known or target not in known:
+                raise ValueError(f"Edge references an unknown node: {source} -> {target}")
+            if source == target:
+                raise ValueError(f"Pipeline cannot contain a self-loop on node '{source}'")
+            edge_key = (source, target)
+            if edge_key in seen_edges:
+                continue
+            seen_edges.add(edge_key)
+            adjacency[source].append(target)
+            indegree[target] += 1
+
+        ready = [node_id for node_id, degree in indegree.items() if degree == 0]
+        visited = 0
+        while ready:
+            current = ready.pop()
+            visited += 1
+            for downstream in adjacency[current]:
+                indegree[downstream] -= 1
+                if indegree[downstream] == 0:
+                    ready.append(downstream)
+        if visited != len(node_ids):
+            raise ValueError("Pipeline contains a cycle; connect nodes as a directed acyclic graph")
+
     def claim_next_job(self, worker_tags: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
         tags = worker_tags or ["default"]
-        placeholders = ",".join("?" for _ in tags)
         now = time.time()
 
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE;")
-            row = conn.execute(
-                f"""
-                SELECT * FROM jobs
-                WHERE status = 'queued' AND worker_tag IN ({placeholders})
-                ORDER BY created_at ASC
-                LIMIT 1
-                """,
-                tags,
-            ).fetchone()
+            if "*" in tags:
+                row = conn.execute(
+                    """
+                    SELECT * FROM jobs
+                    WHERE status = 'queued'
+                    ORDER BY created_at ASC
+                    LIMIT 1
+                    """
+                ).fetchone()
+            else:
+                placeholders = ",".join("?" for _ in tags)
+                row = conn.execute(
+                    f"""
+                    SELECT * FROM jobs
+                    WHERE status = 'queued' AND worker_tag IN ({placeholders})
+                    ORDER BY created_at ASC
+                    LIMIT 1
+                    """,
+                    tags,
+                ).fetchone()
 
             if not row:
                 conn.rollback()

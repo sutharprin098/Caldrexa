@@ -75,6 +75,32 @@ class ExecutionContext:
         return bool(self._cancel_check and self._cancel_check())
 
 
+def merge_input_values(existing: Any, incoming: Any) -> Any:
+    """Compose fan-in values without silently dropping earlier node output."""
+    if existing is None:
+        return incoming
+
+    def _merge_feature_collections(left: Dict[str, Any], right: Dict[str, Any]) -> Dict[str, Any]:
+        merged = dict(left)
+        merged["features"] = list(left.get("features") or []) + list(right.get("features") or [])
+        return merged
+
+    if isinstance(existing, dict) and isinstance(incoming, dict):
+        if existing.get("type") == "FeatureCollection" and incoming.get("type") == "FeatureCollection":
+            return _merge_feature_collections(existing, incoming)
+        left_geo = existing.get("geojson")
+        right_geo = incoming.get("geojson")
+        if isinstance(left_geo, dict) and isinstance(right_geo, dict) and left_geo.get("type") == "FeatureCollection" and right_geo.get("type") == "FeatureCollection":
+            merged = dict(existing)
+            merged["geojson"] = _merge_feature_collections(left_geo, right_geo)
+            if isinstance(existing.get("metrics"), dict) and isinstance(incoming.get("metrics"), dict):
+                merged["metrics"] = {**existing["metrics"], **incoming["metrics"]}
+            return merged
+    if isinstance(existing, list):
+        return existing + [incoming]
+    return [existing, incoming]
+
+
 class BaseNode(ABC):
     """Standard contract that all Caldrexa nodes must implement."""
 
