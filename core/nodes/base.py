@@ -41,6 +41,10 @@ class NodeResult(BaseModel):
     metrics: Dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
     error: Optional[str] = None
+    # n8n-style item output is optional at the node boundary. The worker adds
+    # it for legacy nodes so existing implementations remain source-compatible.
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+    items_by_output: Dict[str, List[Dict[str, Any]]] = Field(default_factory=dict)
 
 
 class ExecutionContext:
@@ -110,6 +114,7 @@ class BaseNode(ABC):
     description: str = ""
     icon: str = "box"
     worker_tag: str = "default"
+    type_version: int = 1
     inputs: List[NodePort] = []
     outputs: List[NodePort] = []
     config_schema: List[NodeConfigField] = []
@@ -133,6 +138,10 @@ class BaseNode(ABC):
             "description": cls.description,
             "icon": cls.icon,
             "worker_tag": cls.worker_tag,
+            "typeVersion": cls.type_version,
+            "retryOnFail": True,
+            "maxTries": 1,
+            "continueOnFail": False,
             "inputs": [p.model_dump() for p in cls.inputs],
             "outputs": [p.model_dump() for p in cls.outputs],
             "config_schema": [f.model_dump() for f in cls.config_schema],

@@ -155,8 +155,16 @@ class DynamicExecutionRequest(BaseModel):
 
 class PipelineExecutionRequest(BaseModel):
     nodes: List[Dict[str, Any]]
-    edges: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    connections: Optional[Dict[str, Any]] = None
     context: Optional[Dict[str, Any]] = None
+
+class WorkflowPlanRequest(BaseModel):
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    connections: Optional[Dict[str, Any]] = None
+    prompt: str = ""
+    mode: str = "manual"
 
 class TestStepRequest(BaseModel):
     node: Dict[str, Any]
@@ -215,6 +223,12 @@ def health_check():
         "custom_image_training": "Supported (Local GPU / CPU)",
         "upload_directory": UPLOAD_DIR
     }
+
+@app.post("/api/workflows/plan")
+def build_workflow_plan(req: WorkflowPlanRequest):
+    """Validate an AI/editor graph before execution, without running nodes."""
+    from core.ai_workflow_planner import build_execution_plan
+    return build_execution_plan(req.nodes, req.edges, req.connections, req.prompt, req.mode)
 
 @app.get("/api/active-flow")
 def get_active_flow():
@@ -1142,6 +1156,10 @@ def chat_message_handler(req: ChatMessageRequest):
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
+        from core.ai_workflow_planner import build_execution_plan
+        flow["execution_plan"] = build_execution_plan(
+            flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
+        )
         flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, "")
         if not flow_pid:
             from core.dashboard_synthesizer import next_project_id
@@ -1170,6 +1188,10 @@ def chat_message_handler(req: ChatMessageRequest):
         }
 
     flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt)
+    from core.ai_workflow_planner import build_execution_plan
+    flow["execution_plan"] = build_execution_plan(
+        flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
+    )
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
     save_project_flow(new_pid, flow)
     sandbox_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sandbox_pages")
@@ -1379,6 +1401,8 @@ async def stream_pipeline_status(run_id: str):
                         "node_id": job.get("node_id"),
                         "node_title": job.get("node_title"),
                         "status": job.get("status"),
+                        "attempt": job.get("attempt", 0),
+                        "execution_data": job.get("execution_data") or {},
                         "error": job.get("error"),
                         "logs": (job.get("logs") or [])[-5:],
                     }
@@ -1781,10 +1805,15 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
     try:
-        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, req.context)
+        run_context = dict(req.context or {})
+        if req.connections:
+            run_context["connections"] = req.connections
+        run_id = job_store.enqueue_pipeline(req.nodes, req.edges, run_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"status": "queued", "run_id": run_id}
+    from core.ai_workflow_planner import build_execution_plan
+    plan = build_execution_plan(req.nodes, req.edges, req.connections, run_context.get("prompt", ""), run_context.get("mode", "manual"))
+    return {"status": "queued", "run_id": run_id, "plan": {k: v for k, v in plan.items() if k not in {"nodes", "edges"}}}
 
 
 @app.get("/api/jobs/run/{run_id}")

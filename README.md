@@ -34,6 +34,10 @@ python -m uvicorn app:app --app-dir web_portal --host 127.0.0.1 --port 8766
 
 User prompts are converted into validated workflows. Long-running pipelines run through the SQLite-backed worker queue and expose status, logs, retry and cancellation endpoints. A completed result is required before the UI reports success.
 
+The execution contract is intentionally n8n-like: nodes have a stable `typeVersion` and `parameters` envelope, graphs may use React-Flow edges or n8n `connections`, and every node result records itemized output plus execution timing. The worker resolves only safe data expressions such as `={{$json.field}}`, persists each node result, retries according to `retryOnFail`/`maxTries`, skips disabled or empty router branches, and streams live status to the Studio. Inspect a graph without executing it with `POST /api/workflows/plan`; execute it with `POST /api/jobs/run-pipeline`.
+
+Caldrexa is compatible with this workflow contract, not a wholesale copy of n8n's 400+ integration catalog. Unsupported node types are reported in the execution plan and never presented as completed work; use a registered Caldrexa node or the isolated code/package worker for custom logic.
+
 ## Project-scoped packages
 
 Python and NPM packages can be installed into a project-specific environment. They are not added to the Caldrexa production interpreter. In Docker deployments, package installation is delegated to the isolated `caldrexa-package-worker` service:

@@ -1540,7 +1540,11 @@
                 const progressText = latestLog ? ` <span class="font-mono text-[9px]">${escapeInspectorText(latestLog.message)}</span>` : '';
                 statusBadge.innerHTML = `<span class="text-sky-500 font-bold">Running...</span>${progressText}`;
               }
-              else if (job.status === 'completed') statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span>`;
+              else if (job.status === 'completed') {
+                const itemCount = Number(job.execution_data?.itemCount ?? job.result?.executionData?.itemCount ?? 0);
+                const attempt = Number(job.attempt || 1);
+                statusBadge.innerHTML = `<span class="text-emerald-500 font-bold font-mono">Done (${duration}ms)</span><span class="ml-1 text-[9px] text-[#71717A] font-mono">${itemCount} item${itemCount === 1 ? '' : 's'} · try ${attempt}</span>`;
+              }
               else if (job.status === 'failed') statusBadge.innerHTML = `<span class="text-[#DC2626] font-semibold font-mono">Failed</span>`;
               else if (job.status === 'cancelled') statusBadge.innerHTML = `<span class="text-amber-500 font-semibold font-mono">Stopped</span>`;
             }
@@ -1553,7 +1557,9 @@
                 input: {},
                 output: job.result,
                 logs: job.logs || [],
-                duration
+                duration,
+                executionData: job.execution_data || job.result.executionData || {},
+                attempt: job.attempt || 1
               };
               try { updateNodeCardPreview(nodeId, job.result, duration); } catch (_) {}
             } else if (job.status === 'failed') {

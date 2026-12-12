@@ -118,6 +118,8 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Check backend server health |
+| `POST` | `/api/workflows/plan` | Validate a graph and return its versioned, itemized execution plan without running it |
+| `POST` | `/api/jobs/run-pipeline` | Queue a Caldrexa or n8n-shaped graph (`nodes` + `edges` or `connections`) |
 | `GET` | `/api/projects/{id}/flow` | Load project nodes, edges, and schedule |
 | `POST` | `/api/projects/{id}/flow` | Save workflow DAG |
 | `POST` | `/api/apps/{id}/run` | Queue full pipeline execution (returns `run_id`) |
@@ -128,3 +130,14 @@ The **Geospatial & AI Python** node also has a PyPI package installer. Enter one
 | `POST` | `/api/projects/{id}/designer/publish` | Publish Visual Designer layout to `/{id}/dashboard` |
 | `POST` | `/api/webhooks/{flow_name}` | Trigger a workflow externally via webhook |
 | `GET` | `/api/secrets` | List stored secret keys |
+
+### n8n-shaped graph input
+
+The queue accepts the usual Caldrexa `edges` array and also n8n's named
+`connections` object. Imported node types such as
+`n8n-nodes-base.manualTrigger`, `n8n-nodes-base.httpRequest`, and
+`n8n-nodes-base.code` are normalized to the corresponding registered Caldrexa
+nodes. Node results retain legacy `outputs` and additionally expose `items`,
+`itemsByOutput`, and `executionData` (attempt, item count, duration, and ports).
+This is a compatibility layer for the execution contract; unsupported
+integrations are reported by the plan endpoint instead of being faked.
