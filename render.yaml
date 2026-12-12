@@ -22,7 +22,7 @@ services:
       - key: CALDREXA_PACKAGE_WORKER_TOKEN
         sync: false
       - key: CALDREXA_WEB_ONLY
-        value: "1"
+        value: "0"
       - key: CALDREXA_PROJECTS_DIR
         value: /app/data/projects
       - key: OPENROUTER_API_KEY
