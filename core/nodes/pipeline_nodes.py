@@ -1980,7 +1980,7 @@ class AiPromptNode(BaseNode):
     node_type = "ai_prompt"
     title = "AI / LLM Prompt (Optional)"
     category = "process"
-    description = "Optional AI step: send upstream data + custom prompt to OpenRouter / Local Ollama."
+    description = "Optional AI step: send upstream data + custom prompt to the local FreeLLMAPI gateway."
     icon = "sparkles"
     worker_tag = "default"
     inputs = [

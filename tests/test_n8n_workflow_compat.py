@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from core.nodes.base import BaseNode, ExecutionContext, NodeResult, NodePort, PortType, register_node
 from core.queue.job_store import JobStore
@@ -44,7 +45,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"source": "trigger", "target": "python", "sourceHandle": "event", "targetHandle": "data"},
             {"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
         ]
-        edited = compiler.modify_flow(nodes, edges, "Add human approval before the dashboard")
+        with patch("core.dashboard_synthesizer.update_project_dashboard", return_value={}):
+            edited = compiler.modify_flow(nodes, edges, "Add human approval before the dashboard")
         self.assertEqual(len(edited["nodes"]), 3)
         self.assertNotIn("human_approval", [node["type"] for node in edited["nodes"]])
 

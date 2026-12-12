@@ -30,7 +30,7 @@ Interactive web manual: `/manual` (or `/guide`)
 | `data_storage` | Storage | Persists GeoJSON/JSON records locally and deduplicates via `dedup_key`. |
 | `db_query` | Data | Runs structured queries against connected SQL/local stores. |
 | `python_process` | Compute | Executes `def run(inputs, config, ctx):` with NumPy, Pandas, ML/physics models, and upstream outputs. |
-| `ai_prompt` | AI | Sends prompts and upstream context to configured OpenRouter or local models. |
+| `ai_prompt` | AI | Sends prompts and upstream context to the configured local FreeLLMAPI gateway. |
 | `output_dashboard` | Output | Updates `live_data.json` and renders `/<project_id>/dashboard` while preserving Visual Designer layouts. |
 | `alert` | Alert | Evaluates metric thresholds (`>=`, `>`, `<`, `==`) and dispatches Desktop, Email, Telegram, or Webhook alerts. |
 
@@ -92,7 +92,7 @@ def run(inputs, config, ctx):
 ## 5. Schedules, Alerts & Secrets Vault
 
 - **Automated Schedules:** Configure `every_1_min`, `every_5_min`, `hourly`, or `daily` on a `trigger` node; the background daemon runs the DAG and updates `/<project_id>/dashboard`.
-- **Secrets Vault:** Store OpenRouter API keys, Telegram bot tokens, SMTP credentials, and webhook URLs via the top bar **SECRETS** button (`/api/secrets`).
+- **Secrets Vault:** Store the FreeLLMAPI key, Telegram bot tokens, SMTP credentials, and webhook URLs via the top bar **SECRETS** button (`/api/secrets`).
 
 ## 6. Local GIS File Support
 

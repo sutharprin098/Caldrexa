@@ -735,7 +735,7 @@
       <div class="chat-model-bar px-3 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex items-center gap-2">
         <button type="button" onclick="startNewAiChat()" class="px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] whitespace-nowrap cursor-pointer">New Chat</button>
         <select id="chatModelSelect" onchange="selectChatModel(this.value)" class="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer" title="Select AI model">
-          <option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>
+          <option value="auto">FreeLLMAPI • Auto</option>
         </select>
       </div>
 
@@ -2764,13 +2764,13 @@ def execute_node(input_data=None, config=None):
       const select = document.getElementById('chatModelSelect');
       if (!select) return;
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/models`);
+        const resp = await fetch(`${API_BASE}/api/freellmapi/models`);
         const data = await resp.json();
         const models = Array.isArray(data.models) ? data.models : [];
-        const current = selectedChatModel || 'qwen2.5-coder:3b';
+        const current = selectedChatModel || 'auto';
         select.innerHTML = models.length
           ? models.map(m => `<option value="${m.id}">${m.name || m.id}${m.is_free ? ' • FREE' : ''}</option>`).join('')
-          : '<option value="qwen2.5-coder:3b">Local Ollama • Qwen 3B</option>';
+          : '<option value="auto">FreeLLMAPI • Auto</option>';
         selectedChatModel = current;
         if ([...select.options].some(o => o.value === current)) select.value = current;
       } catch (e) {}
@@ -2779,7 +2779,7 @@ def execute_node(input_data=None, config=None):
     async function selectChatModel(model) {
       selectedChatModel = model || '';
       try {
-        await fetch(`${API_BASE}/api/openrouter/config`, {
+        await fetch(`${API_BASE}/api/freellmapi/config`, {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ model: selectedChatModel })
         });
@@ -3160,7 +3160,7 @@ if __name__ == '__main__':
       showToast("Updated API and parameters for " + (node.data.title || nodeId));
     }
 
-    // OPENROUTER INTEGRATION
+    // FREE LLM API INTEGRATION
     function toggleOpenRouterSettings() {
       const panel = document.getElementById('openRouterSettingsPanel');
       panel.classList.toggle('hidden');
@@ -3168,7 +3168,7 @@ if __name__ == '__main__':
 
     async function loadOpenRouterConfig() {
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/config`);
+        const resp = await fetch(`${API_BASE}/api/freellmapi/config`);
         const data = await resp.json();
         const display = document.getElementById('openRouterModelDisplay');
         const keyInput = document.getElementById('openRouterApiKeyInput');
@@ -3190,17 +3190,17 @@ if __name__ == '__main__':
       const feedback = document.getElementById('openRouterFeedback');
 
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/config`, {
+        const resp = await fetch(`${API_BASE}/api/freellmapi/config`, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ api_key: key || null, model: model })
         });
         const data = await resp.json();
-        document.getElementById('openRouterModelDisplay').innerText = 'ollama/qwen2.5-coder:3b (Local)';
+        document.getElementById('openRouterModelDisplay').innerText = data.model || 'auto (FreeLLMAPI)';
         feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
         feedback.innerText = "Model & configuration saved.";
         feedback.classList.remove('hidden');
-        showToast("OpenRouter model set to: " + data.model);
+        showToast("FreeLLMAPI model set to: " + data.model);
       } catch (e) {
         feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-red-50 text-red-700";
         feedback.innerText = "Failed to save: " + e.message;
@@ -3211,16 +3211,16 @@ if __name__ == '__main__':
     async function testOpenRouterConnection() {
       const feedback = document.getElementById('openRouterFeedback');
       feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300";
-      feedback.innerText = "Testing Local Ollama...";
+      feedback.innerText = "Testing local FreeLLMAPI...";
       feedback.classList.remove('hidden');
 
       try {
-        const resp = await fetch(`${API_BASE}/api/openrouter/test`, { method: 'POST' });
+        const resp = await fetch(`${API_BASE}/api/freellmapi/test`, { method: 'POST' });
         const data = await resp.json();
         if (data.status === 'success') {
           feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
           feedback.innerText = `Connected (${data.model}): ${data.message}`;
-          showToast("OpenRouter connection verified!");
+          showToast("FreeLLMAPI connection verified!");
         } else {
           feedback.className = "text-[10px] p-1.5 rounded-lg font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
           feedback.innerText = `Notice: ${data.message}`;
@@ -3377,7 +3377,7 @@ if __name__ == '__main__':
     // ============================================================
     let userConnections = {
       openrouter_key: "",
-      openrouter_model: "nvidia/nemotron-3.5-lightning:free",
+      openrouter_model: "auto",
       gee_project_id: "",
       gee_service_account: "",
       supabase_url: "",

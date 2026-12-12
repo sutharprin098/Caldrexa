@@ -676,6 +676,15 @@ def get_openrouter_config():
         "recommended_models": openrouter.RECOMMENDED_MODELS
     }
 
+@app.get("/api/freellmapi/config")
+def get_freellmapi_config():
+    return get_openrouter_config() | {"provider": "freellmapi", "base_url": openrouter.freellmapi._base_url()}
+
+@app.get("/api/freellmapi/models")
+def get_freellmapi_models():
+    models = openrouter.freellmapi.fetch_available_models()
+    return {"models": models, "configured": openrouter.freellmapi.is_configured()}
+
 @app.get("/api/openrouter/models")
 def get_openrouter_models():
     """Return local and OpenRouter free models for the in-app chat selector."""
@@ -693,9 +702,26 @@ def save_openrouter_config(req: OpenRouterConfigRequest):
         "model": openrouter.model
     }
 
+@app.post("/api/freellmapi/config")
+def save_freellmapi_config(req: OpenRouterConfigRequest):
+    openrouter.freellmapi.save_config(req.api_key or "", req.model or "")
+    openrouter.model = openrouter.freellmapi.model
+    return {
+        "status": "saved",
+        "provider": "freellmapi",
+        "configured": openrouter.freellmapi.is_configured(),
+        "masked_key": openrouter.freellmapi.get_masked_key(),
+        "model": openrouter.freellmapi.model,
+        "base_url": openrouter.freellmapi._base_url(),
+    }
+
 @app.post("/api/openrouter/test")
 def test_openrouter():
     return openrouter.test_connection()
+
+@app.post("/api/freellmapi/test")
+def test_freellmapi():
+    return openrouter.freellmapi.test_connection()
 
 @app.post("/api/openrouter/chat")
 def chat_with_openrouter(req: OpenRouterChatRequest):

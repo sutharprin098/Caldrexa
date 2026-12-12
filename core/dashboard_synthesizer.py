@@ -207,7 +207,7 @@ def _llm_write_dashboard_html(
     from core.openrouter_client import OpenRouterClient
     client = OpenRouterClient()
     if not client.is_configured():
-        raise RuntimeError("No AI provider is configured. Configure OpenRouter or start Local Ollama.")
+        raise RuntimeError("FreeLLMAPI is not configured. Set FREELLMAPI_API_KEY and start FreeLLMAPI.")
 
     skill_ctx = _load_gis_dashboard_skill()
     bbox = ""
@@ -354,7 +354,7 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
     from core.openrouter_client import OpenRouterClient
     client = OpenRouterClient()
     if not client.is_configured():
-        raise RuntimeError("Local Ollama is not running on 127.0.0.1:11434. Start Ollama to update dashboard.")
+        raise RuntimeError("FreeLLMAPI is not available. Start FreeLLMAPI and set FREELLMAPI_API_KEY.")
 
     sys_prompt = (
         "You are an expert GIS frontend engineer. Modify the provided HTML5 dashboard according to the user's instruction. "

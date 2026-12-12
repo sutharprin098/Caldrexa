@@ -9,17 +9,27 @@ from typing import Any, Dict, List, Optional
 from core.secrets_vault import get_secret, set_secret
 
 PROVIDERS = {
+    "freellmapi": {"key": "FREELLMAPI_API_KEY", "model": "auto"},
     "openai": {"key": "OPENAI_API_KEY", "model": "gpt-4o-mini"},
     "anthropic": {"key": "ANTHROPIC_API_KEY", "model": "claude-3-5-haiku-latest"},
     "gemini": {"key": "GEMINI_API_KEY", "model": "gemini-2.0-flash"},
-    "openrouter": {"key": "OPENROUTER_API_KEY", "model": "openai/gpt-4o-mini"},
 }
 
 def provider_status() -> List[Dict[str, Any]]:
-    return [{"id": name, "configured": bool(get_secret(cfg["key"]) or os.environ.get(cfg["key"], "")), "model": cfg["model"]} for name, cfg in PROVIDERS.items()]
+    rows = []
+    for name, cfg in PROVIDERS.items():
+        if name == "freellmapi":
+            from core.freellmapi_client import FreeLLMAPIClient
+            client = FreeLLMAPIClient()
+            rows.append({"id": name, "configured": client.is_configured(), "model": client._model()})
+        else:
+            rows.append({"id": name, "configured": bool(get_secret(cfg["key"]) or os.environ.get(cfg["key"], "")), "model": cfg["model"]})
+    return rows
 
 def save_provider_key(provider: str, api_key: str, model: Optional[str] = None) -> Dict[str, Any]:
     name = (provider or "").lower().strip()
+    if name == "openrouter":
+        name = "freellmapi"
     if name not in PROVIDERS or not api_key.strip():
         raise ValueError("Supported provider and API key are required")
     set_secret(PROVIDERS[name]["key"], api_key.strip())
@@ -28,7 +38,14 @@ def save_provider_key(provider: str, api_key: str, model: Optional[str] = None) 
     return {"provider": name, "configured": True, "model": model or get_secret(f"{name.upper()}_MODEL", PROVIDERS[name]["model"])}
 
 def chat(provider: str, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 1500) -> str:
-    name = (provider or "openrouter").lower().strip()
+    name = (provider or "freellmapi").lower().strip()
+    # Keep old clients working while routing the legacy name to the local
+    # gateway instead of sending traffic to OpenRouter.
+    if name == "openrouter":
+        name = "freellmapi"
+    if name == "freellmapi":
+        from core.freellmapi_client import FreeLLMAPIClient
+        return FreeLLMAPIClient().chat_completion(messages, model=model, max_tokens=max_tokens)
     cfg = PROVIDERS.get(name)
     if not cfg: raise ValueError(f"Unsupported AI provider: {name}")
     key = get_secret(cfg["key"]) or os.environ.get(cfg["key"], "")
