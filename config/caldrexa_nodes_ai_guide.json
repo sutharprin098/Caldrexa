@@ -1,0 +1,1277 @@
+{
+  "document_type": "caldrexa_workflow_node_catalog",
+  "schema_version": "1.0.0",
+  "language": "English",
+  "title": "Caldrexa Workflow Nodes — AI Agent Guide",
+  "purpose": "A self-contained machine-readable guide to the built-in Caldrexa workflow nodes, their configuration, inputs, outputs, execution behavior, limitations, and safe composition.",
+  "catalog_source": {
+    "registry": "core.nodes.base.NodeRegistry",
+    "built_in_implementation": "core.nodes.pipeline_nodes",
+    "registration_method": "Each built-in node is registered with the @register_node decorator.",
+    "runtime_discovery_endpoint": "GET /api/nodes/catalog",
+    "built_in_node_count_at_generation": 11,
+    "note": "The live runtime catalog is authoritative if this file and the installed code differ."
+  },
+  "agent_instructions": [
+    "Use only node_type values present in the live Caldrexa node catalog for executable built-in nodes.",
+    "Connect an edge from an existing source output port to an existing target input port; edge handles use port names.",
+    "Populate node configuration using the documented field names, types, defaults, and allowed options.",
+    "Do not invent data, API responses, database rows, or node execution results.",
+    "Never place real passwords, API keys, bot tokens, database passwords, or other secrets in this guide or a workflow JSON. Use Caldrexa's secret vault or server environment configuration.",
+    "Treat python_process as execution of user-supplied Python code, not as a security sandbox. Run only trusted code.",
+    "Treat condition_if expressions as trusted workflow code, not as a sandboxed policy boundary.",
+    "Review HTTP destinations, SQL statements, alert recipients, and external AI data sharing before execution.",
+    "AI output in python_code mode is returned as text/code; it is not automatically executed by ai_prompt.",
+    "The Data Source Google Earth Engine option currently initializes/configuration-checks GEE and returns an empty feature collection placeholder; do not claim it fetched GEE features unless the implementation is extended."
+  ],
+  "runtime_contract": {
+    "node_instance_fields": [
+      "id",
+      "type",
+      "position",
+      "data"
+    ],
+    "node_instance_data_fields": [
+      "title",
+      "node_type",
+      "category",
+      "worker_tag",
+      "inputs",
+      "outputs",
+      "config_schema",
+      "config"
+    ],
+    "edge_fields": {
+      "source": "Upstream node ID.",
+      "target": "Downstream node ID.",
+      "sourceHandle": "Name of the upstream output port.",
+      "targetHandle": "Name of the downstream input port."
+    },
+    "port_types": {
+      "raster": "Raster data or raster metadata.",
+      "vector": "Geospatial vector data.",
+      "image": "Image artifact or image metadata.",
+      "model": "Model-related data.",
+      "json": "Structured JSON-compatible data.",
+      "text": "Text data.",
+      "any": "Any JSON-compatible value."
+    },
+    "configuration_field_types": [
+      "text",
+      "number",
+      "select",
+      "file",
+      "code",
+      "geojson",
+      "boolean"
+    ],
+    "node_result": {
+      "status": {
+        "success": "Node completed and may provide outputs.",
+        "failed": "Node failed; inspect error."
+      },
+      "outputs": "Object keyed by output port name. Implementations may also return extra metadata keys.",
+      "preview": "Optional preview data, commonly a GeoJSON preview.",
+      "metrics": "Optional machine-readable numeric or categorical metrics.",
+      "summary": "Human-readable execution summary.",
+      "error": "Optional failure message."
+    },
+    "queue_execution": {
+      "graph_type": "Directed acyclic graph (DAG).",
+      "dependency_rule": "A node is queued after all upstream dependency nodes complete.",
+      "input_binding": "The worker maps each edge's sourceHandle value to the targetHandle input name.",
+      "upstream_context": "Node implementations also receive an _upstream object keyed by upstream node ID.",
+      "worker_tags": {
+        "default": "General nodes.",
+        "gis": "Geospatial, external-feed, raster, and local data nodes.",
+        "gpu": "Reserved for GPU-capable model work; no built-in node in this catalog uses it."
+      },
+      "default_worker_tags": [
+        "default",
+        "gis",
+        "gpu"
+      ],
+      "result_propagation": "Successful outputs are persisted and made available to downstream nodes; failed nodes mark the run failed."
+    },
+    "conditional_routing_caveat": "condition_if emits either true_out or false_out, but graph scheduling is dependency-based. Do not assume the current queue automatically skips a downstream node connected to the un-emitted branch. Verify or implement branch gating before relying on mutually exclusive branches."
+  },
+  "nodes": [
+    {
+      "node_type": "trigger",
+      "title": "Trigger",
+      "category": "input",
+      "description": "Creates an event payload at the beginning of a workflow run.",
+      "worker_tag": "default",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "event",
+          "type": "json",
+          "required": true,
+          "description": "Trigger mode, schedule metadata, event key, timestamp, and optional webhook payload."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "mode",
+          "label": "Trigger Mode",
+          "type": "select",
+          "default": "schedule",
+          "options": [
+            "manual",
+            "schedule",
+            "webhook",
+            "file_watch"
+          ]
+        },
+        {
+          "name": "schedule_interval",
+          "label": "Schedule Interval",
+          "type": "select",
+          "default": "every_1_min",
+          "options": [
+            "none (manual)",
+            "every_10_sec",
+            "every_30_sec",
+            "every_1_min",
+            "every_5_min",
+            "every_15_min",
+            "every_1_hour",
+            "daily_at_time"
+          ]
+        },
+        {
+          "name": "run_at_time",
+          "label": "Daily Time",
+          "type": "text",
+          "default": "09:00",
+          "format": "HH:MM, 24-hour time"
+        },
+        {
+          "name": "event_key",
+          "label": "Dedup Event Key",
+          "type": "text",
+          "default": "",
+          "description": "Optional stable key; an automatic mode-based key is generated when empty."
+        }
+      ],
+      "behavior": [
+        "Emits an event object containing mode, schedule_interval, run_at_time, event_key, triggered_at, and webhook_payload.",
+        "Reads webhook_payload from runtime input first and then from configuration.",
+        "The node creates the event for a run; scheduling and webhook dispatch are handled by the surrounding application, not by this node's run method."
+      ],
+      "output_shape": {
+        "event": {
+          "mode": "string",
+          "schedule_interval": "string",
+          "run_at_time": "string",
+          "event_key": "string",
+          "triggered_at": "timestamp string",
+          "webhook_payload": "object"
+        }
+      }
+    },
+    {
+      "node_type": "data_source",
+      "title": "Data",
+      "category": "input",
+      "description": "Fetches supported public geospatial feeds or loads local vector data.",
+      "worker_tag": "gis",
+      "inputs": [
+        {
+          "name": "event",
+          "type": "any",
+          "required": false,
+          "description": "Optional trigger payload; may provide a bbox."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": true,
+          "description": "GeoJSON, JSON, or a structured object containing GeoJSON, chart, metrics, and source metadata."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "source",
+          "label": "Data Source",
+          "type": "select",
+          "default": "planetary_computer",
+          "options": [
+            "planetary_computer",
+            "aws_earth_search",
+            "usgs_feeds",
+            "open_meteo",
+            "open_meteo_flood",
+            "open_meteo_air_quality",
+            "nasa_eonet",
+            "openstreetmap",
+            "wikipedia_geo",
+            "local_files",
+            "gee"
+          ]
+        },
+        {
+          "name": "collection",
+          "label": "Dataset / Layer / Type",
+          "type": "select",
+          "default": "sentinel-2-l2a",
+          "options": [
+            "sentinel-2-l2a",
+            "landsat-c2-l2",
+            "sentinel-1-rtc",
+            "cop-dem-glo-30",
+            "cop-dem-glo-90",
+            "nasadem",
+            "alos-dem",
+            "modis-13Q1-061",
+            "modis-14A1-061",
+            "naip",
+            "esa-worldcover",
+            "io-lulc-annual-v02"
+          ],
+          "note": "The UI's default option list is the Planetary Computer list. Each source also accepts source-specific collection values listed under supported_source_options."
+        },
+        {
+          "name": "bbox",
+          "label": "Bounding Box",
+          "type": "text",
+          "default": "77.10,28.50,77.35,28.75",
+          "format": "[minLongitude,minLatitude,maxLongitude,maxLatitude]",
+          "note": "Set this to the actual area of interest. The default is only a sample extent."
+        },
+        {
+          "name": "file_path",
+          "label": "Local GeoJSON / SHP / KMZ / KML File",
+          "type": "file",
+          "default": ""
+        },
+        {
+          "name": "limit",
+          "label": "Maximum Items",
+          "type": "select",
+          "default": "10",
+          "options": [
+            "5",
+            "10",
+            "20",
+            "50"
+          ]
+        }
+      ],
+      "supported_source_options": {
+        "planetary_computer": [
+          "sentinel-2-l2a",
+          "landsat-c2-l2",
+          "sentinel-1-rtc",
+          "cop-dem-glo-30",
+          "cop-dem-glo-90",
+          "nasadem",
+          "alos-dem",
+          "modis-13Q1-061",
+          "modis-14A1-061",
+          "naip",
+          "esa-worldcover",
+          "io-lulc-annual-v02"
+        ],
+        "aws_earth_search": [
+          "sentinel-2-l2a",
+          "sentinel-2-l1c",
+          "sentinel-2-c1-l2a",
+          "sentinel-1-grd",
+          "landsat-c2-l2",
+          "cop-dem-glo-30",
+          "cop-dem-glo-90",
+          "naip"
+        ],
+        "usgs_feeds": [
+          "bbox_query",
+          "all_day",
+          "m1.0_day",
+          "m2.5_day",
+          "m4.5_day",
+          "significant_day",
+          "all_week",
+          "m2.5_week",
+          "m4.5_week",
+          "all_month"
+        ],
+        "open_meteo": [
+          "temperature_rain",
+          "wind_gusts",
+          "humidity_pressure",
+          "soil_moisture",
+          "solar_radiation",
+          "hourly_all"
+        ],
+        "open_meteo_flood": [
+          "river_discharge",
+          "river_discharge_mean",
+          "river_discharge_median",
+          "river_discharge_max",
+          "river_discharge_min"
+        ],
+        "open_meteo_air_quality": [
+          "pm2_5_aqi",
+          "pm10_co_no2",
+          "ozone_so2",
+          "dust_uv_index",
+          "european_aqi"
+        ],
+        "nasa_eonet": [
+          "all",
+          "wildfires",
+          "floods",
+          "severeStorms",
+          "volcanoes",
+          "landslides",
+          "seaLakeIce",
+          "drought",
+          "dustHaze",
+          "snow"
+        ],
+        "openstreetmap": [
+          "amenity",
+          "natural=water",
+          "waterway=river",
+          "landuse=forest",
+          "natural=glacier",
+          "highway",
+          "building",
+          "railway",
+          "tourism",
+          "healthcare"
+        ],
+        "wikipedia_geo": [
+          "radius_5km",
+          "radius_10km",
+          "radius_25km"
+        ],
+        "local_files": [
+          "auto",
+          "geojson",
+          "shapefile_shp",
+          "kmz_kml",
+          "csv_json"
+        ],
+        "gee": [
+          "COPERNICUS/S2_SR_HARMONIZED",
+          "COPERNICUS/S1_GRD",
+          "LANDSAT/LC08/C02/T1_L2",
+          "LANDSAT/LC09/C02/T1_L2",
+          "USGS/SRTMGL1_003",
+          "NASA/NASADEM_HGT/001",
+          "MODIS/061/MOD13Q1",
+          "ECMWF/ERA5_LAND/HOURLY",
+          "ESA/WorldCover/v200"
+        ]
+      },
+      "behavior": [
+        "Uses a bounding box from the incoming event when available; otherwise uses the configured bbox.",
+        "Queries STAC metadata for Planetary Computer and AWS Earth Search; these paths return scene metadata and do not automatically download raster assets.",
+        "Queries public APIs for weather, flood, air quality, earthquakes, NASA EONET, OSM, and Wikipedia Geo results.",
+        "Loads GeoJSON, JSON, SHP/ZIP, KML/KMZ, or CSV when source is local_files.",
+        "Adds source and dedup_key metadata for most source branches; data shapes differ by provider.",
+        "When using GEE, initializes/checks GEE access and currently returns an empty feature collection placeholder."
+      ],
+      "output_contract": {
+        "declared_port": "data",
+        "common_extra_outputs": {
+          "dedup_key": "string identifying the fetched/source payload when provided by that branch",
+          "source": "string source name when provided by that branch"
+        },
+        "data_value_examples": [
+          "GeoJSON FeatureCollection",
+          "object containing geojson, chart, and metrics",
+          "object containing CSV rows and row metrics"
+        ]
+      },
+      "failure_cases": [
+        "Unknown source value.",
+        "Missing or unreadable local file.",
+        "Invalid bbox or provider response.",
+        "External service/network failure.",
+        "GEE authentication or initialization failure."
+      ]
+    },
+    {
+      "node_type": "data_storage",
+      "title": "Data Storage Local",
+      "category": "process",
+      "description": "Persists incoming JSON data locally and detects duplicate payloads using a content hash.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": true,
+          "description": "Dataset from an upstream node."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": true,
+          "description": "Original dataset."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "collection",
+          "label": "Local Collection Name",
+          "type": "text",
+          "default": "default_stream"
+        },
+        {
+          "name": "skip_if_duplicate",
+          "label": "Skip Downstream if Duplicate",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "behavior": [
+        "Serializes input data deterministically and computes a SHA-256-derived content hash.",
+        "Stores the latest payload and a bounded hash index below data/storage using the collection name.",
+        "Returns data plus storage_path, is_new, and hash.",
+        "When skip_if_duplicate is true, a duplicate returns failed status with a duplicate-data message; it is not a distinct skipped status."
+      ],
+      "output_contract": {
+        "data": "The original incoming value.",
+        "storage_path": "Path to the latest collection file.",
+        "is_new": "boolean",
+        "hash": "string",
+        "metrics": {
+          "is_new": "boolean",
+          "total_records": "integer count of stored recent hashes"
+        }
+      }
+    },
+    {
+      "node_type": "python_process",
+      "title": "Geospatial & AI Python",
+      "category": "process",
+      "description": "Executes configured Python to transform upstream data and produce dashboard-friendly outputs.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": false,
+          "description": "Input data from Data or Data Storage."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "any",
+          "required": true,
+          "description": "Processed result, commonly GeoJSON, chart, table, and metrics."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "code",
+          "label": "Python Code",
+          "type": "code",
+          "default": "Built-in DEFAULT_PYTHON_CODE template",
+          "description": "Write def run(inputs, config, ctx), def main(...), or define result/output."
+        }
+      ],
+      "behavior": [
+        "Executes configured code with inputs, config, ctx, json, math, os, time, and resolved secrets in its namespace.",
+        "Prefers a run(inputs, config, ctx) function; otherwise calls main(...) using inferred parameters; otherwise reads result/output variables.",
+        "Accepts a NodeResult, a dict containing outputs, or a plain value which is wrapped under result.",
+        "Captures limited stdout lines into workflow logs.",
+        "The default template adapts common weather, earthquake, satellite, OSM, and general GeoJSON inputs into metrics, chart, table, and preview values."
+      ],
+      "output_contract": {
+        "result": "Value returned by user code; commonly {geojson, chart, table, metrics}.",
+        "preview": "Optional preview supplied by user code.",
+        "metrics": "Optional metrics supplied by user code.",
+        "summary": "Optional result summary."
+      },
+      "security_notes": [
+        "Configured Python is executed with exec and is not a sandbox.",
+        "Only run trusted code and protect secrets accessible to the execution environment."
+      ]
+    },
+    {
+      "node_type": "output_dashboard",
+      "title": "Output Dashboard (Map + Chart)",
+      "category": "output",
+      "description": "Writes live project data and generates or updates a map/chart dashboard.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "result",
+          "type": "any",
+          "required": true,
+          "description": "Processed result from Python or Data."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "dashboard",
+          "type": "json",
+          "required": true,
+          "description": "Live dashboard snapshot."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "project_id",
+          "type": "text",
+          "default": "001"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "default": "Caldrexa Live Telemetry"
+        },
+        {
+          "name": "render_mode",
+          "type": "select",
+          "default": "instant_no_ai",
+          "options": [
+            "instant_no_ai",
+            "custom_html",
+            "ai_generated"
+          ]
+        },
+        {
+          "name": "layout",
+          "type": "select",
+          "default": "sidebar_map_chart",
+          "options": [
+            "sidebar_map_chart",
+            "fullscreen_map_overlay",
+            "split_map_table",
+            "analytics_grid"
+          ]
+        },
+        {
+          "name": "theme",
+          "type": "select",
+          "default": "dark_ops",
+          "options": [
+            "dark_ops",
+            "navy_pro",
+            "light_clean",
+            "amber_tactical",
+            "emerald_forest"
+          ]
+        },
+        {
+          "name": "basemap",
+          "type": "select",
+          "default": "dark_gray",
+          "options": [
+            "dark_gray",
+            "satellite",
+            "terrain",
+            "street",
+            "osm"
+          ]
+        },
+        {
+          "name": "chart_type",
+          "type": "select",
+          "default": "bar",
+          "options": [
+            "bar",
+            "line",
+            "doughnut"
+          ]
+        },
+        {
+          "name": "marker_color",
+          "type": "select",
+          "default": "#10B981",
+          "options": [
+            "#10B981",
+            "#0EA5E9",
+            "#F59E0B",
+            "#EF4444",
+            "#EC4899",
+            "#8B5CF6"
+          ]
+        },
+        {
+          "name": "show_kpis",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "show_map",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "show_chart",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "show_table",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "show_alerts",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "name": "custom_html",
+          "type": "code",
+          "default": "",
+          "description": "Custom HTML/JS used when custom HTML rendering is selected."
+        }
+      ],
+      "behavior": [
+        "Normalizes the upstream result and extracts geojson, chart, raster layers, table, and metrics when available.",
+        "Writes a live snapshot to shared and project-scoped live-data files.",
+        "instant_no_ai builds a dashboard without requiring an LLM.",
+        "custom_html writes the configured HTML and injects the Caldrexa live-data bridge.",
+        "ai_generated requests dashboard generation when a dashboard file does not already exist.",
+        "Returns the snapshot and relative URL /{project_id}/dashboard."
+      ],
+      "output_contract": {
+        "dashboard": {
+          "project_id": "string",
+          "run_id": "string",
+          "updated_at": "timestamp string",
+          "title": "string",
+          "chart_type": "string",
+          "geojson": "GeoJSON object or null",
+          "raster_layer": "raster layer object or null",
+          "raster_meta": "raster metadata or null",
+          "chart": "object with label, labels, and values",
+          "table": "array",
+          "metrics": "object",
+          "url": "relative project dashboard URL"
+        },
+        "url": "string"
+      },
+      "side_effects": [
+        "Writes data/live_dashboard.json.",
+        "Writes project live_data.json.",
+        "Creates or updates project dashboard HTML/spec files."
+      ]
+    },
+    {
+      "node_type": "alert",
+      "title": "Alert",
+      "category": "output",
+      "description": "Evaluates a metric condition, records an in-app alert, and may send configured external notifications.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "result",
+          "type": "any",
+          "required": true,
+          "description": "Processed result containing metrics."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "alert",
+          "type": "json",
+          "required": true,
+          "description": "Trigger state, message, metric value, and delivery channels."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "condition",
+          "type": "select",
+          "default": "always",
+          "options": [
+            "always",
+            "gt",
+            "lt"
+          ]
+        },
+        {
+          "name": "metric_key",
+          "type": "text",
+          "default": "feature_count"
+        },
+        {
+          "name": "threshold",
+          "type": "number",
+          "default": 0
+        },
+        {
+          "name": "message",
+          "type": "text",
+          "default": "New geospatial data processed!"
+        },
+        {
+          "name": "gmail_user",
+          "type": "text",
+          "default": "",
+          "secret": true
+        },
+        {
+          "name": "gmail_app_password",
+          "type": "text",
+          "default": "",
+          "secret": true
+        },
+        {
+          "name": "alert_to_email",
+          "type": "text",
+          "default": ""
+        },
+        {
+          "name": "telegram_bot_token",
+          "type": "text",
+          "default": "",
+          "secret": true
+        },
+        {
+          "name": "telegram_chat_id",
+          "type": "text",
+          "default": ""
+        },
+        {
+          "name": "webhook_url",
+          "type": "text",
+          "default": "",
+          "secret": true
+        }
+      ],
+      "behavior": [
+        "Reads metrics from result.metrics and evaluates always, greater-than, or less-than.",
+        "When triggered, records an in-app alert and attempts configured Gmail SMTP, Telegram, or webhook delivery.",
+        "Optional credentials may be read from saved connections or environment variables.",
+        "A notification failure is logged and does not change the alert node's successful result."
+      ],
+      "output_contract": {
+        "alert": {
+          "triggered": "boolean",
+          "message": "string",
+          "metric": "string",
+          "value": "number or null",
+          "channels": "array of channel names"
+        },
+        "metrics": {
+          "triggered": "boolean",
+          "channels_count": "integer"
+        }
+      },
+      "security_notes": [
+        "Store credentials in the supported secret store or environment, not in shared workflow files.",
+        "Verify webhook URL and recipients before sending data outside Caldrexa."
+      ]
+    },
+    {
+      "node_type": "http_request",
+      "title": "HTTP / REST API",
+      "category": "data",
+      "description": "Calls a configured or preset HTTP API using GET, POST, PUT, or DELETE.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": false,
+          "description": "Optional payload used as the request body when POST/PUT body_json is empty."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "json",
+          "required": true,
+          "description": "Parsed JSON response or text wrapper."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "api_preset",
+          "type": "select",
+          "default": "Open-Meteo Weather (Delhi)",
+          "options": [
+            "Custom URL (use Endpoint URL)",
+            "Open-Meteo Weather (Delhi)",
+            "USGS All-Day Earthquakes",
+            "NASA EONET Live Disasters",
+            "Open-Meteo Air Quality (Delhi)",
+            "ISS Live Position"
+          ]
+        },
+        {
+          "name": "method",
+          "type": "select",
+          "default": "GET",
+          "options": [
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "default": "https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"
+        },
+        {
+          "name": "headers_json",
+          "type": "code",
+          "default": "{}",
+          "description": "JSON object of HTTP headers; resolve credentials through the secret store."
+        },
+        {
+          "name": "body_json",
+          "type": "code",
+          "default": "",
+          "description": "Request body for POST or PUT."
+        }
+      ],
+      "behavior": [
+        "Uses the selected preset URL unless Custom URL is selected.",
+        "Parses a JSON response; a non-JSON response becomes an object with a text field.",
+        "Wraps a top-level array as items plus count.",
+        "Adds HTTP status metrics when the response did not already contain metrics."
+      ],
+      "output_contract": {
+        "result": "JSON object containing response fields and metrics.",
+        "metrics": {
+          "http_status": "integer HTTP status code"
+        }
+      },
+      "security_notes": [
+        "Review the destination URL to prevent unintended access to internal services.",
+        "Do not send secrets or private upstream data to an untrusted endpoint.",
+        "A request error fails the node."
+      ]
+    },
+    {
+      "node_type": "condition_if",
+      "title": "Condition / Router (If)",
+      "category": "process",
+      "description": "Evaluates a preset or custom Python expression and emits the input on one named branch.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": false,
+          "description": "Value whose metrics or contents are evaluated."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "true_out",
+          "type": "any",
+          "required": true,
+          "description": "Input data emitted when the expression is true."
+        },
+        {
+          "name": "false_out",
+          "type": "any",
+          "required": true,
+          "description": "Input data emitted when the expression is false."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "preset",
+          "type": "select",
+          "default": "Risk Score >= 0.70",
+          "options": [
+            "Custom expression",
+            "Risk Score >= 0.70",
+            "Items Fetched > 0",
+            "Temperature >= 35 C",
+            "Rain >= 10 mm",
+            "Air Quality AQI >= 150"
+          ]
+        },
+        {
+          "name": "expression",
+          "type": "text",
+          "default": "float(metrics.get('score', 0)) >= 0.7",
+          "description": "Python expression evaluated with data, metrics, and inputs available."
+        }
+      ],
+      "behavior": [
+        "Reads metrics from input data when it is a dictionary.",
+        "Uses a preset expression unless Custom expression is selected.",
+        "Emits the original data under true_out or false_out and reports condition_passed."
+      ],
+      "output_contract": {
+        "true_out": "Present only when the condition evaluates true.",
+        "false_out": "Present only when the condition evaluates false.",
+        "metrics": {
+          "condition_passed": "1 when true, otherwise 0"
+        }
+      },
+      "security_notes": [
+        "Custom expressions are evaluated code and must be treated as trusted input only.",
+        "See runtime_contract.conditional_routing_caveat before designing exclusive branches."
+      ]
+    },
+    {
+      "node_type": "ai_prompt",
+      "title": "AI / LLM Prompt (Optional)",
+      "category": "process",
+      "description": "Sends upstream data and a prompt to the configured OpenRouter or local Ollama provider.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": false,
+          "description": "Upstream context inserted into the user prompt at {{input}}."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "json",
+          "required": true,
+          "description": "AI text, the original upstream value, and optional parsed output."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "output_mode",
+          "type": "select",
+          "default": "text",
+          "options": [
+            "text",
+            "python_code",
+            "json"
+          ]
+        },
+        {
+          "name": "system_prompt",
+          "type": "text",
+          "default": "You are a concise data analyst."
+        },
+        {
+          "name": "user_prompt",
+          "type": "code",
+          "default": "Summarize key findings from:\n{{input}}",
+          "description": "Supports {{input}} placeholder; upstream JSON is truncated to 3000 characters."
+        }
+      ],
+      "behavior": [
+        "Sends the system prompt and user prompt to the configured LLM client.",
+        "Strips basic Markdown code fences from the response.",
+        "Always returns ai_text and upstream; python_code mode also returns python_code.",
+        "JSON mode attempts to parse parsed_json, but preserves ai_text even if parsing fails.",
+        "Does not execute AI-generated Python."
+      ],
+      "output_contract": {
+        "result": {
+          "ai_text": "string",
+          "upstream": "original upstream value",
+          "metrics": {
+            "ai_chars": "integer response character count"
+          },
+          "python_code": "string, only in python_code mode",
+          "parsed_json": "JSON value, when output_mode is json and parsing succeeds"
+        }
+      },
+      "security_notes": [
+        "Upstream data is sent to the configured AI provider. Do not include sensitive data unless that provider is approved for it.",
+        "Treat model output as untrusted text; review code or structured output before use."
+      ]
+    },
+    {
+      "node_type": "db_query",
+      "title": "Database / SQL",
+      "category": "data",
+      "description": "Executes SQL against SQLite, PostgreSQL, or MySQL and builds optional chart/GeoJSON views from returned rows.",
+      "worker_tag": "default",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": false,
+          "description": "Optional upstream input; the SQL node does not automatically interpolate it into SQL."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "json",
+          "required": true,
+          "description": "Rows, table preview, metrics, and optional chart and GeoJSON."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "db_type",
+          "type": "select",
+          "default": "sqlite",
+          "options": [
+            "sqlite",
+            "postgresql",
+            "mysql"
+          ]
+        },
+        {
+          "name": "connection_string",
+          "type": "text",
+          "default": "data/caldrexa_app.db",
+          "description": "Path or connection string; supports {{SECRET_NAME}} references."
+        },
+        {
+          "name": "query",
+          "type": "code",
+          "default": "SELECT 1 AS status, 'Caldrexa Ready' AS message;"
+        }
+      ],
+      "behavior": [
+        "Resolves secret placeholders in configuration and executes the configured SQL.",
+        "Supports SQLite, PostgreSQL, and MySQL, subject to the relevant driver being installed.",
+        "Commits the transaction after execution; write statements are therefore possible.",
+        "Returns all rows, a table preview capped at 50 rows, row_count metrics, and an optional chart from the first numeric column.",
+        "Builds point GeoJSON from rows with lat/latitude and lon/longitude columns, capped at 200 features.",
+        "Chart labels and values are capped at 15 rows."
+      ],
+      "output_contract": {
+        "result": {
+          "rows": "array of returned row objects",
+          "table": "first 50 returned rows",
+          "geojson": "GeoJSON FeatureCollection or null",
+          "chart": "object with label, labels, and values or null",
+          "metrics": {
+            "row_count": "integer"
+          }
+        }
+      },
+      "security_notes": [
+        "Use least-privilege database credentials and a read-only account unless writes are explicitly required.",
+        "Never put raw passwords in connection_string; use a secret reference.",
+        "Review SQL carefully because statements are executed and committed."
+      ]
+    },
+    {
+      "node_type": "local_data",
+      "title": "Local Data & Raster",
+      "category": "input",
+      "description": "Loads local raster, vector, or tabular files and prepares metadata, map previews, charts, and metrics.",
+      "worker_tag": "gis",
+      "inputs": [
+        {
+          "name": "event",
+          "type": "any",
+          "required": false,
+          "description": "Optional trigger event."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "data",
+          "type": "any",
+          "required": true,
+          "description": "Loaded raster metadata, GeoJSON, table rows, chart, and metrics."
+        }
+      ],
+      "configuration": [
+        {
+          "name": "file_path",
+          "type": "file",
+          "default": ""
+        },
+        {
+          "name": "data_type",
+          "type": "select",
+          "default": "auto",
+          "options": [
+            "auto",
+            "raster",
+            "vector",
+            "table"
+          ]
+        },
+        {
+          "name": "band",
+          "type": "text",
+          "default": "1",
+          "description": "Raster band number starting at 1, or rgb."
+        },
+        {
+          "name": "colormap",
+          "type": "select",
+          "default": "viridis",
+          "options": [
+            "viridis",
+            "terrain",
+            "rdylgn",
+            "inferno",
+            "blues",
+            "grayscale"
+          ]
+        },
+        {
+          "name": "lat_col",
+          "type": "text",
+          "default": "",
+          "description": "Optional latitude field for table-to-point conversion."
+        },
+        {
+          "name": "lon_col",
+          "type": "text",
+          "default": "",
+          "description": "Optional longitude field for table-to-point conversion."
+        }
+      ],
+      "supported_formats": {
+        "raster": [
+          ".tif",
+          ".tiff",
+          ".img",
+          ".jp2",
+          ".vrt",
+          ".asc"
+        ],
+        "vector": [
+          ".geojson",
+          ".json",
+          ".shp",
+          ".zip",
+          ".gpkg",
+          ".kml",
+          ".kmz"
+        ],
+        "table": [
+          ".csv",
+          ".tsv",
+          ".xlsx",
+          ".xls",
+          ".parquet"
+        ]
+      },
+      "behavior": [
+        "Auto mode selects raster/vector based on file extension and treats other supported files as tables.",
+        "Raster mode inspects metadata and sample statistics, derives a footprint, chart, raster preview URL, tile URL, and metrics.",
+        "Vector mode reads GeoJSON or uses GeoPandas for other vector formats; output preview is capped at 2500 features.",
+        "Table mode reads CSV, TSV, Excel, or Parquet; outputs at most 200 rows for the row sample and creates point GeoJSON when latitude and longitude columns are available.",
+        "Table files larger than 50 MB are limited to 10000 rows during loading."
+      ],
+      "output_contract": {
+        "raster_data": {
+          "file_path": "string",
+          "raster_meta": "object",
+          "raster_layer": "object containing preview/tile URLs, bounds, band, colormap, and dimensions",
+          "geojson": "footprint FeatureCollection",
+          "chart": "chart object or null",
+          "metrics": "raster dimensions, bands, size, min, max, and mean"
+        },
+        "vector_data": {
+          "file_path": "string",
+          "geojson": "FeatureCollection, capped at 2500 preview features",
+          "chart": "chart object or null",
+          "metrics": {
+            "feature_count": "integer",
+            "preview_count": "integer"
+          }
+        },
+        "table_data": {
+          "file_path": "string",
+          "rows": "sample array capped at 200 records",
+          "table": "sample array capped at 50 records",
+          "columns": "array of column names",
+          "geojson": "point FeatureCollection or null",
+          "chart": "chart object or null",
+          "metrics": {
+            "row_count": "integer",
+            "column_count": "integer"
+          }
+        }
+      },
+      "failure_cases": [
+        "File path is empty or does not exist.",
+        "File format is unsupported or required reading libraries are missing.",
+        "Raster, vector, or table parsing fails."
+      ]
+    }
+  ],
+  "typical_workflow_patterns": [
+    {
+      "name": "Live geospatial feed to dashboard",
+      "nodes": [
+        "trigger",
+        "data_source",
+        "data_storage",
+        "python_process",
+        "output_dashboard"
+      ],
+      "connections": [
+        {
+          "from": "trigger.event",
+          "to": "data_source.event"
+        },
+        {
+          "from": "data_source.data",
+          "to": "data_storage.data"
+        },
+        {
+          "from": "data_storage.data",
+          "to": "python_process.data"
+        },
+        {
+          "from": "python_process.result",
+          "to": "output_dashboard.result"
+        }
+      ]
+    },
+    {
+      "name": "Process and alert",
+      "nodes": [
+        "data_source",
+        "python_process",
+        "alert"
+      ],
+      "connections": [
+        {
+          "from": "data_source.data",
+          "to": "python_process.data"
+        },
+        {
+          "from": "python_process.result",
+          "to": "alert.result"
+        }
+      ]
+    },
+    {
+      "name": "Local data to dashboard",
+      "nodes": [
+        "local_data",
+        "python_process",
+        "output_dashboard"
+      ],
+      "connections": [
+        {
+          "from": "local_data.data",
+          "to": "python_process.data"
+        },
+        {
+          "from": "python_process.result",
+          "to": "output_dashboard.result"
+        }
+      ]
+    }
+  ],
+  "recommended_agent_workflow": [
+    "Fetch the live node catalog from GET /api/nodes/catalog when connected to a Caldrexa instance.",
+    "Compare live node_type, inputs, outputs, and config_schema with this guide.",
+    "Choose input nodes based on the real source: data_source for supported feeds/local vector files, local_data for raster/vector/table files, http_request for REST endpoints, or db_query for SQL.",
+    "Connect compatible named output and input ports.",
+    "Set project_id, bbox, file paths, source selectors, and limits explicitly instead of assuming sample defaults are appropriate.",
+    "Add data_storage only when persistence/deduplication is intended.",
+    "Use python_process to create the data shape required by output_dashboard or alert.",
+    "Inspect the queued run status and node outputs before reporting success."
+  ]
+}

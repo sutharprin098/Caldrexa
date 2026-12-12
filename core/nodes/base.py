@@ -54,6 +54,7 @@ class ExecutionContext:
         work_dir: str,
         log_fn: Optional[Callable[[str, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ):
         self.job_id = job_id
         self.run_id = run_id
@@ -61,6 +62,7 @@ class ExecutionContext:
         self.work_dir = work_dir
         self._log_fn = log_fn
         self._cancel_check = cancel_check
+        self.metadata = metadata or {}
         self.logs: List[Dict[str, str]] = []
 
     def log(self, message: str, level: str = "info") -> None:

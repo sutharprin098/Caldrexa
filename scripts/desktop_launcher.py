@@ -1,0 +1,142 @@
+# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
+import os
+import sys
+import time
+import socket
+import tempfile
+import threading
+import subprocess
+import urllib.request
+import webbrowser
+
+
+def get_base_dir():
+    if getattr(sys, "frozen", False):
+        return sys._MEIPASS
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.path.exists(os.path.join(project_root, "ui", "index.html")):
+        return project_root
+    return project_root
+
+
+def _close_splash():
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
+
+
+def is_engine_running(port=8765):
+    try:
+        url = f"http://127.0.0.1:{port}/api/health"
+        req = urllib.request.Request(url, headers={"User-Agent": "CaldrexaLauncher"})
+        with urllib.request.urlopen(req, timeout=0.8) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def find_available_port(start_port=8765):
+    for port in range(start_port, start_port + 30):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+    return start_port
+
+
+def start_backend_server(port):
+    import uvicorn
+    base_dir = get_base_dir()
+    if base_dir not in sys.path:
+        sys.path.insert(0, base_dir)
+
+    from backend.server import app
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+
+
+def main():
+    log_dir = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Caldrexa")
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, "launcher.log")
+    try:
+        log_f = open(log_path, "a", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = log_f
+        if sys.stderr is None:
+            sys.stderr = log_f
+    except Exception:
+        pass
+
+    target_port = find_available_port(8765)
+    server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
+    server_thread.start()
+
+    for _ in range(125):
+        if is_engine_running(target_port):
+            break
+        time.sleep(0.2)
+
+    app_url = f"http://127.0.0.1:{target_port}/001"
+    _close_splash()
+
+    # Prefer native pywebview window (keeps process alive cleanly until closed)
+    app_launched = False
+    try:
+        import webview
+        webview.create_window(
+            title="Caldrexa Studio",
+            url=app_url,
+            width=1440,
+            height=920,
+            resizable=True,
+            min_size=(1024, 700),
+            text_select=True,
+        )
+        app_launched = True
+        webview.start(debug=False)
+    except Exception:
+        app_launched = False
+
+    # Fallback: dedicated Edge/Chrome --app process with isolated --user-data-dir so proc.wait() never exits early
+    if not app_launched:
+        profile_dir = os.path.join(log_dir, "browser_profile")
+        os.makedirs(profile_dir, exist_ok=True)
+        browser_candidates = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ]
+        for b_path in browser_candidates:
+            if os.path.exists(b_path):
+                try:
+                    cmd = [
+                        b_path,
+                        f"--app={app_url}",
+                        f"--user-data-dir={profile_dir}",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--window-size=1440,920",
+                    ]
+                    proc = subprocess.Popen(cmd)
+                    app_launched = True
+                    proc.wait()
+                    break
+                except Exception:
+                    pass
+
+    if not app_launched:
+        webbrowser.open(app_url)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

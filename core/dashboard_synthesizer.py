@@ -192,14 +192,15 @@ def _llm_write_dashboard_html(
         "- At widths below 1000px, collapse side panels behind accessible toggle buttons or overlay them on the map; do not stack the dashboard into a vertically scrolling page.\n"
         "- Provide Street (OpenStreetMap `https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use cartocdn.com. Include a compact severity legend and map-resize handling when panels open/close.\n"
         "EXACT LIVE DATA CONTRACT (`GET /api/apps/" + project_id + "/live`):\n"
-        "Response JSON shape: `{ dashboard: { title, metrics: {key: val}, chart: {label, labels: [], values: []}, geojson: {type:'FeatureCollection', features:[]}, table: [] }, alerts: [{title, severity, message, timestamp}], running: boolean }`.\n"
+        "Response JSON shape: `{ dashboard: { title, metrics: {key: val}, chart: {label, labels: [], values: []}, geojson: {type:'FeatureCollection', features:[]}, table: [] }, alerts: [{title, severity, message, timestamp}], running: boolean, audit: [{node_title, status, error, logs: [{level, message}]}] }`.\n"
         "MANDATORY JS RULES:\n"
         "1. Dynamically render `Object.entries(d.metrics || {})` into `#kpi-grid` cards (format numbers nicely, replace `_` with spaces) so every metric displays.\n"
         "2. Chart.js reads `d.chart.labels` and `d.chart.values` (and `d.chart.label`), updating with `chart.update('none')`.\n"
         "3. Leaflet GeoJSON MUST use `pointToLayer: (feature, latlng) => L.circleMarker(latlng, ...)` (2 args: feature, latlng!), call `geojsonLayer.clearLayers()` before `addData(d.geojson)`, bind popups from `feature.properties`, and fitBounds ONLY on the first non-empty load.\n"
         "4. `#run-btn` MUST POST to `/api/apps/" + project_id + "/run`, show loading state, then refresh live data. Poll `/api/apps/" + project_id + "/live` every 3000ms.\n"
         "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the user's requested theme; otherwise use the supplied clean cartographic light theme (paper #F6F5F1, white panels, ink #151920, deep teal #1E4E5F) with restrained hairline borders and no fake KPI values.\n"
-        "6. Do not add Caldrexa branding bars, Studio/Designer navigation links, project-ID LIVE badges, or 'Edit in Designer' controls; build only the user's dashboard UI.\n"
+        "6. Render a visible AI Checkpoints/Audit panel from `payload.audit`; show every node status, last log message, error, retry state, and running/failed/completed color. Never hide pipeline failures.\n"
+        "7. Do not add Caldrexa branding bars, Studio/Designer navigation links, project-ID LIVE badges, or 'Edit in Designer' controls; build only the user's dashboard UI.\n"
         "Keep code concise (no verbose comments or dummy data) so the full document finishes cleanly. Output ONLY valid HTML starting with <!DOCTYPE html> and ending with </html>."
         + (f"\nGIS Design Notes:\n{skill_ctx[:500]}" if skill_ctx else "")
     )
@@ -237,7 +238,15 @@ def synthesize_project_dashboard(
 ) -> Dict[str, Any]:
     """Generate a brand-new dashboard HTML completely from AI (zero hardcoded templates)."""
     clean_prompt = (prompt or "").split("\n\nUploaded attachments:")[0].strip()
-    html = _llm_write_dashboard_html(project_id, title, clean_prompt, flow=flow, sample_data=sample_data)
+    ai_error = None
+    try:
+        html = _llm_write_dashboard_html(project_id, title, clean_prompt, flow=flow, sample_data=sample_data)
+    except Exception as exc:
+        # Keep workflow creation reliable when a local model emits malformed HTML or
+        # is temporarily unavailable. The fallback contains no fabricated data.
+        ai_error = f"{type(exc).__name__}: {exc}"
+        from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
+        html = _build_instant_manual_dashboard(project_id, title, "bar", builder_cfg={})
     html = strip_platform_dashboard_chrome(html, project_id)
     build_id = str(time.time_ns())
     html = _inject_bridge(html, project_id, build_id)
@@ -254,6 +263,7 @@ def synthesize_project_dashboard(
         "generator": "ai_html",
         "build_id": build_id,
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "ai_error": ai_error,
     }
     with open(os.path.join(dash_dir, "spec.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
@@ -262,9 +272,10 @@ def synthesize_project_dashboard(
         "project_id": project_id,
         "dashboard_file": out_file,
         "url": f"/{project_id}/dashboard",
-        "ai_generated": True,
-        "generator": "ai_html",
+        "ai_generated": ai_error is None,
+        "generator": "ai_html" if ai_error is None else "verified_live_fallback",
         "build_id": build_id,
+        "ai_error": ai_error,
     }
 
 

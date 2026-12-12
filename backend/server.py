@@ -10,7 +10,7 @@ import logging
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -33,6 +33,20 @@ from core.queue import JobStore, start_background_worker
 from core.memory_store import MemoryStore
 
 app = FastAPI(title="Caldrexa Autonomous Generative API", version="2.0.0")
+
+@app.exception_handler(Exception)
+async def unhandled_api_error(request: Request, exc: Exception):
+    logging.getLogger("CaldrexaAPI").exception("Unhandled API error on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "status": "error",
+            "action": "error",
+            "error_type": type(exc).__name__,
+            "detail": "Caldrexa engine failed while processing this request.",
+            "reply": "Caldrexa engine error. Check Logs and retry the workflow.",
+        },
+    )
 
 job_store = JobStore()
 memory_store = MemoryStore()
@@ -101,6 +115,32 @@ class TestStepRequest(BaseModel):
 
 class PythonPackageInstallRequest(BaseModel):
     package: str
+    manager: str = "python"
+    project_id: Optional[str] = "default"
+
+class DataSearchRequest(BaseModel):
+    project_id: str
+    source: str = "planetary_computer"
+    collection: str = "sentinel-2-l2a"
+    bbox: List[float]
+    limit: int = 10
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+
+class DataDownloadRequest(BaseModel):
+    project_id: str
+    url: str
+    filename: Optional[str] = None
+    metadata: Dict[str, Any] = {}
+
+class DnbrProcessRequest(BaseModel):
+    project_id: str
+    pre_nir: str
+    pre_swir: str
+    post_nir: str
+    post_swir: str
+    bbox: List[float]
+    crs: str = "EPSG:4326"
 
 class TrainModelRequest(BaseModel):
     node_id: str
@@ -284,7 +324,7 @@ def _require_local_package_request(request: Request) -> None:
 def install_python_package(req: PythonPackageInstallRequest, request: Request):
     _require_local_package_request(request)
     try:
-        return start_package_install(req.package)
+        return start_package_install(req.package, req.manager, req.project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -814,15 +854,14 @@ def chat_message_handler(req: ChatMessageRequest):
                 "action": "chat"
             }
         
-        exec_res = pipeline_executor.execute_graph(target_nodes, target_edges)
-        dur = exec_res.get("total_duration_ms", 0)
-        n_count = exec_res.get("nodes_executed", 0)
+        run_id = job_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
         return {
-            "status": "success",
+            "status": "queued",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
-            "reply": f"Workflow executed successfully in {dur} ms across {n_count} nodes. All steps completed with status READY.",
+            "reply": f"Workflow queued as {run_id}. Progress is available in the run monitor; you can cancel it at any time.",
             "action": "execute",
-            "execution": exec_res
+            "run_id": run_id,
+            "execution": {"status": "queued"}
         }
     
     # 2.5. Normal Conversational Chat (do NOT build a workflow for greetings / general questions!)
@@ -874,6 +913,10 @@ def chat_message_handler(req: ChatMessageRequest):
     mem_ctx = memory_store.build_system_context(project_id=req.project_id)
     system_prompt = (
         "You are Caldrexa OS, an autonomous geospatial AI operating system and workflow synthesizer. "
+        "Interpret the user's complete request once, preserve the requested intent, and execute it end-to-end using the existing node registry and worker queue. "
+        "Do not invent an unrelated product, silently switch tasks, or ask for a skill/node tutorial when the repository can implement it. "
+        "Use as many compatible nodes as the task requires, but never claim success until the real worker/API result exists. "
+        "If a credential, licensed data source, or external service is missing, report that exact blocker instead of fabricating data. "
         "CRITICAL: Do NOT output thoughts, notes, sentence counts, or drafting steps. Output ONLY your final direct response to the user. "
         "Explain concisely in 2 sentences what workflow pipeline you synthesized and wired onto the canvas. "
         "If clarifying options are needed, provide 2 to 3 clickable options in your response. "
@@ -973,7 +1016,10 @@ def chat_message_handler(req: ChatMessageRequest):
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
     save_project_flow(new_pid, flow)
     sandbox_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sandbox_pages")
-    agent_orchestrator.prebuild_node_sandbox_pages(flow.get("nodes", []), prompt, sandbox_dir)
+    try:
+        agent_orchestrator.prebuild_node_sandbox_pages(flow.get("nodes", []), prompt, sandbox_dir)
+    except Exception as exc:
+        logging.getLogger("CaldrexaAPI").warning("Sandbox prebuild skipped: %s", exc)
 
     node_count = len(flow.get("nodes", []))
     flow_title = flow.get("flow_title", "Synthesized Pipeline")
@@ -1562,6 +1608,13 @@ def get_pipeline_run_status(run_id: str):
     return status
 
 
+@app.post("/api/jobs/run/{run_id}/cancel")
+def cancel_pipeline_run(run_id: str):
+    if not job_store.cancel_run(run_id):
+        raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be cancelled because it is finished or missing")
+    return {"status": "cancelled", "run_id": run_id}
+
+
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
 def retry_pipeline_from_node(run_id: str, node_id: str):
     ok = job_store.retry_from_node(run_id, node_id)
@@ -1700,12 +1753,128 @@ def serve_project_dashboard(project_id: str):
 def get_project_live_data(project_id: str):
     from core.dashboard_synthesizer import get_dashboard_build
     from core.project_store import load_project_live, load_project_alerts
+    run = job_store.get_latest_run_for_project(project_id)
+    audit = []
+    running = False
+    if run:
+        running = run.get("status") == "running"
+        for job in run.get("jobs", []):
+            audit.append({
+                "node_id": job.get("node_id"),
+                "node_title": job.get("node_title"),
+                "status": job.get("status"),
+                "error": job.get("error"),
+                "started_at": job.get("started_at"),
+                "finished_at": job.get("finished_at"),
+                "logs": job.get("logs", [])[-20:],
+            })
     return {
         "project_id": project_id,
         "dashboard_build": get_dashboard_build(project_id),
         "dashboard": load_project_live(project_id),
         "alerts": load_project_alerts(project_id, limit=15),
+        "running": running,
+        "audit": audit,
+        "run": {"run_id": run.get("run_id"), "status": run.get("status")} if run else None,
     }
+
+@app.get("/api/projects/{project_id}/checkpoints")
+def get_project_checkpoints(project_id: str):
+    run = job_store.get_latest_run_for_project(project_id)
+    if not run:
+        return {"project_id": project_id, "run": None, "checkpoints": []}
+    checkpoints = []
+    for job in run.get("jobs", []):
+        checkpoints.append({
+            "node_id": job.get("node_id"),
+            "node_title": job.get("node_title"),
+            "status": job.get("status"),
+            "logs": job.get("logs", []),
+            "error": job.get("error"),
+        })
+    return {"project_id": project_id, "run_id": run.get("run_id"), "status": run.get("status"), "checkpoints": checkpoints}
+
+@app.post("/api/data/search")
+def search_real_data(req: DataSearchRequest):
+    from core.data_lake import search_stac
+    if len(req.bbox) != 4:
+        raise HTTPException(status_code=422, detail="bbox must contain [minLon, minLat, maxLon, maxLat].")
+    try:
+        result = search_stac(req.source, req.collection, req.bbox, req.limit, req.start_date, req.end_date)
+        features = result.get("features", []) if isinstance(result, dict) else []
+        return {"status": "success", "source": req.source, "collection": req.collection, "count": len(features), "features": features}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Real data search failed: {exc}") from exc
+
+@app.post("/api/data/download")
+def download_real_data(req: DataDownloadRequest):
+    from core.data_lake import download_asset
+    try:
+        manifest = download_asset(req.project_id, req.url, req.filename, req.metadata)
+        return {"status": "verified", "manifest": manifest}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Real data download failed: {exc}") from exc
+
+@app.get("/api/data/assets/{project_id}")
+def list_real_data_assets(project_id: str):
+    from core.data_lake import list_manifests
+    return {"project_id": project_id, "assets": list_manifests(project_id)}
+
+@app.get("/api/data/manifest/{project_id}/{asset_id}")
+def get_real_data_manifest(project_id: str, asset_id: str):
+    from core.data_lake import get_manifest
+    manifest = get_manifest(project_id, asset_id)
+    if not manifest:
+        raise HTTPException(status_code=404, detail="Data manifest not found.")
+    return manifest
+
+@app.get("/api/data/file/{project_id}/{asset_id}")
+def download_verified_data_file(project_id: str, asset_id: str):
+    from core.data_lake import get_manifest
+    manifest = get_manifest(project_id, asset_id)
+    path = os.path.realpath(str((manifest or {}).get("path") or ""))
+    root = os.path.realpath(os.path.join(__import__("core.project_store", fromlist=["get_project_root"]).get_project_root(project_id), "data"))
+    if not manifest or not path.startswith(root + os.sep) or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Verified data file not found.")
+    return FileResponse(path, filename=manifest.get("filename") or os.path.basename(path), media_type="application/octet-stream")
+
+@app.post("/api/projects/{project_id}/dnbr/process")
+def process_project_dnbr(project_id: str, req: DnbrProcessRequest):
+    from core.project_store import get_project_root
+    from core.scientific_burn_severity import ScientificBurnSeverityEngine
+    import numpy as np
+    import rasterio
+
+    allowed_root = os.path.realpath(os.path.join(get_project_root(project_id), "data"))
+    paths = [req.pre_nir, req.pre_swir, req.post_nir, req.post_swir]
+    resolved = [os.path.realpath(p) for p in paths]
+    if any(not p.startswith(allowed_root + os.sep) for p in resolved):
+        raise HTTPException(status_code=422, detail="Raster inputs must be inside the project's data directory.")
+    if any(not os.path.isfile(p) for p in resolved):
+        raise HTTPException(status_code=422, detail="All four NIR/SWIR raster inputs are required.")
+    try:
+        arrays = []
+        profile = None
+        with rasterio.open(resolved[0]) as reference:
+            profile = {"crs": str(reference.crs), "width": reference.width, "height": reference.height, "transform": reference.transform}
+            for path in resolved:
+                with rasterio.open(path) as src:
+                    if (src.width, src.height, str(src.crs), src.transform) != (profile["width"], profile["height"], profile["crs"], profile["transform"]):
+                        raise ValueError("All rasters must have identical dimensions, CRS, and transform.")
+                    arrays.append(src.read(1).astype(np.float32))
+        output_dir = os.path.join(get_project_root(project_id), "data", "processed")
+        metrics = ScientificBurnSeverityEngine(output_dir=output_dir).process_and_export(*arrays, bbox=req.bbox, crs=req.crs)
+        artifacts = metrics.get("artifacts_generated", {})
+        for artifact in artifacts.values():
+            if not os.path.isfile(artifact) or os.path.getsize(artifact) == 0:
+                raise ValueError(f"Output validation failed: {artifact}")
+        return {"status": "success", "project_id": project_id, "metrics": metrics, "artifacts": artifacts}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"dNBR validation/processing failed: {exc}") from exc
 
 
 # ============================================================
@@ -2522,7 +2691,7 @@ def root_redirect():
         landing_file = os.path.join(UI_DIR, "landing.html")
         if os.path.exists(landing_file):
             with open(landing_file, "r", encoding="utf-8") as f:
-                return HTMLResponse(content=f.read())
+                return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
     return RedirectResponse(url="/001")
 
 
@@ -2531,7 +2700,7 @@ def serve_landing_page():
     landing_file = os.path.join(UI_DIR, "landing.html")
     if os.path.exists(landing_file):
         with open(landing_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
     raise HTTPException(status_code=404, detail="Landing page not found")
 
 @app.get("/portal", response_class=HTMLResponse)
@@ -2949,7 +3118,7 @@ def serve_workspace_ui(workspace_id: str):
     index_file = os.path.join(UI_DIR, "index.html")
     if os.path.exists(index_file):
         with open(index_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
     raise HTTPException(status_code=404, detail="UI not found")
 
 UPLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
