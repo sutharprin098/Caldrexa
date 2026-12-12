@@ -166,6 +166,7 @@ class DynamicCompilerEngine:
             pass
 
         p_low = prompt.lower()
+        is_ndvi_request = any(k in p_low for k in ("ndvi", "vegetation index", "crop health", "vegetation health"))
         explicit_api_urls = self._extract_explicit_api_urls(prompt)
         # Domain-specific analysis is generated only by a validated AI
         # function or an actual processing node. Never synthesize dNBR,
@@ -245,7 +246,11 @@ class DynamicCompilerEngine:
                         # available for Sentinel scenes without pulling a
                         # multi-hundred-megabyte full scene by default.
                         # Users can select `visual`/a band for native data.
-                        "asset_key": "preview",
+                        "asset_key": "B04" if is_ndvi_request else "preview",
+                        "asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
+                        "required_asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
+                        "clip_to_bbox": bool(is_ndvi_request),
+                        "max_downloads": 3 if is_ndvi_request else 1,
                     },
                 },
             })
@@ -310,7 +315,13 @@ class DynamicCompilerEngine:
                 py_title = "NDWI Flood Extent Engine"
             elif any(k in p_low for k in ("ndvi", "crop", "vegetation")):
                 py_title = "NDVI Vegetation Engine"
-            _add_node("node_4", "python_process", py_title, "process", "default", "code-2", {"code": py_code}, extra={"generated_code": py_code})
+            python_config = {"code": py_code}
+            if is_ndvi_request:
+                # Keep this as the normal editable Python node in the graph,
+                # but route NDVI through the validated raster engine instead
+                # of allowing an LLM snippet to invent statistics.
+                python_config.update({"analysis": "ndvi", "bbox": sel["bbox"], "project_id": project_id})
+            _add_node("node_4", "python_process", py_title, "process", "default", "code-2", python_config, extra={"generated_code": py_code})
             if not want_storage:
                 for d_id in data_node_ids:
                     edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})

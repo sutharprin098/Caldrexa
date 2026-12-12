@@ -223,8 +223,31 @@ class DataSourceNode(BaseNode):
             label="Satellite asset to download",
             field_type="select",
             default="preview",
-            options=["rendered_preview", "visual", "preview", "B02", "B03", "B04", "B08", "B11", "B12", "auto"],
+            options=["rendered_preview", "visual", "preview", "B02", "B03", "B04", "B08", "SCL", "B11", "B12", "auto"],
             description="preview/rendered_preview are real provider rasters; visual/B02/etc. download native-resolution assets.",
+        ),
+        NodeConfigField(
+            name="asset_keys",
+            label="Multiple satellite assets (comma-separated)",
+            field_type="text",
+            default="",
+            placeholder="B04,B08,SCL",
+            description="Download multiple assets from the same verified scene. Required for spectral indices such as NDVI.",
+        ),
+        NodeConfigField(
+            name="required_asset_keys",
+            label="Required assets (comma-separated)",
+            field_type="text",
+            default="",
+            placeholder="B04,B08,SCL",
+            description="Fail with the real error when any required raster is missing; never fall back to metadata or thumbnails.",
+        ),
+        NodeConfigField(
+            name="clip_to_bbox",
+            label="Download only AOI raster window",
+            field_type="boolean",
+            default=False,
+            description="Read a real cloud-optimized GeoTIFF window for the AOI while preserving its native CRS and resolution.",
         ),
         NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="1", options=["1", "2", "5"]),
     ]
@@ -423,6 +446,22 @@ class DataSourceNode(BaseNode):
             project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
             asset_key = str(config.get("asset_key") or "preview").strip()
             max_downloads = max(1, min(int(config.get("max_downloads") or 1), 5))
+            def _asset_key_list(value: Any) -> List[str]:
+                if isinstance(value, list):
+                    values = value
+                else:
+                    text = str(value or "").strip()
+                    if not text:
+                        return []
+                    try:
+                        parsed = json.loads(text)
+                        values = parsed if isinstance(parsed, list) else text.split(",")
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        values = text.split(",")
+                return list(dict.fromkeys(str(item).strip() for item in values if str(item).strip()))
+
+            requested_asset_keys = _asset_key_list(config.get("asset_keys")) or ([asset_key] if asset_key and asset_key != "auto" else [])
+            required_asset_keys = [key.upper() for key in _asset_key_list(config.get("required_asset_keys"))]
             if download_assets and not project_id:
                 raise ValueError("A project_id is required to save downloaded raster assets into the project data lake.")
 
@@ -448,40 +487,49 @@ class DataSourceNode(BaseNode):
                 props = f.get("properties", {})
                 raw_assets = f.get("assets") or {}
                 asset_records = [r for k, v in raw_assets.items() if (r := _asset_record(k, v))]
-                chosen = None
-                if asset_key and asset_key != "auto":
-                    chosen = next((item for item in asset_records if item["key"] == asset_key), None)
-                if chosen is None:
+                chosen_assets = []
+                for requested_key in requested_asset_keys:
+                    chosen = next((item for item in asset_records if item["key"].upper() == requested_key.upper()), None)
+                    if chosen:
+                        chosen_assets.append(chosen)
+                if not chosen_assets:
                     preferred = ("rendered_preview", "preview", "B04", "B03", "B02", "visual")
                     for preferred_key in preferred:
                         chosen = next((item for item in asset_records if item["key"] == preferred_key), None)
                         if chosen:
+                            chosen_assets.append(chosen)
                             break
-                downloaded = None
-                if download_assets and chosen and len(downloaded_assets) < max_downloads:
-                    from core.data_lake import download_asset
+                available_keys = {str(item["key"]).upper() for item in asset_records}
+                missing_required = [key for key in required_asset_keys if key not in available_keys]
+                if missing_required:
+                    raise RuntimeError(
+                        f"Scene '{f.get('id')}' is missing required raster asset(s): {', '.join(missing_required)}. "
+                        "The workflow stopped before analysis; metadata is not a substitute for raster data."
+                    )
+                downloaded_for_scene = []
+                if download_assets and chosen_assets:
+                    from core.data_lake import download_asset, download_asset_window
                     scene_id = str(f.get("id") or "scene")
-                    media_type = str(chosen.get("type") or "").lower()
-                    ext = ".tif" if "tif" in media_type else (".png" if "png" in media_type else (".jpg" if "jpeg" in media_type or "jpg" in media_type else ".bin"))
-                    filename = f"{scene_id}_{chosen['key']}{ext}"
+                    for chosen in chosen_assets:
+                        if len(downloaded_assets) >= max_downloads:
+                            break
+                        media_type = str(chosen.get("type") or "").lower()
+                        ext = ".tif" if "tif" in media_type else (".png" if "png" in media_type else (".jpg" if "jpeg" in media_type or "jpg" in media_type else ".bin"))
+                        filename = f"{scene_id}_{chosen['key']}{ext}"
 
-                    def _download_progress(event: Dict[str, Any]) -> None:
-                        if ctx.is_cancelled():
-                            raise RuntimeError("Raster download cancelled before downstream processing.")
-                        downloaded_bytes = int(event.get("downloaded_bytes") or 0)
-                        total_bytes = int(event.get("total_bytes") or 0)
-                        percent = event.get("percent")
-                        if percent is None:
-                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes} bytes")
-                        else:
-                            ctx.log(f"Download progress '{chosen['key']}': {downloaded_bytes}/{total_bytes} bytes ({percent:.2f}%)")
+                        def _download_progress(event: Dict[str, Any], asset_name: str = str(chosen["key"])) -> None:
+                            if ctx.is_cancelled():
+                                raise RuntimeError("Raster download cancelled before downstream processing.")
+                            downloaded_bytes = int(event.get("downloaded_bytes") or 0)
+                            total_bytes = int(event.get("total_bytes") or 0)
+                            percent = event.get("percent")
+                            if percent is None:
+                                ctx.log(f"Download progress '{asset_name}': {downloaded_bytes} bytes")
+                            else:
+                                ctx.log(f"Download progress '{asset_name}': {downloaded_bytes}/{total_bytes} bytes ({percent:.2f}%)")
 
-                    ctx.log(f"Waiting for verified raster download '{chosen['key']}' before downstream nodes.")
-                    downloaded = download_asset(
-                        project_id,
-                        chosen["href"],
-                        filename=filename,
-                        metadata={
+                        ctx.log(f"Waiting for verified raster download '{chosen['key']}' before downstream nodes.")
+                        download_metadata = {
                             "scene_id": scene_id,
                             "collection": col,
                             "asset_key": chosen["key"],
@@ -491,16 +539,33 @@ class DataSourceNode(BaseNode):
                             "crs": chosen.get("crs") or props.get("proj:epsg"),
                             "gsd": chosen.get("gsd"),
                             "native_shape": chosen.get("shape"),
-                        },
-                        progress_callback=_download_progress,
-                    )
-                    downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
-                    downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
-                    downloaded_assets.append(downloaded)
-                    raster_layer = self._raster_layer_from_download(downloaded, props.get("datetime"))
-                    if raster_layer:
-                        raster_layers.append(raster_layer)
-                    ctx.log(f"Downloaded real raster asset '{chosen['key']}' ({downloaded['size_bytes']} bytes)")
+                        }
+                        if config.get("clip_to_bbox"):
+                            downloaded = download_asset_window(
+                                project_id,
+                                chosen["href"],
+                                bbox=bbox,
+                                filename=filename,
+                                metadata=download_metadata,
+                                progress_callback=_download_progress,
+                            )
+                        else:
+                            downloaded = download_asset(
+                                project_id,
+                                chosen["href"],
+                                filename=filename,
+                                metadata=download_metadata,
+                                progress_callback=_download_progress,
+                            )
+                        downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
+                        downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
+                        downloaded_assets.append(downloaded)
+                        downloaded_for_scene.append(downloaded)
+                        raster_layer = self._raster_layer_from_download(downloaded, props.get("datetime"))
+                        if raster_layer:
+                            raster_layers.append(raster_layer)
+                        ctx.log(f"Downloaded real raster asset '{chosen['key']}' ({downloaded['size_bytes']} bytes)")
+                downloaded = downloaded_for_scene[0] if downloaded_for_scene else None
                 features.append({
                     "type": "Feature",
                     "id": f.get("id"),
@@ -518,6 +583,7 @@ class DataSourceNode(BaseNode):
                         },
                         "asset_details": asset_records,
                         "downloaded_asset": downloaded,
+                        "downloaded_assets": downloaded_for_scene,
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
@@ -526,6 +592,20 @@ class DataSourceNode(BaseNode):
                 # raster artifact to the next node in the same data port.
                 fc["raster_layer"] = raster_layers[0]
                 fc["raster_layers"] = raster_layers
+            if downloaded_assets:
+                fc["downloaded_assets"] = downloaded_assets
+                fc["raster_assets"] = {
+                    str(item.get("asset_key")).upper(): item
+                    for item in downloaded_assets
+                    if item.get("asset_key")
+                }
+                first_feature = features[0].get("properties", {}) if features else {}
+                fc["scene_id"] = first_feature.get("id")
+                fc["scene_metadata"] = {
+                    "asset_id": downloaded_assets[0].get("asset_id"),
+                    "acquisition_date": first_feature.get("datetime"),
+                    "source_url": downloaded_assets[0].get("source_url"),
+                }
             dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
             return NodeResult(
                 status="success",
@@ -1089,16 +1169,34 @@ class PythonProcessNode(BaseNode):
             "time": time,
         }
         try:
-            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
-                exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
-                if callable(namespace.get("run")):
-                    raw = namespace["run"](inputs, config, ctx)
-                elif callable(namespace.get("main")):
-                    params = inspect_python_parameters(code)
-                    kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
-                    raw = namespace["main"](**kwargs)
-                else:
-                    raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
+            # Scientific raster indices must use the verified upstream files,
+            # not an LLM-generated approximation.  It remains an ordinary
+            # editable Python node in the workflow, with a validated runtime
+            # operation selected by its config.
+            if str(resolved_cfg.get("analysis") or "").lower() == "ndvi":
+                from core.ndvi_processing import calculate_ndvi
+                upstream = inputs.get("data") or inputs.get("input") or {}
+                if not isinstance(upstream, dict):
+                    raise ValueError("NDVI node received no raster dataset")
+                ctx.log("NDVI checkpoint: validating local B04, B08 and SCL raster artifacts")
+                result_obj = calculate_ndvi(upstream, resolved_cfg, ctx)
+                raw = {
+                    "outputs": {"result": result_obj},
+                    "preview": {"type": "geojson", "geojson": result_obj.get("geojson"), "raster_layer": result_obj.get("raster_layer")},
+                    "metrics": result_obj.get("metrics", {}),
+                    "summary": f"NDVI calculated from verified Sentinel-2 B04/B08 ({result_obj.get('metrics', {}).get('crs')})",
+                }
+            else:
+                with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
+                    exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
+                    if callable(namespace.get("run")):
+                        raw = namespace["run"](inputs, config, ctx)
+                    elif callable(namespace.get("main")):
+                        params = inspect_python_parameters(code)
+                        kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
+                        raw = namespace["main"](**kwargs)
+                    else:
+                        raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
         finally:
             printed = stdout_buf.getvalue().strip()
             if printed:
