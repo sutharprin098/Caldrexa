@@ -1,11 +1,45 @@
 import unittest
+import os
+import tempfile
 from unittest.mock import patch
+
+import numpy as np
+import rasterio
+from rasterio.transform import from_bounds
 
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import DataSourceNode
 
 
 class TestRealSatelliteAssetDownload(unittest.TestCase):
+    def test_verified_geotiff_exposes_a_real_raster_overlay(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "scene_preview.tif")
+            with rasterio.open(
+                path,
+                "w",
+                driver="GTiff",
+                height=8,
+                width=10,
+                count=1,
+                dtype="float32",
+                crs="EPSG:4326",
+                transform=from_bounds(77.0, 28.0, 77.2, 28.16, 10, 8),
+            ) as dst:
+                dst.write(np.ones((1, 8, 10), dtype=np.float32))
+
+            layer = DataSourceNode._raster_layer_from_download(
+                {"path": path, "filename": "scene_preview.tif", "asset_id": "asset-1", "size_bytes": os.path.getsize(path), "status": "verified"},
+                "2024-01-01T00:00:00Z",
+            )
+
+        self.assertIsNotNone(layer)
+        self.assertEqual(layer["bounds"], [[77.0, 28.0], [77.2, 28.16]])
+        self.assertEqual(layer["width"], 10)
+        self.assertEqual(layer["height"], 8)
+        self.assertTrue(layer["verified"])
+        self.assertIn("/api/raster/preview?path=", layer["url"])
+
     def test_stac_scene_downloads_an_asset_and_exposes_local_artifact(self):
         stac_response = {
             "features": [{

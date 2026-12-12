@@ -118,6 +118,8 @@ class TestSixNodeArchitecture(unittest.TestCase):
         self.assertEqual(raster_result["metrics"]["width"], 12)
         self.assertEqual(raster_result["outputs"]["data"]["raster_layer"]["bounds"], [[77.0, 28.0], [77.2, 28.2]])
         self.assertGreater(by_id["python"]["result"]["outputs"]["result"]["metrics"]["feature_count"], 0)
+        dashboard_snapshot = by_id["dashboard"]["result"]["outputs"]["dashboard"]
+        self.assertEqual(dashboard_snapshot["raster_layer"]["bounds"], [[77.0, 28.0], [77.2, 28.2]])
 
     def test_large_dag_and_unregistered_worker_tag_are_executable(self):
         code = "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'metrics': {'step': config.get('step')}}}}\n"

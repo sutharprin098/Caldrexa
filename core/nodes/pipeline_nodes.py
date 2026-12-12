@@ -323,6 +323,46 @@ class DataSourceNode(BaseNode):
             return [float(x) for x in raw]
         return [float(x.strip()) for x in str(raw).split(",")]
 
+    @staticmethod
+    def _raster_layer_from_download(downloaded: Dict[str, Any], acquisition_date: Any = None) -> Optional[Dict[str, Any]]:
+        """Build a real map overlay descriptor from a verified GeoTIFF."""
+        path = str(downloaded.get("path") or "")
+        if not path.lower().endswith((".tif", ".tiff")) or not os.path.exists(path):
+            return None
+        try:
+            import rasterio
+            from rasterio.warp import transform_bounds
+
+            with rasterio.open(path) as raster:
+                native_bounds = tuple(float(value) for value in raster.bounds)
+                if raster.crs:
+                    minx, miny, maxx, maxy = transform_bounds(raster.crs, "EPSG:4326", *native_bounds, densify_pts=21)
+                else:
+                    minx, miny, maxx, maxy = native_bounds
+                q_path = urllib.parse.quote(path, safe="")
+                return {
+                    "type": "raster",
+                    "url": f"/api/raster/preview?path={q_path}&band=1&cmap=viridis&max_dim=1024",
+                    "tile_url": f"/api/raster/tiles/{{z}}/{{x}}/{{y}}.png?path={q_path}&band=1&cmap=viridis",
+                    "bounds": [[minx, miny], [maxx, maxy]],
+                    "bounds_4326": [minx, miny, maxx, maxy],
+                    "native_bounds": list(native_bounds),
+                    "width": int(raster.width),
+                    "height": int(raster.height),
+                    "bands": int(raster.count),
+                    "crs": str(raster.crs) if raster.crs else None,
+                    "resolution": [float(value) for value in raster.res[:2]],
+                    "filename": downloaded.get("filename") or os.path.basename(path),
+                    "file_size_mb": round(int(downloaded.get("size_bytes") or os.path.getsize(path)) / (1024 * 1024), 2),
+                    "asset_id": downloaded.get("asset_id"),
+                    "asset_key": downloaded.get("asset_key"),
+                    "acquisition_date": acquisition_date,
+                    "source_url": downloaded.get("source_url"),
+                    "verified": downloaded.get("status") == "verified",
+                }
+        except Exception:
+            return None
+
     def _http_json(self, url: str, payload: Any = None, timeout: int = 15) -> Any:
         data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"User-Agent": "Caldrexa/2.0 (local data connector)"}
@@ -376,6 +416,7 @@ class DataSourceNode(BaseNode):
             ctx.log(f"Checkpoint: remote response received; validating {len(res.get('features', []))} scene records.")
             features = []
             downloaded_assets = []
+            raster_layers = []
             download_assets = config.get("download_assets", False)
             if isinstance(download_assets, str):
                 download_assets = download_assets.strip().lower() in {"1", "true", "yes", "on"}
@@ -456,6 +497,9 @@ class DataSourceNode(BaseNode):
                     downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
                     downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
                     downloaded_assets.append(downloaded)
+                    raster_layer = self._raster_layer_from_download(downloaded, props.get("datetime"))
+                    if raster_layer:
+                        raster_layers.append(raster_layer)
                     ctx.log(f"Downloaded real raster asset '{chosen['key']}' ({downloaded['size_bytes']} bytes)")
                 features.append({
                     "type": "Feature",
@@ -477,11 +521,16 @@ class DataSourceNode(BaseNode):
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
+            if raster_layers:
+                # Keep the GeoJSON contract intact while carrying the verified
+                # raster artifact to the next node in the same data port.
+                fc["raster_layer"] = raster_layers[0]
+                fc["raster_layers"] = raster_layers
             dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets},
-                preview={"type": "geojson", "geojson": fc},
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets, "raster_layer": raster_layers[0] if raster_layers else None},
+                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layers[0] if raster_layers else None},
                 metrics={
                     "items_fetched": len(features),
                     "source": source,
@@ -489,6 +538,7 @@ class DataSourceNode(BaseNode):
                     "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features),
                     "assets_downloaded": len(downloaded_assets),
                     "downloaded_bytes": sum(int(item.get("size_bytes") or 0) for item in downloaded_assets),
+                    "raster_layers": len(raster_layers),
                 },
                 summary=f"{source}: {len(features)} scenes; downloaded {len(downloaded_assets)} raster asset(s)",
             )
@@ -877,6 +927,7 @@ class DataStorageNode(BaseNode):
 DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     """Geospatial & AI Python Processing Node (auto-adapts to Weather, Satellite, USGS, OSM)."""
     data = inputs.get("data") or inputs.get("input") or {}
+    raster_layer = data.get("raster_layer") if isinstance(data, dict) else None
     # Chained processing nodes receive the previous node's result wrapper.
     # Normalize it so every generated node can compose with another node.
     if isinstance(data, dict) and isinstance(data.get("geojson"), dict):
@@ -988,13 +1039,14 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
         "outputs": {
             "result": {
                 "geojson": data if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+                    "raster_layer": raster_layer,
                 "chart_type": "bar",
                 "chart": {"label": "Value", "labels": chart_labels, "values": chart_values},
                 "table": rows,
                 "metrics": metrics,
             }
         },
-        "preview": {"type": "geojson", "geojson": data} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
+        "preview": {"type": "geojson", "geojson": data, "raster_layer": raster_layer} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
         "metrics": metrics,
         "summary": f"Processed {len(features)} features",
     }
@@ -1376,6 +1428,28 @@ class OutputDashboardNode(BaseNode):
         if not isinstance(res, dict):
             res = {"value": res}
 
+        def find_raster_layer(value: Any) -> Optional[Dict[str, Any]]:
+            if isinstance(value, dict):
+                candidate = value.get("raster_layer")
+                if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("tile_url")):
+                    return candidate
+                for child in value.values():
+                    found = find_raster_layer(child)
+                    if found:
+                        return found
+            elif isinstance(value, list):
+                for child in value:
+                    found = find_raster_layer(child)
+                    if found:
+                        return found
+            return None
+
+        # Older AI-generated Python nodes may pass through only the scene
+        # footprints. Recover the verified raster descriptor from the raw
+        # upstream outputs so existing projects also render the real image.
+        upstream_raster = find_raster_layer(inputs.get("_upstream"))
+        raster_layer = res.get("raster_layer") or upstream_raster
+
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
         if isinstance(res.get("chart"), dict):
@@ -1396,7 +1470,7 @@ class OutputDashboardNode(BaseNode):
             "title": title,
             "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
             "geojson": geojson,
-            "raster_layer": res.get("raster_layer"),
+            "raster_layer": raster_layer,
             "raster_meta": res.get("raster_meta"),
             "chart": chart,
             "table": res.get("table") or [],
@@ -1452,7 +1526,7 @@ class OutputDashboardNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
-            preview={"type": "geojson", "geojson": geojson, "raster_layer": res.get("raster_layer")} if (geojson or res.get("raster_layer")) else None,
+            preview={"type": "geojson", "geojson": geojson, "raster_layer": raster_layer} if (geojson or raster_layer) else None,
             metrics=metrics,
             summary=f"Live app: /{project_id}/dashboard",
         )
