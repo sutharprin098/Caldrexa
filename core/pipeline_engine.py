@@ -71,6 +71,7 @@ class CaldrexaPipelineExecutor:
                         job_id=context.get("job_id", "sync"), run_id=context.get("run_id", uuid.uuid4().hex),
                         node_id=node_id, work_dir=work_dir, cancel_check=cancel_check,
                         log_fn=lambda level, message: log_entry.setdefault("logs", []).append({"level": level, "message": message}),
+                        metadata=context,
                     )
                     node_res = registered.run(input_data, node_config, ctx)
                     if node_res.status != "success":

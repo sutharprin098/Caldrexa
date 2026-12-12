@@ -211,6 +211,22 @@ class DataSourceNode(BaseNode):
         NodeConfigField(name="bbox", label="Coordinates BBox [minLon,minLat,maxLon,maxLat]", field_type="text", default="77.10,28.50,77.35,28.75"),
         NodeConfigField(name="file_path", label="GeoJSON / SHP / KMZ / KML File", field_type="file", default=""),
         NodeConfigField(name="limit", label="Max Items", field_type="select", default="10", options=["5", "10", "20", "50"]),
+        NodeConfigField(
+            name="download_assets",
+            label="Download real raster assets",
+            field_type="boolean",
+            default=True,
+            description="Download the selected STAC asset into the project data lake instead of returning metadata only.",
+        ),
+        NodeConfigField(
+            name="asset_key",
+            label="Satellite asset to download",
+            field_type="select",
+            default="preview",
+            options=["rendered_preview", "visual", "preview", "B02", "B03", "B04", "B08", "B11", "B12", "auto"],
+            description="preview/rendered_preview are real provider rasters; visual/B02/etc. download native-resolution assets.",
+        ),
+        NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="1", options=["1", "2", "5"]),
     ]
 
     def _load_geo_file(self, fp: str) -> Dict[str, Any]:
@@ -359,8 +375,74 @@ class DataSourceNode(BaseNode):
                     ) from fallback_error
             ctx.log(f"Checkpoint: remote response received; validating {len(res.get('features', []))} scene records.")
             features = []
+            downloaded_assets = []
+            download_assets = config.get("download_assets", False)
+            if isinstance(download_assets, str):
+                download_assets = download_assets.strip().lower() in {"1", "true", "yes", "on"}
+            project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
+            asset_key = str(config.get("asset_key") or "preview").strip()
+            max_downloads = max(1, min(int(config.get("max_downloads") or 1), 5))
+            if download_assets and not project_id:
+                raise ValueError("A project_id is required to save downloaded raster assets into the project data lake.")
+
+            def _asset_record(key: str, value: Any) -> Optional[Dict[str, Any]]:
+                if not isinstance(value, dict) or not value.get("href"):
+                    return None
+                roles = value.get("roles") or []
+                # Metadata XML and SAFE manifests are not raster assets.
+                if any(str(role).lower() == "metadata" for role in roles):
+                    return None
+                return {
+                    "key": key,
+                    "href": value.get("href"),
+                    "type": value.get("type"),
+                    "title": value.get("title"),
+                    "roles": roles,
+                    "gsd": value.get("gsd"),
+                    "shape": value.get("proj:shape"),
+                    "crs": value.get("proj:epsg"),
+                }
+
             for f in res.get("features", []):
                 props = f.get("properties", {})
+                raw_assets = f.get("assets") or {}
+                asset_records = [r for k, v in raw_assets.items() if (r := _asset_record(k, v))]
+                chosen = None
+                if asset_key and asset_key != "auto":
+                    chosen = next((item for item in asset_records if item["key"] == asset_key), None)
+                if chosen is None:
+                    preferred = ("rendered_preview", "preview", "B04", "B03", "B02", "visual")
+                    for preferred_key in preferred:
+                        chosen = next((item for item in asset_records if item["key"] == preferred_key), None)
+                        if chosen:
+                            break
+                downloaded = None
+                if download_assets and chosen and len(downloaded_assets) < max_downloads:
+                    from core.data_lake import download_asset
+                    scene_id = str(f.get("id") or "scene")
+                    media_type = str(chosen.get("type") or "").lower()
+                    ext = ".tif" if "tif" in media_type else (".png" if "png" in media_type else (".jpg" if "jpeg" in media_type or "jpg" in media_type else ".bin"))
+                    filename = f"{scene_id}_{chosen['key']}{ext}"
+                    downloaded = download_asset(
+                        project_id,
+                        chosen["href"],
+                        filename=filename,
+                        metadata={
+                            "scene_id": scene_id,
+                            "collection": col,
+                            "asset_key": chosen["key"],
+                            "media_type": chosen.get("type"),
+                            "acquisition_date": props.get("datetime"),
+                            "bbox": f.get("bbox"),
+                            "crs": chosen.get("crs") or props.get("proj:epsg"),
+                            "gsd": chosen.get("gsd"),
+                            "native_shape": chosen.get("shape"),
+                        },
+                    )
+                    downloaded["file_url"] = f"/api/data/file/{project_id}/{downloaded['asset_id']}"
+                    downloaded["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(downloaded['path'])}" if ext == ".tif" else downloaded["file_url"]
+                    downloaded_assets.append(downloaded)
+                    ctx.log(f"Downloaded real raster asset '{chosen['key']}' ({downloaded['size_bytes']} bytes)")
                 features.append({
                     "type": "Feature",
                     "id": f.get("id"),
@@ -376,16 +458,25 @@ class DataSourceNode(BaseNode):
                             for key, value in (f.get("assets") or {}).items()
                             if isinstance(value, dict) and value.get("href")
                         },
+                        "asset_details": asset_records,
+                        "downloaded_asset": downloaded,
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
             dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "dedup_key": dedup_key, "source": source},
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets},
                 preview={"type": "geojson", "geojson": fc},
-                metrics={"items_fetched": len(features), "source": source, "real_data": True, "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features)},
-                summary=f"{source}: {len(features)} scenes",
+                metrics={
+                    "items_fetched": len(features),
+                    "source": source,
+                    "real_data": True,
+                    "assets_available": sum(bool(f.get("properties", {}).get("assets")) for f in features),
+                    "assets_downloaded": len(downloaded_assets),
+                    "downloaded_bytes": sum(int(item.get("size_bytes") or 0) for item in downloaded_assets),
+                },
+                summary=f"{source}: {len(features)} scenes; downloaded {len(downloaded_assets)} raster asset(s)",
             )
 
         if source == "open_meteo":

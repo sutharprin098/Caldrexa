@@ -896,7 +896,24 @@ def chat_message_handler(req: ChatMessageRequest):
             "Respond naturally and briefly (1-2 sentences) in the same language as the user (English or Hinglish). "
             "Do NOT invent actions, regions, or workflows unless the user asked for them."
         )
-        reply = "Hey! Tell me which geospatial workflow or live GIS dashboard you want to build."
+        # Keep a useful local fallback when no hosted/local chat model is
+        # available.  A single canned sentence made every casual message
+        # look like the assistant had ignored the user.
+        casual_fallbacks = {
+            "hi": "Hi! I’m Caldrexa. I’m ready to help with data, maps, or an automated GIS workflow.",
+            "hello": "Hello! I’m Caldrexa. Tell me what you are working on and I’ll help you with it.",
+            "hey": "Hey! I’m here and ready. You can ask me a question or describe a GIS task.",
+            "namaste": "Namaste! I’m Caldrexa. Tell me what you would like to analyze or build.",
+            "lol": "I’m ready when you are. Send me a GIS question or a task and I’ll work through it with you.",
+            "how are you": "I’m running and ready to help. What would you like to do in Caldrexa?",
+            "kaise ho": "Main ready hoon. Aap data, map, ya GIS workflow ka task bhej sakte ho.",
+            "kya haal": "Main ready hoon. Batao Caldrexa mein kya kaam karna hai.",
+            "test": "Test received. I’m online and ready for a real GIS or data workflow.",
+            "ping": "Pong. Caldrexa is online and ready for your next task.",
+        }
+        reply = casual_fallbacks.get(p_lower) or (
+            "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
+        )
         if openrouter.is_configured():
             try:
                 msgs = [{"role": "system", "content": chat_sys}]
@@ -908,9 +925,14 @@ def chat_message_handler(req: ChatMessageRequest):
                 reply = openrouter.chat_completion(msgs, model=req.model, max_tokens=120)
             except Exception:
                 pass
-        from core.project_store import append_project_chat, sanitize_project_id
-        append_project_chat(sanitize_project_id(req.project_id, "001"), "user", prompt)
-        append_project_chat(sanitize_project_id(req.project_id, "001"), "assistant", reply, action="chat")
+        # Do not silently write casual root-chat messages into legacy project
+        # 001. Persist them only when the user is already inside a project.
+        if req.project_id:
+            from core.project_store import append_project_chat, sanitize_project_id
+            chat_project_id = sanitize_project_id(req.project_id, "")
+            if chat_project_id:
+                append_project_chat(chat_project_id, "user", prompt)
+                append_project_chat(chat_project_id, "assistant", reply, action="chat")
         return {
             "status": "success",
             "reply": reply,
@@ -1928,7 +1950,11 @@ def download_verified_data_file(project_id: str, asset_id: str):
     root = os.path.realpath(os.path.join(__import__("core.project_store", fromlist=["get_project_root"]).get_project_root(project_id), "data"))
     if not manifest or not path.startswith(root + os.sep) or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Verified data file not found.")
-    return FileResponse(path, filename=manifest.get("filename") or os.path.basename(path), media_type="application/octet-stream")
+    return FileResponse(
+        path,
+        filename=manifest.get("filename") or os.path.basename(path),
+        media_type=manifest.get("media_type") or "application/octet-stream",
+    )
 
 @app.post("/api/projects/{project_id}/dnbr/process")
 def process_project_dnbr(project_id: str, req: DnbrProcessRequest):

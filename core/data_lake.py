@@ -1,0 +1,139 @@
+"""Project-scoped real-data storage, manifests, and verified downloads."""
+import hashlib
+import json
+import os
+import tempfile
+import time
+import urllib.request
+import urllib.error
+import urllib.parse
+import uuid
+from typing import Any, Dict, List, Optional
+
+from core.project_store import get_project_root
+
+
+def search_stac(source: str, collection: str, bbox: List[float], limit: int = 10, start_date: Optional[str] = None, end_date: Optional[str] = None) -> Dict[str, Any]:
+    urls = {
+        "planetary_computer": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+        "aws_earth_search": "https://earth-search.aws.element84.com/v1/search",
+    }
+    if source not in urls:
+        raise ValueError("Unsupported STAC source.")
+    payload: Dict[str, Any] = {"collections": [collection], "bbox": bbox, "limit": max(1, min(int(limit), 100))}
+    if start_date or end_date:
+        payload["datetime"] = f"{start_date or '..'}/{end_date or '..'}"
+    request = urllib.request.Request(urls[source], data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json", "User-Agent": "Caldrexa/2.0"}, method="POST")
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def lake_root(project_id: str) -> str:
+    root = os.path.join(get_project_root(project_id), "data")
+    for name in ("raw", "processed", "manifests", "previews", "logs"):
+        os.makedirs(os.path.join(root, name), exist_ok=True)
+    return root
+
+
+def _manifest_path(project_id: str, asset_id: str) -> str:
+    return os.path.join(lake_root(project_id), "manifests", f"{asset_id}.json")
+
+
+def save_manifest(project_id: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
+    asset_id = manifest.get("asset_id") or uuid.uuid4().hex
+    manifest = {**manifest, "asset_id": asset_id, "project_id": project_id}
+    path = _manifest_path(project_id, asset_id)
+    fd, tmp = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return manifest
+
+
+def list_manifests(project_id: str) -> List[Dict[str, Any]]:
+    directory = os.path.join(lake_root(project_id), "manifests")
+    rows = []
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(directory, name), "r", encoding="utf-8") as handle:
+                rows.append(json.load(handle))
+        except (OSError, json.JSONDecodeError):
+            continue
+    return rows
+
+
+def get_manifest(project_id: str, asset_id: str) -> Optional[Dict[str, Any]]:
+    path = _manifest_path(project_id, asset_id)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def download_asset(project_id: str, url: str, filename: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("Only HTTP(S) data assets can be downloaded.")
+    asset_id = uuid.uuid4().hex
+    safe_name = os.path.basename(filename or url.split("?", 1)[0].rstrip("/").split("/")[-1] or asset_id)
+    raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
+    partial = raw_path + ".part"
+    download_url = url
+    if "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url:
+        sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
+        with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
+            signed = json.loads(signed_response.read().decode("utf-8"))
+        download_url = signed.get("href") or url
+    request = urllib.request.Request(download_url, headers={"User-Agent": "Caldrexa/2.0 real-data-downloader"})
+    started = time.time()
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                output.write(chunk)
+                digest.update(chunk)
+                size += len(chunk)
+        if size == 0:
+            raise RuntimeError("Downloaded asset is empty.")
+        os.replace(partial, raw_path)
+    except Exception:
+        if os.path.exists(partial):
+            os.unlink(partial)
+        raise
+    manifest = {
+        "asset_id": asset_id,
+        "filename": safe_name,
+        "path": raw_path,
+        "source_url": url,
+        "download_url": download_url,
+        "size_bytes": size,
+        "sha256": digest.hexdigest(),
+        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "duration_seconds": round(time.time() - started, 3),
+        "status": "verified",
+        **(metadata or {}),
+    }
+    # Persist stable first-party URLs with the manifest.  Without these, a
+    # completed download could be listed but the UI had no way to open the
+    # verified file or raster preview later.
+    manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
+    media_type = str(manifest.get("media_type") or "").lower()
+    if "tiff" in media_type or raw_path.lower().endswith((".tif", ".tiff")):
+        manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(raw_path, safe='')}"
+    else:
+        manifest["preview_url"] = manifest["file_url"]
+    return save_manifest(project_id, manifest)

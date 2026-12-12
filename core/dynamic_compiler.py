@@ -169,7 +169,22 @@ class DynamicCompilerEngine:
                     "category": "input",
                     "worker_tag": "gis",
                     "icon": "database",
-                    "config": {"source": s_item["source"], "bbox": sel["bbox"], "collection": s_item["collection"], "limit": 5},
+                    "config": {
+                        "source": s_item["source"],
+                        "bbox": sel["bbox"],
+                        "collection": s_item["collection"],
+                        "limit": 5,
+                        # STAC search returns metadata and asset links.  For
+                        # satellite workflows, make the real image download
+                        # an explicit part of the generated graph so later
+                        # nodes receive a local, verified raster artifact.
+                        "download_assets": s_item["source"] in ("planetary_computer", "aws_earth_search"),
+                        # `preview` is a provider-created GeoTIFF thumbnail
+                        # available for Sentinel scenes without pulling a
+                        # multi-hundred-megabyte full scene by default.
+                        # Users can select `visual`/a band for native data.
+                        "asset_key": "preview",
+                    },
                 },
             })
             edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "event"})
