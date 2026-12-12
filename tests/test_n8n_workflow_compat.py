@@ -129,53 +129,22 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             self.assertEqual(job["attempt"], 2)
             self.assertTrue(job["result"]["outputs"]["result"]["retried"])
 
-    def test_wait_state_is_durable_and_resume_runs_downstream(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            store = JobStore(os.path.join(tmp, "jobs.db"))
-            worker = CaldrexaWorker(store=store, work_dir=tmp)
-            nodes = [
-                {"id": "trigger", "type": "trigger", "parameters": {"mode": "manual"}},
-                {"id": "approval", "type": "wait", "parameters": {"wait_mode": "delay", "wait_seconds": 0.01}},
-                {"id": "python", "type": "python_process", "parameters": {"code": "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'continued': True}}}"}},
-            ]
-            edges = [
-                {"source": "trigger", "target": "approval", "sourceHandle": "event", "targetHandle": "data"},
-                {"source": "approval", "target": "python", "sourceHandle": "result", "targetHandle": "data"},
-            ]
-            run_id = store.enqueue_pipeline(nodes, edges)
-            self.assertTrue(worker.run_once())
-            self.assertTrue(worker.run_once())
-            waiting = store.get_run_status(run_id)
-            self.assertEqual(waiting["status"], "waiting")
-            wait_job = next(job for job in waiting["jobs"] if job["node_id"] == "approval")
-            self.assertEqual(wait_job["status"], "waiting")
-            time.sleep(0.03)
-            while worker.run_once():
-                pass
-            completed = store.get_run_status(run_id)
-            self.assertEqual(completed["status"], "completed")
-            downstream = next(job for job in completed["jobs"] if job["node_id"] == "python")
-            self.assertTrue(downstream["result"]["outputs"]["result"]["continued"])
-
-    def test_delay_wait_auto_resumes_from_persistent_queue(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            store = JobStore(os.path.join(tmp, "jobs.db"))
-            worker = CaldrexaWorker(store=store, work_dir=tmp)
-            nodes = [
-                {"id": "trigger", "type": "trigger", "parameters": {"mode": "manual"}},
-                {"id": "delay", "type": "wait", "parameters": {"wait_mode": "delay", "wait_seconds": 0.01}},
-            ]
-            edges = [{"source": "trigger", "target": "delay", "sourceHandle": "event", "targetHandle": "data"}]
-            run_id = store.enqueue_pipeline(nodes, edges)
-            worker.run_once()
-            worker.run_once()
-            self.assertEqual(store.get_run_status(run_id)["status"], "waiting")
-            time.sleep(0.03)
-            while worker.run_once():
-                pass
-            status = store.get_run_status(run_id)
-            self.assertEqual(status["status"], "completed")
-            self.assertEqual(next(job for job in status["jobs"] if job["node_id"] == "delay")["status"], "completed")
+    def test_pause_nodes_are_removed_and_workflow_is_reconnected(self):
+        nodes, edges = normalize_workflow(
+            [
+                {"id": "trigger", "type": "trigger"},
+                {"id": "delay", "type": "wait"},
+                {"id": "resume", "type": "resume"},
+                {"id": "python", "type": "python_process"},
+            ],
+            [
+                {"source": "trigger", "target": "delay"},
+                {"source": "delay", "target": "resume"},
+                {"source": "resume", "target": "python"},
+            ],
+        )
+        self.assertEqual({node["id"] for node in nodes}, {"trigger", "python"})
+        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("trigger", "python")])
 
 
 if __name__ == "__main__":

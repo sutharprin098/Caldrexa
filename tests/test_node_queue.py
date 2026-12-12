@@ -23,7 +23,7 @@ from core.queue.job_store import JobStore
 from core.queue.worker import CaldrexaWorker
 
 
-class TestSixNodeArchitecture(unittest.TestCase):
+class TestCoreNodeArchitecture(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
         test_projects_dir = os.path.join(self.tmp_dir.name, "projects")
@@ -46,12 +46,14 @@ class TestSixNodeArchitecture(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
-    def test_catalog_contains_only_six_core_nodes(self):
+    def test_catalog_contains_core_nodes_without_pause_controls(self):
         NodeRegistry.load_builtins()
         catalog = NodeRegistry.get_catalog()
         node_types = {n["node_type"] for n in catalog}
-        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert"}
+        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert", "supabase_database", "vercel_deploy"}
         self.assertEqual(node_types, expected)
+        self.assertNotIn("wait", node_types)
+        self.assertNotIn("resume", node_types)
 
     def test_inspect_python_parameters(self):
         code = "def main(data: dict, threshold: float = 0.3):\n    return data\n"

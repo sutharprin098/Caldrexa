@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 
 from backend import server
 from core.cloud_deployer import _static_dashboard_html, one_click_deploy, validate_credentials
+from core.nodes.base import ExecutionContext
+from core.nodes.pipeline_nodes import SupabaseDatabaseNode, VercelDeployNode
 
 
 class TestCloudDeployer(unittest.TestCase):
@@ -64,6 +66,29 @@ class TestCloudDeployer(unittest.TestCase):
         client = TestClient(server.app)
         response = client.post("/api/cloud/deploy/validate", json={"supabase_project_ref": "abcde"})
         self.assertEqual(response.status_code, 400)
+
+    def test_supabase_node_runs_sql_through_management_api(self):
+        node = SupabaseDatabaseNode()
+        ctx = ExecutionContext("job", "run", "supabase", tempfile.gettempdir())
+        with patch("core.cloud_deployer._run_supabase_sql", return_value={"rows": [{"ok": 1}]}):
+            result = node.run({}, {
+                "supabase_access_token": "sbp-test",
+                "supabase_project_ref": "abcde",
+                "operation": "run_sql",
+                "sql": "select 1 as ok;",
+            }, ctx)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.outputs["result"]["provider"], "supabase")
+        self.assertNotIn("sbp-test", str(result.outputs))
+
+    def test_vercel_node_deploys_through_shared_provider_helper(self):
+        node = VercelDeployNode()
+        ctx = ExecutionContext("job", "run", "vercel", tempfile.gettempdir(), metadata={"project_id": "abc"})
+        with patch("core.cloud_deployer.deploy_static_dashboard", return_value={"status": "deployed", "vercel": {"url": "https://demo.vercel.app"}}) as deploy:
+            result = node.run({}, {"vercel_token": "vercel-test", "project_id": "abc"}, ctx)
+        self.assertEqual(result.status, "success")
+        deploy.assert_called_once()
+        self.assertEqual(result.outputs["result"]["vercel"]["url"], "https://demo.vercel.app")
 
 
 if __name__ == "__main__":

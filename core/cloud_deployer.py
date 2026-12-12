@@ -240,16 +240,23 @@ def _create_vercel_deployment(
     }
 
 
-def one_click_deploy(
+def deploy_static_dashboard(
     *,
     project_id: str,
     vercel_token: str,
-    supabase_access_token: str,
-    supabase_project_ref: str,
     vercel_project_name: str = "",
     vercel_team_id: str = "",
     vercel_target: str = "production",
+    snapshot_override: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """Deploy the current dashboard snapshot to Vercel.
+
+    This is intentionally independent from Supabase so the Vercel node can be
+    composed with a separate Supabase node in a workflow. No provider secret
+    is embedded in the generated browser bundle.
+    """
+    if not vercel_token:
+        raise CloudDeploymentError("Vercel access token is required.")
     pid = sanitize_project_id(project_id)
     project_dir = get_project_root(pid)
     dashboard_file = project_dir + "/dashboard/index.html"
@@ -259,23 +266,15 @@ def one_click_deploy(
     except OSError as exc:
         raise CloudDeploymentError(f"Dashboard for project '{pid}' is not generated yet.") from exc
 
-    validation = validate_credentials(
-        vercel_token=vercel_token,
-        supabase_access_token=supabase_access_token,
-        supabase_project_ref=supabase_project_ref,
-        vercel_team_id=vercel_team_id,
-    )
     flow = load_project_flow(pid)
     live = load_project_live(pid)
-    snapshot = live if isinstance(live, dict) else {}
-    deployment_key = hashlib.sha256(f"{pid}:{supabase_project_ref}".encode()).hexdigest()[:24]
+    snapshot = snapshot_override if isinstance(snapshot_override, dict) else (live if isinstance(live, dict) else {})
+    deployment_key = hashlib.sha256(f"{pid}:vercel".encode()).hexdigest()[:24]
     static_html = _static_dashboard_html(pid, dashboard_html, snapshot, deployment_key)
-    project_name = re.sub(r"[^a-z0-9-]+", "-", (vercel_project_name or f"caldrexa-{pid}").lower()).strip("-")[:52]
+    project_name = re.sub("[^a-z0-9-]+", "-", (vercel_project_name or f"caldrexa-{pid}").lower()).strip("-")[:52]
     if len(project_name) < 3:
         project_name = f"caldrexa-{pid}"[:52]
 
-    _ensure_snapshot_table(supabase_project_ref, supabase_access_token)
-    _save_snapshot(supabase_project_ref, supabase_access_token, deployment_key, pid, snapshot)
     content = static_html.encode("utf-8")
     digest = _upload_vercel_file(vercel_token, "index.html", content)
     deployment = _create_vercel_deployment(
@@ -293,12 +292,58 @@ def one_click_deploy(
         "project_name": project_name,
         "deployment_key": deployment_key,
         "vercel": deployment,
+        "workflow_title": flow.get("flow_title") if isinstance(flow, dict) else None,
+        "snapshot": {"project_id": pid, "keys": sorted(snapshot.keys()) if isinstance(snapshot, dict) else []},
+        "steps": [
+            {"id": "vercel_upload", "status": "completed", "label": "Dashboard uploaded to Vercel"},
+            {"id": "vercel_deploy", "status": "completed", "label": "Vercel deployment created"},
+        ],
+    }
+
+
+def one_click_deploy(
+    *,
+    project_id: str,
+    vercel_token: str,
+    supabase_access_token: str,
+    supabase_project_ref: str,
+    vercel_project_name: str = "",
+    vercel_team_id: str = "",
+    vercel_target: str = "production",
+) -> Dict[str, Any]:
+    pid = sanitize_project_id(project_id)
+
+    validation = validate_credentials(
+        vercel_token=vercel_token,
+        supabase_access_token=supabase_access_token,
+        supabase_project_ref=supabase_project_ref,
+        vercel_team_id=vercel_team_id,
+    )
+    live = load_project_live(pid)
+    snapshot = live if isinstance(live, dict) else {}
+    deployment_key = hashlib.sha256(f"{pid}:{supabase_project_ref}".encode()).hexdigest()[:24]
+
+    _ensure_snapshot_table(supabase_project_ref, supabase_access_token)
+    _save_snapshot(supabase_project_ref, supabase_access_token, deployment_key, pid, snapshot)
+    deployment = deploy_static_dashboard(
+        project_id=pid,
+        vercel_token=vercel_token,
+        vercel_project_name=vercel_project_name,
+        vercel_team_id=vercel_team_id,
+        vercel_target=vercel_target,
+        snapshot_override=snapshot,
+    )
+    return {
+        "status": "deployed",
+        "project_id": pid,
+        "project_name": deployment["project_name"],
+        "deployment_key": deployment_key,
+        "vercel": deployment["vercel"],
         "supabase": {
             "project_ref": supabase_project_ref,
             "project_name": validation["supabase"]["project"].get("name"),
             "snapshot_table": "public.caldrexa_deployment_snapshots",
         },
-        "workflow_title": flow.get("flow_title") if isinstance(flow, dict) else None,
         "steps": [
             {"id": "validate", "status": "completed", "label": "Provider access validated"},
             {"id": "supabase_schema", "status": "completed", "label": "Supabase snapshot table ready"},
