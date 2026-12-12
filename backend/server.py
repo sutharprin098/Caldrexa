@@ -1777,12 +1777,28 @@ def delete_ai_memory(memory_id: int):
 @app.get("/{project_id}/dashboard", response_class=HTMLResponse)
 @app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
 def serve_project_dashboard(project_id: str):
-    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome
+    from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _validate_dashboard_runtime, synthesize_project_dashboard
+    from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
         raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
+    try:
+        _validate_dashboard_runtime(dashboard_html)
+    except Exception as exc:
+        # Repair only the generated dashboard artifact. The user's flow and
+        # node graph remain untouched; the fallback still reads real live data.
+        flow = load_project_flow(project_id)
+        synthesize_project_dashboard(
+            project_id=project_id,
+            title=flow.get("flow_title") or f"Project {project_id}",
+            prompt=flow.get("prompt") or "Live geospatial dashboard",
+            use_llm=False,
+            flow=flow,
+        )
+        with open(dash_file, "r", encoding="utf-8") as f:
+            dashboard_html = f.read()
     dashboard_html = strip_platform_dashboard_chrome(dashboard_html, project_id)
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
