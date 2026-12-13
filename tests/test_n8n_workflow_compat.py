@@ -138,6 +138,10 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertNotIn("api_request", node_types)
         sam = next(node for node in flow["nodes"] if node["type"] == "replicate_sam3")
         self.assertEqual(sam["data"]["config"]["prompt"], "Passenger airplane viewed from above.")
+        source = next(node for node in flow["nodes"] if node["type"] == "data_source")
+        source_config = source["data"]["config"]
+        self.assertEqual(source_config["asset_key"], "visual")
+        self.assertTrue(source_config["clip_to_bbox"])
         ids = {node["id"] for node in flow["nodes"]}
         self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in flow["edges"]))
 
@@ -216,6 +220,19 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             self.assertGreaterEqual(payload["polygon_count"], 1)
             self.assertEqual(payload["source_crs"], "EPSG:4326")
             self.assertEqual(payload["raster_layer"]["overlay_role"], "segmentation_mask")
+
+    def test_sam3_provider_error_keeps_actionable_detail_without_token(self):
+        import io
+        import urllib.error
+        from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+        error = urllib.error.HTTPError(
+            "https://api.replicate.com/v1/account", 403, "Forbidden", {},
+            io.BytesIO(b'{"detail":"error code: 1010"}')
+        )
+        with patch("urllib.request.urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, r"Replicate API request failed \(403\): error code: 1010"):
+                ReplicateSam3Node._request("https://api.replicate.com/v1/account", "r8_secret", method="GET")
 
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(

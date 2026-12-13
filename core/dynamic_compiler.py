@@ -334,10 +334,13 @@ class DynamicCompilerEngine:
                         # available for Sentinel scenes without pulling a
                         # multi-hundred-megabyte full scene by default.
                         # Users can select `visual`/a band for native data.
-                        "asset_key": "B04" if is_ndvi_request else "preview",
+                        # The Sentinel preview is a 320 m overview and is not
+                        # suitable for aircraft segmentation. Use the native
+                        # 10 m visual COG for that workflow.
+                        "asset_key": "B04" if is_ndvi_request else ("visual" if want_aircraft else "preview"),
                         "asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
                         "required_asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
-                        "clip_to_bbox": bool(is_ndvi_request),
+                        "clip_to_bbox": bool(is_ndvi_request or want_aircraft),
                         "max_downloads": 3 if is_ndvi_request else 1,
                     },
                 },

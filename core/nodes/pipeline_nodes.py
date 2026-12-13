@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -2053,9 +2054,9 @@ class ApiRequestNode(HttpRequestNode):
 class ReplicateSam3Node(BaseNode):
     """Run the real mattsays/sam3-image prediction without exposing a token.
 
-    The model returns a URI (usually a ZIP or rendered image). It does not
-    return georeferencing, so this node deliberately reports the artifact and
-    limitation instead of inventing polygons or confidence values.
+    The model returns a URI (usually a ZIP or rendered image). The source
+    raster supplies the georeferencing; this node never invents polygons or
+    confidence values when the provider does not return them.
     """
 
     node_type = "replicate_sam3"
@@ -2121,11 +2122,34 @@ class ReplicateSam3Node(BaseNode):
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method=method,
         )
-        with urllib.request.urlopen(request, timeout=45) as response:
-            parsed = json.loads(response.read().decode("utf-8"))
-        if not isinstance(parsed, dict):
-            raise RuntimeError("Replicate returned a non-object response.")
-        return parsed
+        last_error: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(request, timeout=45) as response:
+                    parsed = json.loads(response.read().decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    raise RuntimeError("Replicate returned a non-object response.")
+                return parsed
+            except urllib.error.HTTPError as exc:
+                # Preserve the provider's actionable error in the run log,
+                # but never echo the bearer token itself.
+                raw = exc.read(4096).decode("utf-8", "replace").strip()
+                try:
+                    detail_obj = json.loads(raw) if raw else {}
+                    detail = detail_obj.get("detail") or detail_obj.get("message") or detail_obj.get("error") or raw
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    detail = raw
+                detail = str(detail or "no provider detail").replace(token, "[REDACTED]")
+                if exc.code not in {408, 409, 429, 500, 502, 503, 504} or attempt >= 2:
+                    raise RuntimeError(f"Replicate API request failed ({exc.code}): {detail}") from exc
+                last_error = exc
+                time.sleep(0.75 * (attempt + 1))
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+                last_error = exc
+                if attempt >= 2:
+                    raise RuntimeError(f"Replicate API request failed after 3 attempts: {exc}") from exc
+                time.sleep(0.75 * (attempt + 1))
+        raise RuntimeError(f"Replicate API request failed: {last_error}") from last_error
 
     @staticmethod
     def _find_source_raster(value: Any) -> Optional[Dict[str, Any]]:
