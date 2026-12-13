@@ -308,7 +308,8 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
         self.assertEqual(set(supabase["data"]["config"]), {"supabase_access_token", "supabase_project_ref", "sql"})
         self.assertNotIn("vercel_deploy", types)
-        self.assertEqual(flow["edges"][-1]["target"], "node_6")
+        dashboard = next(node for node in flow["nodes"] if node["type"] == "output_dashboard")
+        self.assertEqual(flow["edges"][-1]["target"], dashboard["id"])
 
     def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
         compiler = DynamicCompilerEngine()

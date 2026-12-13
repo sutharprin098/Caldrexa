@@ -141,6 +141,82 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         ids = {node["id"] for node in flow["nodes"]}
         self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in flow["edges"]))
 
+    def test_sam3_mask_is_georeferenced_on_source_raster_crs(self):
+        from PIL import Image
+        import rasterio
+        from rasterio.transform import from_origin
+        from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source_path = os.path.join(tmp, "source.tif")
+            mask_path = os.path.join(tmp, "mask.png")
+            output_path = os.path.join(tmp, "mask_georef.tif")
+            with rasterio.open(
+                source_path, "w", driver="GTiff", width=4, height=4, count=1,
+                dtype="uint8", crs="EPSG:4326", transform=from_origin(77.0, 29.0, 0.01, 0.01)
+            ) as dst:
+                dst.write(__import__("numpy").ones((1, 4, 4), dtype="uint8"))
+            mask = Image.new("L", (4, 4), 0)
+            mask.putpixel((1, 1), 255)
+            mask.putpixel((2, 1), 255)
+            mask.save(mask_path)
+            result = ReplicateSam3Node._georeference_masks(
+                [mask_path], {"path": source_path, "filename": "source.tif"}, output_path, "Passenger airplane viewed from above."
+            )
+            self.assertGreaterEqual(result["polygon_count"], 1)
+            self.assertEqual(result["source_crs"], "EPSG:4326")
+            self.assertTrue(result["geojson"]["features"][0]["geometry"])
+            with rasterio.open(output_path) as output:
+                self.assertEqual(str(output.crs), "EPSG:4326")
+                self.assertEqual((output.width, output.height), (4, 4))
+
+    def test_sam3_node_returns_real_georeferenced_output_contract(self):
+        import io
+        import zipfile
+        from PIL import Image
+        import rasterio
+        from rasterio.transform import from_origin
+        from core.nodes.base import ExecutionContext
+        from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source_path = os.path.join(tmp, "source.tif")
+            with rasterio.open(
+                source_path, "w", driver="GTiff", width=4, height=4, count=1,
+                dtype="uint8", crs="EPSG:4326", transform=from_origin(77.0, 29.0, 0.01, 0.01)
+            ) as dst:
+                dst.write(__import__("numpy").ones((1, 4, 4), dtype="uint8"))
+
+            def write_artifact(_url, path, _ctx):
+                image = Image.new("L", (4, 4), 0)
+                image.putpixel((1, 1), 255)
+                payload = io.BytesIO()
+                image.save(payload, format="PNG")
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("mask_1.png", payload.getvalue())
+                return os.path.getsize(path)
+
+            upstream = {
+                "type": "FeatureCollection",
+                "features": [],
+                "downloaded_assets": [{"path": source_path, "filename": "source.tif", "status": "verified"}],
+                "raster_layer": {"path": source_path, "url": "/source.tif", "bounds": [[28.96, 77.0], [29.0, 77.04]]},
+            }
+            with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "test-token"}), \
+                    patch("core.data_lake.get_project_root", return_value=tmp), \
+                    patch.object(ReplicateSam3Node, "_request", return_value={"id": "prediction-test", "status": "succeeded", "output": "https://example.test/output.zip"}), \
+                    patch.object(ReplicateSam3Node, "_download_artifact", side_effect=write_artifact):
+                result = ReplicateSam3Node().run(
+                    {"data": upstream},
+                    {"prompt": "Passenger airplane viewed from above.", "return_zip": True},
+                    ExecutionContext("job", "run", "sam3", tmp, metadata={"project_id": "sam3-test"}),
+                )
+            payload = result.outputs["result"]
+            self.assertEqual(payload["georeferencing"], "source_raster_transform")
+            self.assertGreaterEqual(payload["polygon_count"], 1)
+            self.assertEqual(payload["source_crs"], "EPSG:4326")
+            self.assertEqual(payload["raster_layer"]["overlay_role"], "segmentation_mask")
+
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(
             [

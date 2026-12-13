@@ -2675,6 +2675,9 @@
           const result = output?.outputs?.result || output?.result || output?.outputs?.data || output?.data || output || {};
           const geojson = result?.geojson || output?.preview?.geojson || null;
           const raster = result?.raster_layer || output?.raster_layer || output?.preview?.raster_layer || null;
+          const rasterItems = Array.isArray(result?.raster_layers) && result.raster_layers.length
+            ? result.raster_layers
+            : (raster ? [raster] : []);
           const nodeConfig = activeStudioNode?.data?.config || {};
 
           if (!inspectorMapInstance) {
@@ -2702,12 +2705,14 @@
             }).addTo(inspectorMapInstance);
             layers.push(layer);
           }
-          if (raster && raster.url && Array.isArray(raster.bounds)) {
-            const rasterLayer = L.imageOverlay(raster.url, raster.bounds, { opacity: Number(raster.opacity ?? 0.82), interactive: true }).addTo(inspectorMapInstance);
-            layers.push(rasterLayer);
-          } else if (raster && raster.tile_url) {
-            layers.push(L.tileLayer(raster.tile_url, { opacity: Number(raster.opacity ?? 0.82), maxZoom: 20 }).addTo(inspectorMapInstance));
-          }
+          rasterItems.forEach((item, index) => {
+            if (item && item.url && Array.isArray(item.bounds)) {
+              const defaultOpacity = item.overlay_role === 'segmentation_mask' ? 0.72 : (index === 0 && rasterItems.length > 1 ? 0.55 : 0.82);
+              layers.push(L.imageOverlay(item.url, item.bounds, { opacity: Number(item.opacity ?? defaultOpacity), interactive: true }).addTo(inspectorMapInstance));
+            } else if (item && item.tile_url) {
+              layers.push(L.tileLayer(item.tile_url, { opacity: Number(item.opacity ?? 0.82), maxZoom: 20 }).addTo(inspectorMapInstance));
+            }
+          });
           if (layers.length) {
             const group = L.featureGroup(layers);
             try { inspectorMapInstance.fitBounds(group.getBounds(), { padding: [12, 12], maxZoom: 16 }); } catch (_) {}

@@ -251,7 +251,12 @@ class DynamicCompilerEngine:
         want_aircraft = any(k in p_low for k in ("aircraft", "airplane", "passenger plane", "helicopter", "airport segmentation", "sam3", "sam 3"))
         want_dashboard = want_publish or any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
         wants_combine = any(k in p_low for k in ("combine", "combined", "merge", "join", "fan-in", "fanin", "aggregate", "together", "all sources"))
-        want_python = any(k in p_low for k in ("python", "analyze", "process", "calculate", "compute", "detect", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity")) or wants_combine
+        # SAM3 itself is the processing node for aircraft segmentation. A
+        # generic Python node after it would discard the prediction artifact,
+        # so only add Python when the user explicitly asks for another
+        # processing/fan-in stage.
+        python_terms = ("python", "analyze", "process", "calculate", "compute", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity")
+        want_python = (any(k in p_low for k in python_terms) and not want_aircraft) or wants_combine
         supabase_sql = self._generate_supabase_sql(prompt) if want_supabase else ""
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
@@ -394,7 +399,10 @@ class DynamicCompilerEngine:
                 edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             last_id, last_port = "node_3", "data"
 
-        next_processing_node = 4
+        # Node 3 is reserved only when the user explicitly requested local
+        # storage.  Otherwise keep the generated graph contiguous so the UI
+        # does not show an unexplained missing node number.
+        next_processing_node = 4 if want_local_storage else 3
         if want_aircraft:
             sam_id = f"node_{next_processing_node}"
             _add_node(

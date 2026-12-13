@@ -8,9 +8,11 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from typing import Any, Dict, List, Optional
 
 from core.nodes.base import (
@@ -1500,7 +1502,7 @@ def _build_instant_manual_dashboard(
         onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(map);
     }}
-    let rasterLayer = null;
+    let rasterLayers = [];
     let lastRasterKey = '';
     window.setBasemap = (k) => {{ if (map && tiles[k]) {{ map.removeLayer(activeTile); activeTile = tiles[k].addTo(map); }} }};
 
@@ -1543,20 +1545,27 @@ def _build_instant_manual_dashboard(
           chart.update('none');
         }}
         const recEl = document.getElementById('records-list');
-        if (map && d.raster_layer && (d.raster_layer.url || d.raster_layer.tile_url)) {{
-          const rl = d.raster_layer;
-          const rKey = (rl.tile_url || rl.url) + '|' + JSON.stringify(rl.bounds || []);
+        const liveRasterLayers = Array.isArray(d.raster_layers) && d.raster_layers.length
+          ? d.raster_layers
+          : (d.raster_layer ? [d.raster_layer] : []);
+        if (map && liveRasterLayers.length) {{
+          const validRasters = liveRasterLayers.filter(rl => rl && (rl.url || rl.tile_url));
+          const rKey = JSON.stringify(validRasters.map(rl => [rl.tile_url || rl.url, rl.bounds || [], rl.overlay_role || '']))
           if (rKey !== lastRasterKey) {{
             lastRasterKey = rKey;
-            if (rasterLayer) {{ try {{ map.removeLayer(rasterLayer); }} catch (_) {{}} rasterLayer = null; }}
-            const useTiles = rl.tile_url && ((rl.width || 0) * (rl.height || 0) > 4000000);
-            if (useTiles) {{
-              rasterLayer = L.tileLayer(rl.tile_url, {{ opacity: rl.opacity || 0.85, maxZoom: 20 }}).addTo(map);
-            }} else if (rl.url && rl.bounds) {{
-              rasterLayer = L.imageOverlay(rl.url, rl.bounds, {{ opacity: rl.opacity || 0.85 }}).addTo(map);
-            }}
-            if (!didFit && rl.bounds) {{
-              try {{ map.fitBounds(rl.bounds, {{ padding: [25, 25], maxZoom: 14 }}); didFit = true; }} catch (_) {{}}
+            rasterLayers.forEach(layer => {{ try {{ map.removeLayer(layer); }} catch (_) {{}} }});
+            rasterLayers = [];
+            validRasters.forEach((rl, index) => {{
+              const opacity = rl.opacity || (rl.overlay_role === 'segmentation_mask' ? 0.72 : (index === 0 && validRasters.length > 1 ? 0.55 : 0.85));
+              const useTiles = rl.tile_url && ((rl.width || 0) * (rl.height || 0) > 4000000);
+              const layer = useTiles
+                ? L.tileLayer(rl.tile_url, {{ opacity, maxZoom: 20 }}).addTo(map)
+                : (rl.url && rl.bounds ? L.imageOverlay(rl.url, rl.bounds, {{ opacity }}).addTo(map) : null);
+              if (layer) rasterLayers.push(layer);
+            }});
+            const fitRaster = validRasters.find(rl => rl.bounds);
+            if (!didFit && fitRaster && fitRaster.bounds) {{
+              try {{ map.fitBounds(fitRaster.bounds, {{ padding: [25, 25], maxZoom: 14 }}); didFit = true; }} catch (_) {{}}
             }}
           }}
         }}
@@ -1648,6 +1657,10 @@ class OutputDashboardNode(BaseNode):
         # upstream outputs so existing projects also render the real image.
         upstream_raster = find_raster_layer(inputs.get("_upstream"))
         raster_layer = res.get("raster_layer") or upstream_raster
+        source_raster_layer = res.get("source_raster_layer") if isinstance(res.get("source_raster_layer"), dict) else None
+        raster_layers = res.get("raster_layers") if isinstance(res.get("raster_layers"), list) else []
+        if not raster_layers:
+            raster_layers = [layer for layer in (source_raster_layer, raster_layer) if isinstance(layer, dict)]
 
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
@@ -1670,6 +1683,8 @@ class OutputDashboardNode(BaseNode):
             "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
             "geojson": geojson,
             "raster_layer": raster_layer,
+            "source_raster_layer": source_raster_layer,
+            "raster_layers": raster_layers,
             "raster_meta": res.get("raster_meta"),
             "chart": chart,
             "table": res.get("table") or [],
@@ -1735,7 +1750,7 @@ class OutputDashboardNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"dashboard": snapshot, "url": f"/{project_id}/dashboard"},
-            preview={"type": "geojson", "geojson": geojson, "raster_layer": raster_layer} if (geojson or raster_layer) else None,
+            preview={"type": "geojson", "geojson": geojson, "raster_layer": raster_layer, "raster_layers": raster_layers} if (geojson or raster_layer) else None,
             metrics=metrics,
             summary=f"Live app: /{project_id}/dashboard",
         )
@@ -2112,6 +2127,131 @@ class ReplicateSam3Node(BaseNode):
             raise RuntimeError("Replicate returned a non-object response.")
         return parsed
 
+    @staticmethod
+    def _find_source_raster(value: Any) -> Optional[Dict[str, Any]]:
+        """Find the verified georeferenced source raster from an upstream payload."""
+        candidates: List[Dict[str, Any]] = []
+
+        def walk(item: Any) -> None:
+            if isinstance(item, dict):
+                path = item.get("path")
+                if isinstance(path, str) and path.lower().endswith((".tif", ".tiff")) and os.path.isfile(path):
+                    candidates.append(item)
+                for key in ("raster_layer", "downloaded_asset", "downloaded_assets", "raster_assets"):
+                    walk(item.get(key))
+            elif isinstance(item, list):
+                for child in item:
+                    walk(child)
+
+        walk(value)
+        return candidates[0] if candidates else None
+
+    @staticmethod
+    def _download_artifact(url: str, path: str, ctx: ExecutionContext, max_bytes: int = 256 * 1024 * 1024) -> int:
+        request = urllib.request.Request(url, headers={"User-Agent": "Caldrexa/2.0 SAM3 artifact downloader"})
+        total = 0
+        with urllib.request.urlopen(request, timeout=60) as response, open(path, "wb") as output:
+            while True:
+                if ctx.is_cancelled():
+                    raise RuntimeError("SAM3 artifact download cancelled.")
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Replicate artifact exceeds the 256 MB safety limit.")
+                output.write(chunk)
+        if total == 0:
+            raise RuntimeError("Replicate returned an empty artifact.")
+        return total
+
+    @staticmethod
+    def _extract_mask_files(artifact_path: str, extract_dir: str, mask_only: bool) -> List[str]:
+        os.makedirs(extract_dir, exist_ok=True)
+        if zipfile.is_zipfile(artifact_path):
+            with zipfile.ZipFile(artifact_path) as archive:
+                root = os.path.realpath(extract_dir)
+                for member in archive.infolist():
+                    target = os.path.realpath(os.path.join(extract_dir, member.filename))
+                    if not target.startswith(root + os.sep) and target != root:
+                        raise ValueError("Replicate ZIP contains an unsafe path.")
+                archive.extractall(extract_dir)
+            files = []
+            for directory, _, names in os.walk(extract_dir):
+                for name in names:
+                    if name.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff")):
+                        files.append(os.path.join(directory, name))
+            mask_files = [path for path in files if "mask" in os.path.basename(path).lower()]
+            if mask_files:
+                return sorted(mask_files)
+            if mask_only and len(files) == 1:
+                return files
+            raise RuntimeError("Replicate ZIP contained no individual mask artifact; refusing to polygonize an overlay image.")
+        if mask_only and artifact_path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff")):
+            return [artifact_path]
+        raise RuntimeError("SAM3 returned a rendered image rather than a mask. Set mask_only=true or enable return_zip for individual masks.")
+
+    @staticmethod
+    def _georeference_masks(mask_files: List[str], source: Dict[str, Any], output_path: str, prompt: str) -> Dict[str, Any]:
+        """Rasterize model masks on the source grid and return GeoJSON + GeoTIFF."""
+        import numpy as np
+        import rasterio
+        import rasterio.features
+        from rasterio.warp import transform_geom
+        from PIL import Image
+
+        source_path = str(source.get("path") or "")
+        if not source_path or not os.path.isfile(source_path):
+            raise ValueError("The upstream source raster is no longer available for georeferencing.")
+        with rasterio.open(source_path) as src:
+            if not src.crs or not src.transform:
+                raise ValueError("The source raster has no CRS/affine transform; georeferenced segmentation cannot continue.")
+            width, height = int(src.width), int(src.height)
+            combined = np.zeros((height, width), dtype="uint8")
+            features: List[Dict[str, Any]] = []
+            for mask_index, mask_path in enumerate(mask_files, start=1):
+                with Image.open(mask_path) as image:
+                    array = np.asarray(image.convert("L"), dtype="uint8")
+                if array.shape != (height, width):
+                    image = Image.fromarray(array, mode="L").resize((width, height), Image.Resampling.NEAREST)
+                    array = np.asarray(image, dtype="uint8")
+                mask = array > 0
+                combined[mask] = 1
+                for geometry, value in rasterio.features.shapes(array, mask=mask, transform=src.transform):
+                    if int(value) != 0:
+                        geom = geometry
+                        if str(src.crs) != "EPSG:4326":
+                            geom = transform_geom(src.crs, "EPSG:4326", geom, precision=7)
+                        features.append({
+                            "type": "Feature",
+                            "geometry": geom,
+                            "properties": {
+                                "class_prompt": prompt,
+                                "mask_index": mask_index,
+                                "source_crs": str(src.crs),
+                                "confidence_supported": False,
+                            },
+                        })
+            if not features:
+                raise RuntimeError("SAM3 returned no non-empty masks; no polygons were generated.")
+            profile = src.profile.copy()
+            profile.update(driver="GTiff", count=1, dtype="uint8", nodata=0, compress="deflate")
+            with rasterio.open(output_path, "w", **profile) as dst:
+                dst.write(combined, 1)
+            bounds = list(src.bounds)
+            if str(src.crs) != "EPSG:4326":
+                from rasterio.warp import transform_bounds
+                bounds = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds, densify_pts=21))
+            return {
+                "geojson": {"type": "FeatureCollection", "features": features},
+                "mask_count": len(mask_files),
+                "polygon_count": len(features),
+                "source_crs": str(src.crs),
+                "source_bounds_4326": bounds,
+                "source_width": width,
+                "source_height": height,
+            }
+
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         from core.secrets_vault import get_secret, resolve_secrets
 
@@ -2121,7 +2261,11 @@ class ReplicateSam3Node(BaseNode):
         if not token:
             raise ValueError(f"Replicate token is missing. Save it in the vault as {token_name}; it was not read from the frontend.")
 
-        image = str(cfg.get("image_url") or "").strip() or self._find_image(inputs.get("data") or inputs.get("input") or inputs)
+        upstream_value = inputs.get("data") or inputs.get("input") or inputs
+        source_raster = self._find_source_raster(upstream_value)
+        if not source_raster:
+            raise ValueError("SAM3 requires a downloaded georeferenced source raster; metadata or an unrelated image URL cannot be used for GIS segmentation.")
+        image = str(cfg.get("image_url") or "").strip() or self._find_image(upstream_value)
         if not image:
             raise ValueError("SAM 3 requires a real image URL or a downloaded upstream image asset; metadata alone is not an image.")
         threshold = max(0.0, min(1.0, float(cfg.get("threshold", 0.5))))
@@ -2156,19 +2300,73 @@ class ReplicateSam3Node(BaseNode):
         output_url = output if isinstance(output, str) else (output[0] if isinstance(output, list) and output and isinstance(output[0], str) else None)
         if not output_url:
             raise RuntimeError("Replicate succeeded but returned no output URI.")
+        project_id = str(ctx.metadata.get("project_id") or "").strip()
+        if not project_id:
+            raise ValueError("SAM3 georeferencing requires a project-scoped run so the source CRS and output raster can be persisted.")
+        from core.data_lake import lake_root, save_manifest
+
+        processed_dir = os.path.join(lake_root(project_id), "processed", "sam3")
+        os.makedirs(processed_dir, exist_ok=True)
+        artifact_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_output")
+        artifact_bytes = self._download_artifact(output_url, artifact_path, ctx)
+        artifact_manifest = save_manifest(project_id, {
+            "filename": os.path.basename(artifact_path),
+            "path": artifact_path,
+            "source_url": output_url,
+            "media_type": "application/zip" if zipfile.is_zipfile(artifact_path) else "image/png",
+            "size_bytes": artifact_bytes,
+            "status": "verified",
+            "prediction_id": prediction_id,
+            "model": self.MODEL_VERSION,
+        })
+        extract_dir = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_masks")
+        mask_files = self._extract_mask_files(artifact_path, extract_dir, bool(cfg.get("mask_only", False)))
+        mask_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_mask.tif")
+        try:
+            georef = self._georeference_masks(mask_files, source_raster, mask_path, payload["input"]["prompt"])
+        finally:
+            shutil.rmtree(extract_dir, ignore_errors=True)
+        mask_asset = save_manifest(project_id, {
+            "filename": os.path.basename(mask_path),
+            "path": mask_path,
+            "source_url": output_url,
+            "media_type": "image/tiff",
+            "size_bytes": os.path.getsize(mask_path),
+            "status": "verified",
+            "prediction_id": prediction_id,
+            "asset_key": "SAM3_MASK",
+            "source_crs": georef["source_crs"],
+            "source_raster": source_raster.get("filename") or os.path.basename(str(source_raster.get("path") or "")),
+        })
+        mask_layer = DataSourceNode._raster_layer_from_download(mask_asset, None)
+        if mask_layer:
+            mask_layer["overlay_role"] = "segmentation_mask"
+        source_layer = None
+        if isinstance(upstream_value, dict):
+            candidate = upstream_value.get("raster_layer")
+            if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("tile_url")):
+                source_layer = dict(candidate)
+                source_layer["overlay_role"] = "source_imagery"
         result = {
             "prediction_id": prediction_id,
             "status": status,
             "output_url": output_url,
+            "artifact_url": artifact_manifest.get("file_url"),
             "model": self.MODEL_VERSION,
             "prompt": payload["input"]["prompt"],
-            "georeferencing": "not_available_from_sam3_output",
-            "limitation": "SAM 3 returned an image artifact; georeferenced polygons require a source raster transform and mask rasterization step.",
+            "geojson": georef["geojson"],
+            "raster_layer": mask_layer,
+            "source_raster_layer": source_layer,
+            "raster_layers": [layer for layer in (source_layer, mask_layer) if layer],
+            "mask_count": georef["mask_count"],
+            "polygon_count": georef["polygon_count"],
+            "source_crs": georef["source_crs"],
+            "georeferencing": "source_raster_transform",
         }
         return NodeResult(
             outputs={"result": result},
-            preview={"type": "external_artifact", "output_url": output_url},
-            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id},
+            preview={"type": "geojson", "geojson": georef["geojson"], "raster_layer": mask_layer, "source_raster_layer": source_layer},
+            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id, "mask_count": georef["mask_count"], "polygon_count": georef["polygon_count"], "source_crs": georef["source_crs"]},
             summary=f"Replicate SAM 3 completed for prompt '{payload['input']['prompt']}'",
         )
 # ============================================================
