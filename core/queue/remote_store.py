@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 class RemoteQueue:
     queue_key = "caldrexa:pipeline:queue"
     run_prefix = "caldrexa:pipeline:run:"
+    project_prefix = "caldrexa:pipeline:project:"
 
     def __init__(self, url: str):
         try:
@@ -30,16 +31,28 @@ class RemoteQueue:
     def _key(self, run_id: str) -> str:
         return f"{self.run_prefix}{run_id}"
 
+    def _project_key(self, project_id: str) -> str:
+        return f"{self.project_prefix}{project_id}:latest"
+
     def enqueue_pipeline(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], context: Optional[Dict[str, Any]] = None) -> str:
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        payload = {"run_id": run_id, "nodes": nodes, "edges": edges, "context": dict(context or {})}
+        run_context = dict(context or {})
+        project_id = str(run_context.get("project_id") or "").strip()
+        payload = {"run_id": run_id, "nodes": nodes, "edges": edges, "context": run_context}
         self.redis.hset(self._key(run_id), mapping={
             "payload": json.dumps(payload),
             "status": "queued",
             "created_at": str(time.time()),
+            "project_id": project_id,
         })
+        if project_id:
+            self.redis.set(self._project_key(project_id), run_id)
         self.redis.rpush(self.queue_key, run_id)
         return run_id
+
+    def get_latest_run_for_project(self, project_id: str) -> Optional[Dict[str, Any]]:
+        run_id = self.redis.get(self._project_key(str(project_id)))
+        return self.get_run_status(str(run_id)) if run_id else None
 
     def get_run_status(self, run_id: str) -> Optional[Dict[str, Any]]:
         raw = self.redis.hget(self._key(run_id), "status_json")

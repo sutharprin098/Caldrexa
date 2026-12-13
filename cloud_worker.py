@@ -37,6 +37,22 @@ def main() -> None:
                 if status is None:
                     raise RuntimeError("Worker could not read its local pipeline status")
                 status["run_id"] = remote_run_id
+                if status.get("status") in {"success", "completed", "failed", "cancelled"}:
+                    # The worker filesystem is private to this Render
+                    # service. Publish real GeoTIFFs and the dashboard snapshot
+                    # before telling the web service that the run is complete.
+                    # A publish failure is surfaced as a failed run rather than
+                    # exposing a dashboard containing dead worker paths.
+                    try:
+                        from core.cloud_artifacts import publish_run_status
+                        status = publish_run_status(status, str(payload.get("context", {}).get("project_id") or ""), remote_run_id)
+                    except Exception as exc:
+                        status = {
+                            "run_id": remote_run_id,
+                            "status": "failed",
+                            "jobs": status.get("jobs", []),
+                            "error": f"Cloud artifact publication failed: {exc}",
+                        }
                 queue.update_status(remote_run_id, status)
                 if status.get("status") in {"success", "failed", "cancelled", "completed"}:
                     break

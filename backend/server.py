@@ -1756,6 +1756,56 @@ def get_raster_tile(z: int, x: int, y: int, path: str = "", band: str = "1", cma
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
+def _cloud_artifact_location(bucket: str, object_path: str) -> str:
+    from core.cloud_artifacts import BUCKET_NAME, artifact_cache_path
+
+    if bucket != BUCKET_NAME:
+        raise HTTPException(status_code=400, detail="Only the Caldrexa private export bucket is supported.")
+    if not object_path or len(object_path) > 512 or ".." in object_path.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid cloud artifact path.")
+    return artifact_cache_path(bucket, object_path)
+
+
+@app.get("/api/cloud/storage/file")
+def get_cloud_storage_file(bucket: str, path: str):
+    from core.cloud_artifacts import download_file
+
+    cache_path = _cloud_artifact_location(bucket, path)
+    if not os.path.isfile(cache_path):
+        download_file(path, cache_path, bucket=bucket)
+    media_type = "application/octet-stream"
+    lower = cache_path.lower()
+    if lower.endswith((".tif", ".tiff")):
+        media_type = "image/tiff; application=geotiff"
+    elif lower.endswith(".json"):
+        media_type = "application/json"
+    return FileResponse(cache_path, media_type=media_type, filename=os.path.basename(path))
+
+
+@app.get("/api/cloud/raster/preview")
+def get_cloud_raster_preview(bucket: str, path: str, band: str = "1", cmap: str = "viridis", max_dim: int = 1024):
+    from core.cloud_artifacts import download_file
+    from core.raster_renderer import render_raster_preview_png
+
+    cache_path = _cloud_artifact_location(bucket, path)
+    if not os.path.isfile(cache_path):
+        download_file(path, cache_path, bucket=bucket)
+    png = render_raster_preview_png(cache_path, band=band, cmap=cmap, max_dim=max_dim)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/api/cloud/raster/tiles/{z}/{x}/{y}.png")
+def get_cloud_raster_tile(z: int, x: int, y: int, bucket: str, path: str, band: str = "1", cmap: str = "viridis"):
+    from core.cloud_artifacts import download_file
+    from core.raster_renderer import render_raster_tile_png
+
+    cache_path = _cloud_artifact_location(bucket, path)
+    if not os.path.isfile(cache_path):
+        download_file(path, cache_path, bucket=bucket)
+    png = render_raster_tile_png(cache_path, z=z, x=x, y=y, band=band, cmap=cmap)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.post("/api/nodes/inspect-python")
 def inspect_python_node(req: InspectPythonRequest):
     return {"parameters": inspect_python_parameters(req.code)}
@@ -2007,7 +2057,26 @@ def serve_project_dashboard(project_id: str):
     from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
     if not os.path.exists(dash_file):
-        raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
+        # In separated Render deployments the worker writes its dashboard
+        # snapshot to Supabase, not to the web service's local disk. Generate
+        # the deterministic web shell locally; its bridge reads the remote
+        # snapshot from /api/apps/{project_id}/live.
+        if remote_queue is not None:
+            try:
+                from core.cloud_artifacts import load_snapshot
+                if load_snapshot(project_id):
+                    flow = load_project_flow(project_id)
+                    synthesize_project_dashboard(
+                        project_id=project_id,
+                        title=flow.get("flow_title") or f"Project {project_id}",
+                        prompt=flow.get("prompt") or "Live geospatial dashboard",
+                        use_llm=False,
+                        flow=flow,
+                    )
+            except Exception as exc:
+                logging.getLogger("CaldrexaAPI").warning("Cloud dashboard shell generation failed: %s", exc)
+        if not os.path.exists(dash_file):
+            raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
     spec = {}
@@ -2045,7 +2114,17 @@ def serve_project_dashboard(project_id: str):
 def get_project_live_data(project_id: str):
     from core.dashboard_synthesizer import get_dashboard_build
     from core.project_store import load_project_live, load_project_alerts
-    run = job_store.get_latest_run_for_project(project_id)
+    run = execution_store.get_latest_run_for_project(project_id) if hasattr(execution_store, "get_latest_run_for_project") else job_store.get_latest_run_for_project(project_id)
+    snapshot = load_project_live(project_id)
+    cloud_error = None
+    if remote_queue is not None:
+        try:
+            from core.cloud_artifacts import load_snapshot
+            remote_snapshot = load_snapshot(project_id)
+            if remote_snapshot:
+                snapshot = remote_snapshot
+        except Exception as exc:
+            cloud_error = str(exc)
     audit = []
     running = False
     if run:
@@ -2063,10 +2142,11 @@ def get_project_live_data(project_id: str):
     return {
         "project_id": project_id,
         "dashboard_build": get_dashboard_build(project_id),
-        "dashboard": load_project_live(project_id),
+        "dashboard": snapshot,
         "alerts": load_project_alerts(project_id, limit=15),
         "running": running,
         "audit": audit,
+        "cloud_error": cloud_error,
         "run": {"run_id": run.get("run_id"), "status": run.get("status")} if run else None,
     }
 
@@ -2803,6 +2883,8 @@ def api_cloud_deploy_one_click(payload: Dict[str, Any]):
         render_payload = {"api_key": render_api_key}
         if payload.get("worker_plan"):
             render_payload["worker_plan"] = payload.get("worker_plan")
+        if payload.get("confirm_paid_worker") is True:
+            render_payload["confirm_paid_worker"] = True
         provisioned = api_provision_render_service(render_payload)
         return {"status": "published", "project_id": project_id, "validation": validation, "render": provisioned,
                 "supabase": supabase_runtime,
@@ -2929,6 +3011,7 @@ def api_provision_render_service(payload: Dict[str, Any]):
     suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
     repo = "https://github.com/sutharprin098/Caldrexa"
     worker_plan = str(payload.get("worker_plan") or os.environ.get("CALDREXA_RENDER_WORKER_PLAN") or "free").strip()
+    paid_worker_confirmed = payload.get("confirm_paid_worker") is True
 
     # Check this before creating or mutating a web service. Render Free has no
     # background-worker entitlement; creating the web service first would
@@ -2940,6 +3023,15 @@ def api_provision_render_service(payload: Dict[str, Any]):
                 "Render Free plan cannot create the required background worker. "
                 "No new Render service was created. Upgrade the workspace and pass "
                 "worker_plan='starter' only after confirming billing."
+            ),
+        )
+    if not existing["worker"] and worker_plan != "free" and not paid_worker_confirmed:
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                "A paid Render background worker was requested, but billing was not confirmed. "
+                "No new Render service was created. Set confirm_paid_worker=true only after "
+                "you have reviewed and approved the Render worker charge."
             ),
         )
 
