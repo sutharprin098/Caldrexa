@@ -1024,7 +1024,6 @@ def chat_message_handler(req: ChatMessageRequest):
     # a new/fresh project. This removes the old word-count heuristic.
     is_followup_edit = (
         bool(req.current_nodes)
-        and not extracted_details
         and not explicit_new_project
         and not is_exec_cmd
         and not is_dash_edit
@@ -1201,11 +1200,11 @@ def chat_message_handler(req: ChatMessageRequest):
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
-        from core.ai_workflow_planner import build_execution_plan
-        flow["execution_plan"] = build_execution_plan(
-            flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
-        )
-        flow_pid = sanitize_project_id(flow.get("project_id") or active_pid, "")
+        # The canvas/project supplied by the client is authoritative.  The
+        # language model/compiler is not allowed to invent a new project id
+        # during an edit (this was the source of /111 being created while the
+        # user was editing /110).
+        flow_pid = active_pid or sanitize_project_id(flow.get("project_id"), "")
         if not flow_pid:
             from core.dashboard_synthesizer import next_project_id
             flow_pid = next_project_id()
@@ -1216,6 +1215,19 @@ def chat_message_handler(req: ChatMessageRequest):
         if not any(k in p_lower for k in ("rename project", "rename workflow", "project name", "workflow name", "naam badlo")):
             flow["flow_title"] = existing_flow.get("flow_title") or flow.get("flow_title") or f"Workspace • {flow_pid}"
         flow["project_id"] = flow_pid
+        # Keep nested dashboard/alert configuration in the same project as
+        # the persisted flow.  A stale model-produced project_ref must never
+        # make /110 execute or render data under /111.
+        for flow_node in flow.get("nodes", []):
+            node_type = flow_node.get("type") or flow_node.get("data", {}).get("node_type")
+            if node_type in ("output_dashboard", "alert"):
+                flow_node.setdefault("data", {}).setdefault("config", {})["project_id"] = flow_pid
+                if node_type == "output_dashboard":
+                    flow_node.setdefault("parameters", {})["project_id"] = flow_pid
+        from core.ai_workflow_planner import build_execution_plan
+        flow["execution_plan"] = build_execution_plan(
+            flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
+        )
         save_project_flow(flow_pid, flow)
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")

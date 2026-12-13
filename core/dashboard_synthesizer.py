@@ -198,8 +198,32 @@ def _extract_valid_html(raw: str) -> Optional[str]:
     return None
 
 
+def dashboard_contains_unverified_data(html: str) -> bool:
+    """Detect dashboard literals that claim results without a live payload.
+
+    AI-generated HTML must render the `/live` response, not ship a fictional
+    aircraft count, model score, or mock server.  This is intentionally a
+    small deny-list for known fabrication patterns; real values are allowed
+    when they arrive through the runtime payload.
+    """
+    text = (html or "").lower()
+    markers = (
+        "mockserverstate",
+        "mock data",
+        "mock detections",
+        "yolov8-geo",
+        "0.92 map",
+        "placeholder data",
+        "simulated detection",
+        "fabricated",
+    )
+    return any(marker in text for marker in markers)
+
+
 def _validate_dashboard_runtime(html: str) -> None:
     """Reject HTML whose inline JavaScript cannot parse in a real browser."""
+    if dashboard_contains_unverified_data(html):
+        raise ValueError("dashboard contains unverified/mock result literals; it must render live pipeline data")
     required_ids = ("map", "kpi-grid", "alerts-list", "run-btn")
     missing_ids = [element_id for element_id in required_ids if not re.search(rf'id=["\']{re.escape(element_id)}["\']', html or "")]
     if missing_ids:

@@ -483,7 +483,16 @@ class DynamicCompilerEngine:
         # replacement node. Remove only the requested source/class and bridge
         # its upstream and downstream nodes so the remaining graph stays
         # executable.
-        removal_requested = any(word in inst_low for word in ("remove", "delete", "hatao", "हटाओ"))
+        # Negative instructions are also removals.  The local model commonly
+        # translates "Sentinel-2 ka use nahi hoga" into a new custom step; that
+        # is the opposite of what an editor command means.  Keep the edit
+        # deterministic and never synthesize a replacement for an explicit
+        # remove/not-use request.
+        removal_requested = any(word in inst_low for word in (
+            "remove", "delete", "hatao", "हटाओ", "not use", "don't use",
+            "do not use", "does not use", "will not use", "nahi hoga",
+            "nahin hoga", "not needed", "no longer use", "replace",
+        ))
         if removal_requested:
             # Prefer the object immediately following an explicit "remove
             # only" clause. A keep-list later in the same sentence must not
@@ -494,6 +503,16 @@ class DynamicCompilerEngine:
                 flags=re.IGNORECASE,
             )
             target_text = only_match.group(1) if only_match else inst_low
+            # A keep/preserve clause wins over broad keywords elsewhere in
+            # the sentence, e.g. "remove old nodes, keep the dashboard".
+            keep_terms_text = ""
+            keep_match = re.search(
+                r"(?:keep|preserve|retain|maintain|rakho|रखो)\s+(.+?)(?:[.;]|$)",
+                inst_low,
+                flags=re.IGNORECASE,
+            )
+            if keep_match:
+                keep_terms_text = keep_match.group(1)
             target_terms = []
             if any(word in target_text for word in ("usgs", "earthquake", "seismic")):
                 target_terms.extend(("usgs", "earthquake", "seismic"))
@@ -501,14 +520,37 @@ class DynamicCompilerEngine:
                 target_terms.extend(("openstreetmap", "overpass", "osm"))
             if any(word in target_text for word in ("weather", "open-meteo", "era5")):
                 target_terms.extend(("weather", "open_meteo", "open-meteo", "era5"))
+            # Satellite source aliases, including the frequent Hindi/English
+            # spelling variants seen in follow-up edits.
+            if any(word in target_text for word in ("sentinel", "sentinal", "sentinel-2", "sentinel 2")):
+                target_terms.extend(("sentinel", "sentinal", "sentinel-2", "sentinel 2"))
+            # A Replicate model page is not an executable API request. Remove
+            # the generic request node when the user asks to remove that API,
+            # but do not match every Python/geospatial node.
+            if any(word in target_text for word in ("replicate", "api request", "generic api", "generic request", "api node", "api call")):
+                target_terms.extend(("replicate", "api request", "api_request"))
+            # Custom nodes added by a previous assistant turn are explicitly
+            # removable as a group.  This intentionally excludes the built-in
+            # python_process node titled Geospatial & AI Python.
+            if any(word in target_text for word in ("custom node", "custom nodes", "custom studio", "customstudio", "autonomous custom", "sentinal nahi", "sentinel nahi")):
+                target_terms.extend(("custom studio", "customstudio", "autonomous custom", "sentinal nahi", "sentinel nahi"))
             if any(word in target_text for word in ("dashboard", "dasbord")):
                 target_terms.append("dashboard")
+            if any(word in keep_terms_text for word in ("dashboard", "dasbord", "map")):
+                target_terms = [term for term in target_terms if term != "dashboard"]
             candidates = []
             for node in nodes:
                 label = _node_label(node)
                 cfg = node.get("data", {}).get("config", {}) or {}
                 source = str(cfg.get("source") or "").lower()
-                if target_terms and any(term in label or term in source for term in target_terms):
+                ntype = _node_type(node)
+                title = str((node.get("data", {}) or {}).get("title") or "").lower()
+                matches = target_terms and any(term in label or term in title or term in source or term == ntype for term in target_terms)
+                # "custom nodes" means assistant-created custom_python nodes,
+                # not the platform's first-class python_process node.
+                if any(term in target_terms for term in ("custom studio", "customstudio", "autonomous custom", "sentinal nahi", "sentinel nahi")) and ntype == "custom_python":
+                    matches = True
+                if matches:
                     candidates.append(node)
             if candidates:
                 removed_ids = {str(node.get("id")) for node in candidates}
@@ -704,6 +746,14 @@ class DynamicCompilerEngine:
                 existing_title = (n.get("data", {}).get("config", {}).get("title") or "").strip()
                 if existing_title:
                     break
+        # Never persist dangling connections after a delete or a previous
+        # assistant turn left stale handles on the canvas.  The executor and
+        # the visual editor both require every edge endpoint to exist.
+        valid_node_ids = {str(node.get("id")) for node in nodes if node.get("id")}
+        edges = [
+            edge for edge in edges
+            if str(edge.get("source")) in valid_node_ids and str(edge.get("target")) in valid_node_ids
+        ]
         return {
             "status": "success",
             "project_id": project_id,

@@ -1622,7 +1622,7 @@ class OutputDashboardNode(BaseNode):
         with open(LIVE_DASHBOARD_FILE, "w", encoding="utf-8") as f:
             json.dump(snapshot, f, indent=2)
 
-        from core.dashboard_synthesizer import get_project_dir, synthesize_project_dashboard, _inject_bridge
+        from core.dashboard_synthesizer import get_project_dir, synthesize_project_dashboard, _inject_bridge, dashboard_contains_unverified_data
         proj_dir = get_project_dir(project_id)
         os.makedirs(proj_dir, exist_ok=True)
         with open(os.path.join(proj_dir, "live_data.json"), "w", encoding="utf-8") as f:
@@ -1653,6 +1653,16 @@ class OutputDashboardNode(BaseNode):
                         existing_gen = json.load(f).get("generator")
                 except Exception:
                     existing_gen = None
+            # Older AI-generated dashboards could contain hard-coded demo
+            # detections even though the live bridge was present. Replace such
+            # a file with the verified live-data dashboard on the next run.
+            if existing_gen == "ai_html" and os.path.exists(dash_html):
+                try:
+                    with open(dash_html, "r", encoding="utf-8") as f:
+                        if dashboard_contains_unverified_data(f.read()):
+                            existing_gen = "instant_no_ai"
+                except OSError:
+                    existing_gen = "instant_no_ai"
             if not os.path.exists(dash_html) or existing_gen == "instant_no_ai":
                 build_id = str(time.time_ns())
                 raw_html = _build_instant_manual_dashboard(project_id, title, snapshot.get("chart_type", "bar"), builder_cfg=config)

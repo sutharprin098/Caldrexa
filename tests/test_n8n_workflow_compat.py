@@ -50,6 +50,35 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertEqual(len(edited["nodes"]), 3)
         self.assertNotIn("human_approval", [node["type"] for node in edited["nodes"]])
 
+    def test_remove_and_not_use_edits_delete_targets_without_synthesizing_nodes(self):
+        compiler = DynamicCompilerEngine()
+        nodes = [
+            {"id": "trigger", "type": "trigger", "data": {"title": "Trigger", "config": {}}},
+            {"id": "sentinel", "type": "data_source", "data": {"title": "Sentinel-2 Imagery", "config": {"source": "planetary_computer"}}},
+            {"id": "replicate", "type": "api_request", "data": {"title": "API • replicate.com", "config": {}}},
+            {"id": "python", "type": "python_process", "data": {"title": "Geospatial & AI Python", "config": {}}},
+            {"id": "custom", "type": "custom_python", "data": {"title": "Autonomous Custom Studio", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {"project_id": "110"}}},
+        ]
+        edges = [
+            {"source": "trigger", "target": "sentinel"},
+            {"source": "sentinel", "target": "python"},
+            {"source": "replicate", "target": "python"},
+            {"source": "python", "target": "custom"},
+            {"source": "custom", "target": "dashboard"},
+        ]
+        edited = compiler.modify_flow(
+            nodes,
+            edges,
+            "Sentinel-2 ka use nahi hoga. Remove Sentinel-2 imagery, the generic Replicate API request, and the custom nodes. Do not create a replacement node. Keep the dashboard.",
+        )
+        ids = {node["id"] for node in edited["nodes"]}
+        self.assertEqual(ids, {"trigger", "python", "dashboard"})
+        self.assertFalse(any("Sentinel" in node["data"].get("title", "") for node in edited["nodes"]))
+        self.assertFalse(any(node["type"] in {"api_request", "custom_python"} for node in edited["nodes"]))
+        self.assertIn("dashboard", ids)
+        self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in edited["edges"]))
+
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(
             [
