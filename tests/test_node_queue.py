@@ -210,6 +210,59 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertEqual(snapshot["chart"]["labels"], [])
         self.assertEqual(snapshot["chart"]["values"], [])
 
+    def test_ndvi_selects_verified_raster_from_fan_in_without_using_metadata(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        paths = {}
+        arrays = {
+            "B04": np.full((8, 8), 200, dtype="uint16"),
+            "B08": np.full((8, 8), 600, dtype="uint16"),
+            "SCL": np.full((8, 8), 4, dtype="uint8"),
+        }
+        for key, array in arrays.items():
+            path = os.path.join(self.tmp_dir.name, f"fan_in_{key}.tif")
+            paths[key] = path
+            with rasterio.open(
+                path,
+                "w",
+                driver="GTiff",
+                height=8,
+                width=8,
+                count=1,
+                dtype=array.dtype,
+                crs="EPSG:32643",
+                transform=from_origin(500000, 3000040, 10, 10),
+            ) as dst:
+                dst.write(array, 1)
+
+        ctx = ExecutionContext(
+            job_id="j-fan-in-ndvi",
+            run_id="r-fan-in-ndvi",
+            node_id="python",
+            work_dir=self.work_dir,
+            metadata={"project_id": "fan-in-ndvi"},
+        )
+        raster_payload = {
+            "type": "FeatureCollection",
+            "features": [],
+            "raster_assets": {key: {"path": path, "asset_key": key} for key, path in paths.items()},
+            "scene_id": "fan-in-scene",
+        }
+        weather_payload = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"source": "open_meteo"}}]}
+
+        result = PythonProcessNode().run(
+            {"data": [raster_payload, weather_payload]},
+            {"analysis": "ndvi", "project_id": "fan-in-ndvi"},
+            ctx,
+        )
+
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.metrics["mean_ndvi"], 0.5)
+        self.assertEqual(result.metrics["crs"], "EPSG:32643")
+        self.assertTrue(any("selected verified Sentinel raster payload" in entry["message"] for entry in ctx.logs))
+
     def test_ai_synthesizer_builds_6_node_pipeline(self):
         from unittest.mock import patch
         import core.dashboard_synthesizer as ds

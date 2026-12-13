@@ -915,9 +915,14 @@ def chat_message_handler(req: ChatMessageRequest):
         }
     
     # 1.5. Dashboard Edit / Customize Command (modifies current project's dashboard without creating a new flow)
+    def _contains_word(term: str) -> bool:
+        if " " in term:
+            return term in p_lower
+        return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", p_lower))
+
     is_dash_edit = (("dashboard" in p_lower or "dasbord" in p_lower) and any(
-        w in p_lower for w in ["change", "update", "dark", "light", "theme", "color", "badlo", "edit", "modify", "redesign", "chart"]
-    ) and not any(w in p_lower for w in ["automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "compute", "calculate"]))
+        _contains_word(w) for w in ["change", "update", "dark", "light", "theme", "color", "badlo", "edit", "modify", "redesign", "chart"]
+    ) and not any(_contains_word(w) for w in ["automate", "fetch", "build", "create", "banao", "new", "naya", "generate", "compute", "calculate"]))
     if is_dash_edit and req.current_nodes:
         pid = "pro01"
         for n in req.current_nodes:
@@ -1006,7 +1011,11 @@ def chat_message_handler(req: ChatMessageRequest):
     ]
     edit_verbs = ("change", "update", "add ", "remove", "replace", "badlo", "jodo", "hatao", "modify", "switch", "set ", "make it", "theme", "dark mode", "light mode")
     create_verbs = ("automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "track", "monitor", "compute", "calculate", "from scratch")
-    explicit_new_project = any(w in p_lower for w in (
+    negative_new_project = any(w in p_lower for w in (
+        "do not create a new project", "don't create a new project", "do not make a new project",
+        "not create a new project", "no new project", "same project", "existing project",
+    ))
+    explicit_new_project = (not negative_new_project) and any(w in p_lower for w in (
         "new project", "new workflow", "start from scratch", "from scratch",
         "naya project", "naya workflow", "fresh workflow", "brand new",
     ))

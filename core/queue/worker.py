@@ -200,6 +200,7 @@ class CaldrexaWorker:
                         "error": None,
                     }
 
+            ctx.log("Node execution returned; normalizing result")
             result_dict = enrich_result_with_items(result_dict)
             finished_at = time.time()
             result_dict.setdefault("executionData", {}).update({
@@ -253,7 +254,9 @@ class CaldrexaWorker:
                         metric_key=alert_payload.get("metric"),
                         metric_value=alert_payload.get("value"),
                     )
+                ctx.log("Persisting completed node result")
                 self.store.complete_job(job_id, result_dict)
+                ctx.log("Completed node result persisted")
 
         except Exception as exc:
             err_msg = f"{type(exc).__name__}: {exc}"

@@ -1176,9 +1176,50 @@ class PythonProcessNode(BaseNode):
             # operation selected by its config.
             if str(resolved_cfg.get("analysis") or "").lower() == "ndvi":
                 from core.ndvi_processing import calculate_ndvi
-                upstream = inputs.get("data") or inputs.get("input") or {}
-                if not isinstance(upstream, dict):
-                    raise ValueError("NDVI node received no raster dataset")
+
+                def _find_verified_raster_dataset(value: Any) -> Optional[Dict[str, Any]]:
+                    """Find the real Sentinel raster payload inside a fan-in value.
+
+                    A processing node can receive several upstream feeds on the
+                    same ``data`` port.  Fan-in deliberately preserves every
+                    value as a list, so an NDVI node must select the payload
+                    that actually contains downloaded raster artifacts instead
+                    of treating the whole list as a dataset or inventing one.
+                    """
+                    if isinstance(value, dict):
+                        raster_assets = value.get("raster_assets")
+                        downloaded_assets = value.get("downloaded_assets")
+                        if isinstance(raster_assets, dict) and raster_assets:
+                            return value
+                        if isinstance(downloaded_assets, list) and downloaded_assets:
+                            keys = {
+                                str(item.get("asset_key") or "").upper()
+                                for item in downloaded_assets
+                                if isinstance(item, dict)
+                            }
+                            if {"B04", "B08"}.issubset(keys):
+                                return value
+                        # Walk wrappers such as {data: ...}, {outputs: ...},
+                        # and legacy custom-node result envelopes.
+                        for child in value.values():
+                            found = _find_verified_raster_dataset(child)
+                            if found is not None:
+                                return found
+                    elif isinstance(value, list):
+                        for child in value:
+                            found = _find_verified_raster_dataset(child)
+                            if found is not None:
+                                return found
+                    return None
+
+                upstream_value = inputs.get("data") or inputs.get("input") or {}
+                upstream = _find_verified_raster_dataset(upstream_value)
+                if upstream is None:
+                    raise ValueError(
+                        "NDVI node received no verified Sentinel raster dataset "
+                        "with downloaded B04 and B08 assets"
+                    )
+                ctx.log("NDVI checkpoint: selected verified Sentinel raster payload from fan-in inputs")
                 ctx.log("NDVI checkpoint: validating local B04, B08 and SCL raster artifacts")
                 result_obj = calculate_ndvi(upstream, resolved_cfg, ctx)
                 raw = {

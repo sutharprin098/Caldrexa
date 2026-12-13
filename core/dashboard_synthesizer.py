@@ -152,9 +152,9 @@ def get_dashboard_build(project_id: str) -> Optional[str]:
 def infer_dashboard_theme(instruction: str) -> Optional[str]:
     """Return an explicit dashboard theme requested in natural language."""
     text = (instruction or "").lower()
-    if any(token in text for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")):
+    if any(token in text for token in ("light theme", "light mode", "light ui", "light professional", "professional light", "white theme", "bright theme", "day mode")):
         return "light_clean"
-    if any(token in text for token in ("dark theme", "dark mode", "dark ui", "black theme", "night mode")):
+    if any(token in text for token in ("dark theme", "dark mode", "dark ui", "dark professional", "professional dark", "black theme", "night mode")):
         return "dark_ops"
     if "navy" in text:
         return "navy_pro"

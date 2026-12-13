@@ -407,6 +407,23 @@ class DynamicCompilerEngine:
         nodes = copy.deepcopy(current_nodes or [])
         edges = copy.deepcopy(current_edges or [])
         inst_low = instruction.lower()
+
+        # Human approval/pause gates are intentionally unsupported in this
+        # product.  Treat such a request as a no-op instead of synthesizing a
+        # generic Python node (or an approval node through a future rule).  A
+        # workflow must remain runnable end-to-end without wait/resume state.
+        if any(term in inst_low for term in ("human approval", "approval gate", "wait for approval", "human gate", "pause node", "resume node")):
+            dashboard = next((n for n in nodes if str(n.get("type") or n.get("data", {}).get("node_type") or "") == "output_dashboard"), None)
+            project_id = dashboard.get("data", {}).get("config", {}).get("project_id") if dashboard else None
+            return {
+                "status": "success",
+                "project_id": project_id,
+                "dashboard_url": f"/{project_id}/dashboard" if project_id else None,
+                "flow_title": (dashboard or {}).get("data", {}).get("config", {}).get("title", "Updated Workflow"),
+                "nodes": nodes,
+                "edges": edges,
+                "summary": "ignored unsupported human approval gate; workflow unchanged",
+            }
         sel = self._select_data_source_and_bbox(instruction)
         changes: List[str] = []
 
@@ -421,7 +438,22 @@ class DynamicCompilerEngine:
 
         max_x = max((n.get("position", {}).get("x", 80) for n in nodes), default=80)
         max_y = max((n.get("position", {}).get("y", 180) for n in nodes), default=180)
-        next_idx = len(nodes) + 1
+        used_ids = {str(n.get("id") or "") for n in nodes}
+        numeric_ids = []
+        for node_id in used_ids:
+            match = re.fullmatch(r"node_(\d+)", node_id)
+            if match:
+                numeric_ids.append(int(match.group(1)))
+        next_idx = max(numeric_ids, default=0) + 1
+
+        def _next_node_id() -> str:
+            nonlocal next_idx
+            while f"node_{next_idx}" in used_ids:
+                next_idx += 1
+            node_id = f"node_{next_idx}"
+            used_ids.add(node_id)
+            next_idx += 1
+            return node_id
         trigger_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "trigger"), None)
         last_proc = next((n for n in reversed(nodes) if (n.get("type") or n.get("data", {}).get("node_type")) in ("python_process", "data_storage", "data_source")), nodes[-1] if nodes else None)
 
@@ -447,16 +479,79 @@ class DynamicCompilerEngine:
             }
             return any(alias in inst_low for alias in aliases.get(ntype, ()))
 
+        # Explicit removal is a graph edit, never a request to synthesize a
+        # replacement node. Remove only the requested source/class and bridge
+        # its upstream and downstream nodes so the remaining graph stays
+        # executable.
+        removal_requested = any(word in inst_low for word in ("remove", "delete", "hatao", "हटाओ"))
+        if removal_requested:
+            # Prefer the object immediately following an explicit "remove
+            # only" clause. A keep-list later in the same sentence must not
+            # accidentally become another removal target.
+            only_match = re.search(
+                r"(?:remove|delete|hatao|हटाओ)\s+only\s+(.+?)(?:\s+node\b|\s+edges?\b|\s+and\s+its\b|[.;]|$)",
+                inst_low,
+                flags=re.IGNORECASE,
+            )
+            target_text = only_match.group(1) if only_match else inst_low
+            target_terms = []
+            if any(word in target_text for word in ("usgs", "earthquake", "seismic")):
+                target_terms.extend(("usgs", "earthquake", "seismic"))
+            if any(word in target_text for word in ("openstreetmap", "overpass", "osm")):
+                target_terms.extend(("openstreetmap", "overpass", "osm"))
+            if any(word in target_text for word in ("weather", "open-meteo", "era5")):
+                target_terms.extend(("weather", "open_meteo", "open-meteo", "era5"))
+            if any(word in target_text for word in ("dashboard", "dasbord")):
+                target_terms.append("dashboard")
+            candidates = []
+            for node in nodes:
+                label = _node_label(node)
+                cfg = node.get("data", {}).get("config", {}) or {}
+                source = str(cfg.get("source") or "").lower()
+                if target_terms and any(term in label or term in source for term in target_terms):
+                    candidates.append(node)
+            if candidates:
+                removed_ids = {str(node.get("id")) for node in candidates}
+                incoming = [edge for edge in edges if str(edge.get("target")) in removed_ids]
+                outgoing = [edge for edge in edges if str(edge.get("source")) in removed_ids]
+                nodes = [node for node in nodes if str(node.get("id")) not in removed_ids]
+                edges = [
+                    edge for edge in edges
+                    if str(edge.get("source")) not in removed_ids and str(edge.get("target")) not in removed_ids
+                ]
+                existing_pairs = {(str(edge.get("source")), str(edge.get("target"))) for edge in edges}
+                for upstream in incoming:
+                    for downstream in outgoing:
+                        pair = (str(upstream.get("source")), str(downstream.get("target")))
+                        if pair[0] == pair[1] or pair in existing_pairs:
+                            continue
+                        edges.append({
+                            "id": f"edge_{pair[0]}_{pair[1]}",
+                            "source": pair[0],
+                            "target": pair[1],
+                            "sourceHandle": "data",
+                            "targetHandle": "data",
+                        })
+                        existing_pairs.add(pair)
+                changes.append("removed " + ", ".join(_node_label(node) for node in candidates))
+            else:
+                changes.append("no matching node found to remove")
+
         # Apply conversational layout and node edits to the existing graph.
         # This runs before the add-data/alert rules so a request such as
         # "move the map to the right side" edits the dashboard node instead
         # of accidentally creating a new processing node.
         edit_target = next((n for n in nodes if _matches_node(n)), None)
         position_words = ("move", "put", "place", "bring", "side", "left", "right", "top", "bottom", "me lao", "mein lao", "par lao")
-        if edit_target and any(word in inst_low for word in position_words):
-            direction = "right" if any(word in inst_low for word in ("right", "दाएं", "daaye")) else (
-                "left" if any(word in inst_low for word in ("left", "बाएं", "baaye")) else (
-                    "bottom" if any(word in inst_low for word in ("bottom", " नीचे", "neeche")) else "top"
+        def _has_position_word(word: str) -> bool:
+            if " " in word:
+                return word in inst_low
+            return bool(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", inst_low))
+
+        if edit_target and any(_has_position_word(word) for word in position_words):
+            direction = "right" if any(_has_position_word(word) for word in ("right", "दाएं", "daaye")) else (
+                "left" if any(_has_position_word(word) for word in ("left", "बाएं", "baaye")) else (
+                    "bottom" if any(_has_position_word(word) for word in ("bottom", "neeche")) else "top"
                 )
             )
             pos = edit_target.setdefault("position", {})
@@ -485,9 +580,8 @@ class DynamicCompilerEngine:
 
         # 2. Add a new data source if requested and not already present
         existing_sources = {n.get("data", {}).get("config", {}).get("source") for n in nodes}
-        if any(k in inst_low for k in ("usgs", "earthquake", "weather", "open-meteo", "era5", "sentinel", "osm")) and sel["source"] not in existing_sources:
-            nid = f"node_{next_idx}"
-            next_idx += 1
+        if not removal_requested and any(k in inst_low for k in ("usgs", "earthquake", "weather", "open-meteo", "era5", "sentinel", "osm", "openstreetmap", "overpass")) and sel["source"] not in existing_sources:
+            nid = _next_node_id()
             nodes.append({
                 "id": nid,
                 "type": "data_source",
@@ -520,8 +614,7 @@ class DynamicCompilerEngine:
         existing_pid = dash_node_pre.get("data", {}).get("config", {}).get("project_id") if dash_node_pre else None
         has_alert = any((n.get("type") or n.get("data", {}).get("node_type")) == "alert" for n in nodes)
         if any(k in inst_low for k in ("alert", "gmail", "telegram", "webhook", "notify")) and not has_alert and last_proc:
-            nid = f"node_{next_idx}"
-            next_idx += 1
+            nid = _next_node_id()
             nodes.append({
                 "id": nid,
                 "type": "alert",
@@ -546,7 +639,7 @@ class DynamicCompilerEngine:
         requested_theme = infer_dashboard_theme(instruction)
         if requested_theme and dash_node:
             dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
-        dashboard_instruction = any(k in inst_low for k in ("dashboard", "dasbord", "chart", "theme", "dark", "light", "ui"))
+        dashboard_instruction = any(k in inst_low for k in ("chart", "theme", "dark", "light", "ui", "panel", "widget", "color"))
         if "map" in inst_low and not changes:
             dashboard_instruction = True
         if dashboard_instruction:
@@ -555,7 +648,7 @@ class DynamicCompilerEngine:
                 changes.append(f"updated dashboard /{project_id}/dashboard")
             elif last_proc:
                 project_id = next_project_id()
-                nid = f"node_{next_idx}"
+                nid = _next_node_id()
                 nodes.append({
                     "id": nid,
                     "type": "output_dashboard",
@@ -575,8 +668,8 @@ class DynamicCompilerEngine:
                 changes.append(f"added Output Dashboard /{project_id}/dashboard")
 
         # 5. If no specific rule matched, add a new tailored Python processing node at the end
-        if not changes and last_proc:
-            nid = f"node_{next_idx}"
+        if not changes and last_proc and not removal_requested:
+            nid = _next_node_id()
             from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
             nodes.append({
                 "id": nid,

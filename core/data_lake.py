@@ -102,11 +102,18 @@ def download_asset(
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
     partial = raw_path + ".part"
     download_url = url
-    if "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url:
+    is_planetary_computer_asset = "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url
+
+    def _signed_asset_url() -> str:
+        if not is_planetary_computer_asset:
+            return url
         sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
         with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
             signed = json.loads(signed_response.read().decode("utf-8"))
-        download_url = signed.get("href") or url
+        return signed.get("href") or url
+
+    if is_planetary_computer_asset:
+        download_url = _signed_asset_url()
     request = urllib.request.Request(download_url, headers={"User-Agent": "Caldrexa/2.0 real-data-downloader"})
     started = time.time()
     digest = hashlib.sha256()
@@ -210,41 +217,67 @@ def download_asset_window(
     if progress_callback:
         progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": 0, "percent": None})
     try:
-        with rasterio.open(download_url) as source:
-            if not source.crs:
-                raise ValueError("Remote raster has no CRS; refusing to create an unreferenced output.")
-            native_bbox = transform_bounds("EPSG:4326", source.crs, *[float(v) for v in bbox], densify_pts=21)
-            requested = from_bounds(*native_bbox, transform=source.transform)
+        def _read_window(active_url: str):
+            # Avoid stale GDAL range-cache entries.  Planetary Computer signs
+            # each retry separately because a failed Azure range response can
+            # otherwise be reused for the same COG tile.
+            with rasterio.Env(
+                CPL_VSIL_CURL_NON_CACHED="YES",
+                GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                GDAL_HTTP_MAX_RETRY="3",
+                GDAL_HTTP_RETRY_DELAY="1",
+            ):
+                with rasterio.open(active_url) as source:
+                    if not source.crs:
+                        raise ValueError("Remote raster has no CRS; refusing to create an unreferenced output.")
+                    native_bbox = transform_bounds("EPSG:4326", source.crs, *[float(v) for v in bbox], densify_pts=21)
+                    requested = from_bounds(*native_bbox, transform=source.transform)
+                    try:
+                        window = intersection(requested, Window(0, 0, source.width, source.height))
+                    except Exception as exc:
+                        raise ValueError("The requested AOI does not intersect the remote raster.") from exc
+                    window = window.round_offsets().round_lengths()
+                    if window.width < 1 or window.height < 1:
+                        raise ValueError("The requested AOI produced an empty remote raster window.")
+                    array = source.read(window=window)
+                    profile = source.profile.copy()
+                    profile.update(
+                        driver="GTiff",
+                        width=int(window.width),
+                        height=int(window.height),
+                        transform=source.window_transform(window),
+                        crs=source.crs,
+                        compress="deflate",
+                        tiled=False,
+                    )
+                    return array, profile, list(source.descriptions), source.crs, source.res, window
+
+        last_error = None
+        for attempt in range(1, 4):
             try:
-                window = intersection(requested, Window(0, 0, source.width, source.height))
-            except Exception as exc:
-                raise ValueError("The requested AOI does not intersect the remote raster.") from exc
-            window = window.round_offsets().round_lengths()
-            if window.width < 1 or window.height < 1:
-                raise ValueError("The requested AOI produced an empty remote raster window.")
-            array = source.read(window=window)
-            profile = source.profile.copy()
-            profile.update(
-                driver="GTiff",
-                width=int(window.width),
-                height=int(window.height),
-                transform=source.window_transform(window),
-                crs=source.crs,
-                compress="deflate",
-                tiled=False,
+                array, profile, descriptions, source_crs, source_resolution, window = _read_window(download_url)
+                break
+            except rasterio.errors.RasterioIOError as exc:
+                last_error = exc
+                if attempt >= 3 or not is_planetary_computer_asset:
+                    raise
+                download_url = _signed_asset_url()
+                if progress_callback:
+                    progress_callback({"status": "retrying", "downloaded_bytes": 0, "total_bytes": 0, "percent": None, "attempt": attempt + 1})
+        else:
+            raise last_error or RuntimeError("Remote raster window read failed.")
+
+        with rasterio.open(partial, "w", **profile) as target:
+            target.write(array)
+            for index, description in enumerate(descriptions, start=1):
+                if description:
+                    target.set_band_description(index, description)
+            target.update_tags(
+                CALDREXA_SOURCE_URL=url,
+                CALDREXA_SOURCE_CRS=str(source_crs),
+                CALDREXA_SOURCE_RESOLUTION=json.dumps([abs(float(source_resolution[0])), abs(float(source_resolution[1]))]),
+                CALDREXA_SOURCE_WINDOW=json.dumps([window.col_off, window.row_off, window.width, window.height]),
             )
-            with rasterio.open(partial, "w", **profile) as target:
-                target.write(array)
-                for index in range(1, source.count + 1):
-                    description = source.descriptions[index - 1]
-                    if description:
-                        target.set_band_description(index, description)
-                target.update_tags(
-                    CALDREXA_SOURCE_URL=url,
-                    CALDREXA_SOURCE_CRS=str(source.crs),
-                    CALDREXA_SOURCE_RESOLUTION=json.dumps([abs(float(v)) for v in source.res[:2]]),
-                    CALDREXA_SOURCE_WINDOW=json.dumps([window.col_off, window.row_off, window.width, window.height]),
-                )
         if not os.path.exists(partial) or os.path.getsize(partial) == 0:
             raise RuntimeError("Remote raster window produced an empty file.")
         os.replace(partial, raw_path)
