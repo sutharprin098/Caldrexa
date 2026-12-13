@@ -487,6 +487,10 @@
           <div id="publishSupabaseStatus" class="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] px-2 py-2 text-[#71717A]">Supabase: checking</div>
         </div>
         <p class="text-[11px] leading-relaxed text-[#71717A]">Publish creates the cloud runtime. Your workflow still uses the same AI-generated nodes; heavy Python/GDAL/Rasterio work runs on the Render worker, while Supabase stores SQL data and files.</p>
+        <label class="flex items-start gap-2 text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+          <input id="publishPaidWorkerConfirm" type="checkbox" class="mt-0.5 accent-emerald-500" />
+          <span>I approve the Render paid background-worker charge required for cloud GIS processing.</span>
+        </label>
         <div id="publishResult" class="hidden rounded-xl border border-[#E4E4E7] dark:border-[#27272A] px-3 py-2 text-[11px] font-mono whitespace-pre-wrap"></div>
       </div>
       <div class="px-5 py-3.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-end gap-2">
@@ -3744,7 +3748,12 @@ if __name__ == '__main__':
       try {
         const r = await fetch(`${API_BASE}/api/cloud/deploy/one-click`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, render_api_key: key })
+          body: JSON.stringify({
+            project_id: pid,
+            render_api_key: key,
+            worker_plan: 'starter',
+            confirm_paid_worker: !!document.getElementById('publishPaidWorkerConfirm')?.checked
+          })
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.detail || 'Publish failed');
