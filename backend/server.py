@@ -2896,10 +2896,12 @@ def api_provision_render_service(payload: Dict[str, Any]):
 
     suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
     repo = "https://github.com/sutharprin098/Caldrexa"
-    def _create_service(service_type: str, name: str, dockerfile: str, extra: Optional[Dict[str, Any]] = None):
+    worker_plan = str(payload.get("worker_plan") or os.environ.get("CALDREXA_RENDER_WORKER_PLAN") or "free").strip()
+
+    def _create_service(service_type: str, name: str, dockerfile: str, plan: str = "free", extra: Optional[Dict[str, Any]] = None):
         details = {
             "env": "docker",
-            "plan": "free",
+            "plan": plan,
             "region": "oregon",
             "dockerfilePath": dockerfile,
             "dockerContext": ".",
@@ -2926,12 +2928,29 @@ def api_provision_render_service(payload: Dict[str, Any]):
             headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req_c, timeout=25) as rc:
-            created = json.loads(rc.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req_c, timeout=25) as rc:
+                created = json.loads(rc.read().decode("utf-8"))
+        except Exception as exc:
+            detail = str(exc)
+            if hasattr(exc, "read"):
+                try:
+                    detail = exc.read().decode("utf-8", errors="replace")[:1000]
+                except Exception:
+                    pass
+            if service_type == "background_worker" and worker_plan == "free":
+                raise RuntimeError(
+                    "Render Free plan cannot create a background worker. "
+                    "A paid worker plan is required for cloud GIS processing; "
+                    "set worker_plan to 'starter' only after confirming billing."
+                ) from exc
+            raise RuntimeError(f"Render service create failed: {detail}") from exc
         return created.get("service") or created
     try:
-        web = existing["web"] or _create_service("web_service", f"caldrexa-cloud-{suffix}", "./Dockerfile")
-        worker = existing["worker"] or _create_service("background_worker", f"caldrexa-worker-{suffix}", "./Dockerfile.worker")
+        web = existing["web"] or _create_service("web_service", f"caldrexa-cloud-{suffix}", "./Dockerfile", "free")
+        worker = existing["worker"] or _create_service(
+            "background_worker", f"caldrexa-worker-{suffix}", "./Dockerfile.worker", worker_plan
+        )
         queue_url = _ensure_render_queue(owner_id)
         supabase_url = (get_secret("SUPABASE_URL") or "").strip().rstrip("/")
         supabase_project_ref = (get_secret("SUPABASE_PROJECT_REF") or "").strip()
