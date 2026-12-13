@@ -2,8 +2,10 @@
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
 import ast
+import base64
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import time
@@ -698,9 +700,22 @@ class DataSourceNode(BaseNode):
                 )
                 try:
                     usgs = self._http_json(fdsn_url)
-                except Exception:
-                    usgs = self._http_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson")
-            features = usgs.get("features", [])[:limit]
+                except Exception as exc:
+                    # Never replace a location-scoped query with the global
+                    # feed: that silently changes the meaning of the user's
+                    # bbox. Surface the provider error instead.
+                    raise RuntimeError(f"USGS bbox query failed for {bbox}: {exc}") from exc
+            features = []
+            for raw_feature in (usgs.get("features", []) or []):
+                if not isinstance(raw_feature, dict):
+                    continue
+                feature = dict(raw_feature)
+                properties = dict(feature.get("properties") or {})
+                properties.setdefault("source", source)
+                feature["properties"] = properties
+                features.append(feature)
+                if len(features) >= limit:
+                    break
             fc = {"type": "FeatureCollection", "features": features}
             top_id = features[0].get("id") if features else "none"
             return NodeResult(
@@ -1227,6 +1242,50 @@ class PythonProcessNode(BaseNode):
                     "preview": {"type": "geojson", "geojson": result_obj.get("geojson"), "raster_layer": result_obj.get("raster_layer")},
                     "metrics": result_obj.get("metrics", {}),
                     "summary": f"NDVI calculated from verified Sentinel-2 B04/B08 ({result_obj.get('metrics', {}).get('crs')})",
+                }
+            elif str(resolved_cfg.get("analysis") or "").lower() == "multi_source":
+                # Deterministic fan-in adapter. Every chart value and metric
+                # below is derived from an upstream dataset; no placeholder
+                # count or fabricated statistic is introduced.
+                value = inputs.get("data") or inputs.get("input") or {}
+                datasets = value.get("_caldrexa_datasets") if isinstance(value, dict) else None
+                if not isinstance(datasets, list) or not datasets:
+                    datasets = [value]
+                combined_features = []
+                source_counts: Dict[str, int] = {}
+                rows = []
+                for dataset in datasets:
+                    if not isinstance(dataset, dict):
+                        continue
+                    geo = dataset.get("geojson") if isinstance(dataset.get("geojson"), dict) else dataset
+                    if not isinstance(geo, dict) or geo.get("type") != "FeatureCollection":
+                        continue
+                    features = geo.get("features") or []
+                    source_name = "unknown"
+                    if features and isinstance(features[0], dict):
+                        source_name = str((features[0].get("properties") or {}).get("source") or source_name)
+                    source_counts[source_name] = source_counts.get(source_name, 0) + len(features)
+                    combined_features.extend(features)
+                    rows.extend((f.get("properties") or {}) for f in features[:15] if isinstance(f, dict))
+                combined_geojson = {"type": "FeatureCollection", "features": combined_features}
+                metrics = {
+                    "dataset_count": len([v for v in source_counts.values() if v >= 0]),
+                    "feature_count": len(combined_features),
+                    **{f"{key}_feature_count": count for key, count in source_counts.items()},
+                }
+                chart_labels = list(source_counts.keys())
+                chart_values = [source_counts[key] for key in chart_labels]
+                raw = {
+                    "outputs": {"result": {
+                        "geojson": combined_geojson,
+                        "chart_type": "bar",
+                        "chart": {"label": "Features by source", "labels": chart_labels, "values": chart_values},
+                        "table": rows[:30],
+                        "metrics": metrics,
+                    }},
+                    "preview": {"type": "geojson", "geojson": combined_geojson},
+                    "metrics": metrics,
+                    "summary": f"Combined {len(source_counts)} live data source(s) with {len(combined_features)} feature(s)",
                 }
             else:
                 with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
@@ -1975,6 +2034,143 @@ class ApiRequestNode(HttpRequestNode):
     description = "Secure, retryable REST API node that can be inserted anywhere in a workflow and chained to any node."
 
 
+@register_node
+class ReplicateSam3Node(BaseNode):
+    """Run the real mattsays/sam3-image prediction without exposing a token.
+
+    The model returns a URI (usually a ZIP or rendered image). It does not
+    return georeferencing, so this node deliberately reports the artifact and
+    limitation instead of inventing polygons or confidence values.
+    """
+
+    node_type = "replicate_sam3"
+    title = "Replicate SAM 3 Segmentation"
+    category = "ai"
+    description = "Runs the official Replicate SAM 3 image segmentation model on a real upstream image."
+    icon = "scan-search"
+    worker_tag = "ai"
+    inputs = [NodePort(name="data", port_type=PortType.JSON, required=False)]
+    outputs = [NodePort(name="result", port_type=PortType.JSON)]
+    config_schema = [
+        NodeConfigField(name="image_url", label="Public image URL (optional)", field_type="text", default=""),
+        NodeConfigField(name="prompt", label="Segmentation prompt", field_type="text", default="Passenger airplane viewed from above."),
+        NodeConfigField(name="threshold", label="Threshold", field_type="number", default=0.5),
+        NodeConfigField(name="mask_only", label="Mask only", field_type="boolean", default=False),
+        NodeConfigField(name="return_zip", label="Return individual masks ZIP", field_type="boolean", default=True),
+        NodeConfigField(name="mask_color", label="Mask color", field_type="select", default="cyan", options=["green", "red", "blue", "yellow", "cyan", "magenta"]),
+        NodeConfigField(name="replicate_secret_name", label="Replicate token secret name", field_type="text", default="REPLICATE_API_TOKEN"),
+        NodeConfigField(name="timeout_seconds", label="Prediction timeout", field_type="number", default=180),
+    ]
+    MODEL_VERSION = "mattsays/sam3-image:d73db077226443ba4fafd34e233b3626b552eac2a433f90c7c32a9ac89bd9e72"
+
+    @staticmethod
+    def _find_image(value: Any) -> str:
+        if isinstance(value, str):
+            if value.startswith(("https://", "http://", "data:image/")):
+                return value
+            if os.path.isfile(value):
+                mime = mimetypes.guess_type(value)[0] or "application/octet-stream"
+                size = os.path.getsize(value)
+                if size > 12 * 1024 * 1024:
+                    raise ValueError("Local image is larger than 12 MB; configure a public or signed image URL for Replicate.")
+                with open(value, "rb") as handle:
+                    encoded = base64.b64encode(handle.read()).decode("ascii")
+                return f"data:{mime};base64,{encoded}"
+            return ""
+        if isinstance(value, dict):
+            for key in ("image_url", "file_url", "preview_url", "href"):
+                found = ReplicateSam3Node._find_image(value.get(key))
+                if found:
+                    return found
+            for key in ("downloaded_asset", "downloaded_assets", "raster_assets", "assets", "data", "geojson", "features"):
+                found = ReplicateSam3Node._find_image(value.get(key))
+                if found:
+                    return found
+            for child in value.values():
+                found = ReplicateSam3Node._find_image(child)
+                if found:
+                    return found
+        elif isinstance(value, list):
+            for child in value:
+                found = ReplicateSam3Node._find_image(child)
+                if found:
+                    return found
+        return ""
+
+    @staticmethod
+    def _request(url: str, token: str, payload: Optional[Dict[str, Any]] = None, method: str = "GET") -> Dict[str, Any]:
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method=method,
+        )
+        with urllib.request.urlopen(request, timeout=45) as response:
+            parsed = json.loads(response.read().decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise RuntimeError("Replicate returned a non-object response.")
+        return parsed
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        from core.secrets_vault import get_secret, resolve_secrets
+
+        cfg = resolve_secrets(config or {})
+        token_name = str(cfg.get("replicate_secret_name") or "REPLICATE_API_TOKEN").strip().upper()
+        token = str(get_secret(token_name) or os.environ.get(token_name) or "").strip()
+        if not token:
+            raise ValueError(f"Replicate token is missing. Save it in the vault as {token_name}; it was not read from the frontend.")
+
+        image = str(cfg.get("image_url") or "").strip() or self._find_image(inputs.get("data") or inputs.get("input") or inputs)
+        if not image:
+            raise ValueError("SAM 3 requires a real image URL or a downloaded upstream image asset; metadata alone is not an image.")
+        threshold = max(0.0, min(1.0, float(cfg.get("threshold", 0.5))))
+        payload = {
+            "version": self.MODEL_VERSION,
+            "input": {
+                "image": image,
+                "prompt": str(cfg.get("prompt") or "Passenger airplane viewed from above."),
+                "mask_only": bool(cfg.get("mask_only", False)),
+                "threshold": threshold,
+                "mask_color": str(cfg.get("mask_color") or "cyan"),
+                "return_zip": bool(cfg.get("return_zip", True)),
+                "mask_opacity": max(0.0, min(1.0, float(cfg.get("mask_opacity", 0.5)))),
+                "save_overlay": bool(cfg.get("save_overlay", False)),
+            },
+        }
+        ctx.log("Submitting real image to Replicate SAM 3.")
+        prediction = self._request("https://api.replicate.com/v1/predictions", token, payload, method="POST")
+        prediction_id = str(prediction.get("id") or "")
+        status = str(prediction.get("status") or "")
+        deadline = time.time() + max(10, min(int(cfg.get("timeout_seconds") or 180), 600))
+        while prediction_id and status not in {"succeeded", "failed", "canceled", "cancelled"} and time.time() < deadline:
+            time.sleep(2.0)
+            prediction = self._request(f"https://api.replicate.com/v1/predictions/{prediction_id}", token)
+            status = str(prediction.get("status") or "")
+            ctx.log(f"Replicate prediction {prediction_id}: {status}")
+        if status not in {"succeeded", "failed", "canceled", "cancelled"}:
+            raise TimeoutError(f"Replicate prediction {prediction_id or 'unknown'} did not finish before the timeout.")
+        if status != "succeeded":
+            raise RuntimeError(f"Replicate prediction failed: {prediction.get('error') or status}")
+        output = prediction.get("output")
+        output_url = output if isinstance(output, str) else (output[0] if isinstance(output, list) and output and isinstance(output[0], str) else None)
+        if not output_url:
+            raise RuntimeError("Replicate succeeded but returned no output URI.")
+        result = {
+            "prediction_id": prediction_id,
+            "status": status,
+            "output_url": output_url,
+            "model": self.MODEL_VERSION,
+            "prompt": payload["input"]["prompt"],
+            "georeferencing": "not_available_from_sam3_output",
+            "limitation": "SAM 3 returned an image artifact; georeferenced polygons require a source raster transform and mask rasterization step.",
+        }
+        return NodeResult(
+            outputs={"result": result},
+            preview={"type": "external_artifact", "output_url": output_url},
+            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id},
+            summary=f"Replicate SAM 3 completed for prompt '{payload['input']['prompt']}'",
+        )
 # ============================================================
 # 8. CONDITIONAL IF / ELSE ROUTER NODE
 # ============================================================

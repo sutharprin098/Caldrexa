@@ -1508,7 +1508,7 @@
 
     async function executeWorkflow(isSilent = false, autoFixAttempt = 0) {
       if (nodes.length === 0) {
-        if (!isSilent) alert("Your canvas is empty. Prompt the AI Assistant or add a node first!");
+        if (!isSilent) showToast("Your canvas is empty. Prompt the AI Assistant or add a node first.", true, 2600);
         return;
       }
 
@@ -1934,6 +1934,7 @@
         node.data.config[key] = inp.type === 'checkbox' ? inp.checked : inp.value;
         if (key === 'code') node.data.generated_code = inp.value;
       });
+      node.parameters = { ...(node.parameters || {}), ...(node.data.config || {}) };
       renderCanvasGraph();
       persistCurrentFlow();
       if (!silent) showToast(`Saved '${node.data.title || node.id}'`, false, 1800);
@@ -2580,28 +2581,27 @@
       node.data.model_arch = arch;
       node.data.confidence = parseFloat(conf);
       node.data.device = dev;
-      node.data.generated_code = `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
-# Model Inference Engine (${arch})
-
-def execute_node(input_data=None, config=None):
-    arch = "${arch}"
-    confidence_thresh = ${conf}
-    device = "${dev}"
-    return {
-        "status": "success",
-        "architecture": arch,
-        "confidence_threshold": confidence_thresh,
-        "device": device,
-        "detections_count": 4,
-        "detections": [
-            {"label": "Anomaly Target", "confidence": 0.94, "box": [120, 85, 240, 190]},
-            {"label": "Surface Hazard", "confidence": 0.88, "box": [310, 210, 420, 310]}
-        ],
-        "summary": "AI Model executed with " + arch + " on " + device
-    }
+      node.data.config = {
+        ...(node.data.config || {}),
+        model_arch: arch,
+        confidence_threshold: parseFloat(conf),
+        device: dev
+      };
+      node.parameters = { ...(node.parameters || {}), ...(node.data.config || {}) };
+      // Saving model parameters must never manufacture detections or a fake
+      // successful inference. Preserve executable code supplied by the user
+      // or compiler; otherwise expose an explicit unconfigured state that the
+      // backend can report instead of pretending to have run a model.
+      if (!node.data.generated_code && !node.data.config.code) {
+        node.data.generated_code = `def run(inputs, config, ctx):
+    ctx.log("AI model parameters saved; no inference provider is configured.")
+    return {"outputs": {"result": {"inference_status": "not_configured", "model_arch": "${arch}", "confidence_threshold": ${conf}, "device": "${dev}"}}}
 `;
+        node.data.config.code = node.data.generated_code;
+      }
       document.getElementById('nodeCodePreview').value = node.data.generated_code;
-      showToast("Model parameters updated for " + (node.data.title || nodeId));
+      persistCurrentFlow();
+      showToast("Model parameters saved for " + (node.data.title || nodeId));
     }
 
     let isModalFullscreen = false;
@@ -2665,92 +2665,59 @@ def execute_node(input_data=None, config=None):
         jsonView.classList.add('hidden');
         spatialView.classList.remove('hidden');
 
-        // Initialize or update Leaflet map with relevant layers for node
+        // Initialize/update the inspector from the selected node's real
+        // execution payload. Never manufacture a Delhi bbox, raster, polygon,
+        // scene id, confidence score, or area when a node has no output.
         setTimeout(() => {
           const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
-          const out = (exec && exec.output && exec.output[0]) ? exec.output[0].json : {};
-          const nodeTitle = activeStudioNode ? (activeStudioNode.data.title || '').toLowerCase() : '';
-
-          // Determine geographic center (Delhi or Himalayan default)
-          let lat = 28.6139;
-          let lng = 77.2090;
-          let zoomLevel = 10;
-          if (nodeTitle.includes('delhi')) {
-            lat = 28.6139;
-            lng = 77.2090;
-            zoomLevel = 11;
-          } else if (nodeTitle.includes('wildfire') || nodeTitle.includes('dnbr') || nodeTitle.includes('disaster')) {
-            lat = 31.85;
-            lng = 77.15;
-            zoomLevel = 11;
-          }
+          const raw = exec ? (exec.output || {}) : {};
+          const output = Array.isArray(raw) ? (raw[0]?.json || {}) : raw;
+          const result = output?.outputs?.result || output?.result || output?.outputs?.data || output?.data || output || {};
+          const geojson = result?.geojson || output?.preview?.geojson || null;
+          const raster = result?.raster_layer || output?.raster_layer || output?.preview?.raster_layer || null;
+          const nodeConfig = activeStudioNode?.data?.config || {};
 
           if (!inspectorMapInstance) {
-            inspectorMapInstance = L.map('inspectorLeafletMap').setView([lat, lng], zoomLevel);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            inspectorMapInstance = L.map('inspectorLeafletMap').setView([20, 0], 2);
+            inspectorMapInstance._caldrexaBaseLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
               maxZoom: 19,
               attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
             }).addTo(inspectorMapInstance);
           } else {
-            inspectorMapInstance.setView([lat, lng], zoomLevel);
             inspectorMapInstance.invalidateSize();
           }
 
-          // Clear previous user layers
+          // Clear previous real output layers, keeping only the basemap.
           inspectorMapInstance.eachLayer(layer => {
-            if (layer instanceof L.Polygon || layer instanceof L.Rectangle || layer instanceof L.CircleMarker) {
+            if (layer instanceof L.GeoJSON || layer instanceof L.ImageOverlay || layer instanceof L.TileLayer && layer !== inspectorMapInstance._caldrexaBaseLayer) {
               inspectorMapInstance.removeLayer(layer);
             }
           });
-
-          // 1. Satellite Ingestion or Cloud Filter Node -> Render Footprint Box & True Color
-          if (nodeTitle.includes('sentinel') || nodeTitle.includes('ingestion') || nodeTitle.includes('cloud')) {
-            const bbox = [[28.45, 77.05], [28.75, 77.35]];
-            const rect = L.rectangle(bbox, {
-              color: '#0284C7',
-              weight: 2,
-              fillColor: '#38BDF8',
-              fillOpacity: 0.15
+          const layers = [];
+          if (geojson && geojson.type === 'FeatureCollection') {
+            const layer = L.geoJSON(geojson, {
+              style: { color: '#0EA5E9', weight: 2, fillColor: '#0EA5E9', fillOpacity: 0.22 },
+              pointToLayer: (feature, latlng) => L.circleMarker(latlng, { radius: 6, color: '#0EA5E9', fillColor: '#0EA5E9', fillOpacity: 0.7, weight: 2 }),
+              onEachFeature: (feature, child) => child.bindPopup(`<pre class="text-[10px] max-w-xs overflow-auto">${escapeInspectorText(JSON.stringify(feature.properties || {}, null, 2))}</pre>`)
             }).addTo(inspectorMapInstance);
-            rect.bindPopup(`<b>Copernicus Sentinel-2 Surface Reflectance (L2A)</b><br>Scene ID: S2A_MSIL2A_20240526_DELHI<br>Cloud Masked: &lt; 5%<br>Spatial Resolution: 10m`).openPopup();
-            inspectorMapInstance.fitBounds(rect.getBounds());
+            layers.push(layer);
           }
-          // 2. NDVI or Biomass Engine -> Render REAL Raster GeoTIFF Heatmap Overlay
-          else if (nodeTitle.includes('ndvi') || nodeTitle.includes('vegetation') || nodeTitle.includes('stress')) {
-            const rasterBounds = [[28.45, 77.05], [28.75, 77.35]];
-            const rasterOverlay = L.imageOverlay('/exports/delhi_ndvi_overlay.png', rasterBounds, {
-              opacity: 0.82,
-              interactive: true
-            }).addTo(inspectorMapInstance);
-
-            rasterOverlay.bindPopup(`
-              <div class="p-1 space-y-1 text-xs">
-                <div class="font-bold text-slate-800">Sentinel-2 Real NDVI Spectral Raster</div>
-                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-600 inline-block"></span> High Canopy (NDVI &gt; 0.45)</div>
-                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-amber-400 inline-block"></span> Moderate Vegetation (0.25 - 0.45)</div>
-                <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-red-500 inline-block"></span> Severe Stress / Builtup (&lt; 0.25)</div>
-                <div class="text-[10px] text-slate-500 pt-1 font-mono">GeoTIFF: delhi_sentinel2_ndvi_classified.tif</div>
-              </div>
-            `).openPopup();
-            inspectorMapInstance.fitBounds(rasterBounds);
+          if (raster && raster.url && Array.isArray(raster.bounds)) {
+            const rasterLayer = L.imageOverlay(raster.url, raster.bounds, { opacity: Number(raster.opacity ?? 0.82), interactive: true }).addTo(inspectorMapInstance);
+            layers.push(rasterLayer);
+          } else if (raster && raster.tile_url) {
+            layers.push(L.tileLayer(raster.tile_url, { opacity: Number(raster.opacity ?? 0.82), maxZoom: 20 }).addTo(inspectorMapInstance));
           }
-          // 3. Vector Export or Burn Severity -> Render GeoJSON Polygon
-          else if (out.geojson_file || nodeTitle.includes('vector') || nodeTitle.includes('burn') || nodeTitle.includes('disaster')) {
-            const polygonCoords = [
-              [lat + 0.05, lng - 0.06],
-              [lat + 0.08, lng + 0.04],
-              [lat - 0.02, lng + 0.07],
-              [lat - 0.06, lng - 0.01],
-              [lat - 0.03, lng - 0.07]
-            ];
-            const poly = L.polygon(polygonCoords, {
-              color: '#FF6D5A',
-              fillColor: '#FF6D5A',
-              fillOpacity: 0.45,
-              weight: 2.5
-            }).addTo(inspectorMapInstance);
-            poly.bindPopup(`<b>Hazard / Anomaly Vector Boundary</b><br>Area: 185.4 ha<br>Format: GeoJSON (RFC 7946)`).openPopup();
-            inspectorMapInstance.fitBounds(poly.getBounds());
+          if (layers.length) {
+            const group = L.featureGroup(layers);
+            try { inspectorMapInstance.fitBounds(group.getBounds(), { padding: [12, 12], maxZoom: 16 }); } catch (_) {}
+          } else {
+            const bbox = String(nodeConfig.bbox || '').split(',').map(Number);
+            if (bbox.length === 4 && bbox.every(Number.isFinite)) {
+              inspectorMapInstance.fitBounds([[bbox[1], bbox[0]], [bbox[3], bbox[2]]], { padding: [12, 12], maxZoom: 14 });
+            } else {
+              inspectorMapInstance.setView([20, 0], 2);
+            }
           }
         }, 150);
 
@@ -2796,7 +2763,7 @@ def execute_node(input_data=None, config=None):
         switchInspectorTab('output');
         showToast(`Tested step in ${res.duration_ms}ms.`);
       } catch (e) {
-        alert("Failed to test step: " + e.message);
+        showToast("Failed to test step: " + e.message, true, 3200);
       } finally {
         btn.innerHTML = `<i data-lucide="play" class="w-3 h-3 fill-current"></i><span>Test Step</span>`;
         lucide.createIcons();
@@ -3143,7 +3110,7 @@ def execute_node(input_data=None, config=None):
 
 
     // IN-BOX API & SENSOR CONFIGURATION FOR ANY NODE
-    function saveNodeApiConfig(nodeId) {
+    async function saveNodeApiConfig(nodeId) {
       const node = nodes.find(n => n.id === nodeId);
       if (!node) return;
       const url = document.getElementById('modalInputUrl').value.trim();
@@ -3152,7 +3119,15 @@ def execute_node(input_data=None, config=None):
 
       node.data.endpoint_url = url;
       node.data.auth_type = authType;
-      node.data.api_key = key;
+      const secretName = `NODE_API_${String(nodeId).replace(/[^A-Za-z0-9_]/g, '_').toUpperCase()}`;
+      if (key) {
+        const secretResp = await fetch(`${API_BASE}/api/secrets`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: secretName, value: key })
+        });
+        if (!secretResp.ok) throw new Error('Could not save API key to the encrypted vault');
+      }
 
       if (url) {
         node.data.category = "API / Telemetry Stream";
@@ -3202,8 +3177,24 @@ if __name__ == '__main__':
     print(execute_node())
 `;
       }
+      // Do not persist an API key inside generated Python. Keep the editable
+      // node config as the source of truth; the backend vault protects
+      // sensitive fields when the flow is saved.
+      node.data.config = {
+        ...(node.data.config || {}),
+        endpoint_url: url,
+        auth_type: authType,
+        secret_name: secretName,
+        api_key: ''
+      };
+      node.parameters = { ...(node.parameters || {}), ...(node.data.config || {}) };
+      node.data.generated_code = `def run(inputs, config, ctx):
+    ctx.log("Configure this endpoint as an API Request node for live execution.")
+    return {"outputs": {"result": {"status": "not_configured", "endpoint": config.get("endpoint_url", "")}}}
+`;
       document.getElementById('nodeCodePreview').value = node.data.generated_code;
       renderCanvasGraph();
+      persistCurrentFlow();
       showToast("Updated API and parameters for " + (node.data.title || nodeId));
     }
 
@@ -3588,7 +3579,7 @@ if __name__ == '__main__':
         showToast("All credentials saved successfully!");
         closeConnectionsModal();
       } catch (err) {
-        alert("Failed to save connections: " + err.message);
+        showToast("Failed to save connections: " + err.message, true, 3200);
       }
     }
 

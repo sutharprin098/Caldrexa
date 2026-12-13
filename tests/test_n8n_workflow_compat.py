@@ -79,6 +79,68 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertIn("dashboard", ids)
         self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in edited["edges"]))
 
+    def test_multi_source_prompt_creates_real_fan_in_and_source_specific_bboxes(self):
+        from unittest.mock import patch
+        import core.dashboard_synthesizer as dashboard_synthesizer
+
+        prompt = "Monitor earthquakes in Nepal and weather in Delhi and combine both into a dashboard"
+        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
+            flow = DynamicCompilerEngine().synthesize_flow(prompt)
+
+        sources = [node for node in flow["nodes"] if node["type"] == "data_source"]
+        self.assertEqual({node["data"]["config"]["source"] for node in sources}, {"open_meteo", "usgs_feeds"})
+        weather = next(node for node in sources if node["data"]["config"]["source"] == "open_meteo")
+        usgs = next(node for node in sources if node["data"]["config"]["source"] == "usgs_feeds")
+        self.assertIn("77.10,28.50", weather["data"]["config"]["bbox"])
+        self.assertIn("85.20,27.60", usgs["data"]["config"]["bbox"])
+        python_node = next(node for node in flow["nodes"] if node["type"] == "python_process")
+        self.assertEqual(python_node["data"]["config"].get("analysis"), "multi_source")
+        self.assertEqual(
+            {edge["source"] for edge in flow["edges"] if edge["target"] == python_node["id"]},
+            {weather["id"], usgs["id"]},
+        )
+
+    def test_multi_source_runtime_reports_only_upstream_feature_counts(self):
+        from core.nodes.base import ExecutionContext
+        from core.nodes.pipeline_nodes import PythonProcessNode
+
+        data = {
+            "type": "FeatureCollection",
+            "features": [],
+            "_caldrexa_datasets": [
+                {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"source": "open_meteo"}}]},
+                {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"source": "usgs_feeds", "mag": 3.2}}]},
+            ],
+        }
+        result = PythonProcessNode().run(
+            {"data": data},
+            {"analysis": "multi_source"},
+            ExecutionContext("job", "run", "node", os.getcwd()),
+        )
+        metrics = result.metrics
+        self.assertEqual(metrics["dataset_count"], 2)
+        self.assertEqual(metrics["feature_count"], 2)
+        self.assertEqual(metrics["open_meteo_feature_count"], 1)
+        self.assertEqual(metrics["usgs_feeds_feature_count"], 1)
+
+    def test_aircraft_prompt_uses_authenticated_sam3_node_not_generic_get(self):
+        import core.dashboard_synthesizer as dashboard_synthesizer
+
+        prompt = (
+            "Build a civilian airport aircraft segmentation workflow using historical satellite imagery "
+            "and Replicate SAM3 API https://replicate.com/mattsays/sam3-image"
+        )
+        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
+            flow = DynamicCompilerEngine().synthesize_flow(prompt)
+
+        node_types = [node["type"] for node in flow["nodes"]]
+        self.assertIn("replicate_sam3", node_types)
+        self.assertNotIn("api_request", node_types)
+        sam = next(node for node in flow["nodes"] if node["type"] == "replicate_sam3")
+        self.assertEqual(sam["data"]["config"]["prompt"], "Passenger airplane viewed from above.")
+        ids = {node["id"] for node in flow["nodes"]}
+        self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in flow["edges"]))
+
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(
             [

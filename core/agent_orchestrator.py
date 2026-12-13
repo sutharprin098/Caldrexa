@@ -364,27 +364,13 @@ def sigmoid(x: float) -> float:
 
 
 def train_lightweight_model(samples=None, epochs: int = 5):
-    samples = samples or [[0.2, 0.4, 0.1], [0.8, 0.7, 0.6]]
-    weights = [0.35, 0.45, 0.20]
-    for _ in range(epochs):
-        weights = [round(w * 0.99 + 0.005, 4) for w in weights]
-    return {{"status": "trained", "epochs": epochs, "weights": weights, "objective": OBJECTIVE}}
+    if not samples:
+        return {{"status": "not_configured", "error": "Real training samples are required; no samples were provided."}}
+    raise NotImplementedError("This sandbox does not contain a model trainer. Connect a real training worker before training.")
 
 
 def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
-    rng = random.Random(seed)
-    probs = []
-    base = sum(float(x) for x in features) / max(1, len(features))
-    for _ in range(passes):
-        noise = rng.gauss(0.0, 0.08)
-        probs.append(sigmoid((base - 0.5) * 2.0 + noise))
-    mean_p = sum(probs) / len(probs)
-    var_p = sum((p - mean_p) ** 2 for p in probs) / len(probs)
-    return {{
-        "mean_probability": round(mean_p, 4),
-        "epistemic_sd": round(math.sqrt(var_p), 4),
-        "passes": passes
-    }}
+    raise NotImplementedError("No trained model is configured for this project; provide a real model and feature tensor first.")
 '''
 
     def _build_project_dashboard_html(self, project_name: str, objective: str, project_path: str) -> str:
@@ -393,48 +379,17 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
         safe_path = json.dumps(project_path)
         obj_lower = objective.lower()
 
-        # Derive domain-specific map center, markers, and chart series purely from the user's objective
-        if "delhi" in obj_lower or "ncr" in obj_lower or "lst" in obj_lower or "ndbi" in obj_lower:
-            center = [28.6139, 77.2090]
-            zoom = 10
-            markers = [
-                {"name": "Central & East Delhi Industrial Belt", "lat": 28.6517, "lng": 77.2219, "val": "LST 44.6°C | NDBI 0.24"},
-                {"name": "Gurugram NH-48 Urban Corridor", "lat": 28.4595, "lng": 77.0266, "val": "LST 43.1°C | NDBI 0.21"},
-                {"name": "Noida Sector 62 Built-up Zone", "lat": 28.6279, "lng": 77.3649, "val": "LST 42.4°C | NDBI 0.19"},
-            ]
-            chart_labels = ["Central Delhi", "Gurugram", "Noida Sec-62", "Dwarka", "Ridge Forest"]
-            chart_values = [44.6, 43.1, 42.4, 39.2, 34.1]
-            chart_title = "Land Surface Temperature (°C) by Zone"
-        elif "gepang" in obj_lower or "glof" in obj_lower or "himachal" in obj_lower or "chandra" in obj_lower:
-            center = [32.51, 77.22]
-            zoom = 10
-            markers = [
-                {"name": "Gepang Gath Glacial Lake (4,069m)", "lat": 32.51, "lng": 77.22, "val": "Mean P(Y) 0.55 | Peak 0.83"},
-                {"name": "Samudra Tapu Lake (4,150m)", "lat": 32.49, "lng": 77.54, "val": "Mean P(Y) 0.46"},
-                {"name": "Chandra Tal Bedrock Control (4,276m)", "lat": 32.475, "lng": 77.617, "val": "Mean P(Y) 0.23 (Control)"},
-            ]
-            chart_labels = ["Overall P(Y)", "C1 Avalanche", "C2 Cloudburst", "C3 Piping", "C4 Cascade", "C5 Seismic"]
-            chart_values = [0.55, 0.08, 0.56, 0.51, 0.29, 0.00]
-            chart_title = "BNN Multi-Causal Hazard Posterior"
-        elif "punjab" in obj_lower or "ndvi" in obj_lower or "crop" in obj_lower:
-            center = [30.9010, 75.8573]
-            zoom = 8
-            markers = [
-                {"name": "Ludhiana Agricultural Cluster", "lat": 30.9010, "lng": 75.8573, "val": "NDVI 0.64 (Healthy)"},
-                {"name": "Bathinda Moisture Stress Zone", "lat": 30.2110, "lng": 74.9455, "val": "NDVI 0.22 (Stressed)"},
-            ]
-            chart_labels = ["Week 1", "Week 2", "Week 3", "Week 4", "Current"]
-            chart_values = [0.48, 0.52, 0.59, 0.61, 0.64]
-            chart_title = "Sentinel-2 NDVI Trajectory"
-        else:
-            center = [28.6139, 77.2090]
-            zoom = 6
-            markers = [
-                {"name": project_name + " AOI", "lat": 28.6139, "lng": 77.2090, "val": "Active Telemetry Node"},
-            ]
-            chart_labels = ["T-4", "T-3", "T-2", "T-1", "Now"]
-            chart_values = [0.32, 0.41, 0.38, 0.52, 0.61]
-            chart_title = "Live Pipeline Signal"
+        # This legacy swarm page is also used by the local agent endpoint. It
+        # must remain data-bound: an objective is not evidence, so do not turn
+        # words such as "Delhi" or "NDVI" into fabricated points, metrics, or
+        # chart values. The page starts empty and is populated only after a
+        # verified pipeline run.
+        center = [20.0, 0.0]
+        zoom = 2
+        markers = []
+        chart_labels = []
+        chart_values = []
+        chart_title = "Verified pipeline output"
 
         safe_center = json.dumps(center)
         safe_markers = json.dumps(markers)
@@ -664,9 +619,17 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
     document.getElementById('nodeTitle').textContent = {safe_title} + ' (' + {safe_role} + ')';
     document.getElementById('nodeCodeEditor').value = {safe_code};
 
-    const m = L.map('nodeMap').setView([28.6139, 77.2090], 6);
+    const nodeConfig = (nodeObj.data && nodeObj.data.config) || {{}};
+    const nodeBbox = String(nodeConfig.bbox || '').split(',').map(Number);
+    const hasBbox = nodeBbox.length === 4 && nodeBbox.every(Number.isFinite);
+    const nodeCenter = hasBbox
+      ? [(nodeBbox[1] + nodeBbox[3]) / 2, (nodeBbox[0] + nodeBbox[2]) / 2]
+      : [20, 0];
+    const m = L.map('nodeMap').setView(nodeCenter, hasBbox ? 8 : 2);
     L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }}).addTo(m);
-    L.circleMarker([28.6139, 77.2090], {{ radius: 8, color: '#18181B', fillColor: '#F472B6', fillOpacity: 0.85 }}).addTo(m).bindPopup({safe_title});
+    if (hasBbox) {{
+      L.rectangle([[nodeBbox[1], nodeBbox[0]], [nodeBbox[3], nodeBbox[2]]], {{ color: '#0EA5E9', weight: 2, fillOpacity: 0.08 }}).addTo(m);
+    }}
 
     async function runNodeNow() {{
       const btn = document.getElementById('btnRunNode');
@@ -757,10 +720,9 @@ class TestProjectPipeline(unittest.TestCase):
 
     def test_model_training_and_mc_dropout(self):
         trained = train_lightweight_model(epochs=3)
-        self.assertEqual(trained["status"], "trained")
-        pred = mc_dropout_predict([0.4, 0.6, 0.5], passes=25)
-        self.assertGreaterEqual(pred["mean_probability"], 0.0)
-        self.assertLessEqual(pred["mean_probability"], 1.0)
+        self.assertEqual(trained["status"], "not_configured")
+        with self.assertRaises(NotImplementedError):
+            mc_dropout_predict([0.4, 0.6, 0.5], passes=25)
 
 
 if __name__ == "__main__":

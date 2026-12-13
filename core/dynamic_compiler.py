@@ -67,6 +67,56 @@ class DynamicCompilerEngine:
         return {"source": source, "collection": collection, "bbox": bbox}
 
     @staticmethod
+    def _bbox_for_source(prompt: str, source: str, default_bbox: str) -> str:
+        """Resolve a source's local place when one prompt names many places.
+
+        A single global bbox is wrong for requests such as "earthquakes in
+        Nepal and weather in Delhi".  Match a source keyword to the nearest
+        known place and keep the global selection as the safe fallback.
+        """
+        text = (prompt or "").lower()
+        locations = {
+            "delhi": "77.10,28.50,77.35,28.75",
+            "mumbai": "72.77,18.89,72.99,19.27",
+            "pune": "73.75,18.42,73.98,18.62",
+            "bengaluru": "77.48,12.85,77.72,13.10",
+            "bangalore": "77.48,12.85,77.72,13.10",
+            "assam": "91.50,26.00,92.20,26.40",
+            "nepal": "85.20,27.60,86.95,28.40",
+            "himachal": "77.05,31.80,77.70,32.55",
+            "uttarakhand": "78.90,30.15,79.65,30.95",
+            "sikkim": "88.10,27.30,88.85,28.05",
+            "ladakh": "77.30,32.90,78.40,34.20",
+        }
+        source_terms = {
+            "open_meteo": r"weather|rain|wind|temperature|temp|mausam|barish|open-meteo",
+            "usgs_feeds": r"earthquake|seismic|usgs|bhukamp",
+            "openstreetmap": r"osm|openstreetmap|road|building|poi|amenity",
+            "planetary_computer": r"satellite|sentinel|landsat|ndvi|ndwi|dnbr|raster|thermal",
+            "aws_earth_search": r"satellite|sentinel|landsat|raster",
+            "gee": r"gee|earth engine",
+        }.get(source)
+        if not source_terms:
+            return default_bbox
+        source_hits = list(re.finditer(rf"(?:{source_terms})", text, flags=re.IGNORECASE))
+        location_hits = [
+            (location, bbox, match)
+            for location, bbox in locations.items()
+            for match in re.finditer(rf"\b{re.escape(location)}\b", text, flags=re.IGNORECASE)
+        ]
+        candidates = []
+        for source_hit in source_hits:
+            for location, bbox, location_hit in location_hits:
+                start = min(source_hit.start(), location_hit.start())
+                end = max(source_hit.end(), location_hit.end())
+                if end - start <= 80 and not re.search(r"[.!?]", text[start:end]):
+                    candidates.append((end - start, bbox))
+        if candidates:
+            candidates.sort(key=lambda item: item[0])
+            return candidates[0][1]
+        return default_bbox
+
+    @staticmethod
     def _extract_explicit_api_urls(prompt: str) -> List[str]:
         """Return user-supplied API endpoints, without inventing URLs.
 
@@ -198,8 +248,10 @@ class DynamicCompilerEngine:
         want_supabase = any(k in p_low for k in ("supabase", "sql", "database", "postgres", "storage bucket", "bucket"))
         want_publish = any(k in p_low for k in ("deploy", "publish", "production deployment", "render"))
         want_alert = any(k in p_low for k in ("alert", "gmail", "email", "telegram", "discord", "slack", "notify", "notification", "webhook", "warning", "watch"))
+        want_aircraft = any(k in p_low for k in ("aircraft", "airplane", "passenger plane", "helicopter", "airport segmentation", "sam3", "sam 3"))
         want_dashboard = want_publish or any(k in p_low for k in ("dashboard", "dasbord", "map", "chart", "show", "display", "visualize", "dikhao", "ui"))
-        want_python = any(k in p_low for k in ("python", "analyze", "process", "calculate", "compute", "detect", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity"))
+        wants_combine = any(k in p_low for k in ("combine", "combined", "merge", "join", "fan-in", "fanin", "aggregate", "together", "all sources"))
+        want_python = any(k in p_low for k in ("python", "analyze", "process", "calculate", "compute", "detect", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity")) or wants_combine
         supabase_sql = self._generate_supabase_sql(prompt) if want_supabase else ""
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
@@ -226,10 +278,15 @@ class DynamicCompilerEngine:
         extra_sources: List[Dict[str, str]] = []
         if any(k in p_low for k in ("sentinel", "satellite", "ndvi", "ndwi", "dnbr", "nbr")):
             extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Sentinel-2 Imagery"})
+        if want_aircraft and not any(item["source"] in ("planetary_computer", "aws_earth_search") for item in extra_sources):
+            extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Historical Airport Imagery"})
         if any(k in p_low for k in ("weather", "rain", "era5", "open-meteo", "snowmelt", "temp", "mausam")):
             extra_sources.append({"source": "open_meteo", "collection": "forecast", "label": "Weather / ERA5 Feed"})
         if any(k in p_low for k in ("earthquake", "seismic", "usgs", "pga")):
-            extra_sources.append({"source": "usgs_feeds", "collection": "all_day", "label": "USGS Seismic Feed"})
+            # Use the bounding-box endpoint for a location-scoped request.
+            # The global summary feeds ignore the requested bbox and would
+            # make a Nepal query return unrelated worldwide earthquakes.
+            extra_sources.append({"source": "usgs_feeds", "collection": "bbox_query", "label": "USGS Seismic Feed"})
         if not extra_sources and not explicit_api_urls:
             extra_sources.append({"source": sel["source"], "collection": sel["collection"], "label": f"Data ({sel['source']})"})
 
@@ -247,6 +304,7 @@ class DynamicCompilerEngine:
         for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
+            source_bbox = self._bbox_for_source(prompt, s_item["source"], sel["bbox"])
             nodes.append({
                 "id": nid,
                 "type": "data_source",
@@ -259,7 +317,7 @@ class DynamicCompilerEngine:
                     "icon": "database",
                     "config": {
                         "source": s_item["source"],
-                        "bbox": sel["bbox"],
+                        "bbox": source_bbox,
                         "collection": s_item["collection"],
                         "limit": 5,
                         # STAC search returns metadata and asset links.  For
@@ -287,6 +345,12 @@ class DynamicCompilerEngine:
         # nodes. Credentials remain references to the vault; the compiler
         # never copies tokens from the prompt into generated workflow JSON.
         for idx, api_url in enumerate(explicit_api_urls, start=1):
+            parsed_url = urllib.parse.urlparse(api_url)
+            if want_aircraft and (parsed_url.hostname or "").lower() in {"replicate.com", "api.replicate.com"}:
+                # Aircraft/SAM3 requests use the dedicated authenticated node
+                # below; a public GET to the Replicate website is not an AI
+                # integration and previously produced a misleading node.
+                continue
             api_url = self._protect_api_url(api_url)
             parsed_url = urllib.parse.urlparse(api_url)
             host = parsed_url.hostname or "external-api"
@@ -330,6 +394,34 @@ class DynamicCompilerEngine:
                 edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             last_id, last_port = "node_3", "data"
 
+        next_processing_node = 4
+        if want_aircraft:
+            sam_id = f"node_{next_processing_node}"
+            _add_node(
+                sam_id,
+                "replicate_sam3",
+                "Replicate SAM 3 Aircraft Segmentation",
+                "ai",
+                "ai",
+                "scan-search",
+                {
+                    "prompt": "Passenger airplane viewed from above." if "helicopter" not in p_low else "Helicopter viewed from above.",
+                    "threshold": 0.5,
+                    "mask_only": False,
+                    "return_zip": True,
+                    "mask_color": "cyan",
+                    "replicate_secret_name": "REPLICATE_API_TOKEN",
+                    "timeout_seconds": 180,
+                },
+            )
+            if not want_local_storage:
+                for d_id in data_node_ids:
+                    edges.append({"id": f"edge_{d_id}_{sam_id}", "source": d_id, "target": sam_id, "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
+            else:
+                edges.append({"id": f"edge_{last_id}_{sam_id}", "source": last_id, "target": sam_id, "sourceHandle": last_port, "targetHandle": "data"})
+            last_id, last_port = sam_id, "result"
+            next_processing_node += 1
+
         if want_python:
             py_title = "Geospatial & AI Python"
             if any(k in p_low for k in ("dnbr", "nbr", "burn", "wildfire")):
@@ -346,15 +438,25 @@ class DynamicCompilerEngine:
                 # but route NDVI through the validated raster engine instead
                 # of allowing an LLM snippet to invent statistics.
                 python_config.update({"analysis": "ndvi", "bbox": sel["bbox"], "project_id": project_id})
-            _add_node("node_4", "python_process", py_title, "process", "default", "code-2", python_config, extra={"generated_code": py_code})
+            elif len(unique_sources) > 1 or wants_combine:
+                # Fan-in is a real processing operation, not an implicit
+                # connection to the first feed.  The node runtime preserves
+                # each dataset and reports source-level metrics.
+                python_config.update({"analysis": "multi_source", "project_id": project_id, "source_count": len(unique_sources)})
+            python_id = f"node_{next_processing_node}"
+            _add_node(python_id, "python_process", py_title, "process", "default", "code-2", python_config, extra={"generated_code": py_code})
             if not want_local_storage:
-                for d_id in data_node_ids:
-                    edges.append({"id": f"edge_{d_id}_node_4", "source": d_id, "target": "node_4", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
+                if want_aircraft:
+                    edges.append({"id": f"edge_{last_id}_{python_id}", "source": last_id, "target": python_id, "sourceHandle": last_port, "targetHandle": "data"})
+                else:
+                    for d_id in data_node_ids:
+                        edges.append({"id": f"edge_{d_id}_{python_id}", "source": d_id, "target": python_id, "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             else:
-                edges.append({"id": f"edge_{last_id}_node_4", "source": last_id, "target": "node_4", "sourceHandle": last_port, "targetHandle": "data"})
-            last_id, last_port = "node_4", "result"
+                edges.append({"id": f"edge_{last_id}_{python_id}", "source": last_id, "target": python_id, "sourceHandle": last_port, "targetHandle": "data"})
+            last_id, last_port = python_id, "result"
+            next_processing_node += 1
 
-        next_cloud_node = 5
+        next_cloud_node = next_processing_node
         if want_supabase:
             supabase_id = f"node_{next_cloud_node}"
             _add_node(supabase_id, "supabase_database", "Supabase SQL / API", "data", "cloud", "database", {

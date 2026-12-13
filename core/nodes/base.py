@@ -91,7 +91,11 @@ def merge_input_values(existing: Any, incoming: Any) -> Any:
 
     if isinstance(existing, dict) and isinstance(incoming, dict):
         if existing.get("type") == "FeatureCollection" and incoming.get("type") == "FeatureCollection":
-            return _merge_feature_collections(existing, incoming)
+            merged = _merge_feature_collections(existing, incoming)
+            left_sets = existing.get("_caldrexa_datasets") if isinstance(existing.get("_caldrexa_datasets"), list) else [existing]
+            right_sets = incoming.get("_caldrexa_datasets") if isinstance(incoming.get("_caldrexa_datasets"), list) else [incoming]
+            merged["_caldrexa_datasets"] = left_sets + right_sets
+            return merged
         left_geo = existing.get("geojson")
         right_geo = incoming.get("geojson")
         if isinstance(left_geo, dict) and isinstance(right_geo, dict) and left_geo.get("type") == "FeatureCollection" and right_geo.get("type") == "FeatureCollection":
@@ -99,6 +103,9 @@ def merge_input_values(existing: Any, incoming: Any) -> Any:
             merged["geojson"] = _merge_feature_collections(left_geo, right_geo)
             if isinstance(existing.get("metrics"), dict) and isinstance(incoming.get("metrics"), dict):
                 merged["metrics"] = {**existing["metrics"], **incoming["metrics"]}
+            left_sets = existing.get("_caldrexa_datasets") if isinstance(existing.get("_caldrexa_datasets"), list) else [left_geo]
+            right_sets = incoming.get("_caldrexa_datasets") if isinstance(incoming.get("_caldrexa_datasets"), list) else [right_geo]
+            merged["_caldrexa_datasets"] = left_sets + right_sets
             return merged
     if isinstance(existing, list):
         return existing + [incoming]

@@ -8,6 +8,7 @@ import json
 import time
 import logging
 import secrets as _secrets
+import uuid
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -906,11 +907,22 @@ def chat_message_handler(req: ChatMessageRequest):
     if is_clear_cmd:
         empty_flow = {"nodes": [], "edges": [], "flow_title": "Empty Canvas"}
         set_active_flow(empty_flow)
+        clear_pid = ""
+        if req.project_id:
+            from core.project_store import sanitize_project_id, save_project_flow, load_project_flow
+            clear_pid = sanitize_project_id(req.project_id, "")
+            if clear_pid:
+                previous = load_project_flow(clear_pid)
+                empty_flow["project_id"] = clear_pid
+                empty_flow["flow_title"] = previous.get("flow_title") or "Empty Canvas"
+                empty_flow["prompt"] = prompt
+                save_project_flow(clear_pid, empty_flow)
         return {
             "status": "success",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
             "reply": "Canvas cleared. All nodes and connections have been removed. Describe what workflow you would like me to build next.",
             "action": "clear",
+            "project_id": clear_pid or None,
             "flow": empty_flow
         }
     
@@ -924,13 +936,20 @@ def chat_message_handler(req: ChatMessageRequest):
         _contains_word(w) for w in ["change", "update", "dark", "light", "theme", "color", "badlo", "edit", "modify", "redesign", "chart"]
     ) and not any(_contains_word(w) for w in ["automate", "fetch", "build", "create", "banao", "new", "naya", "generate", "compute", "calculate"]))
     if is_dash_edit and req.current_nodes:
-        pid = "pro01"
+        from core.project_store import append_project_chat, save_project_flow, load_project_flow, sanitize_project_id
+        pid = sanitize_project_id(req.project_id, "")
+        existing_flow = load_project_flow(pid) if pid else {}
+        if not pid:
+            pid = "pro01"
         for n in req.current_nodes:
             if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
-                pid = n.get("data", {}).get("config", {}).get("project_id") or pid
+                # The request's project id is authoritative. A stale node
+                # config must never redirect a dashboard edit to another
+                # project.
+                if not req.project_id:
+                    pid = sanitize_project_id(n.get("data", {}).get("config", {}).get("project_id"), pid)
                 break
         from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
-        from core.project_store import append_project_chat, save_project_flow
         requested_theme = infer_dashboard_theme(prompt)
         if requested_theme:
             # Persist the requested theme on the dashboard node as well as the
@@ -940,12 +959,18 @@ def chat_message_handler(req: ChatMessageRequest):
             for flow_node in flow_nodes:
                 if (flow_node.get("type") or flow_node.get("data", {}).get("node_type")) == "output_dashboard":
                     flow_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
+                    flow_node.setdefault("data", {}).setdefault("config", {})["project_id"] = pid
+                    # normalize_workflow treats n8n-style parameters as the
+                    # authoritative editable payload, so keep both shapes in
+                    # sync or an old dark theme can overwrite this edit.
+                    flow_node.setdefault("parameters", {})["theme"] = requested_theme
+                    flow_node.setdefault("parameters", {})["project_id"] = pid
             save_project_flow(pid, {
                 "project_id": pid,
-                "flow_title": f"Workspace • {pid}",
+                "flow_title": existing_flow.get("flow_title") or f"Workspace • {pid}",
                 "nodes": flow_nodes,
                 "edges": copy.deepcopy(req.current_edges or []),
-                "prompt": prompt,
+                "prompt": existing_flow.get("prompt") or prompt,
             })
         res = update_project_dashboard(pid, prompt)
         reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} theme at {res['url']}."
@@ -1154,8 +1179,16 @@ def chat_message_handler(req: ChatMessageRequest):
         node_data = compiler.synthesize_autonomous_node(prompt)
         curr_nodes = req.current_nodes or []
         count = len(curr_nodes)
-        node_id = f"node_{count + 1}"
+        # Length-based ids collide after a node is deleted. Use an id that is
+        # unique within the current graph so repeated additions remain valid.
+        existing_ids = {str(node.get("id")) for node in curr_nodes if node.get("id")}
+        node_id = f"node_custom_{uuid.uuid4().hex[:10]}"
+        while node_id in existing_ids:
+            node_id = f"node_custom_{uuid.uuid4().hex[:10]}"
         generated_code = node_data.get("generated_code") or ""
+        node_config = {"code": generated_code}
+        if req.project_id:
+            node_config["project_id"] = req.project_id
         node_payload = {
             "id": node_id,
             "type": "custom_python",
@@ -1165,7 +1198,7 @@ def chat_message_handler(req: ChatMessageRequest):
                 "node_type": "custom_python",
                 "category": node_data.get("category") or "process",
                 "worker_tag": "default",
-                "config": {"code": generated_code},
+                "config": node_config,
                 "generated_code": generated_code,
             },
         }
@@ -1176,6 +1209,7 @@ def chat_message_handler(req: ChatMessageRequest):
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
             "reply": reply_text,
             "action": "add_node",
+            "project_id": req.project_id,
             "node": node_payload
         }
     

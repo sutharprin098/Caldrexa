@@ -176,7 +176,16 @@ def _remove_control_pause_nodes(nodes: List[Dict[str, Any]], edges: List[Dict[st
 def normalize_workflow(nodes: List[Dict[str, Any]], edges: Optional[List[Dict[str, Any]]] = None, connections: Any = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     normalized = [normalize_node(node) for node in nodes]
     normalized_edges = normalize_edges(edges, connections)
-    return _remove_control_pause_nodes(normalized, normalized_edges)
+    normalized, normalized_edges = _remove_control_pause_nodes(normalized, normalized_edges)
+    # Editors can briefly hold a stale edge while a node is being deleted.
+    # Never persist or schedule a graph with an unknown endpoint; execution
+    # should fail on a real node error, not because of a visual-editor race.
+    known_ids = {str(node.get("id")) for node in normalized}
+    normalized_edges = [
+        edge for edge in normalized_edges
+        if str(edge.get("source")) in known_ids and str(edge.get("target")) in known_ids
+    ]
+    return normalized, normalized_edges
 
 
 def item(json_value: Any, binary: Optional[Dict[str, Any]] = None, paired_item: Any = None) -> Dict[str, Any]:
