@@ -2798,14 +2798,87 @@ def api_provision_render_service(payload: Dict[str, Any]):
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
+
+    def _render_json(method: str, url: str, body: Any = None):
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8") if body is not None else None,
+            headers=headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except Exception as exc:
+            detail = str(exc)
+            if hasattr(exc, "read"):
+                try:
+                    raw = exc.read().decode("utf-8", errors="replace")
+                    detail = raw[:500]
+                except Exception:
+                    pass
+            raise RuntimeError(f"Render API request failed: {detail}") from exc
+
+    def _service_env(service_id: str) -> Dict[str, str]:
+        raw = _render_json("GET", f"https://api.render.com/v1/services/{service_id}/env-vars")
+        values: Dict[str, str] = {}
+        for item in raw if isinstance(raw, list) else []:
+            env_var = item.get("envVar") or item
+            if isinstance(env_var, dict) and env_var.get("key"):
+                values[str(env_var["key"])] = str(env_var.get("value") or "")
+        return values
+
+    def _set_service_env(service_id: str, additions: Dict[str, str]) -> None:
+        values = _service_env(service_id)
+        values.update({key: str(value) for key, value in additions.items() if value is not None})
+        _render_json(
+            "PUT",
+            f"https://api.render.com/v1/services/{service_id}/env-vars",
+            [{"key": key, "value": value} for key, value in values.items()],
+        )
+
+    def _trigger_deploy(service_id: str) -> None:
+        _render_json("POST", f"https://api.render.com/v1/services/{service_id}/deploys", {})
+
+    def _ensure_render_queue(owner_id: str) -> str:
+        queue_name = "caldrexa-queue"
+        raw = _render_json("GET", "https://api.render.com/v1/key-value?limit=100")
+        instances = raw if isinstance(raw, list) else []
+        queue = None
+        for item in instances:
+            candidate = item.get("keyValue") or item
+            if isinstance(candidate, dict) and candidate.get("name") == queue_name:
+                queue = candidate
+                break
+        if queue is None:
+            queue_response = _render_json(
+                "POST",
+                "https://api.render.com/v1/key-value",
+                {
+                    "name": queue_name,
+                    "ownerId": owner_id,
+                    "plan": "free",
+                    "region": "singapore",
+                    "maxmemoryPolicy": "noeviction",
+                    "persistenceMode": "off",
+                    "ipAllowList": [{"cidrBlock": "0.0.0.0/0", "description": "Caldrexa services"}],
+                },
+            )
+            queue = queue_response.get("keyValue") or queue_response
+        queue_id = str((queue or {}).get("id") or (queue or {}).get("redisId") or "").strip()
+        if not queue_id:
+            raise RuntimeError("Render created the queue but returned no queue id.")
+        connection = _render_json("GET", f"https://api.render.com/v1/key-value/{queue_id}/connection-info")
+        for key in ("internalRedisUrl", "redisUrl", "externalRedisUrl", "url"):
+            value = str(connection.get(key) or "").strip()
+            if value:
+                return value
+        raise RuntimeError("Render queue connection information did not include a Redis URL.")
     try:
-        req_o = urllib.request.Request("https://api.render.com/v1/owners?limit=5", headers=headers)
-        with urllib.request.urlopen(req_o, timeout=15) as ro:
-            owners = json.loads(ro.read().decode("utf-8"))
+        owners = _render_json("GET", "https://api.render.com/v1/owners?limit=5")
         owner_id = ((owners[0].get("owner") or {}).get("id") if isinstance(owners, list) and owners else "") or ""
-        req_s = urllib.request.Request("https://api.render.com/v1/services?limit=25", headers=headers)
-        with urllib.request.urlopen(req_s, timeout=15) as rs:
-            services_raw = json.loads(rs.read().decode("utf-8"))
+        services_raw = _render_json("GET", "https://api.render.com/v1/services?limit=100")
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Render API error: {e}")
 
@@ -2818,19 +2891,6 @@ def api_provision_render_service(payload: Dict[str, Any]):
         service_type = str(svc.get("type") or "").lower()
         key = "worker" if service_type == "background_worker" or "worker" in name else "web"
         existing[key] = svc
-    if existing["web"] and existing["worker"]:
-        web = existing["web"]
-        web_details = web.get("serviceDetails") or {}
-        return {
-            "status": "existing",
-            "service_id": web.get("id"),
-            "worker_id": existing["worker"].get("id"),
-            "name": web.get("name"),
-            "worker_name": existing["worker"].get("name"),
-            "service_url": (web_details.get("url") or "").rstrip("/"),
-            "services": {"web": web.get("id"), "worker": existing["worker"].get("id")},
-        }
-
     if not owner_id:
         raise HTTPException(status_code=400, detail="Could not resolve Render ownerId.")
 
@@ -2872,15 +2932,43 @@ def api_provision_render_service(payload: Dict[str, Any]):
     try:
         web = existing["web"] or _create_service("web_service", f"caldrexa-cloud-{suffix}", "./Dockerfile")
         worker = existing["worker"] or _create_service("background_worker", f"caldrexa-worker-{suffix}", "./Dockerfile.worker")
+        queue_url = _ensure_render_queue(owner_id)
+        supabase_url = (get_secret("SUPABASE_URL") or "").strip().rstrip("/")
+        supabase_project_ref = (get_secret("SUPABASE_PROJECT_REF") or "").strip()
+        supabase_service_key = (
+            get_secret("SUPABASE_SERVICE_ROLE_KEY")
+            or get_secret("SUPABASE_SECRET_KEY")
+            or ""
+        ).strip()
+        supabase_access_token = (get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+        common_env = {
+            "CALDREXA_QUEUE_URL": queue_url,
+            "CALDREXA_DISABLE_LOCAL_WORKER": "1",
+            "CALDREXA_SITE_MODE": "studio",
+            "SUPABASE_URL": supabase_url,
+            "SUPABASE_SERVICE_ROLE_KEY": supabase_service_key,
+        }
+        _set_service_env(str(web.get("id")), {**common_env, "CALDREXA_WEB_ONLY": "0"})
+        _set_service_env(
+            str(worker.get("id")),
+            {
+                **common_env,
+                "SUPABASE_ACCESS_TOKEN": supabase_access_token,
+                "SUPABASE_PROJECT_REF": supabase_project_ref,
+            },
+        )
+        _trigger_deploy(str(web.get("id")))
+        _trigger_deploy(str(worker.get("id")))
         web_details = web.get("serviceDetails") or {}
         url = (web_details.get("url") or f"https://caldrexa-cloud-{suffix}.onrender.com").rstrip("/")
         return {
-            "status": "creating",
+            "status": "deploying",
             "service_id": web.get("id"),
             "worker_id": worker.get("id"),
             "name": web.get("name"),
             "worker_name": worker.get("name"),
             "service_url": url,
+            "queue": {"configured": True},
             "services": {"web": web.get("id"), "worker": worker.get("id")},
         }
     except Exception as e:
