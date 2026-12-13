@@ -7,8 +7,18 @@ from typing import Any, Dict, Optional
 
 import requests
 
-STORE = Path(__file__).resolve().parent.parent / "data" / "aircraft_analyses.json"
-STORE.parent.mkdir(parents=True, exist_ok=True)
+import tempfile
+
+_default_store = Path(__file__).resolve().parent.parent / "data" / "aircraft_analyses.json"
+if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+    STORE = Path(tempfile.gettempdir()) / "caldrexa_data" / "aircraft_analyses.json"
+else:
+    STORE = _default_store
+try:
+    STORE.parent.mkdir(parents=True, exist_ok=True)
+except OSError:
+    STORE = Path(tempfile.gettempdir()) / "caldrexa_data" / "aircraft_analyses.json"
+    STORE.parent.mkdir(parents=True, exist_ok=True)
 REPLICATE_API = "https://api.replicate.com/v1"
 MODEL_OWNER = "mattsays"
 MODEL_NAME = "sam3-image"
