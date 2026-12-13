@@ -145,3 +145,61 @@ def _save_snapshot(project_ref: str, token: str, key: str, project_id: str, snap
         "snapshot=excluded.snapshot, updated_at=now();"
     )
     _run_supabase_sql(project_ref, token, sql)
+
+
+def _ensure_storage_bucket(project_url: str, service_role_key: str, bucket_name: str = "caldrexa-exports") -> Dict[str, Any]:
+    """Create or verify the private Supabase bucket used by cloud exports."""
+    if not project_url:
+        raise CloudDeploymentError("Supabase project URL is required to configure Storage.")
+    if not service_role_key:
+        raise CloudDeploymentError(
+            "Supabase service-role/secret key is required to configure the private export bucket."
+        )
+    endpoint = project_url.rstrip("/") + "/storage/v1/bucket"
+    body = {"id": bucket_name, "name": bucket_name, "public": False}
+    try:
+        result = _json_request(
+            "POST",
+            endpoint,
+            token=service_role_key,
+            headers={"apikey": service_role_key},
+            body=body,
+        )
+        return {"bucket": bucket_name, "created": True, "public": False, "response": result}
+    except CloudDeploymentError as exc:
+        # Storage returns a conflict when the bucket already exists.  Verify it
+        # with a GET before treating the conflict as a successful idempotent
+        # deployment step.
+        conflict_text = str(exc).lower()
+        is_duplicate = "(409)" in conflict_text or ("(400)" in conflict_text and any(
+            marker in conflict_text for marker in ("duplicate", "already exists", "already_exist")
+        ))
+        if not is_duplicate:
+            raise
+        buckets = _json_request(
+            "GET",
+            project_url.rstrip("/") + "/storage/v1/bucket",
+            token=service_role_key,
+            headers={"apikey": service_role_key},
+        )
+        for bucket in buckets if isinstance(buckets, list) else []:
+            if isinstance(bucket, dict) and str(bucket.get("id") or bucket.get("name")) == bucket_name:
+                return {"bucket": bucket_name, "created": False, "public": bool(bucket.get("public", False)), "response": bucket}
+        raise CloudDeploymentError(f"Supabase reported bucket '{bucket_name}' already exists but it could not be verified.") from exc
+
+
+def ensure_supabase_runtime(
+    *,
+    project_ref: str,
+    management_token: str,
+    project_url: str,
+    service_role_key: str,
+    bucket_name: str = "caldrexa-exports",
+) -> Dict[str, Any]:
+    """Provision the SQL snapshot table and private export bucket idempotently."""
+    _ensure_snapshot_table(project_ref, management_token)
+    bucket = _ensure_storage_bucket(project_url, service_role_key, bucket_name)
+    return {
+        "sql": {"connected": True, "table": "public.caldrexa_deployment_snapshots"},
+        "storage": bucket,
+    }

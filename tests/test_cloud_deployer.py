@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend import server
-from core.cloud_deployer import CloudDeploymentError, validate_credentials
+from core.cloud_deployer import CloudDeploymentError, ensure_supabase_runtime, validate_credentials
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import SupabaseDatabaseNode
 
@@ -33,6 +33,7 @@ class TestCloudDeployer(unittest.TestCase):
     def test_publish_route_returns_render_web_and_worker_steps(self):
         client = TestClient(server.app)
         with patch("core.cloud_deployer.validate_credentials", return_value={"render": {"connected": True}, "supabase": {"connected": True}}), \
+             patch("core.cloud_deployer.ensure_supabase_runtime", return_value={"sql": {"connected": True}, "storage": {"bucket": "caldrexa-exports"}}), \
              patch("backend.server.api_provision_render_service", return_value={"status": "creating", "service_url": "https://caldrexa-cloud.onrender.com", "worker_id": "wrk_demo"}), \
              patch("core.secrets_vault.set_secret"):
             response = client.post("/api/cloud/deploy/one-click", json={
@@ -45,6 +46,22 @@ class TestCloudDeployer(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["render"]["worker_id"], "wrk_demo")
         self.assertEqual(body["steps"][1]["status"], "completed")
+
+    def test_supabase_runtime_provisions_sql_table_and_private_bucket(self):
+        with patch("core.cloud_deployer._run_supabase_sql") as sql, patch(
+            "core.cloud_deployer._json_request", return_value={"id": "caldrexa-exports", "public": False}
+        ) as request:
+            result = ensure_supabase_runtime(
+                project_ref="abcde",
+                management_token="management-token",
+                project_url="https://abcde.supabase.co",
+                service_role_key="service-role-token",
+            )
+        self.assertTrue(result["sql"]["connected"])
+        self.assertEqual(result["storage"]["bucket"], "caldrexa-exports")
+        sql.assert_called_once()
+        request.assert_called_once()
+        self.assertNotIn("service-role-token", str(result))
 
     def test_supabase_node_runs_sql_through_management_api(self):
         node = SupabaseDatabaseNode()

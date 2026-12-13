@@ -2763,13 +2763,21 @@ def api_cloud_deploy_validate(payload: Dict[str, Any]):
 @app.post("/api/cloud/deploy/one-click")
 def api_cloud_deploy_one_click(payload: Dict[str, Any]):
     """Publish the complete Caldrexa runtime on Render and use Supabase for data."""
-    from core.cloud_deployer import CloudDeploymentError, validate_credentials
+    from core.cloud_deployer import CloudDeploymentError, ensure_supabase_runtime, validate_credentials
     from core.secrets_vault import get_secret, set_secret
 
     project_id = (payload.get("project_id") or "").strip()
     render_api_key = (payload.get("render_api_key") or get_secret("RENDER_API_KEY") or "").strip()
     supabase_token = (payload.get("supabase_access_token") or get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
     project_ref = (payload.get("supabase_project_ref") or get_secret("SUPABASE_PROJECT_REF") or "").strip().lower()
+    supabase_url = (payload.get("supabase_url") or get_secret("SUPABASE_URL") or "").strip().rstrip("/")
+    supabase_service_key = (
+        payload.get("supabase_service_role_key")
+        or get_secret("SUPABASE_SERVICE_ROLE_KEY")
+        or get_secret("SUPABASE_SECRET_KEY")
+        or ""
+    ).strip()
+    storage_bucket = (payload.get("storage_bucket") or "caldrexa-exports").strip()
     if not project_id:
         raise HTTPException(status_code=400, detail="Create or select a project before deploying.")
     try:
@@ -2781,12 +2789,27 @@ def api_cloud_deploy_one_click(payload: Dict[str, Any]):
         set_secret("RENDER_API_KEY", render_api_key)
         set_secret("SUPABASE_ACCESS_TOKEN", supabase_token)
         set_secret("SUPABASE_PROJECT_REF", project_ref)
-        provisioned = api_provision_render_service({"api_key": render_api_key})
+        if supabase_url:
+            set_secret("SUPABASE_URL", supabase_url)
+        if supabase_service_key:
+            set_secret("SUPABASE_SERVICE_ROLE_KEY", supabase_service_key)
+        supabase_runtime = ensure_supabase_runtime(
+            project_ref=project_ref,
+            management_token=supabase_token,
+            project_url=supabase_url,
+            service_role_key=supabase_service_key,
+            bucket_name=storage_bucket,
+        )
+        render_payload = {"api_key": render_api_key}
+        if payload.get("worker_plan"):
+            render_payload["worker_plan"] = payload.get("worker_plan")
+        provisioned = api_provision_render_service(render_payload)
         return {"status": "published", "project_id": project_id, "validation": validation, "render": provisioned,
+                "supabase": supabase_runtime,
                 "steps": [
                     {"id": "validate", "status": "completed", "label": "Render and Supabase access validated"},
                     {"id": "render_services", "status": "completed", "label": "Render web service and background worker ready"},
-                    {"id": "supabase", "status": "completed", "label": "Supabase SQL and storage connection ready"},
+                    {"id": "supabase", "status": "completed", "label": f"Supabase SQL table and private bucket '{storage_bucket}' ready"},
                 ]}
     except CloudDeploymentError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -2906,6 +2929,19 @@ def api_provision_render_service(payload: Dict[str, Any]):
     suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=5))
     repo = "https://github.com/sutharprin098/Caldrexa"
     worker_plan = str(payload.get("worker_plan") or os.environ.get("CALDREXA_RENDER_WORKER_PLAN") or "free").strip()
+
+    # Check this before creating or mutating a web service. Render Free has no
+    # background-worker entitlement; creating the web service first would
+    # leave a misleading partial deployment when the worker is rejected.
+    if not existing["worker"] and worker_plan == "free":
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                "Render Free plan cannot create the required background worker. "
+                "No new Render service was created. Upgrade the workspace and pass "
+                "worker_plan='starter' only after confirming billing."
+            ),
+        )
 
     def _create_service(service_type: str, name: str, dockerfile: str, plan: str = "free", extra: Optional[Dict[str, Any]] = None):
         details = {
