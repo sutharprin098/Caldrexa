@@ -234,6 +234,28 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"Replicate API request failed \(403\): error code: 1010"):
                 ReplicateSam3Node._request("https://api.replicate.com/v1/account", "r8_secret", method="GET")
 
+    def test_sam3_large_geotiff_is_downsampled_only_for_transport(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+        from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source_path = os.path.join(tmp, "large.tif")
+            data = np.zeros((3, 2200, 2200), dtype="uint8")
+            data[0, :, :] = 80
+            data[1, :, :] = 120
+            data[2, :, :] = 160
+            with rasterio.open(
+                source_path, "w", driver="GTiff", width=2200, height=2200,
+                count=3, dtype="uint8", crs="EPSG:4326",
+                transform=from_origin(77.0, 29.0, 0.0001, 0.0001)
+            ) as dst:
+                dst.write(data)
+            encoded = ReplicateSam3Node._find_image(source_path)
+            self.assertTrue(encoded.startswith("data:image/jpeg;base64,"))
+            self.assertLess(len(encoded), 12 * 1024 * 1024)
+
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(
             [

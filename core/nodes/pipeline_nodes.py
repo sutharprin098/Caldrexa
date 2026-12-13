@@ -2080,6 +2080,73 @@ class ReplicateSam3Node(BaseNode):
     MODEL_VERSION = "mattsays/sam3-image:d73db077226443ba4fafd34e233b3626b552eac2a433f90c7c32a9ac89bd9e72"
 
     @staticmethod
+    def _raster_to_model_data_uri(path: str, max_bytes: int = 8 * 1024 * 1024) -> str:
+        """Encode the real raster for Replicate without upscaling it.
+
+        The native GeoTIFF remains the authoritative source for bounds, CRS,
+        and mask georeferencing. Replicate's request-size limit only applies
+        to the transport copy, so a large raster is reduced in pixel size
+        (never enlarged) and encoded as JPEG. Pixel values are contrast-scaled
+        from the source bands; no synthetic pixels or detections are added.
+        """
+        import io
+        import numpy as np
+        import rasterio
+        from PIL import Image
+
+        with rasterio.open(path) as raster:
+            if raster.count < 1:
+                raise ValueError("The source raster contains no bands.")
+            band_indexes = [1, 2, 3] if raster.count >= 3 else [1, 1, 1]
+            max_dimension = 2048
+            scale = min(1.0, max_dimension / max(int(raster.width), int(raster.height)))
+            out_width = max(1, int(round(raster.width * scale)))
+            out_height = max(1, int(round(raster.height * scale)))
+            arrays = raster.read(
+                band_indexes,
+                out_shape=(len(band_indexes), out_height, out_width),
+                resampling=rasterio.enums.Resampling.bilinear,
+                masked=True,
+            )
+
+        rgb = np.zeros((out_height, out_width, 3), dtype=np.uint8)
+        for index in range(3):
+            # Cast the masked integer band before filling nodata with NaN;
+            # filling a uint8 masked array directly cannot represent NaN.
+            band = np.asarray(np.ma.asarray(arrays[index]).astype("float32").filled(np.nan), dtype="float32")
+            valid = np.isfinite(band)
+            if not valid.any():
+                continue
+            values = band[valid]
+            low, high = np.percentile(values, [2, 98])
+            if not np.isfinite(low) or not np.isfinite(high) or high <= low:
+                low, high = float(values.min()), float(values.max())
+            if high <= low:
+                rgb[:, :, index] = np.uint8(np.clip(low, 0, 255))
+            else:
+                scaled = np.clip((band - low) / (high - low) * 255.0, 0, 255)
+                rgb[:, :, index] = np.where(valid, scaled, 0).astype(np.uint8)
+
+        # Try progressively smaller transport copies if the encoded image is
+        # still too large. All sizes are <= the native source dimensions.
+        for dimension in (max_dimension, 1536, 1024):
+            if dimension != max_dimension:
+                ratio = min(1.0, dimension / max(out_width, out_height))
+                target = Image.fromarray(rgb, mode="RGB")
+                target = target.resize(
+                    (max(1, int(round(out_width * ratio))), max(1, int(round(out_height * ratio)))),
+                    Image.Resampling.LANCZOS,
+                )
+            else:
+                target = Image.fromarray(rgb, mode="RGB")
+            encoded = io.BytesIO()
+            target.save(encoded, format="JPEG", quality=85, optimize=True)
+            raw = encoded.getvalue()
+            if len(raw) <= max_bytes or dimension == 1024:
+                return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+        raise ValueError("Unable to encode the real raster below Replicate's input-size limit.")
+
+    @staticmethod
     def _find_image(value: Any) -> str:
         if isinstance(value, str):
             if value.startswith(("https://", "http://", "data:image/")):
@@ -2088,6 +2155,8 @@ class ReplicateSam3Node(BaseNode):
                 mime = mimetypes.guess_type(value)[0] or "application/octet-stream"
                 size = os.path.getsize(value)
                 if size > 12 * 1024 * 1024:
+                    if value.lower().endswith((".tif", ".tiff")):
+                        return ReplicateSam3Node._raster_to_model_data_uri(value)
                     raise ValueError("Local image is larger than 12 MB; configure a public or signed image URL for Replicate.")
                 with open(value, "rb") as handle:
                     encoded = base64.b64encode(handle.read()).decode("ascii")
