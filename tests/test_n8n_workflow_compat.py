@@ -256,6 +256,18 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             self.assertTrue(encoded.startswith("data:image/jpeg;base64,"))
             self.assertLess(len(encoded), 12 * 1024 * 1024)
 
+    def test_replicate_connection_test_never_returns_a_token(self):
+        from fastapi.testclient import TestClient
+        from core.nodes.pipeline_nodes import ReplicateSam3Node
+        from backend.server import app
+
+        with patch("core.secrets_vault.get_secret", return_value="r8_test_token"), \
+                patch.object(ReplicateSam3Node, "_request", return_value={"id": "acct_1", "username": "tester"}):
+            response = TestClient(app).post("/api/replicate/test")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "connected")
+        self.assertNotIn("r8_test_token", response.text)
+
     def test_normalize_removes_old_approval_and_reconnects_flow(self):
         nodes, edges = normalize_workflow(
             [

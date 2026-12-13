@@ -1943,12 +1943,35 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
         "fixes": fixes,
     }
 
+def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
+    """Fail before ingestion when a workflow has an unusable model credential."""
+    from core.secrets_vault import get_secret, resolve_secrets
+    from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else node
+        node_type = str(node.get("type") or data.get("node_type") or "").lower()
+        if node_type != "replicate_sam3":
+            continue
+        config = resolve_secrets(data.get("config") if isinstance(data, dict) else {})
+        token_name = str(config.get("replicate_secret_name") or "REPLICATE_API_TOKEN").strip().upper()
+        token = (get_secret(token_name) or os.environ.get(token_name) or "").strip()
+        if not token:
+            raise HTTPException(status_code=400, detail=f"{token_name} is missing; save it in the encrypted Secrets Vault before running this workflow.")
+        try:
+            ReplicateSam3Node._request("https://api.replicate.com/v1/account", token, method="GET")
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=f"Replicate preflight failed: {exc}") from exc
+
 
 @app.post("/api/jobs/run-pipeline")
 def enqueue_pipeline_run(req: PipelineExecutionRequest):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
     try:
+        _preflight_external_credentials(req.nodes)
         run_context = dict(req.context or {})
         if req.connections:
             run_context["connections"] = req.connections
@@ -2054,6 +2077,30 @@ def api_set_secret(req: SecretUpsertRequest):
         return {"status": "saved", **saved}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/replicate/test")
+def api_test_replicate_connection():
+    """Validate the backend-only Replicate credential without running a model."""
+    from core.secrets_vault import get_secret
+    from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+    token = (get_secret("REPLICATE_API_TOKEN") or os.environ.get("REPLICATE_API_TOKEN") or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="REPLICATE_API_TOKEN is not configured in the encrypted vault or environment.")
+    try:
+        account = ReplicateSam3Node._request("https://api.replicate.com/v1/account", token, method="GET")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "status": "connected",
+        "provider": "replicate",
+        "account": {
+            key: account.get(key)
+            for key in ("id", "username", "name")
+            if account.get(key) is not None
+        },
+    }
 
 
 @app.delete("/api/secrets/{name}")
@@ -2446,6 +2493,7 @@ def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] 
             flow = json.load(f)
     if not flow or not flow.get("nodes"):
         raise HTTPException(status_code=404, detail=f"No flow found for project '{project_id}'")
+    _preflight_external_credentials(flow["nodes"])
     run_id = execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": project_id, "payload": payload or {}})
     return {"status": "queued", "project_id": project_id, "run_id": run_id}
 

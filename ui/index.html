@@ -513,7 +513,10 @@
       <div class="space-y-2">
         <input id="secretNameInput" type="text" placeholder="SECRET_NAME (e.g. API_BEARER_TOKEN)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
         <input id="secretValueInput" type="password" placeholder="Secret value / token / DB password" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
-        <button onclick="saveSecretToVault()" class="w-full py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="saveSecretToVault()" class="py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
+          <button onclick="testReplicateConnection()" class="py-2 rounded-xl border border-[#0EA5E9] text-[#0284C7] dark:text-[#38BDF8] font-mono text-[11px] font-semibold uppercase cursor-pointer">Test Replicate</button>
+        </div>
       </div>
       <div id="secretsListBox" class="max-h-48 overflow-y-auto space-y-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] pt-3"></div>
     </div>
@@ -2161,6 +2164,18 @@
       await fetch(`${API_BASE}/api/secrets/${encodeURIComponent(name)}`, { method: 'DELETE' });
       refreshSecretsList();
       showToast(`Deleted ${name}`, false, 1500);
+    }
+
+    async function testReplicateConnection() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/replicate/test`, { method: 'POST' });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Replicate connection failed');
+        const account = data.account?.username ? ` (${data.account.username})` : '';
+        showToast(`Replicate connected${account}`, false, 2500);
+      } catch (e) {
+        showToast(`Replicate: ${e.message}`, true, 5000);
+      }
     }
 
     // INSTANT PRE-BUILT UI SELECTOR (Zero AI Wait)
