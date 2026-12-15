@@ -98,9 +98,10 @@ services:
       sizeGB: 10
   - type: keyvalue
     name: caldrexa-queue
-    plan: free
+    # The queue is part of durable execution state; free Key Value instances
+    # cannot persist data across restarts.
+    plan: 256mb
     maxmemoryPolicy: noeviction
-    persistenceMode: off
-    ipAllowList:
-      - source: 0.0.0.0/0
-        description: Render services
+    persistenceMode: journal-snapshot
+    # Empty means private Render-service networking only.
+    ipAllowList: []

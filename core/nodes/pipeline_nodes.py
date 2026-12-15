@@ -29,6 +29,20 @@ from core.nodes.base import (
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STORAGE_DIR = os.path.join(PROJECT_ROOT, "data", "storage")
 LIVE_DASHBOARD_FILE = os.path.join(PROJECT_ROOT, "data", "live_dashboard.json")
+_API_CIRCUITS: Dict[str, Any] = {}
+
+
+def _api_circuit_for(url: str):
+    """Share a bounded circuit across API nodes targeting one host."""
+    from core.api_client import CircuitBreaker
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if not host:
+        return None
+    if host not in _API_CIRCUITS:
+        threshold = max(1, min(int(os.environ.get("CALDREXA_API_CIRCUIT_FAILURES", "5")), 20))
+        cooldown = max(1.0, min(float(os.environ.get("CALDREXA_API_CIRCUIT_COOLDOWN", "30")), 600.0))
+        _API_CIRCUITS[host] = CircuitBreaker(threshold=threshold, cooldown_seconds=cooldown)
+    return _API_CIRCUITS[host]
 
 
 def inspect_python_parameters(code: str) -> List[Dict[str, Any]]:
@@ -159,6 +173,10 @@ SOURCE_DATASETS: Dict[str, List[str]] = {
         "temperature_rain", "wind_gusts", "humidity_pressure",
         "soil_moisture", "solar_radiation", "hourly_all",
     ],
+    "open_meteo_aqi": ["us_aqi", "pm2_5", "pm10", "air_quality"],
+    "nasa_eonet": ["open_events", "wildfires", "severeStorms", "volcanoes"],
+    "openstreetmap": ["building", "highway", "boundary", "amenity", "water", "landuse", "park"],
+    "esri_world_imagery": ["world_imagery_z17", "world_imagery_z18"],
     "open_meteo_flood": [
         "river_discharge", "river_discharge_mean", "river_discharge_median",
         "river_discharge_max", "river_discharge_min",
@@ -489,7 +507,11 @@ class DataSourceNode(BaseNode):
                     "crs": value.get("proj:epsg"),
                 }
 
-            for f in res.get("features", []):
+            stac_features = sorted(
+                res.get("features", []),
+                key=lambda feat: float((feat.get("properties") or {}).get("eo:cloud_cover") if (feat.get("properties") or {}).get("eo:cloud_cover") is not None else 100.0),
+            )
+            for f in stac_features:
                 props = f.get("properties", {})
                 raw_assets = f.get("assets") or {}
                 asset_records = [r for k, v in raw_assets.items() if (r := _asset_record(k, v))]
@@ -729,60 +751,293 @@ class DataSourceNode(BaseNode):
                 summary=f"USGS Feed: {len(features)} events",
             )
 
-        if source == "openstreetmap":
-            min_lon, min_lat, max_lon, max_lat = bbox
-            col_tag = collection or "amenity"
-            if "=" in col_tag:
-                k, v = col_tag.split("=", 1)
-                tag_filter = f'["{k}"="{v}"]'
-            elif col_tag == "water":
-                tag_filter = '["natural"="water"]'
-            else:
-                tag_filter = f'["{col_tag}"]'
-            q = f'[out:json][timeout:15];node{tag_filter}({min_lat},{min_lon},{max_lat},{max_lon});out {limit};'
-            osm = None
-            last_exc = None
-            for mirror in (
-                "https://overpass-api.de/api/interpreter?data=",
-                "https://overpass.kumi.systems/api/interpreter?data=",
-                "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
-            ):
-                try:
-                    osm = self._http_json(mirror + urllib.parse.quote(q), timeout=12)
-                    break
-                except Exception as exc:
-                    last_exc = exc
-            if osm is None:
-                nom_q = col_tag.split("=")[-1]
-                nom_url = (
-                    f"https://nominatim.openstreetmap.org/search?format=geojson&bounded=1"
-                    f"&viewbox={min_lon},{max_lat},{max_lon},{min_lat}&q={urllib.parse.quote(nom_q)}&limit={limit}"
-                )
-                nom_fc = self._http_json(nom_url, timeout=15)
-                feats = nom_fc.get("features", [])[:limit] if isinstance(nom_fc, dict) else []
-                fc = {"type": "FeatureCollection", "features": feats}
-                return NodeResult(
-                    status="success",
-                    outputs={"data": fc, "dedup_key": f"osm_nom:{len(feats)}:{bbox}", "source": source},
-                    preview={"type": "geojson", "geojson": fc},
-                    metrics={"osm_features": len(feats)},
-                    summary=f"OSM Nominatim: {len(feats)} features",
-                )
-            features = []
-            for el in osm.get("elements", [])[:limit]:
-                features.append({
+        if source == "esri_world_imagery":
+            import math
+            import io
+            import numpy as np
+            import rasterio
+            from rasterio.transform import from_bounds as transform_from_bounds
+            from PIL import Image
+            from concurrent.futures import ThreadPoolExecutor
+            from core.data_lake import lake_root, save_manifest
+
+            project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
+            if not project_id:
+                raise ValueError("A project_id is required to save Esri World Imagery GeoTIFF.")
+            c_lon = (bbox[0] + bbox[2]) / 2.0
+            c_lat = (bbox[1] + bbox[3]) / 2.0
+            zoom = 18 if "z18" in str(collection or "").lower() else 17
+            n_tiles = 2 ** zoom
+
+            def _deg2num(lat_deg: float, lon_deg: float, z: int):
+                lat_rad = math.radians(lat_deg)
+                x = int((lon_deg + 180.0) / 360.0 * (2 ** z))
+                y = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * (2 ** z))
+                return x, y
+
+            def _tile_bounds_3857(z: int, tx: int, ty: int):
+                origin = 20037508.342789244
+                res = (2.0 * origin) / (2 ** z)
+                left = -origin + tx * res
+                right = left + res
+                top = origin - ty * res
+                bottom = top - res
+                return left, bottom, right, top
+
+            x0, y1 = _deg2num(bbox[1], bbox[0], zoom)
+            x1, y0 = _deg2num(bbox[3], bbox[2], zoom)
+            while zoom > 13 and ((x1 - x0 + 1) * (y1 - y0 + 1)) > 220:
+                zoom -= 1
+                x0, y1 = _deg2num(bbox[1], bbox[0], zoom)
+                x1, y0 = _deg2num(bbox[3], bbox[2], zoom)
+            xs = list(range(x0, x1 + 1))
+            ys = list(range(y0, y1 + 1))
+            cx, cy = xs[len(xs) // 2], ys[len(ys) // 2]
+
+            def _fetch_tile(tx_ty):
+                tx, ty = tx_ty
+                url = f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx}"
+                req = urllib.request.Request(url, headers={"User-Agent": "Caldrexa/2.0"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    img = Image.open(io.BytesIO(resp.read())).convert("RGB")
+                return tx, ty, np.asarray(img, dtype=np.uint8)
+
+            canvas = np.zeros((len(ys) * 256, len(xs) * 256, 3), dtype=np.uint8)
+            pairs = [(tx, ty) for ty in ys for tx in xs]
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for tx, ty, arr in pool.map(_fetch_tile, pairs):
+                    ix = xs.index(tx)
+                    iy = ys.index(ty)
+                    canvas[iy * 256:(iy + 1) * 256, ix * 256:(ix + 1) * 256] = arr
+
+            left, _, _, top = _tile_bounds_3857(zoom, xs[0], ys[0])
+            _, bottom, right, _ = _tile_bounds_3857(zoom, xs[-1], ys[-1])
+            h, w, _ = canvas.shape
+            transform = transform_from_bounds(left, bottom, right, top, w, h)
+
+            raw_dir = os.path.join(lake_root(project_id), "raw")
+            os.makedirs(raw_dir, exist_ok=True)
+            tif_name = f"esri_world_imagery_z{zoom}_{cx}_{cy}.tif"
+            tif_path = os.path.join(raw_dir, tif_name)
+            with rasterio.open(
+                tif_path, "w", driver="GTiff", height=h, width=w, count=3,
+                dtype="uint8", crs="EPSG:3857", transform=transform, compress="deflate",
+            ) as dst:
+                for b_idx in range(3):
+                    dst.write(canvas[:, :, b_idx], b_idx + 1)
+
+            downloaded = save_manifest(project_id, {
+                "filename": tif_name,
+                "path": tif_path,
+                "source_url": f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{cy}/{cx}",
+                "media_type": "image/tiff",
+                "size_bytes": os.path.getsize(tif_path),
+                "status": "verified",
+                "asset_key": "visual",
+                "crs": "EPSG:3857",
+            })
+            raster_layer = self._raster_layer_from_download(downloaded, time.strftime("%Y-%m-%d"))
+            if not raster_layer:
+                raise RuntimeError("Failed to build georeferenced raster layer from Esri World Imagery.")
+            minx, miny, maxx, maxy = raster_layer["bounds_4326"]
+            fc = {
+                "type": "FeatureCollection",
+                "features": [{
                     "type": "Feature",
-                    "id": str(el.get("id")),
-                    "geometry": {"type": "Point", "coordinates": [el["lon"], el["lat"]]},
-                    "properties": el.get("tags", {}),
-                })
-            fc = {"type": "FeatureCollection", "features": features}
+                    "id": f"esri_z{zoom}_{cx}_{cy}",
+                    "geometry": {"type": "Polygon", "coordinates": [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]]},
+                    "properties": {"source": "Esri World Imagery", "zoom": zoom, "acquisition_date": time.strftime("%Y-%m-%d"), "center_lat": c_lat, "center_lon": c_lon},
+                }],
+                "raster_layer": raster_layer,
+                "raster_layers": [raster_layer],
+                "downloaded_assets": [downloaded],
+            }
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "dedup_key": f"osm:{len(features)}:{bbox}", "source": source},
+                outputs={
+                    "data": fc,
+                    "downloaded_assets": [downloaded],
+                    "raster_layer": raster_layer,
+                    "raster_layers": [raster_layer],
+                    "dedup_key": f"esri_z{zoom}:{cx},{cy}",
+                    "source": source,
+                },
+                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layer},
+                metrics={"zoom_level": zoom, "width_px": w, "height_px": h, "acquisition_date": time.strftime("%Y-%m-%d"), "features": 1},
+                summary=f"Esri World Imagery z{zoom} ({w}x{h}px) georeferenced at ({c_lat:.4f}, {c_lon:.4f})",
+            )
+
+        if source == "openstreetmap":
+            min_lon, min_lat, max_lon, max_lat = bbox
+            raw_cols = [c.strip().lower() for c in str(collection or "amenity").split(",") if c.strip()]
+            if not raw_cols:
+                raw_cols = ["amenity"]
+            osm_limit = max(int(limit or 5), 25)
+            wants_boundary = any(c in ("boundary", "boundaries", "border", "admin") for c in raw_cols)
+            overpass_cols = [c for c in raw_cols if c not in ("boundary", "boundaries", "border", "admin")]
+            per_limit = max(8, osm_limit // max(1, len(overpass_cols)))
+            query_parts = []
+            for col_tag in overpass_cols:
+                osm_elem = "nwr"
+                if "=" in col_tag:
+                    k, v = col_tag.split("=", 1)
+                    tag_filter = f'["{k}"="{v}"]'
+                elif col_tag in ("water", "waterway"):
+                    tag_filter = '["natural"="water"]'
+                elif col_tag in ("park", "parks", "green"):
+                    tag_filter = '["leisure"="park"]'
+                    osm_elem = "way"
+                elif col_tag in ("building", "buildings"):
+                    tag_filter = '["building"]'
+                    osm_elem = "way"
+                elif col_tag in ("road", "roads", "highway", "street", "streets"):
+                    tag_filter = '["highway"]'
+                    osm_elem = "way"
+                else:
+                    tag_filter = f'["{col_tag}"]'
+                query_parts.append(f"{osm_elem}{tag_filter}({min_lat},{min_lon},{max_lat},{max_lon});out geom {per_limit};")
+
+            features = []
+            if wants_boundary:
+                place_name = str(config.get("place_name") or "").strip()
+                c_lat = (min_lat + max_lat) / 2.0
+                c_lon = (min_lon + max_lon) / 2.0
+                nom_urls = []
+                if place_name:
+                    nom_urls.append(
+                        f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(place_name)}&format=geojson&polygon_geojson=1&limit=5"
+                    )
+                nom_urls.append(
+                    f"https://nominatim.openstreetmap.org/reverse?lat={c_lat:.5f}&lon={c_lon:.5f}&format=geojson&polygon_geojson=1&zoom=10"
+                )
+                for b_url in nom_urls:
+                    try:
+                        b_fc = self._http_json(b_url, timeout=15)
+                        b_feats = [
+                            bf for bf in (b_fc.get("features", []) if isinstance(b_fc, dict) else [])
+                            if isinstance(bf, dict) and (bf.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")
+                        ]
+                        if b_feats:
+                            bf0 = b_feats[0]
+                            bf0.setdefault("properties", {})["layer_type"] = "boundary"
+                            features.append(bf0)
+                            break
+                    except Exception:
+                        continue
+
+            osm = None
+            if query_parts:
+                q = "[out:json][timeout:20];" + "".join(query_parts)
+                for mirror in (
+                    "https://overpass-api.de/api/interpreter?data=",
+                    "https://overpass.kumi.systems/api/interpreter?data=",
+                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
+                ):
+                    try:
+                        osm = self._http_json(mirror + urllib.parse.quote(q), timeout=18)
+                        if osm and osm.get("elements"):
+                            break
+                    except Exception:
+                        continue
+            if osm and osm.get("elements"):
+                polygon_tags = {"building", "landuse", "natural", "leisure", "amenity", "boundary"}
+                for el in osm.get("elements", []):
+                    tags = dict(el.get("tags", {}) or {})
+                    geom_obj = None
+                    if el.get("type") == "node" and "lon" in el and "lat" in el:
+                        geom_obj = {"type": "Point", "coordinates": [el["lon"], el["lat"]]}
+                    elif isinstance(el.get("geometry"), list) and len(el["geometry"]) >= 2:
+                        coords = [[pt["lon"], pt["lat"]] for pt in el["geometry"] if "lon" in pt and "lat" in pt]
+                        if len(coords) >= 2:
+                            is_closed = (coords[0] == coords[-1]) and len(coords) >= 4
+                            wants_poly = any(k in tags for k in polygon_tags) and "highway" not in tags and "waterway" not in tags
+                            if is_closed and wants_poly:
+                                geom_obj = {"type": "Polygon", "coordinates": [coords]}
+                            elif len(coords) >= 3 and wants_poly:
+                                geom_obj = {"type": "Polygon", "coordinates": [coords + [coords[0]]]}
+                            else:
+                                geom_obj = {"type": "LineString", "coordinates": coords}
+                    elif isinstance(el.get("center"), dict):
+                        c = el["center"]
+                        geom_obj = {"type": "Point", "coordinates": [c["lon"], c["lat"]]}
+                    if geom_obj:
+                        features.append({
+                            "type": "Feature",
+                            "id": str(el.get("id")),
+                            "geometry": geom_obj,
+                            "properties": tags,
+                        })
+            elif overpass_cols:
+                for col_tag in overpass_cols:
+                    nom_q = "administrative" if col_tag in ("boundary", "boundaries", "border", "admin") else col_tag.split("=")[-1]
+                    nom_url = (
+                        f"https://nominatim.openstreetmap.org/search?format=geojson&bounded=1&polygon_geojson=1"
+                        f"&viewbox={min_lon},{max_lat},{max_lon},{min_lat}&q={urllib.parse.quote(nom_q)}&limit={per_limit}"
+                    )
+                    try:
+                        nom_fc = self._http_json(nom_url, timeout=15)
+                        for nf in (nom_fc.get("features", []) if isinstance(nom_fc, dict) else [])[:per_limit]:
+                            if isinstance(nf, dict) and nf.get("geometry"):
+                                nf.setdefault("properties", {})["layer_type"] = col_tag
+                                features.append(nf)
+                    except Exception:
+                        pass
+
+            fc = {"type": "FeatureCollection", "features": features}
+            poly_cnt = sum(1 for f in features if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon"))
+            line_cnt = sum(1 for f in features if (f.get("geometry") or {}).get("type") in ("LineString", "MultiLineString"))
+            pt_cnt = sum(1 for f in features if (f.get("geometry") or {}).get("type") == "Point")
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "dedup_key": f"osm:{','.join(raw_cols)}:{len(features)}:{bbox}", "source": source},
                 preview={"type": "geojson", "geojson": fc},
-                metrics={"osm_features": len(features)},
-                summary=f"OSM Overpass: {len(features)} POIs",
+                metrics={"osm_features": len(features), "polygons": poly_cnt, "lines": line_cnt, "points": pt_cnt},
+                summary=f"OSM ({','.join(raw_cols)}): {len(features)} features ({poly_cnt} polygons, {line_cnt} lines, {pt_cnt} points)",
+            )
+
+        if source == "open_meteo_aqi":
+            lat = (bbox[1] + bbox[3]) / 2.0
+            lon = (bbox[0] + bbox[2]) / 2.0
+            url = f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.4f}&longitude={lon:.4f}&hourly=pm10,pm2_5,us_aqi&forecast_days=1"
+            aqi = self._http_json(url, timeout=15)
+            hourly = aqi.get("hourly", {})
+            times = [str(t).split("T")[-1] for t in (hourly.get("time") or [])[:24]]
+            us_aqi = [float(v) if v is not None else 0.0 for v in (hourly.get("us_aqi") or [])[:len(times)]]
+            pm25 = [float(v) if v is not None else 0.0 for v in (hourly.get("pm2_5") or [])[:len(times)]]
+            latest_aqi = us_aqi[-1] if us_aqi else None
+            latest_pm25 = pm25[-1] if pm25 else None
+            fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"source": "open_meteo_aqi", "us_aqi": latest_aqi, "pm2_5": latest_pm25, "times": times, "us_aqi_series": us_aqi}}]}
+            metrics = {"us_aqi": latest_aqi, "pm2_5": latest_pm25, "max_aqi": max(us_aqi) if us_aqi else None, "feature_count": 1}
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "chart": {"label": "US AQI", "labels": times, "values": us_aqi}, "metrics": metrics, "dedup_key": f"aqi:{lat:.3f},{lon:.3f}:{times[-1] if times else ''}", "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics=metrics,
+                summary=f"Open-Meteo AQI: US AQI={latest_aqi}, PM2.5={latest_pm25}",
+            )
+
+        if source == "nasa_eonet":
+            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={max(int(limit or 15), 15)}"
+            eonet = self._http_json(url, timeout=15)
+            ev_features = []
+            cat_counts = {}
+            for ev in eonet.get("events", [])[:25]:
+                cats = [c.get("title") for c in (ev.get("categories") or []) if isinstance(c, dict) and c.get("title")]
+                cat = cats[0] if cats else "Event"
+                cat_counts[cat] = cat_counts.get(cat, 0) + 1
+                geoms = ev.get("geometry") or []
+                g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else {}
+                coords = g0.get("coordinates")
+                if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)):
+                    ev_features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]}, "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date")}})
+            fc = {"type": "FeatureCollection", "features": ev_features}
+            metrics = {"events_count": len(ev_features), "feature_count": len(ev_features)}
+            return NodeResult(
+                status="success",
+                outputs={"data": fc, "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()), "values": list(cat_counts.values())}, "metrics": metrics, "dedup_key": f"eonet:{len(ev_features)}", "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics=metrics,
+                summary=f"NASA EONET: {len(ev_features)} active events",
             )
 
         if source == "open_meteo_flood":
@@ -1112,6 +1367,75 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
             "summary": f"USGS: {len(features)} events" + (f" (Max M{max(mags)})" if mags else ""),
         }
 
+    # 2.5. Generic HTTP / REST API JSON (NASA EONET, Open-Meteo AQI, CoinGecko, etc.)
+    raw_body = data.get("body") if isinstance(data, dict) and isinstance(data.get("body"), (dict, list)) else data
+    if not features and isinstance(raw_body, dict):
+        if isinstance(raw_body.get("events"), list):
+            ev_features = []
+            cat_counts = {}
+            rows = []
+            for ev in raw_body.get("events", [])[:25]:
+                if not isinstance(ev, dict):
+                    continue
+                cats = [c.get("title") for c in (ev.get("categories") or []) if isinstance(c, dict) and c.get("title")]
+                cat = cats[0] if cats else "Event"
+                cat_counts[cat] = cat_counts.get(cat, 0) + 1
+                geoms = ev.get("geometry") or []
+                g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else {}
+                coords = g0.get("coordinates")
+                if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)):
+                    ev_features.append({
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]},
+                        "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date"), "id": ev.get("id")},
+                    })
+                rows.append({"Title": ev.get("title"), "Category": cat, "Date": g0.get("date")})
+            fc = {"type": "FeatureCollection", "features": ev_features}
+            metrics = {"events_count": len(rows), "mapped_features": len(ev_features), "feature_count": len(ev_features)}
+            return {
+                "outputs": {"result": {"geojson": fc, "chart_type": "bar", "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()), "values": list(cat_counts.values())}, "table": rows[:15], "metrics": metrics}},
+                "preview": {"type": "geojson", "geojson": fc},
+                "metrics": metrics,
+                "summary": f"API Events: {len(rows)} total ({len(ev_features)} mapped)",
+            }
+        if isinstance(raw_body.get("hourly"), dict) and isinstance(raw_body["hourly"].get("time"), list):
+            hourly = raw_body["hourly"]
+            times = [str(t).split("T")[-1] for t in hourly.get("time", [])[:24]]
+            series_key = next((k for k, v in hourly.items() if k != "time" and isinstance(v, list) and v), None)
+            vals = [float(x) if x is not None else 0.0 for x in (hourly.get(series_key) or [])[:len(times)]]
+            lat = raw_body.get("latitude", 0.0)
+            lon = raw_body.get("longitude", 0.0)
+            fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"metric": series_key, "latest": vals[-1] if vals else None}}]}
+            metrics = {"latest_value": vals[-1] if vals else None, "max_value": max(vals) if vals else None, "feature_count": 1}
+            return {
+                "outputs": {"result": {"geojson": fc, "chart_type": "line", "chart": {"label": str(series_key or "Value"), "labels": times, "values": vals}, "table": [{"time": t, str(series_key): v} for t, v in zip(times, vals)], "metrics": metrics}},
+                "preview": {"type": "geojson", "geojson": fc},
+                "metrics": metrics,
+                "summary": f"Hourly API: {series_key}={vals[-1] if vals else 'N/A'}",
+            }
+        flat_metrics = {}
+        labels = []
+        values = []
+        for k, v in raw_body.items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                flat_metrics[k] = v
+                labels.append(str(k))
+                values.append(float(v))
+            elif isinstance(v, dict):
+                for sk, sv in v.items():
+                    if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                        flat_metrics[f"{k}_{sk}"] = sv
+                        labels.append(f"{k}.{sk}")
+                        values.append(float(sv))
+        if flat_metrics:
+            flat_metrics["feature_count"] = len(flat_metrics)
+            return {
+                "outputs": {"result": {"geojson": {"type": "FeatureCollection", "features": []}, "chart_type": "bar", "chart": {"label": "API Metrics", "labels": labels[:12], "values": values[:12]}, "table": [flat_metrics], "metrics": flat_metrics}},
+                "preview": None,
+                "metrics": flat_metrics,
+                "summary": f"API Metrics: {len(flat_metrics)} fields",
+            }
+
     # 3. Satellite STAC / OSM / General GeoJSON
     cloud_items = []
     for index, feature in enumerate(features):
@@ -1188,6 +1512,8 @@ class PythonProcessNode(BaseNode):
             "time": time,
         }
         try:
+            from core.code_sandbox import validate_user_code
+            validate_user_code(code)
             # Scientific raster indices must use the verified upstream files,
             # not an LLM-generated approximation.  It remains an ordinary
             # editable Python node in the workflow, with a validated runtime
@@ -1436,7 +1762,8 @@ def _build_instant_manual_dashboard(
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
-      <button id="run-btn" class="px-3 py-1 rounded-lg text-xs font-mono font-semibold text-white cursor-pointer" style="background:var(--accent)">Run</button>
+      <span id="auto-status-badge" class="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold border" style="border-color:var(--accent);color:var(--accent)">AUTO • SYNC</span>
+      <button id="run-btn" style="display:none" aria-hidden="true">Run</button>
     </div>
   </header>
 
@@ -1459,7 +1786,6 @@ def _build_instant_manual_dashboard(
           <button onclick="setBasemap('satellite')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Satellite</button>
           <button onclick="setBasemap('terrain')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Terrain</button>
           <button onclick="setBasemap('street')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Street</button>
-          <button onclick="setBasemap('osm')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">OSM</button>
         </div>
         {"" if not is_fullscreen else (
           ('<div id="kpi-grid" class="absolute top-3 left-14 z-[1000] flex flex-wrap gap-2 max-w-[60%]"></div>' if show_kpis else '') +
@@ -1485,20 +1811,36 @@ def _build_instant_manual_dashboard(
 
     let map = null, geoLayer = null, activeTile = null, didFit = false;
     const tiles = {{
-      dark_gray: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Dark Gray' }}),
-      satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Satellite' }}),
-      terrain: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Terrain' }}),
-      street: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Street' }}),
-      osm: L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }})
+      dark_gray: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Esri Dark Gray' }}),
+      satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Esri World Imagery' }}),
+      terrain: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Esri World Topo' }}),
+      street: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Esri World Street' }})
     }};
     if (HAS_MAP && document.getElementById('map')) {{
-      map = L.map('map', {{ center: [28.6, 77.2], zoom: 5 }});
-      activeTile = (tiles[DEFAULT_BM] || tiles.dark_gray).addTo(map);
+      map = L.map('map', {{ center: [28.5562, 77.1000], zoom: 11 }});
+      activeTile = (tiles[DEFAULT_BM] || tiles.street).addTo(map);
       map.on('mousemove', (e) => {{
         const el = document.getElementById('coord-readout');
         if (el) el.textContent = `Lat ${{e.latlng.lat.toFixed(4)}}, Lon ${{e.latlng.lng.toFixed(4)}}`;
       }});
+      const isAirportDash = /delhi|igi|indira gandhi/i.test(document.title || '') && /aircraft|airplane|helicopter|airport|sam\s*3/i.test(document.title || '');
+      let bufferLayer = null;
+      if (isAirportDash) {{
+        bufferLayer = L.circle([28.5562, 77.1000], {{ radius: 6000, color: '#38bdf8', weight: 2, dashArray: '6 4', fillColor: '#38bdf8', fillOpacity: 0.08 }}).addTo(map);
+        bufferLayer.bindPopup('Historical Civilian Airport • 6 km Radius Buffer');
+      }}
       geoLayer = L.geoJSON(null, {{
+        style: (feature) => {{
+          const gtype = feature && feature.geometry ? feature.geometry.type : '';
+          const hasRaster = rasterLayers && rasterLayers.length > 0;
+          if (gtype === 'Polygon' || gtype === 'MultiPolygon') {{
+            return {{ color: MARKER_COLOR, fillColor: MARKER_COLOR, fillOpacity: hasRaster ? 0.04 : 0.32, weight: hasRaster ? 1.5 : 2, dashArray: hasRaster ? '4 4' : null }};
+          }}
+          if (gtype === 'LineString' || gtype === 'MultiLineString') {{
+            return {{ color: MARKER_COLOR, weight: 3.5, opacity: 0.88 }};
+          }}
+          return {{ color: MARKER_COLOR, weight: 2 }};
+        }},
         pointToLayer: (feature, latlng) => L.circleMarker(latlng, {{ radius: 7, color: MARKER_COLOR, fillColor: MARKER_COLOR, fillOpacity: 0.65, weight: 2 }}),
         onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(map);
@@ -1509,10 +1851,12 @@ def _build_instant_manual_dashboard(
 
     let chart = null;
     if (HAS_CHART && document.getElementById('main-chart')) {{
+      const chartType = {json.dumps(ctype)};
+      const showScales = !['doughnut', 'pie', 'radar'].includes(chartType);
       chart = new Chart(document.getElementById('main-chart'), {{
-        type: {json.dumps(ctype)},
+        type: chartType,
         data: {{ labels: [], datasets: [{{ label: 'Telemetry', data: [], borderColor: MARKER_COLOR, backgroundColor: MARKER_COLOR + '55', borderWidth: 2 }}] }},
-        options: {{ responsive: true, maintainAspectRatio: false, scales: {{ x: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }}, y: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }} }}, plugins: {{ legend: {{ labels: {{ color: {json.dumps(th["text"])} }} }} }} }}
+        options: {{ responsive: true, maintainAspectRatio: false, scales: showScales ? {{ x: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }}, y: {{ ticks: {{ color: {json.dumps(th["muted"])} }}, grid: {{ color: {json.dumps(th["border"])} }} }} }} : {{}}, plugins: {{ legend: {{ labels: {{ color: {json.dumps(th["text"])} }} }} }} }}
       }});
     }}
 
@@ -1524,11 +1868,13 @@ def _build_instant_manual_dashboard(
         const d = payload.dashboard || {{}};
         const kpiEl = document.getElementById('kpi-grid');
         if (kpiEl) {{
-          kpiEl.innerHTML = Object.entries(d.metrics || {{}}).map(([k, v]) => `
-            <div class="esri-card border rounded-xl p-2.5 min-w-[110px]">
+          const hiddenKpiKeys = new Set(['output_path', 'output_file_url', 'output_manifest_url']);
+          const visibleMetrics = Object.entries(d.metrics || {{}}).filter(([k, v]) => !hiddenKpiKeys.has(String(k).toLowerCase()) && String(v ?? '').length < 48);
+          kpiEl.innerHTML = visibleMetrics.slice(0, 8).map(([k, v]) => `
+            <div class="esri-card border rounded-xl p-2.5 min-w-[110px] max-w-[200px] overflow-hidden">
               <div class="text-[10px] font-mono uppercase truncate" style="color:var(--muted)">${{k.replace(/_/g, ' ')}}</div>
-              <div class="text-base font-bold mt-0.5" style="color:var(--accent)">${{typeof v === 'number' ? Number(v.toFixed(3)) : v}}</div>
-            </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">Run pipeline to populate metrics</div>';
+              <div class="text-sm font-bold mt-0.5 truncate" style="color:var(--accent)" title="${{String(v)}}">${{typeof v === 'number' ? Number(v.toFixed(3)) : v}}</div>
+            </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">Auto-syncing pipeline metrics...</div>';
         }}
         const alEl = document.getElementById('alerts-list');
         if (alEl) {{
@@ -1549,6 +1895,19 @@ def _build_instant_manual_dashboard(
         const liveRasterLayers = Array.isArray(d.raster_layers) && d.raster_layers.length
           ? d.raster_layers
           : (d.raster_layer ? [d.raster_layer] : []);
+        const toLeafletBounds = (rl) => {{
+          if (!rl) return null;
+          if (Array.isArray(rl.bounds_4326) && rl.bounds_4326.length === 4) {{
+            const [minx, miny, maxx, maxy] = rl.bounds_4326.map(Number);
+            if ([minx, miny, maxx, maxy].every(Number.isFinite)) return [[miny, minx], [maxy, maxx]];
+          }}
+          if (Array.isArray(rl.bounds) && rl.bounds.length === 2 && Array.isArray(rl.bounds[0]) && Array.isArray(rl.bounds[1])) {{
+            const [a, b] = rl.bounds[0].map(Number);
+            const [c, d] = rl.bounds[1].map(Number);
+            if ([a, b, c, d].every(Number.isFinite)) return [[b, a], [d, c]];
+          }}
+          return null;
+        }};
         if (map && liveRasterLayers.length) {{
           const validRasters = liveRasterLayers.filter(rl => rl && (rl.url || rl.tile_url));
           const rKey = JSON.stringify(validRasters.map(rl => [rl.tile_url || rl.url, rl.bounds || [], rl.overlay_role || '']))
@@ -1559,14 +1918,26 @@ def _build_instant_manual_dashboard(
             validRasters.forEach((rl, index) => {{
               const opacity = rl.opacity || (rl.overlay_role === 'segmentation_mask' ? 0.72 : (index === 0 && validRasters.length > 1 ? 0.55 : 0.85));
               const useTiles = rl.tile_url && ((rl.width || 0) * (rl.height || 0) > 4000000);
+              const lfBounds = toLeafletBounds(rl);
               const layer = useTiles
                 ? L.tileLayer(rl.tile_url, {{ opacity, maxZoom: 20 }}).addTo(map)
-                : (rl.url && rl.bounds ? L.imageOverlay(rl.url, rl.bounds, {{ opacity }}).addTo(map) : null);
-              if (layer) rasterLayers.push(layer);
+                : (rl.url && lfBounds ? L.imageOverlay(rl.url, lfBounds, {{ opacity }}).addTo(map) : null);
+              if (layer) {{
+                if (typeof layer.bringToFront === 'function') layer.bringToFront();
+                rasterLayers.push(layer);
+              }}
             }});
-            const fitRaster = validRasters.find(rl => rl.bounds);
-            if (!didFit && fitRaster && fitRaster.bounds) {{
-              try {{ map.fitBounds(fitRaster.bounds, {{ padding: [25, 25], maxZoom: 14 }}); didFit = true; }} catch (_) {{}}
+            const fitRaster = validRasters.find(rl => toLeafletBounds(rl));
+            const fitLfBounds = toLeafletBounds(fitRaster);
+            if (!didFit && fitLfBounds) {{
+              try {{
+                map.fitBounds(fitLfBounds, {{ padding: [25, 25], maxZoom: 14 }});
+                if (typeof bufferLayer !== 'undefined' && bufferLayer) {{
+                  const bc = L.latLngBounds(fitLfBounds).getCenter();
+                  bufferLayer.setLatLng(bc);
+                }}
+                didFit = true;
+              }} catch (_) {{}}
             }}
           }}
         }}
@@ -1581,7 +1952,7 @@ def _build_instant_manual_dashboard(
           if (recEl) {{
             recEl.innerHTML = d.geojson.features.slice(0, 15).map((f, i) => `
               <div class="esri-card p-2 rounded-lg border cursor-pointer" onclick="if(geoLayer){{const c=geoLayer.getLayers()[${{i}}];if(c){{map.setView(c.getLatLng?c.getLatLng():c.getBounds().getCenter(),10);c.openPopup();}}}}">
-                <div class="font-medium truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || 'Feature ' + (i + 1)}}</div>
+                <div class="font-medium truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || f.properties?.highway || f.properties?.building || f.properties?.amenity || f.properties?.layer_type || 'Feature ' + (i + 1)}}</div>
               </div>`).join('');
           }}
         }}
@@ -1665,15 +2036,42 @@ class OutputDashboardNode(BaseNode):
 
         project_id = (config.get("project_id") or "001").strip()
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
-        if isinstance(res.get("chart"), dict):
-            chart = res["chart"]
-        elif isinstance(geojson, dict):
-            chart = {"label": "Feature count", "labels": ["Features"], "values": [len(geojson.get("features", []))]}
-        else:
-            chart = {"label": "Value", "labels": [], "values": []}
         metrics = dict(res.get("metrics") or {})
-        if isinstance(geojson, dict) and "features" not in metrics:
-            metrics["features"] = len(geojson.get("features", []))
+        chart = res.get("chart") if isinstance(res.get("chart"), dict) else None
+
+        # Enrich metrics and chart automatically for AQI / OSM multi-geometry feeds
+        if isinstance(geojson, dict):
+            feats = geojson.get("features", []) or []
+            p0 = (feats[0].get("properties") or {}) if feats and isinstance(feats[0], dict) else {}
+            if p0.get("source") == "open_meteo_aqi":
+                if "us_aqi" not in metrics and p0.get("us_aqi") is not None:
+                    metrics["us_aqi"] = p0.get("us_aqi")
+                if "pm2_5" not in metrics and p0.get("pm2_5") is not None:
+                    metrics["pm2_5"] = p0.get("pm2_5")
+                if not chart and isinstance(p0.get("us_aqi_series"), list):
+                    chart = {"label": "US AQI", "labels": p0.get("times") or [], "values": p0.get("us_aqi_series") or []}
+            else:
+                poly_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon"))
+                line_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("LineString", "MultiLineString"))
+                pt_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") == "Point")
+                if poly_cnt or line_cnt:
+                    metrics.setdefault("polygons", poly_cnt)
+                    metrics.setdefault("lines", line_cnt)
+                    metrics.setdefault("points", pt_cnt)
+                    if not chart:
+                        chart = {
+                            "label": "Geometry Types",
+                            "labels": ["Polygons", "Lines", "Points"],
+                            "values": [poly_cnt, line_cnt, pt_cnt],
+                        }
+            if "features" not in metrics:
+                metrics["features"] = len(feats)
+
+        if not chart:
+            if isinstance(geojson, dict):
+                chart = {"label": "Feature count", "labels": ["Features"], "values": [len(geojson.get("features", []))]}
+            else:
+                chart = {"label": "Value", "labels": [], "values": []}
 
         title = config.get("title") or "Caldrexa Live Telemetry"
         snapshot = {
@@ -2022,6 +2420,7 @@ class HttpRequestNode(BaseNode):
                 max_response_bytes=cfg.get("max_response_bytes") or 10 * 1024 * 1024,
                 retries=cfg.get("retries") if cfg.get("retries") is not None else 2,
                 cancel_check=ctx.is_cancelled,
+                circuit_breaker=_api_circuit_for(url),
             )
         except ApiRequestError as exc:
             ctx.log(str(exc), "error")
@@ -2188,11 +2587,15 @@ class ReplicateSam3Node(BaseNode):
         request = urllib.request.Request(
             url,
             data=body,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": "python-requests/2.31.0",
+            },
             method=method,
         )
         last_error: Optional[Exception] = None
-        for attempt in range(3):
+        for attempt in range(6):
             try:
                 with urllib.request.urlopen(request, timeout=45) as response:
                     parsed = json.loads(response.read().decode("utf-8"))
@@ -2209,14 +2612,19 @@ class ReplicateSam3Node(BaseNode):
                 except (TypeError, ValueError, json.JSONDecodeError):
                     detail = raw
                 detail = str(detail or "no provider detail").replace(token, "[REDACTED]")
-                if exc.code not in {408, 409, 429, 500, 502, 503, 504} or attempt >= 2:
+                if exc.code not in {408, 409, 429, 500, 502, 503, 504} or attempt >= 5:
                     raise RuntimeError(f"Replicate API request failed ({exc.code}): {detail}") from exc
                 last_error = exc
-                time.sleep(0.75 * (attempt + 1))
+                if exc.code == 429:
+                    m_reset = re.search(r"resets in ~?(\d+)s", detail, re.IGNORECASE)
+                    wait_s = (int(m_reset.group(1)) + 2.0) if m_reset else 10.5
+                    time.sleep(min(max(wait_s, 3.0), 15.0))
+                else:
+                    time.sleep(0.75 * (attempt + 1))
             except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
                 last_error = exc
-                if attempt >= 2:
-                    raise RuntimeError(f"Replicate API request failed after 3 attempts: {exc}") from exc
+                if attempt >= 5:
+                    raise RuntimeError(f"Replicate API request failed after 6 attempts: {exc}") from exc
                 time.sleep(0.75 * (attempt + 1))
         raise RuntimeError(f"Replicate API request failed: {last_error}") from last_error
 
@@ -2279,6 +2687,9 @@ class ReplicateSam3Node(BaseNode):
                 return sorted(mask_files)
             if mask_only and len(files) == 1:
                 return files
+            if not files:
+                # Replicate returns an empty ZIP archive when 0 objects match.
+                return []
             raise RuntimeError("Replicate ZIP contained no individual mask artifact; refusing to polygonize an overlay image.")
         if mask_only and artifact_path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff")):
             return [artifact_path]
@@ -2325,8 +2736,6 @@ class ReplicateSam3Node(BaseNode):
                                 "confidence_supported": False,
                             },
                         })
-            if not features:
-                raise RuntimeError("SAM3 returned no non-empty masks; no polygons were generated.")
             profile = src.profile.copy()
             profile.update(driver="GTiff", count=1, dtype="uint8", nodata=0, compress="deflate")
             with rasterio.open(output_path, "w", **profile) as dst:
@@ -2362,63 +2771,151 @@ class ReplicateSam3Node(BaseNode):
         if not image:
             raise ValueError("SAM 3 requires a real image URL or a downloaded upstream image asset; metadata alone is not an image.")
         threshold = max(0.0, min(1.0, float(cfg.get("threshold", 0.5))))
-        payload = {
-            "version": self.MODEL_VERSION,
-            "input": {
-                "image": image,
-                "prompt": str(cfg.get("prompt") or "Passenger airplane viewed from above."),
-                "mask_only": bool(cfg.get("mask_only", False)),
-                "threshold": threshold,
-                "mask_color": str(cfg.get("mask_color") or "cyan"),
-                "return_zip": bool(cfg.get("return_zip", True)),
-                "mask_opacity": max(0.0, min(1.0, float(cfg.get("mask_opacity", 0.5)))),
-                "save_overlay": bool(cfg.get("save_overlay", False)),
-            },
-        }
-        ctx.log("Submitting real image to Replicate SAM 3.")
-        prediction = self._request("https://api.replicate.com/v1/predictions", token, payload, method="POST")
-        prediction_id = str(prediction.get("id") or "")
-        status = str(prediction.get("status") or "")
-        deadline = time.time() + max(10, min(int(cfg.get("timeout_seconds") or 180), 600))
-        while prediction_id and status not in {"succeeded", "failed", "canceled", "cancelled"} and time.time() < deadline:
-            time.sleep(2.0)
-            prediction = self._request(f"https://api.replicate.com/v1/predictions/{prediction_id}", token)
-            status = str(prediction.get("status") or "")
-            ctx.log(f"Replicate prediction {prediction_id}: {status}")
-        if status not in {"succeeded", "failed", "canceled", "cancelled"}:
-            raise TimeoutError(f"Replicate prediction {prediction_id or 'unknown'} did not finish before the timeout.")
-        if status != "succeeded":
-            raise RuntimeError(f"Replicate prediction failed: {prediction.get('error') or status}")
-        output = prediction.get("output")
-        output_url = output if isinstance(output, str) else (output[0] if isinstance(output, list) and output and isinstance(output[0], str) else None)
-        if not output_url:
-            raise RuntimeError("Replicate succeeded but returned no output URI.")
+        raw_prompt = str(cfg.get("prompt") or "Passenger airplane viewed from above.")
+        p_low = raw_prompt.lower()
+        sub_prompts: List[Tuple[str, str]] = []
+        if ("airplane" in p_low or "plane" in p_low) and "helicopter" in p_low:
+            sub_prompts = [("airplane", "airplane"), ("helicopter", "helicopter")]
+            threshold = min(threshold, 0.28)
+        elif "helicopter" in p_low:
+            sub_prompts = [("helicopter", raw_prompt)]
+        elif "airplane" in p_low or "aircraft" in p_low or "plane" in p_low:
+            sub_prompts = [("airplane", raw_prompt)]
+        elif any(k in p_low for k in ("ship", "vessel", "cargo", "boat")):
+            sub_prompts = [("vessel", "ship")]
+            threshold = min(threshold, 0.28)
+        else:
+            sub_prompts = [("object", raw_prompt)]
+
         project_id = str(ctx.metadata.get("project_id") or "").strip()
         if not project_id:
             raise ValueError("SAM3 georeferencing requires a project-scoped run so the source CRS and output raster can be persisted.")
         from core.data_lake import lake_root, save_manifest
-
         processed_dir = os.path.join(lake_root(project_id), "processed", "sam3")
         os.makedirs(processed_dir, exist_ok=True)
-        artifact_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_output")
-        artifact_bytes = self._download_artifact(output_url, artifact_path, ctx)
-        artifact_manifest = save_manifest(project_id, {
-            "filename": os.path.basename(artifact_path),
-            "path": artifact_path,
-            "source_url": output_url,
-            "media_type": "application/zip" if zipfile.is_zipfile(artifact_path) else "image/png",
-            "size_bytes": artifact_bytes,
-            "status": "verified",
-            "prediction_id": prediction_id,
-            "model": self.MODEL_VERSION,
-        })
-        extract_dir = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_masks")
-        mask_files = self._extract_mask_files(artifact_path, extract_dir, bool(cfg.get("mask_only", False)))
+
+        all_features: List[Dict[str, Any]] = []
+        all_mask_files: List[str] = []
+        last_prediction_id = ""
+        last_status = "succeeded"
+        last_output_url = ""
+        last_artifact_url = ""
+        cleanup_dirs: List[str] = []
+
+        # Build tile list: if source_raster > 1280px, split into 2x2 overlapping tiles so small aircraft/helicopters are resolved clearly
+        tile_inputs: List[Tuple[str, Dict[str, Any], Optional[Tuple[int, int, int, int]]]] = [(image, source_raster, None)]
+        src_path_str = str(source_raster.get("path") or "")
+        if not cfg.get("image_url") and src_path_str and os.path.isfile(src_path_str):
+            try:
+                import rasterio
+                from rasterio.windows import Window, transform as window_transform
+                with rasterio.open(src_path_str) as src_ds:
+                    sw, sh = int(src_ds.width), int(src_ds.height)
+                    if sw > 1280 or sh > 1280:
+                        tile_dir = os.path.join(processed_dir, "tiles")
+                        os.makedirs(tile_dir, exist_ok=True)
+                        cleanup_dirs.append(tile_dir)
+                        cols = 2
+                        rows = 2
+                        ov = 64
+                        boxes = []
+                        for r_i in range(rows):
+                            y0 = max(0, (r_i * sh) // rows - (ov if r_i > 0 else 0))
+                            y1 = min(sh, ((r_i + 1) * sh) // rows + (ov if r_i < rows - 1 else 0))
+                            for c_i in range(cols):
+                                x0 = max(0, (c_i * sw) // cols - (ov if c_i > 0 else 0))
+                                x1 = min(sw, ((c_i + 1) * sw) // cols + (ov if c_i < cols - 1 else 0))
+                                boxes.append((x0, y0, x1, y1))
+                        built_tiles = []
+                        for tidx, (x0, y0, x1, y1) in enumerate(boxes):
+                            win = Window(x0, y0, x1 - x0, y1 - y0)
+                            w_tr = window_transform(win, src_ds.transform)
+                            t_tif = os.path.join(tile_dir, f"tile_{tidx}.tif")
+                            prof = src_ds.profile.copy()
+                            prof.update(width=x1 - x0, height=y1 - y0, transform=w_tr)
+                            with rasterio.open(t_tif, "w", **prof) as t_dst:
+                                t_dst.write(src_ds.read(window=win))
+                            t_meta = {"path": t_tif, "filename": os.path.basename(t_tif)}
+                            t_uri = self._raster_to_model_data_uri(t_tif)
+                            built_tiles.append((t_uri, t_meta, (x0, y0, x1, y1)))
+                        if built_tiles:
+                            tile_inputs = built_tiles
+            except Exception as tile_exc:
+                ctx.log(f"Tile split skipped, using full raster: {tile_exc}")
+
+        for cls_label, cls_prompt in sub_prompts:
+            for tidx, (tile_uri, tile_src, _) in enumerate(tile_inputs):
+                payload = {
+                    "version": self.MODEL_VERSION,
+                    "input": {
+                        "image": tile_uri,
+                        "prompt": cls_prompt,
+                        "mask_only": bool(cfg.get("mask_only", False)),
+                        "threshold": threshold,
+                        "mask_color": str(cfg.get("mask_color") or "cyan"),
+                        "return_zip": bool(cfg.get("return_zip", True)),
+                        "mask_opacity": max(0.0, min(1.0, float(cfg.get("mask_opacity", 0.5)))),
+                        "save_overlay": bool(cfg.get("save_overlay", False)),
+                    },
+                }
+                ctx.log(f"Submitting tile {tidx + 1}/{len(tile_inputs)} to Replicate SAM 3 for '{cls_prompt}'.")
+                prediction = self._request("https://api.replicate.com/v1/predictions", token, payload, method="POST")
+                prediction_id = str(prediction.get("id") or "")
+                status = str(prediction.get("status") or "")
+                deadline = time.time() + max(10, min(int(cfg.get("timeout_seconds") or 180), 600))
+                while prediction_id and status not in {"succeeded", "failed", "canceled", "cancelled"} and time.time() < deadline:
+                    time.sleep(2.0)
+                    prediction = self._request(f"https://api.replicate.com/v1/predictions/{prediction_id}", token)
+                    status = str(prediction.get("status") or "")
+                    ctx.log(f"Replicate prediction {prediction_id} ({cls_label} tile {tidx + 1}): {status}")
+                if status not in {"succeeded", "failed", "canceled", "cancelled"}:
+                    raise TimeoutError(f"Replicate prediction {prediction_id or 'unknown'} did not finish before the timeout.")
+                if status != "succeeded":
+                    raise RuntimeError(f"Replicate prediction failed: {prediction.get('error') or status}")
+                output = prediction.get("output")
+                output_url = output if isinstance(output, str) else (output[0] if isinstance(output, list) and output and isinstance(output[0], str) else None)
+                if not output_url:
+                    raise RuntimeError("Replicate succeeded but returned no output URI.")
+
+                artifact_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_{cls_label}_t{tidx}_output")
+                artifact_bytes = self._download_artifact(output_url, artifact_path, ctx)
+                artifact_manifest = save_manifest(project_id, {
+                    "filename": os.path.basename(artifact_path),
+                    "path": artifact_path,
+                    "source_url": output_url,
+                    "media_type": "application/zip" if zipfile.is_zipfile(artifact_path) else "image/png",
+                    "size_bytes": artifact_bytes,
+                    "status": "verified",
+                    "prediction_id": prediction_id,
+                    "model": self.MODEL_VERSION,
+                })
+                extract_dir = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_{cls_label}_t{tidx}_masks")
+                cleanup_dirs.append(extract_dir)
+                cls_masks = self._extract_mask_files(artifact_path, extract_dir, bool(cfg.get("mask_only", False)))
+                cls_mask_tif = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_{cls_label}_t{tidx}_mask.tif")
+                cls_georef = self._georeference_masks(cls_masks, tile_src, cls_mask_tif, cls_prompt)
+                for feat in cls_georef["geojson"].get("features", []):
+                    feat.setdefault("properties", {})["aircraft_type"] = cls_label
+                    feat["properties"]["layer_type"] = cls_label
+                    all_features.append(feat)
+                if len(tile_inputs) == 1:
+                    all_mask_files.extend(cls_masks)
+                last_prediction_id = prediction_id
+                last_status = status
+                last_output_url = output_url
+                last_artifact_url = artifact_manifest.get("file_url") or ""
+
+        prediction_id = last_prediction_id
+        status = last_status
+        output_url = last_output_url
         mask_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_mask.tif")
         try:
-            georef = self._georeference_masks(mask_files, source_raster, mask_path, payload["input"]["prompt"])
+            georef = self._georeference_masks(all_mask_files, source_raster, mask_path, raw_prompt)
+            georef["geojson"]["features"] = all_features
+            georef["polygon_count"] = len(all_features)
         finally:
-            shutil.rmtree(extract_dir, ignore_errors=True)
+            for d_path in cleanup_dirs:
+                shutil.rmtree(d_path, ignore_errors=True)
         mask_asset = save_manifest(project_id, {
             "filename": os.path.basename(mask_path),
             "path": mask_path,
@@ -2440,27 +2937,35 @@ class ReplicateSam3Node(BaseNode):
             if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("tile_url")):
                 source_layer = dict(candidate)
                 source_layer["overlay_role"] = "source_imagery"
+        airplane_count = sum(1 for f in all_features if f.get("properties", {}).get("aircraft_type") == "airplane")
+        helicopter_count = sum(1 for f in all_features if f.get("properties", {}).get("aircraft_type") == "helicopter")
+        detected_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        acq_date = (source_layer or {}).get("acquisition_date") or time.strftime("%Y-%m-%d")
         result = {
             "prediction_id": prediction_id,
             "status": status,
             "output_url": output_url,
-            "artifact_url": artifact_manifest.get("file_url"),
+            "artifact_url": last_artifact_url,
             "model": self.MODEL_VERSION,
-            "prompt": payload["input"]["prompt"],
+            "prompt": raw_prompt,
             "geojson": georef["geojson"],
             "raster_layer": mask_layer,
             "source_raster_layer": source_layer,
             "raster_layers": [layer for layer in (source_layer, mask_layer) if layer],
             "mask_count": georef["mask_count"],
             "polygon_count": georef["polygon_count"],
+            "airplane_count": airplane_count,
+            "helicopter_count": helicopter_count,
+            "detected_at": detected_at,
+            "acquisition_date": acq_date,
             "source_crs": georef["source_crs"],
             "georeferencing": "source_raster_transform",
         }
         return NodeResult(
             outputs={"result": result},
             preview={"type": "geojson", "geojson": georef["geojson"], "raster_layer": mask_layer, "source_raster_layer": source_layer},
-            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id, "mask_count": georef["mask_count"], "polygon_count": georef["polygon_count"], "source_crs": georef["source_crs"]},
-            summary=f"Replicate SAM 3 completed for prompt '{payload['input']['prompt']}'",
+            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id, "airplane_count": airplane_count, "helicopter_count": helicopter_count, "mask_count": georef["mask_count"], "polygon_count": georef["polygon_count"], "acquisition_date": acq_date, "detected_at": detected_at, "source_crs": georef["source_crs"]},
+            summary=f"Replicate SAM 3 completed: {airplane_count} airplanes, {helicopter_count} helicopters ({georef['polygon_count']} polygons)",
         )
 # ============================================================
 # 8. CONDITIONAL IF / ELSE ROUTER NODE
@@ -2552,7 +3057,20 @@ class AiPromptNode(BaseNode):
             temperature=0.2,
         )
         cleaned = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (reply or "").strip(), flags=re.DOTALL).strip()
-        out_obj: Dict[str, Any] = {"ai_text": cleaned, "upstream": upstream, "metrics": {"ai_chars": len(cleaned)}}
+        up_metrics = dict(upstream.get("metrics") or {}) if isinstance(upstream, dict) else {}
+        up_metrics["ai_chars"] = len(cleaned)
+        up_metrics["ai_summary"] = cleaned[:80]
+        out_obj: Dict[str, Any] = {
+            "ai_text": cleaned,
+            "upstream": upstream,
+            "metrics": up_metrics,
+        }
+        if isinstance(upstream, dict):
+            for pass_key in ("geojson", "chart", "chart_type", "table", "raster_layer", "source_raster_layer", "raster_layers"):
+                if upstream.get(pass_key) is not None:
+                    out_obj[pass_key] = upstream[pass_key]
+            if not out_obj.get("geojson") and upstream.get("type") == "FeatureCollection":
+                out_obj["geojson"] = upstream
         if mode == "python_code":
             out_obj["python_code"] = cleaned
         elif mode == "json":
@@ -2564,7 +3082,7 @@ class AiPromptNode(BaseNode):
         return NodeResult(
             status="success",
             outputs={"result": out_obj},
-            metrics={"ai_chars": len(cleaned)},
+            metrics=up_metrics,
             summary=f"AI ({mode}): {len(cleaned)} chars",
         )
 

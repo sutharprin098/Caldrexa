@@ -121,6 +121,12 @@ class FreeLLMAPIClient:
             raise RuntimeError(f"FreeLLMAPI HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise RuntimeError(f"FreeLLMAPI is unreachable at {self._base_url()}: {exc.reason}") from exc
+        except (TimeoutError, OSError) as exc:
+            # urlopen may surface socket timeouts and connection resets as
+            # built-in exceptions rather than URLError. Normalize both so the
+            # workflow records a truthful provider failure instead of leaking
+            # a transport-specific exception through the node boundary.
+            raise RuntimeError(f"FreeLLMAPI request failed at {self._base_url()}: {str(exc)[:240]}") from exc
 
     def is_configured(self) -> bool:
         return self._enabled() and bool(self._load_api_key())

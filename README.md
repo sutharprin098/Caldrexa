@@ -36,6 +36,11 @@ python -m uvicorn app:app --app-dir web_portal --host 127.0.0.1 --port 8766
 - `config/` — MCP and AI guide configuration
 - `data/` — local runtime state, credentials, project data and samples
 
+The CICE control-plane implementation, release evidence, benchmark results,
+backup procedure, and remaining production gates are documented in
+[`docs/CICE.md`](docs/CICE.md) and
+[`docs/RELEASE_READINESS.md`](docs/RELEASE_READINESS.md).
+
 ## Execution model
 
 User prompts are converted into validated workflows. Long-running pipelines run through the SQLite-backed worker queue and expose status, logs, retry and cancellation endpoints. A completed result is required before the UI reports success.
@@ -78,3 +83,4 @@ provisions the Caldrexa web/API service and a GIS background worker; Supabase
 stores SQL-managed metadata and project files. The same node graph and Python
 worker contract are used locally and in the cloud. Vercel is not part of the
 runtime or node catalog.
+Architecture, persistence, and node contract references are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATABASE.md`](docs/DATABASE.md), and [`docs/NODE_CONTRACTS.md`](docs/NODE_CONTRACTS.md).

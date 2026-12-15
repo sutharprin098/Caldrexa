@@ -392,15 +392,41 @@
       height: 28px;
       position: relative;
     }
+
+    /* Compact profile hub: secondary navigation lives here without removing
+       the existing Studio controls from the top bar. */
+    #profileMenu {
+      min-width: 238px;
+      box-shadow: 0 18px 45px rgba(24, 24, 27, 0.14);
+    }
+    .profile-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 10px;
+      color: #52525B;
+      font-size: 11px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      text-align: left;
+      transition: background-color 120ms, color 120ms;
+    }
+    .profile-menu-item:hover {
+      background: #F4F4F5;
+      color: #18181B;
+    }
+    .dark .profile-menu-item { color: #A1A1AA; }
+    .dark .profile-menu-item:hover { background: #27272A; color: #FAFAFA; }
   </style>
   <link rel="stylesheet" href="/assets/caldrexa-theme.css">
 </head>
 <body class="h-screen w-screen flex flex-col overflow-hidden select-none bg-[#FAFAFA] text-[#18181B] dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-150 font-sans">
 
   <!-- FULL-BLEED TOP BAR -->
-  <header class="h-14 w-full px-4 flex items-center justify-between gap-2 bg-white dark:bg-[#18181B] border-b border-[#E4E4E7] dark:border-[#27272A] z-30 flex-shrink-0">
+  <header class="relative h-14 w-full px-4 flex items-center justify-between gap-2 bg-white dark:bg-[#18181B] border-b border-[#E4E4E7] dark:border-[#27272A] z-30 flex-shrink-0">
 
-      <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-2.5 min-w-0 max-w-[42vw]">
         <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-7 h-7 rounded-lg flex-shrink-0 object-cover" />
         <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
         <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
@@ -408,7 +434,7 @@
             <option value="">New workspace</option>
           </select>
           <button onclick="createIsolatedProjectWorkspace()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] flex items-center gap-1 cursor-pointer" title="New Isolated Project">+ New</button>
-          <span id="workflowTitleDisplay" class="font-mono text-xs text-[#71717A] truncate max-w-[150px] ml-1"></span>
+          <span id="workflowTitleDisplay" class="font-mono text-xs text-[#71717A] truncate max-w-[110px] ml-1"></span>
         </div>
       </div>
 
@@ -419,7 +445,7 @@
         </button>
         <button onclick="cancelWorkflow()" id="btnCancelWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-950 dark:text-red-300 font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Cancel Workflow">Stop</button>
 
-        <button onclick="openSecretsModal()" id="btnSecretsVault" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Encrypted Secrets Vault">
+        <button onclick="openSecretsModal()" id="btnSecretsVault" class="hidden p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Encrypted Secrets Vault">
           <i data-lucide="key-round" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Secrets</span>
         </button>
@@ -430,14 +456,15 @@
           <span class="hidden sm:inline">Project</span>
         </button>
 
-        <a href="/manual" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Documentation & User Manual">
+        <a href="/manual" class="hidden p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Documentation & User Manual">
           <i data-lucide="book-open" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Docs</span>
         </a>
 
-        <button onclick="openAccountModal()" id="btnAccountModal" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Account & Consent Settings">
-          <i data-lucide="user-circle" class="w-4 h-4 text-[#10B981]"></i>
-          <span id="topAccountLabel" class="hidden sm:inline">Account</span>
+        <button onclick="toggleProfileMenu()" id="btnProfileMenu" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Profile, navigation, and theme settings" aria-expanded="false">
+          <i data-lucide="user-circle" class="w-4 h-4 text-[#52525B] dark:text-[#A1A1AA]"></i>
+          <span id="topAccountLabel" class="hidden sm:inline">Profile</span>
+          <i data-lucide="chevron-down" class="w-3 h-3 hidden sm:block"></i>
         </button>
 
         <button onclick="toggleAiDrawer()" id="btnToggleAiDrawer" class="flex p-1.5 sm:px-3 sm:py-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-xs uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="Toggle AI Chat">
@@ -445,11 +472,11 @@
           <span class="hidden md:inline">Chat</span>
         </button>
 
-        <button onclick="clearCanvas()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Reset Sandbox" aria-label="Reset Sandbox">
+        <button onclick="clearCanvas()" class="hidden p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Reset Sandbox" aria-label="Reset Sandbox">
           <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
         </button>
 
-        <button onclick="toggleTheme()" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Toggle Theme" aria-label="Toggle Theme">
+        <button onclick="toggleTheme()" class="hidden p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] transition-colors cursor-pointer" title="Toggle Theme" aria-label="Toggle Theme">
           <i data-lucide="sun-medium" id="themeIcon" class="w-4 h-4"></i>
         </button>
 
@@ -458,7 +485,11 @@
           <span class="hidden sm:inline" id="btnTopDashboardLabel">Dashboard</span>
         </button>
 
-        <button onclick="openPublishModal()" id="btnPublish" class="px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-mono font-medium text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Publish the full app to Render">
+        <button onclick="openCiceControlCenter()" id="btnCiceControl" class="hidden p-1.5 sm:px-2.5 sm:py-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] font-mono text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" title="CICE Engine Control Center">
+          <i data-lucide="activity" class="w-3.5 h-3.5 text-[#52525B] dark:text-[#A1A1AA]"></i><span class="hidden sm:inline">Engine</span>
+        </button>
+
+        <button onclick="openPublishModal()" id="btnPublish" class="px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#3F3F46] dark:bg-[#FAFAFA] dark:hover:bg-white dark:text-[#18181B] text-white font-mono font-medium text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Publish the full app to Render">
           <i data-lucide="cloud-upload" class="w-3 h-3"></i>
           <span>Publish</span>
         </button>
@@ -468,7 +499,40 @@
           <span id="execBtnText">Execute</span>
         </button>
       </div>
+      <div id="profileMenu" class="hidden absolute top-12 right-4 rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] p-2 z-[80]">
+        <div class="px-2.5 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] mb-1.5">
+          <div class="font-semibold text-xs text-[#18181B] dark:text-[#FAFAFA]">Caldrexa Profile</div>
+          <div id="profileMenuSubtitle" class="text-[10px] text-[#71717A] mt-0.5">Studio workspace</div>
+        </div>
+        <button type="button" class="profile-menu-item" onclick="openAccountFromProfile()"><i data-lucide="user-circle" class="w-4 h-4"></i><span>Profile &amp; account</span></button>
+        <a class="profile-menu-item" href="/manual"><i data-lucide="book-open" class="w-4 h-4"></i><span>Documentation</span></a>
+        <button type="button" class="profile-menu-item" onclick="openProjectsFromProfile()"><i data-lucide="folder-kanban" class="w-4 h-4"></i><span>Projects &amp; files</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openSecretsModal()"><i data-lucide="key-round" class="w-4 h-4"></i><span>Secrets vault</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openMainDashboard()"><i data-lucide="layout-dashboard" class="w-4 h-4"></i><span>Dashboard</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openCiceControlCenter()"><i data-lucide="activity" class="w-4 h-4"></i><span>Engine control</span></button>
+        <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); clearCanvas()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Reset canvas</span></button>
+        <div class="border-t border-[#E4E4E7] dark:border-[#27272A] my-1.5"></div>
+        <button type="button" class="profile-menu-item" onclick="toggleThemeFromProfile()"><i data-lucide="sun-moon" class="w-4 h-4"></i><span id="profileThemeAction">Change theme</span></button>
+      </div>
   </header>
+
+  <!-- CICE CONTROL CENTER: live data from the durable engine APIs -->
+  <div id="ciceControlModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+    <div class="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl">
+      <div class="px-5 py-4 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <div><h3 class="font-semibold text-sm">CICE Engine Control Center</h3><p id="ciceHealthText" class="text-[11px] text-[#71717A] mt-1">Loading live engine telemetry…</p></div>
+        <div class="flex items-center gap-2"><button onclick="refreshCiceControlCenter()" class="px-2.5 py-1.5 rounded-lg border text-[10px] font-mono cursor-pointer">Refresh</button><button onclick="closeCiceControlCenter()" class="p-1 rounded-full cursor-pointer" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+      </div>
+      <div class="p-5 overflow-y-auto max-h-[76vh] space-y-4">
+        <div id="ciceMetricGrid" class="grid grid-cols-2 md:grid-cols-5 gap-2"></div>
+        <div class="grid md:grid-cols-2 gap-4">
+          <section class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-3"><h4 class="font-mono text-[10px] uppercase tracking-wider mb-2">Active execution</h4><div id="ciceRunPanel" class="text-[11px] text-[#71717A]">No run selected.</div></section>
+          <section class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-3"><h4 class="font-mono text-[10px] uppercase tracking-wider mb-2">Audit trail</h4><div id="ciceAuditPanel" class="space-y-1 text-[10px] text-[#71717A]">No audit records.</div></section>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- FULL APP PUBLISH MODAL -->
   <div id="publishModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
@@ -724,7 +788,7 @@
           Build Any Data, Python &amp; GIS Pipeline
         </h2>
         <p class="text-sm text-[#71717A] max-w-lg mt-2 leading-relaxed">
-          Left Block Palette se blocks add karo, connect karo, config dropdown select karo, aur Run dabao — bina kisi AI dependency ke.
+          Add blocks from the left palette, connect them, configure each step, and run your pipeline — with no AI dependency required.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5 pointer-events-auto">
           <button type="button" onclick="addCatalogNodeToCanvas('data_source')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
@@ -1002,6 +1066,50 @@
     }
 
     // THEME TOGGLE
+    function closeProfileMenu() {
+      const menu = document.getElementById('profileMenu');
+      const button = document.getElementById('btnProfileMenu');
+      if (menu) menu.classList.add('hidden');
+      if (button) button.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleProfileMenu() {
+      const menu = document.getElementById('profileMenu');
+      const button = document.getElementById('btnProfileMenu');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      if (button) button.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen && window.lucide) lucide.createIcons();
+    }
+
+    function openAccountFromProfile() {
+      closeProfileMenu();
+      openAccountModal();
+    }
+
+    function openProjectsFromProfile() {
+      closeProfileMenu();
+      toggleProjectSidebar(true);
+      const input = document.getElementById('projectDirInput');
+      if (input) input.focus();
+    }
+
+    function toggleChatFromProfile() {
+      closeProfileMenu();
+      toggleAiDrawer();
+      setTimeout(() => {
+        const drawer = document.getElementById('aiChatDrawer');
+        const action = document.getElementById('profileChatAction');
+        if (drawer && action) action.innerText = drawer.dataset.open === 'true' ? 'Hide AI chat' : 'Show AI chat';
+      }, 0);
+    }
+
+    function toggleThemeFromProfile() {
+      closeProfileMenu();
+      toggleTheme();
+    }
+
     function toggleTheme() {
       const html = document.documentElement;
       const isDark = html.classList.toggle('dark');
@@ -1011,8 +1119,16 @@
       } else {
         icon.setAttribute('data-lucide', 'sun-medium');
       }
+      const themeAction = document.getElementById('profileThemeAction');
+      if (themeAction) themeAction.innerText = isDark ? 'Use light theme' : 'Use dark theme';
       lucide.createIcons();
     }
+
+    document.addEventListener('click', (event) => {
+      const menu = document.getElementById('profileMenu');
+      const button = document.getElementById('btnProfileMenu');
+      if (menu && button && !menu.contains(event.target) && !button.contains(event.target)) closeProfileMenu();
+    });
 
     // WORKFLOW HEADER CONTROLS
     function renameCurrentWorkflow() {
@@ -1457,7 +1573,8 @@
           container.innerHTML = `<div class="p-3 text-[11px] text-[#71717A] font-mono">No nodes registered.</div>`;
           return;
         }
-        container.innerHTML = coreNodesCatalog.map(n => {
+        const visibleCatalog = coreNodesCatalog.filter(n => n.node_type !== 'replicate_sam3');
+        container.innerHTML = visibleCatalog.map(n => {
           const th = getBlockTheme(n.node_type, n.category);
           return `
             <button onclick="addCatalogNodeToCanvas('${n.node_type}')" class="w-full text-left p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] hover:border-[#F472B6] bg-[#FAFAFA] dark:bg-[#18181B] transition-colors cursor-pointer space-y-1">
@@ -1678,6 +1795,56 @@
       if (!lastPipelineRunId) return;
       const resp = await fetch(`${API_BASE}/api/jobs/run/${lastPipelineRunId}/cancel`, { method: 'POST' });
       showToast(resp.ok ? 'Stop requested. The worker will stop at its next safe checkpoint.' : 'Could not stop this workflow.', false, 3000);
+    }
+
+    function openCiceControlCenter() {
+      const modal = document.getElementById('ciceControlModal');
+      if (!modal) return;
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+      refreshCiceControlCenter();
+    }
+    function closeCiceControlCenter() {
+      const modal = document.getElementById('ciceControlModal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    }
+    function ciceEscape(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    }
+    async function refreshCiceControlCenter() {
+      const healthText = document.getElementById('ciceHealthText');
+      try {
+        const [healthResp, metricsResp, auditResp] = await Promise.all([
+          fetch(`${API_BASE}/api/cice/health`, { cache: 'no-store' }),
+          fetch(`${API_BASE}/api/cice/metrics`, { cache: 'no-store' }),
+          fetch(`${API_BASE}/api/cice/audit?limit=8`, { cache: 'no-store' })
+        ]);
+        if (!healthResp.ok || !metricsResp.ok) throw new Error(`HTTP ${healthResp.status}`);
+        const health = await healthResp.json(), metrics = await metricsResp.json(), audit = await auditResp.json();
+        if (healthText) healthText.innerHTML = `<span class="text-emerald-500 font-semibold">${ciceEscape(String(health.status || 'unknown').toUpperCase())}</span> · database ${health.database ? 'connected' : 'unavailable'} · live ${new Date().toLocaleTimeString()}`;
+        const jobs = metrics.jobs_by_status || {}, system = metrics.system || {}, workers = metrics.workers || {}, gpu = metrics.gpu || {}, gpu0 = (gpu.devices || [])[0], cards = [
+          ['Queue', metrics.queue_depth || 0], ['Running', metrics.active_workers || 0], ['Workers', `${workers.healthy || 0}/${workers.total || 0}`], ['Completed', jobs.completed || 0], ['Failed', jobs.failed || 0], ['Pending age', `${Number(metrics.oldest_pending_seconds || 0).toFixed(1)}s`], ['CPU', system.available ? `${Number(system.cpu_percent).toFixed(1)}%` : 'n/a'], ['RAM', system.available ? `${Number(system.memory_percent).toFixed(1)}%` : 'n/a'], ['Disk', system.available ? `${Number(system.disk_percent).toFixed(1)}%` : 'n/a'], ['GPU', gpu0 ? `${Number(gpu0.utilization_percent).toFixed(1)}%` : 'n/a']
+        ];
+        document.getElementById('ciceMetricGrid').innerHTML = cards.map(([label, value]) => `<div class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] p-3"><div class="text-[10px] text-[#71717A] font-mono uppercase">${label}</div><div class="text-lg font-semibold tabular-nums mt-1">${ciceEscape(value)}</div></div>`).join('');
+        const records = audit.records || [];
+        document.getElementById('ciceAuditPanel').innerHTML = records.length ? records.map(row => `<div class="flex justify-between gap-2 border-b border-[#E4E4E7] dark:border-[#27272A] py-1"><span>${ciceEscape(row.action)} · ${ciceEscape(row.actor)}</span><span>${new Date(Number(row.created_at) * 1000).toLocaleTimeString()}</span></div>`).join('') : 'No audit records.';
+        const runPanel = document.getElementById('ciceRunPanel');
+        if (lastPipelineRunId) {
+          const runResp = await fetch(`${API_BASE}/api/cice/run/${encodeURIComponent(lastPipelineRunId)}`, { cache: 'no-store' });
+          if (runResp.ok) { const run = await runResp.json(); const controls = run.status === 'paused' ? `<button onclick="ciceResumeRun()" class="mt-2 px-2 py-1 rounded bg-emerald-500 text-white text-[10px]">Resume</button>` : (['running','waiting'].includes(run.status) ? `<button onclick="cicePauseRun()" class="mt-2 px-2 py-1 rounded bg-amber-500 text-white text-[10px]">Pause at safe boundary</button>` : ''); runPanel.innerHTML = `<div class="font-mono">${ciceEscape(run.run_id)} · <b>${ciceEscape(run.status)}</b></div>${controls}<div class="mt-2">${(run.jobs || []).map(j => `<div class="flex justify-between py-1 border-b border-[#E4E4E7] dark:border-[#27272A]"><span>${ciceEscape(j.node_title || j.node_id)}</span><span>${ciceEscape(j.status)}</span></div>`).join('')}</div>`; }
+        }
+      } catch (error) {
+        if (healthText) healthText.textContent = `Engine telemetry unavailable: ${error.message}`;
+      }
+    }
+    async function cicePauseRun() {
+      if (!lastPipelineRunId) return;
+      await fetch(`${API_BASE}/api/cice/run/${encodeURIComponent(lastPipelineRunId)}/pause`, { method: 'POST' });
+      refreshCiceControlCenter();
+    }
+    async function ciceResumeRun() {
+      if (!lastPipelineRunId) return;
+      await fetch(`${API_BASE}/api/cice/run/${encodeURIComponent(lastPipelineRunId)}/resume`, { method: 'POST' });
+      refreshCiceControlCenter();
     }
 
     // '/' is an unassigned landing workspace. The first workflow request
@@ -2355,16 +2522,21 @@
             const mapDiv = document.getElementById('inspectorLeafletMap');
             if (!mapDiv) return;
             _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>' }).addTo(_inspectorMap);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri World Street' }).addTo(_inspectorMap);
             if (rasterLayer && (rasterLayer.tile_url || rasterLayer.url)) {
+              const lfBounds = Array.isArray(rasterLayer.bounds_4326) && rasterLayer.bounds_4326.length === 4
+                ? [[Number(rasterLayer.bounds_4326[1]), Number(rasterLayer.bounds_4326[0])], [Number(rasterLayer.bounds_4326[3]), Number(rasterLayer.bounds_4326[2])]]
+                : (Array.isArray(rasterLayer.bounds) && rasterLayer.bounds.length === 2
+                  ? [[Number(rasterLayer.bounds[0][1]), Number(rasterLayer.bounds[0][0])], [Number(rasterLayer.bounds[1][1]), Number(rasterLayer.bounds[1][0])]]
+                  : null);
               const useTiles = rasterLayer.tile_url && ((rasterLayer.width || 0) * (rasterLayer.height || 0) > 4000000);
               if (useTiles) {
                 L.tileLayer(API_BASE + rasterLayer.tile_url, { opacity: rasterLayer.opacity || 0.85, maxZoom: 20 }).addTo(_inspectorMap);
-              } else if (rasterLayer.url && rasterLayer.bounds) {
-                L.imageOverlay(API_BASE + rasterLayer.url, rasterLayer.bounds, { opacity: rasterLayer.opacity || 0.85 }).addTo(_inspectorMap);
+              } else if (rasterLayer.url && lfBounds) {
+                L.imageOverlay(API_BASE + rasterLayer.url, lfBounds, { opacity: rasterLayer.opacity || 0.85 }).addTo(_inspectorMap);
               }
-              if (rasterLayer.bounds) {
-                try { _inspectorMap.fitBounds(rasterLayer.bounds, { padding: [15, 15] }); } catch (_) {}
+              if (lfBounds) {
+                try { _inspectorMap.fitBounds(lfBounds, { padding: [15, 15] }); } catch (_) {}
               }
             }
             if (geojson && geojson.type) {
@@ -2697,9 +2869,9 @@
 
           if (!inspectorMapInstance) {
             inspectorMapInstance = L.map('inspectorLeafletMap').setView([20, 0], 2);
-            inspectorMapInstance._caldrexaBaseLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            inspectorMapInstance._caldrexaBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
               maxZoom: 19,
-              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+              attribution: 'Esri World Street'
             }).addTo(inspectorMapInstance);
           } else {
             inspectorMapInstance.invalidateSize();
@@ -2928,10 +3100,58 @@
       renderChatAttachments();
 
       const loadingId = 'loading_' + Date.now();
-      appendChatMessage('bot', `<div id="${loadingId}" class="flex items-center gap-2 text-[11px] font-mono text-[#71717A]"><span class="w-2 h-2 rounded-full bg-[#F472B6] animate-ping flex-shrink-0"></span><span>Waiting for the Caldrexa engine response…</span></div>`);
+      const tStart = performance.now();
+      appendChatMessage('bot', `
+        <div id="${loadingId}" class="rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#111113] p-3 space-y-2 text-[11px]">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+              <span class="w-2 h-2 rounded-full bg-[#F472B6] animate-ping"></span>
+              <span id="${loadingId}_status_title">Caldrexa AI is thinking…</span>
+            </div>
+            <span id="${loadingId}_timer" class="font-mono text-[10px] text-[#71717A]">0.0s</span>
+          </div>
+          <div id="${loadingId}_steps" class="space-y-1.5 font-mono text-[10px]"></div>
+        </div>
+      `);
+      const buildTimer = setInterval(() => {
+        const elTimer = document.getElementById(`${loadingId}_timer`);
+        if (elTimer) elTimer.textContent = ((performance.now() - tStart) / 1000).toFixed(1) + 's';
+      }, 100);
+
+      const upsertLiveStep = (step) => {
+        const titleEl = document.getElementById(`${loadingId}_status_title`);
+        if (titleEl) titleEl.textContent = 'Caldrexa AI is working…';
+        const stepsEl = document.getElementById(`${loadingId}_steps`);
+        if (!stepsEl || !step || !step.id) return;
+        const rowId = `${loadingId}_step_${step.id}`;
+        let row = document.getElementById(rowId);
+        if (!row) {
+          row = document.createElement('div');
+          row.id = rowId;
+          const iconSpan = document.createElement('span');
+          iconSpan.className = 'w-3.5 text-center shrink-0';
+          const textSpan = document.createElement('span');
+          textSpan.className = 'flex-1';
+          const detailSpan = document.createElement('span');
+          detailSpan.className = 'text-[9px] text-[#71717A] truncate max-w-[140px]';
+          row.appendChild(iconSpan);
+          row.appendChild(textSpan);
+          row.appendChild(detailSpan);
+          stepsEl.appendChild(row);
+        }
+        const isDone = step.status === 'done';
+        row.className = isDone
+          ? 'flex items-center gap-2 text-emerald-600 dark:text-emerald-400'
+          : 'flex items-center gap-2 text-[#18181B] dark:text-[#FAFAFA] font-semibold';
+        row.children[0].textContent = isDone ? '✓' : '◌';
+        row.children[1].textContent = step.label || step.id;
+        row.children[2].textContent = step.detail ? String(step.detail) : '';
+        const chatBox = document.getElementById('aiChatHistory');
+        if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+      };
 
       try {
-        const resp = await fetch(`${API_BASE}/api/chat/message`, {
+        const resp = await fetch(`${API_BASE}/api/chat/message/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2945,9 +3165,45 @@
             model: selectedChatModel || null
           })
         });
-        const data = await resp.json();
+        if (!resp.ok || !resp.body) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuffer = '';
+        let data = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+          const frames = sseBuffer.split('\n\n');
+          sseBuffer = frames.pop() || '';
+          for (const frame of frames) {
+            if (!frame.trim() || frame.startsWith(':')) continue;
+            let evType = 'message';
+            const dataLines = [];
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) evType = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+            }
+            if (!dataLines.length) continue;
+            const parsed = JSON.parse(dataLines.join('\n'));
+            if (evType === 'step') {
+              upsertLiveStep(parsed);
+            } else if (evType === 'result') {
+              data = parsed;
+            } else if (evType === 'error') {
+              throw new Error(parsed.detail || 'Stream error');
+            }
+          }
+        }
+        if (!data) {
+          throw new Error('No response payload received from stream');
+        }
+        clearInterval(buildTimer);
+        const totalSec = ((performance.now() - tStart) / 1000).toFixed(1);
 
-        // Remove loading placeholder cleanly
+        // Mark all build steps complete cleanly before removing or updating
         const loadElem = document.getElementById(loadingId);
         if (loadElem) {
           const rowDiv = loadElem.closest('#aiChatHistory > div');
@@ -2981,7 +3237,11 @@
           `).join('<span class="text-slate-400 text-[10px] font-bold">&rarr;</span>');
 
           appendChatMessage('bot', `
-            <div class="space-y-2">
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                <span>✓ Built ${nodes.length} nodes &amp; dashboard in ${totalSec}s</span>
+                ${newPid ? `<a href="/${newPid}/dashboard" target="_blank" class="underline font-semibold">Open Dashboard ↗</a>` : ''}
+              </div>
               <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply}</p>
               <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                 <div class="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Synthesized DAG Nodes:</div>
@@ -3056,9 +3316,12 @@
           appendChatMessage('bot', `
             <div class="space-y-2">
               <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'Dashboard updated.'}</p>
-              <a href="${data.dashboard_url}" target="_blank" class="w-full py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors">
-                Open ${data.dashboard_url}
-              </a>
+              <div class="px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#3F3F46] bg-[#FAFAFA] dark:bg-[#18181B] text-[11px] text-[#52525B] dark:text-[#D4D4D8]">
+                <b>Applied theme:</b> ${data.theme || 'requested theme'}
+              </div>
+              <button type="button" onclick="window.location.href='${data.dashboard_url}'" class="w-full py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
+                Open updated dashboard
+              </button>
             </div>
           `);
         } else {
@@ -3069,7 +3332,7 @@
           `);
         }
       } catch (e) {
-        clearInterval(thinkingTimer);
+        clearInterval(buildTimer);
         const loadElem = document.getElementById(loadingId);
         if (loadElem) {
           const parentDiv = loadElem.closest('.flex.gap-2\\.5');
@@ -3965,9 +4228,9 @@ if __name__ == '__main__':
       setTimeout(() => {
         if (!unifiedMap) {
           unifiedMap = L.map('unifiedDashboardMap').setView([28.6139, 77.2090], 5);
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+            attribution: 'Esri World Street'
           }).addTo(unifiedMap);
         } else {
           unifiedMap.invalidateSize();

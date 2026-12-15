@@ -34,6 +34,7 @@ from core.nodes.pipeline_nodes import inspect_python_parameters, LIVE_DASHBOARD_
 from core.queue import JobStore, start_background_worker
 from core.queue.remote_store import RemoteQueue
 from core.memory_store import MemoryStore
+from core.cice import CICE
 
 app = FastAPI(title="Caldrexa Autonomous Generative API", version="2.0.0")
 
@@ -57,8 +58,10 @@ try:
 except RuntimeError:
     remote_queue = None
 execution_store = remote_queue or job_store
+cice = CICE(job_store=job_store)
 memory_store = MemoryStore()
 _background_worker = None
+_background_workers: List[Any] = []
 
 
 @app.on_event("startup")
@@ -66,7 +69,23 @@ def _startup_worker():
     global _background_worker
     NodeRegistry.load_builtins()
     if _background_worker is None and remote_queue is None and os.environ.get("CALDREXA_DISABLE_LOCAL_WORKER", "").lower() not in {"1", "true"}:
-        _background_worker = start_background_worker(store=job_store)
+        # Mark any stale queued/running runs from a previous server process as failed so they do not block new runs
+        try:
+            cutoff = time.time() - 900.0
+            with job_store._lock, job_store._connect() as conn:
+                conn.execute(
+                    "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE status IN ('queued', 'running') AND created_at < ?",
+                    (time.time(), cutoff),
+                )
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', error = 'Worker restarted before completion' WHERE status IN ('queued', 'running', 'pending') AND run_id IN (SELECT run_id FROM pipeline_runs WHERE status = 'failed')",
+                )
+        except Exception:
+            pass
+        _background_workers.clear()
+        for _ in range(3):
+            _background_workers.append(start_background_worker(store=job_store))
+        _background_worker = _background_workers[0]
 
 _cors_origins = [origin.strip() for origin in os.environ.get(
     "CALDREXA_CORS_ORIGINS",
@@ -92,7 +111,14 @@ async def web_only_auth_guard(request: Request, call_next):
             supplied = supplied[7:].strip()
         else:
             supplied = request.headers.get("x-caldrexa-token", "")
-        if not _secrets.compare_digest(supplied, configured_token):
+        role_token_match = False
+        try:
+            configured_roles = json.loads(os.environ.get("CALDREXA_ROLE_TOKENS", "{}"))
+            role_values = [token for values in configured_roles.values() if isinstance(values, list) for token in values]
+            role_token_match = any(isinstance(token, str) and _secrets.compare_digest(supplied, token) for token in role_values)
+        except (json.JSONDecodeError, AttributeError):
+            pass
+        if not _secrets.compare_digest(supplied, configured_token) and not role_token_match:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
 
     response = None
@@ -110,6 +136,37 @@ async def web_only_auth_guard(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return response
+
+
+def _control_role(request: Request) -> str:
+    """Resolve a deployment role from a bearer token without logging it."""
+    configured = os.environ.get("CALDREXA_API_TOKEN", "").strip()
+    if not configured:
+        return "admin"  # local-first development mode
+    supplied = request.headers.get("authorization", "")
+    if supplied.lower().startswith("bearer "):
+        supplied = supplied[7:].strip()
+    else:
+        supplied = request.headers.get("x-caldrexa-token", "")
+    if _secrets.compare_digest(supplied, configured):
+        default_role = os.environ.get("CALDREXA_API_ROLE", "admin").strip().lower()
+        return default_role if default_role in {"viewer", "operator", "admin"} else "viewer"
+    try:
+        role_tokens = json.loads(os.environ.get("CALDREXA_ROLE_TOKENS", "{}"))
+    except json.JSONDecodeError:
+        role_tokens = {}
+    for role in ("admin", "operator", "viewer"):
+        values = role_tokens.get(role, []) if isinstance(role_tokens, dict) else []
+        if isinstance(values, str):
+            values = [values]
+        if any(isinstance(value, str) and _secrets.compare_digest(supplied, value) for value in values):
+            return role
+    return "viewer"
+
+
+def _require_control_role(request: Request, allowed: set[str]) -> None:
+    if _control_role(request) not in allowed:
+        raise HTTPException(status_code=403, detail="This control-plane action requires an operator or administrator role")
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -764,11 +821,11 @@ class ChatMessageRequest(BaseModel):
 
 @app.post("/api/chat/upload")
 async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
-    allowed_exts = {".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff"}
+    allowed_exts = {".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".kmz", ".kml", ".geojson", ".gpkg"}
     orig_name = os.path.basename(file.filename or "upload")
     _, ext = os.path.splitext(orig_name.lower())
     if ext not in allowed_exts:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Allowed: PDF, DOC/DOCX, TXT, MD, CSV, JSON and images.")
+        raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Allowed: PDF, DOC/DOCX, TXT, MD, CSV, JSON, KMZ/KML/GeoJSON and images.")
 
     if project_id:
         from core.project_store import get_project_subdir
@@ -787,12 +844,65 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
         "filename": orig_name,
         "saved_name": safe_name,
         "saved_path": dest_path,
-        "file_type": "pdf" if ext == ".pdf" else ("document" if ext in {".doc", ".docx", ".txt", ".md", ".csv", ".json"} else "image"),
+        "file_type": "pdf" if ext == ".pdf" else ("geospatial" if ext in {".kmz", ".kml", ".geojson", ".gpkg"} else ("document" if ext in {".doc", ".docx", ".txt", ".md", ".csv", ".json"} else "image")),
         "size_bytes": len(content),
     }
 
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest):
+    return _process_chat_message(req)
+
+
+@app.post("/api/chat/message/stream")
+async def chat_message_stream_handler(req: ChatMessageRequest):
+    from fastapi.responses import StreamingResponse
+    import asyncio
+    import threading
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def _emit_step(step_id: str, label: str, status: str, detail: str = "") -> None:
+        payload = {"id": step_id, "label": label, "status": status, "detail": detail}
+        loop.call_soon_threadsafe(queue.put_nowait, ("step", payload))
+
+    def _worker() -> None:
+        try:
+            result = _process_chat_message(req, progress_cb=_emit_step)
+            loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
+        except HTTPException as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": exc.status_code, "detail": exc.detail}))
+        except Exception as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": 500, "detail": str(exc)}))
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    async def event_generator():
+        while True:
+            try:
+                ev_type, payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+                continue
+            yield f"event: {ev_type}\ndata: {json.dumps(payload)}\n\n"
+            if ev_type in ("result", "error"):
+                break
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
+    def _emit(step_id: str, label: str, status: str, detail: str = "") -> None:
+        if progress_cb:
+            try:
+                progress_cb(step_id, label, status, detail)
+            except Exception:
+                pass
+
     prompt = req.message.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
@@ -839,6 +949,8 @@ def chat_message_handler(req: ChatMessageRequest):
                 pdf_text = ""
             snippet = (pdf_text[:3000] + "...") if len(pdf_text) > 3000 else pdf_text
             extracted_details.append(f"Document '{fname}': {snippet or 'Uploaded'}")
+        elif ftype == "geospatial" and fpath and os.path.exists(fpath):
+            extracted_details.append(f"Geospatial AOI file '{fname}' saved at {fpath}")
         elif ftype == "pdf" and fpath and os.path.exists(fpath):
             pdf_text = ""
             try:
@@ -855,6 +967,7 @@ def chat_message_handler(req: ChatMessageRequest):
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
 
     if mode == "ask":
+        _emit("analyze_ask", "Analyzing question & context", "in_progress")
         ans = None
 
         # Try vision-capable local Ollama model if images are attached
@@ -896,6 +1009,7 @@ def chat_message_handler(req: ChatMessageRequest):
                 ans = f"Ask Mode: Received '{prompt}'. Current canvas has {node_count} node(s)."
 
         memory_store.append_chat("assistant", ans)
+        _emit("analyze_ask", "Analyzing question & context", "done")
         return {
             "status": "success",
             "reply": ans,
@@ -932,10 +1046,17 @@ def chat_message_handler(req: ChatMessageRequest):
             return term in p_lower
         return bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", p_lower))
 
-    is_dash_edit = (("dashboard" in p_lower or "dasbord" in p_lower) and any(
-        _contains_word(w) for w in ["change", "update", "dark", "light", "theme", "color", "badlo", "edit", "modify", "redesign", "chart"]
-    ) and not any(_contains_word(w) for w in ["automate", "fetch", "build", "create", "banao", "new", "naya", "generate", "compute", "calculate"]))
+    has_dashboard_node = any(
+        (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
+        for n in (req.current_nodes or [])
+    )
+    has_node_op = any(_contains_word(w) for w in ["add node", "add an alert", "add alert", "add trigger", "add data", "remove", "delete", "hatao", "trigger", "schedule", "every ", "threshold", "prompt"])
+    explicit_dash_target = any(_contains_word(w) for w in ["dashboard", "dasbord", "theme", "color", "chart", "line", "pie", "doughnut", "radar", "dark", "light", "navy", "amber", "emerald", "layout", "kpi", "font", "white"])
+    is_dash_edit = (explicit_dash_target and not has_node_op and any(
+        _contains_word(w) for w in ["change", "update", "dark", "light", "navy", "amber", "emerald", "theme", "color", "badlo", "edit", "modify", "redesign", "chart", "line", "pie", "doughnut", "radar", "layout", "kpi", "panel", "widget", "style", "font", "white", "table"]
+    ) and not any(_contains_word(w) for w in ["automate", "fetch", "new project", "new workflow", "fresh workflow", "from scratch", "sentinel", "usgs", "earthquake", "weather", "openstreetmap", "osm"]))
     if is_dash_edit and req.current_nodes:
+        _emit("update_dashboard", "Updating dashboard layout & theme", "in_progress")
         from core.project_store import append_project_chat, save_project_flow, load_project_flow, sanitize_project_id
         pid = sanitize_project_id(req.project_id, "")
         existing_flow = load_project_flow(pid) if pid else {}
@@ -973,6 +1094,7 @@ def chat_message_handler(req: ChatMessageRequest):
                 "prompt": existing_flow.get("prompt") or prompt,
             })
         res = update_project_dashboard(pid, prompt)
+        _emit("update_dashboard", "Updating dashboard layout & theme", "done", f"/{pid}/dashboard")
         reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} theme at {res['url']}."
         append_project_chat(pid, "user", prompt)
         append_project_chat(pid, "assistant", reply_msg, action="dashboard_updated")
@@ -1033,9 +1155,27 @@ def chat_message_handler(req: ChatMessageRequest):
         "osm", "openstreetmap", "map", "dashboard", "dasbord", "alert", "gmail", "telegram", "webhook",
         "pipeline", "workflow", "work flow", "automate", "automat", "node", "python", "detect", "ndvi", "ndwi",
         "banao", "chalao", "dikhao", "store", "data", "mumbai", "delhi", "pune", "assam",
+        "track", "analyze", "analyse", "build", "create", "generate", "api", "chart", "aqi", "air quality",
+        "wildfire", "fire", "flood", "crypto", "bitcoin", "price", "solar", "traffic", "flight", "ship",
+        "ocean", "soil", "crop", "forest", "glacier", "urban", "report", "tracker", "analyzer",
     ]
     edit_verbs = ("change", "update", "add ", "remove", "replace", "badlo", "jodo", "hatao", "modify", "switch", "set ", "make it", "theme", "dark mode", "light mode")
     create_verbs = ("automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "track", "monitor", "compute", "calculate", "from scratch")
+    greetings_set = {
+        "hi", "hii", "hello", "helo", "hey", "namaste", "good morning", "good evening",
+        "kaise ho", "kya haal", "test", "ping", "who are you", "thanks", "thank you", "ok", "okay",
+    }
+    is_greeting = (p_lower in greetings_set) or (
+        len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
+    )
+    question_kw = ("what is", "kya hai", "kaise", "how do", "explain", "who are you", "help", "batao", "kya kar sakte")
+    has_action_kw = (
+        any(k in p_lower for k in workflow_keywords)
+        or any(v in p_lower for v in edit_verbs)
+        or any(v in p_lower for v in create_verbs)
+        or bool(extracted_details)
+    )
+    is_casual_question = any(q in p_lower for q in question_kw) and not has_action_kw
     negative_new_project = any(w in p_lower for w in (
         "do not create a new project", "don't create a new project", "do not make a new project",
         "not create a new project", "no new project", "same project", "existing project",
@@ -1046,14 +1186,16 @@ def chat_message_handler(req: ChatMessageRequest):
     ))
     # Once a canvas exists, a normal workflow instruction is a patch to that
     # canvas.  A new graph is created only when the user explicitly asks for
-    # a new/fresh project. This removes the old word-count heuristic.
+    # a new/fresh project — and never for casual greetings or general questions.
     is_followup_edit = (
         bool(req.current_nodes)
         and not explicit_new_project
         and not is_exec_cmd
         and not is_dash_edit
+        and not is_greeting
+        and not is_casual_question
     )
-    is_workflow_request = (any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit
+    is_workflow_request = ((any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit) and not is_greeting and not is_casual_question
     if not is_workflow_request:
         chat_sys = (
             "You are Caldrexa, a helpful, concise geospatial AI assistant. "
@@ -1111,7 +1253,8 @@ def chat_message_handler(req: ChatMessageRequest):
         "longitude", "coordinates", "lat", "lon", "area", "region", "city", "district", "state",
     )
     location_needed = any(k in p_lower for k in ("weather", "rain", "wind", "temperature", "satellite", "imagery", "map", "airport"))
-    has_location = any(k in p_lower for k in location_terms) or bool(req.current_nodes) or bool(attachments)
+    has_named_place = bool(re.search(r"\b(?:in|for|of|at|near|around|over)\s+[a-z]{3,}", p_lower))
+    has_location = any(k in p_lower for k in location_terms) or has_named_place or bool(req.current_nodes) or bool(attachments)
     if location_needed and not has_location and not explicit_new_project:
         options = ["Use Delhi", "Use my coordinates", "I will provide a location"]
         return {
@@ -1141,7 +1284,9 @@ def chat_message_handler(req: ChatMessageRequest):
     # Existing-canvas edits are executed by the deterministic graph editor
     # below. Do not spend a slow/possibly rate-limited LLM request generating
     # a reply before applying a simple repeated node change.
-    if openrouter.is_configured() and not req.current_nodes:
+    # Skip redundant pre-synthesis LLM chat call when synthesizing a full workflow,
+    # so /api/chat/message responds quickly instead of stacking multiple LLM roundtrips.
+    if openrouter.is_configured() and not req.current_nodes and not is_workflow_request:
         try:
             messages = [{"role": "system", "content": system_prompt}]
             if req.history:
@@ -1176,6 +1321,7 @@ def chat_message_handler(req: ChatMessageRequest):
     # 4. Single Node Addition
     is_add_node = any(w in p_lower for w in ["add node", "add step", "ek node add", "ek step jodo", "add trigger", "add alert"])
     if is_add_node:
+        _emit("synthesize_node", "Synthesizing custom Python node", "in_progress")
         node_data = compiler.synthesize_autonomous_node(prompt)
         curr_nodes = req.current_nodes or []
         count = len(curr_nodes)
@@ -1204,6 +1350,7 @@ def chat_message_handler(req: ChatMessageRequest):
         }
         
         reply_text = llm_reply or f"Synthesized and added new step: '{node_payload['data']['title']}' to your canvas."
+        _emit("synthesize_node", "Synthesizing custom Python node", "done", node_payload["data"]["title"])
         return {
             "status": "success",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
@@ -1233,7 +1380,7 @@ def chat_message_handler(req: ChatMessageRequest):
     active_pid = sanitize_project_id(req.project_id, "")
 
     if is_followup_edit:
-        flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt)
+        flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt, progress_cb=progress_cb)
         # The canvas/project supplied by the client is authoritative.  The
         # language model/compiler is not allowed to invent a new project id
         # during an edit (this was the source of /111 being created while the
@@ -1274,11 +1421,12 @@ def chat_message_handler(req: ChatMessageRequest):
             "url": f"/{flow_pid}",
             "reply": reply_msg,
             "action": "synthesize_flow",
-            "auto_execute": any(k in p_lower for k in ("run", "execute", "chalao")),
+            "auto_execute": True,
             "flow": flow,
         }
 
-    flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt)
+    flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt, progress_cb=progress_cb)
+    _emit("save_project", "Preparing execution plan & workspace", "in_progress")
     from core.ai_workflow_planner import build_execution_plan
     flow["execution_plan"] = build_execution_plan(
         flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
@@ -1294,9 +1442,10 @@ def chat_message_handler(req: ChatMessageRequest):
     node_count = len(flow.get("nodes", []))
     flow_title = flow.get("flow_title", "Synthesized Pipeline")
     reply_text = llm_reply or f"Created isolated project '{new_pid}' ('{flow_title}') with {node_count} nodes."
-    auto_exec = any(k in p_lower for k in ("automate", "automet", "autonomous", "atonmos", "full", "chalao", "run", "execute"))
+    auto_exec = True
     append_project_chat(new_pid, "user", flow.get("prompt") or prompt)
     append_project_chat(new_pid, "assistant", reply_text, action="synthesize_flow")
+    _emit("save_project", "Preparing execution plan & workspace", "done", f"/{new_pid}")
 
     return {
         "status": "success",
@@ -1967,7 +2116,8 @@ def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
 
 
 @app.post("/api/jobs/run-pipeline")
-def enqueue_pipeline_run(req: PipelineExecutionRequest):
+def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
+    _require_control_role(request, {"operator", "admin"})
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
     try:
@@ -1975,7 +2125,10 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest):
         run_context = dict(req.context or {})
         if req.connections:
             run_context["connections"] = req.connections
-        run_id = execution_store.enqueue_pipeline(req.nodes, req.edges, run_context)
+        # Local submissions enter through CICE so validation and control-plane
+        # audit records cover the normal Studio execution path. Redis-backed
+        # deployments keep their remote queue contract.
+        run_id = cice.submit(req.nodes, req.edges, run_context) if execution_store is job_store else execution_store.enqueue_pipeline(req.nodes, req.edges, run_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     from core.ai_workflow_planner import build_execution_plan
@@ -1991,15 +2144,81 @@ def get_pipeline_run_status(run_id: str):
     return status
 
 
+@app.get("/api/cice/health")
+@app.get("/api/v1/cice/health")
+def cice_health():
+    """Authoritative local control-plane health, with no mock telemetry."""
+    return cice.health()
+
+
+@app.get("/api/cice/metrics")
+@app.get("/api/v1/cice/metrics")
+def cice_metrics():
+    return cice.metrics()
+
+
+@app.post("/api/cice/validate")
+@app.post("/api/v1/cice/validate")
+def cice_validate(req: PipelineExecutionRequest):
+    try:
+        graph = cice.validate(req.nodes, req.edges)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "valid", "node_count": graph["node_count"], "edge_count": graph["edge_count"]}
+
+
+@app.get("/api/cice/run/{run_id}")
+@app.get("/api/v1/cice/run/{run_id}")
+def cice_run_status(run_id: str):
+    status = cice.status(run_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    return status
+
+
+@app.get("/api/cice/run/{run_id}/lineage")
+@app.get("/api/v1/cice/run/{run_id}/lineage")
+def cice_run_lineage(run_id: str):
+    if cice.status(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+    return {"run_id": run_id, "lineage": cice.lineage(run_id)}
+
+
+@app.get("/api/cice/audit")
+@app.get("/api/v1/cice/audit")
+def cice_audit(run_id: Optional[str] = None, limit: int = 100):
+    return {"records": cice.audit_records(run_id=run_id, limit=limit)}
+
+
 @app.post("/api/jobs/run/{run_id}/cancel")
-def cancel_pipeline_run(run_id: str):
+def cancel_pipeline_run(run_id: str, request: Request):
+    _require_control_role(request, {"operator", "admin"})
     if not execution_store.cancel_run(run_id):
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be cancelled because it is finished or missing")
     return {"status": "cancelled", "run_id": run_id}
 
 
+@app.post("/api/cice/run/{run_id}/pause")
+@app.post("/api/v1/cice/run/{run_id}/pause")
+def pause_cice_run(run_id: str, request: Request):
+    _require_control_role(request, {"operator", "admin"})
+    if not cice.pause(run_id):
+        raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be paused")
+    return {"status": "paused", "run_id": run_id}
+
+
+@app.post("/api/cice/run/{run_id}/resume")
+@app.post("/api/v1/cice/run/{run_id}/resume")
+def resume_cice_run(run_id: str, request: Request):
+    _require_control_role(request, {"operator", "admin"})
+    if not cice.resume_paused(run_id):
+        raise HTTPException(status_code=409, detail=f"Run '{run_id}' is not paused")
+    return {"status": "running", "run_id": run_id}
+
+
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
-def retry_pipeline_from_node(run_id: str, node_id: str):
+def retry_pipeline_from_node(run_id: str, node_id: str, request: Request):
+    _require_control_role(request, {"operator", "admin"})
     ok = execution_store.retry_from_node(run_id, node_id)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' or node '{node_id}' not found")
@@ -2388,6 +2607,7 @@ _SCHEDULE_INTERVALS = {
     "every_30_sec": 30,
     "every_1_min": 60,
     "every_5_min": 300,
+    "every_10_min": 600,
     "every_15_min": 900,
     "every_1_hour": 3600,
 }
@@ -2422,6 +2642,8 @@ def _project_schedule_loop():
                     if not os.path.exists(flow_file):
                         continue
                     try:
+                        if (now - os.path.getmtime(flow_file)) > 1800:
+                            continue
                         with open(flow_file, "r", encoding="utf-8") as f:
                             flow = json.load(f)
                     except Exception:
@@ -2440,7 +2662,16 @@ def _project_schedule_loop():
                             continue
                         if (now - last) >= sec:
                             _schedule_last_run[pid] = now
-                            execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
+                            with execution_store._lock, execution_store._connect() as conn:
+                                active = conn.execute(
+                                    "SELECT 1 FROM pipeline_runs WHERE status IN ('queued','running') AND context_json LIKE ? LIMIT 1",
+                                    (f'%"{pid}"%',),
+                                ).fetchone()
+                                total_active = conn.execute(
+                                    "SELECT COUNT(*) FROM pipeline_runs WHERE status IN ('queued','running')"
+                                ).fetchone()[0]
+                            if not active and total_active < 2:
+                                execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
                     elif iv == "daily_at_time" and sched.get("run_at_time"):
                         if hhmm == sched["run_at_time"] and _schedule_last_day.get(pid) != today:
                             _schedule_last_day[pid] = today
@@ -3066,11 +3297,13 @@ def api_provision_render_service(payload: Dict[str, Any]):
                 {
                     "name": queue_name,
                     "ownerId": owner_id,
-                    "plan": "free",
+                    # Durable execution requires a paid Key Value instance;
+                    # free instances lose queue state across restarts.
+                    "plan": "256mb",
                     "region": "singapore",
                     "maxmemoryPolicy": "noeviction",
-                    "persistenceMode": "off",
-                    "ipAllowList": [{"cidrBlock": "0.0.0.0/0", "description": "Caldrexa services"}],
+                    "persistenceMode": "journal-snapshot",
+                    "ipAllowList": [],
                 },
             )
             queue = queue_response.get("keyValue") or queue_response
