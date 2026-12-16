@@ -782,12 +782,6 @@ class LocalWriteRequest(BaseModel):
     content: str
 
 
-class LocalExecRequest(BaseModel):
-    command: str
-    cwd: Optional[str] = None
-    timeout: int = 30
-
-
 @app.get("/api/local/fs/list")
 def local_fs_list(path: str = ""):
     target = os.path.abspath(os.path.expanduser(path.strip() or os.path.expanduser("~")))
@@ -833,31 +827,6 @@ def local_fs_write(req: LocalWriteRequest):
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(req.content)
         return {"status": "saved", "path": target, "bytes": len(req.content.encode("utf-8"))}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-@app.post("/api/local/exec")
-def local_exec(req: LocalExecRequest):
-    import subprocess
-    cmd = (req.command or "").strip()
-    if not cmd:
-        raise HTTPException(status_code=400, detail="Command cannot be empty")
-    cwd = os.path.abspath(os.path.expanduser(req.cwd.strip())) if req.cwd and req.cwd.strip() else os.path.expanduser("~")
-    if not os.path.isdir(cwd):
-        cwd = os.path.expanduser("~")
-    timeout = max(1, min(int(req.timeout or 30), 120))
-    try:
-        proc = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return {
-            "status": "ok" if proc.returncode == 0 else "error",
-            "returncode": proc.returncode,
-            "cwd": cwd,
-            "stdout": proc.stdout[-12000:],
-            "stderr": proc.stderr[-8000:],
-        }
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=408, detail=f"Command timed out after {timeout}s")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -2543,6 +2512,9 @@ _INTERNAL_SECRET_NAMES = {
     "SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",
     "SUPABASE_ANON_KEY",
+    "SUPABASE_ACCESS_TOKEN",
+    "SUPABASE_PROJECT_REF",
+    "RENDER_API_KEY",
     "GMAIL_USER",
     "GMAIL_APP_PASSWORD",
     "FREELLMAPI_API_KEY",

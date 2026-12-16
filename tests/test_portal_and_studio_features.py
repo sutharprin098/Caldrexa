@@ -109,6 +109,14 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
         assert r_ls.status_code == 200
         assert any(e["name"] == "hello.txt" for e in r_ls.json()["entries"])
 
-        r_ex = client.post("/api/local/exec", json={"command": "python -c \"print('ok_exec')\"", "cwd": tmp})
-        assert r_ex.status_code == 200
-        assert "ok_exec" in r_ex.json()["stdout"]
+    # Studio UI includes enterprise splash, guided tour, Supabase publish inputs, and no terminal command box
+    ui_html = client.get("/").text
+    assert 'id="caldrexaIntroSplash"' in ui_html
+    assert 'id="clxTourOverlay"' in ui_html
+    assert 'id="publishSupabaseToken"' in ui_html
+    assert 'id="localCmdInput"' not in ui_html
+
+    # Cloud deploy status endpoint works without leaking keys
+    r_dep = client.get("/api/cloud/deploy/status")
+    assert r_dep.status_code == 200
+    assert "render_configured" in r_dep.json() and "supabase_configured" in r_dep.json()
