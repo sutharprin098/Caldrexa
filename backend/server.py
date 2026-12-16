@@ -1124,7 +1124,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                         pdf_text = _doc_f.read()
             except Exception:
                 pdf_text = ""
-            snippet = (pdf_text[:3000] + "...") if len(pdf_text) > 3000 else pdf_text
+            snippet = (pdf_text[:10000] + "...") if len(pdf_text) > 10000 else pdf_text
             extracted_details.append(f"Document '{fname}': {snippet or 'Uploaded'}")
         elif ftype == "geospatial" and fpath and os.path.exists(fpath):
             extracted_details.append(f"Geospatial AOI file '{fname}' saved at {fpath}")
@@ -1133,12 +1133,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             try:
                 import pypdf
                 reader = pypdf.PdfReader(fpath)
-                pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages[:5]).strip()
+                pdf_text = "\n".join(page.extract_text() or "" for page in reader.pages[:12]).strip()
             except Exception:
                 raw_pdf = open(fpath, "rb").read()
                 chunks = re.findall(rb"\(([^()]{3,200})\)", raw_pdf)
-                pdf_text = " ".join(c.decode("latin-1", errors="ignore") for c in chunks[:40]).strip()
-            snippet = (pdf_text[:1500] + "...") if len(pdf_text) > 1500 else pdf_text
+                pdf_text = " ".join(c.decode("latin-1", errors="ignore") for c in chunks[:80]).strip()
+            snippet = (pdf_text[:10000] + "...") if len(pdf_text) > 10000 else pdf_text
             extracted_details.append(f"PDF '{fname}': {snippet or 'Uploaded'}")
 
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
@@ -1211,7 +1211,25 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 "reply": f"Publish could not complete: {detail}{hint}",
             }
 
-    if mode == "ask":
+    _wants_workflow_build = any(
+        w in p_lower for w in [
+            "build workflow", "create workflow", "build pipeline", "create pipeline",
+            "make dashboard", "create dashboard", "build dashboard", "generate nodes",
+            "add node", "run workflow", "execute workflow", "bana do", "workflow banao",
+        ]
+    )
+    _is_doc_or_question = bool(
+        mode == "ask"
+        or (
+            extracted_details
+            and not _wants_workflow_build
+            and (
+                "?" in prompt
+                or any(w in p_lower for w in ["what is", "what's", "explain", "summarize", "summary", "read", "tell me", "analyze", "describe", "kya hai", "padh", "batao", "samjhao"])
+            )
+        )
+    )
+    if _is_doc_or_question:
         _emit("analyze_ask", "Analyzing question & context", "in_progress")
         ans = None
         web_ctx, web_sources = _maybe_fetch_web_context(prompt)

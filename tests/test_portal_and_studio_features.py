@@ -133,6 +133,17 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     assert 'id="btnPublish"' not in ui_html
     assert 'Test Replicate' not in ui_html
     assert 'id="localCmdInput"' not in ui_html
+    assert '[overflow-wrap:anywhere]' in ui_html
+
+    # Document Q&A in default mode reads uploaded .md/.docx/.pdf instead of building an unrelated workflow
+    r_up = client.post("/api/chat/upload", files={"file": ("notes_very_long_filename_without_spaces.md", b"# Caldrexa GLOF Study\nThis paper analyzes glacial lake breach risk.", "text/markdown")})
+    assert r_up.status_code == 200
+    att = r_up.json()
+    monkeypatch.setattr(srv.openrouter, "chat_completion", lambda messages, **kw: "This markdown file is about a Caldrexa GLOF Study analyzing glacial lake breach risk.")
+    r_doc = client.post("/api/chat/message", json={"message": "what is this", "mode": "action", "attachments": [att]})
+    assert r_doc.status_code == 200
+    assert r_doc.json()["action"] == "reply"
+    assert "GLOF Study" in r_doc.json()["reply"]
 
     # AI Chat Publish: guides user when Vault keys are missing, and deploys when present
     import core.secrets_vault as sv

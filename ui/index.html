@@ -3366,8 +3366,8 @@
 
       if (sender === 'user') {
         div.innerHTML = `
-          <div class="flex-1"></div>
-          <div class="bg-[#FBCFE8] text-[#18181B] rounded-xl p-2.5 text-xs leading-relaxed max-w-[88%]">
+          <div class="flex-1 min-w-0"></div>
+          <div class="bg-[#FBCFE8] text-[#18181B] rounded-xl p-2.5 text-xs leading-relaxed max-w-[88%] min-w-0 break-words [overflow-wrap:anywhere] overflow-hidden">
             ${htmlContent}
           </div>
         `;
@@ -3376,7 +3376,7 @@
           <div class="w-6 h-6 rounded-lg bg-[#18181B] dark:bg-[#27272A] flex-shrink-0 flex items-center justify-center text-white text-[10px] font-mono font-semibold">
             CX
           </div>
-          <div class="bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-2.5 text-[#18181B] dark:text-[#FAFAFA] text-xs leading-relaxed max-w-[88%] space-y-1.5">
+          <div class="bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] rounded-xl p-2.5 text-[#18181B] dark:text-[#FAFAFA] text-xs leading-relaxed max-w-[88%] min-w-0 break-words [overflow-wrap:anywhere] overflow-hidden space-y-1.5">
             ${htmlContent}
           </div>
         `;
