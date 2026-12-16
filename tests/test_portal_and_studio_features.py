@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 
 def _user_cookie(email: str, name: str = "Test User") -> str:
+    import web_portal.app as portal
     payload = {"email": email, "name": name, "picture": "", "exp": int(time.time()) + 3600}
-    return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("utf-8")
+    return portal._encode_session_cookie(payload)
 
 
 def test_portal_account_admin_contact_and_oauth(monkeypatch):
@@ -34,6 +35,20 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     # Unauthenticated admin overview -> 401
     assert client.get("/api/admin/overview").status_code == 401
 
+    # Security: forged unsigned cookie, tampered signature, expired token, and path traversal must all be rejected
+    forged_b64 = base64.urlsafe_b64encode(json.dumps({"email": "sutharprince098@gmail.com", "exp": int(time.time()) + 3600}).encode()).decode()
+    client.cookies.set("caldrexa_user", forged_b64)
+    assert client.get("/api/admin/overview").status_code == 401
+    client.cookies.set("caldrexa_user", f"{forged_b64}.deadbeefdeadbeefdeadbeef")
+    assert client.get("/api/admin/overview").status_code == 401
+    expired = portal._encode_session_cookie({"email": "sutharprince098@gmail.com", "exp": int(time.time()) - 10})
+    client.cookies.set("caldrexa_user", expired)
+    assert client.get("/api/admin/overview").status_code == 401
+    client.cookies.clear()
+    r_trav = client.get("/media/..%2Fapp.py", follow_redirects=False)
+    assert r_trav.status_code in (302, 307, 404)
+    assert "FastAPI" not in r_trav.text
+
     # Non-admin user -> 403 on admin endpoints, and cannot self-update plan
     client.cookies.set("caldrexa_user", _user_cookie("random.user@example.com"))
     assert client.get("/api/admin/overview").status_code == 403
@@ -42,12 +57,24 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     r_acc = client.post("/api/account", json={"name": "Updated Name", "plan": "pro"})
     assert r_acc.status_code == 200
     assert "plan" not in (r_acc.json().get("patch") or {})
+    assert client.delete("/api/account").status_code == 200
+    assert "Completing Supabase Google sign-in" not in client.get("/api/auth/supabase/callback").text
 
-    # Admin user -> 200 on admin overview
+    # Admin user -> 200 on admin overview & user management powers
     client.cookies.set("caldrexa_user", _user_cookie("sutharprince098@gmail.com", "Prince"))
     r_adm = client.get("/api/admin/overview")
     assert r_adm.status_code == 200
     assert r_adm.json()["system"]["contact_recipient"] == "sutharprince098@gmail.com"
+
+    # Admin can add, role-update, ban, unban, delete users; cannot ban/delete self
+    assert client.post("/api/admin/users/add", json={"email": "new@example.com", "name": "New", "plan": "pro", "role": "vip"}).status_code == 200
+    assert client.post("/api/admin/users/role", json={"email": "new@example.com", "role": "pilot"}).status_code == 200
+    assert client.post("/api/admin/users/ban", json={"email": "new@example.com", "is_banned": True, "ban_reason": "Abuse"}).status_code == 200
+    assert client.post("/api/admin/users/ban", json={"email": "sutharprince098@gmail.com", "is_banned": True}).status_code == 400
+    assert client.delete("/api/admin/users", params={"email": "new@example.com"}).status_code == 200
+    assert client.delete("/api/admin/users", params={"email": "sutharprince098@gmail.com"}).status_code == 400
+    assert client.post("/api/chat-logs", json={"user_email": "new@example.com", "role": "user", "message": "hello gis"}).status_code == 200
+    assert "chat_logs" in r_adm.json()
 
     # SMTP config strips spaces from passcode and defaults recipient to sutharprince098@gmail.com
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
@@ -75,7 +102,15 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     ids = {p["id"] for p in r_list.json()["providers"]}
     assert {"freellmapi", "openai", "anthropic", "gemini"}.issubset(ids)
 
-    # Local FS write, read, list, exec
+    # Secrets Vault UI hides internal OAuth/Supabase/AI/Session keys
+    r_sec = client.get("/api/secrets")
+    assert r_sec.status_code == 200
+    sec_names = {s["name"] for s in r_sec.json()["secrets"]}
+    assert "GOOGLE_CLIENT_ID" not in sec_names
+    assert "GOOGLE_CLIENT_SECRET" not in sec_names
+    assert "CALDREXA_DESKTOP_SESSION" not in sec_names
+
+    # Local FS write, read, list
     with tempfile.TemporaryDirectory() as tmp:
         fpath = os.path.join(tmp, "hello.txt")
         r_w = client.post("/api/local/fs/write", json={"path": fpath, "content": "caldrexa-local-ok"})
@@ -90,6 +125,30 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
         assert r_ls.status_code == 200
         assert any(e["name"] == "hello.txt" for e in r_ls.json()["entries"])
 
-        r_ex = client.post("/api/local/exec", json={"command": "python -c \"print('ok_exec')\"", "cwd": tmp})
-        assert r_ex.status_code == 200
-        assert "ok_exec" in r_ex.json()["stdout"]
+    # Studio UI includes enterprise splash & guided tour, and removed Publish modal, Test Replicate, and terminal
+    ui_html = client.get("/").text
+    assert 'id="caldrexaIntroSplash"' in ui_html
+    assert 'id="clxTourOverlay"' in ui_html
+    assert 'id="publishModal"' not in ui_html
+    assert 'id="btnPublish"' not in ui_html
+    assert 'Test Replicate' not in ui_html
+    assert 'id="localCmdInput"' not in ui_html
+
+    # AI Chat Publish: guides user when Vault keys are missing, and deploys when present
+    import core.secrets_vault as sv
+    monkeypatch.setattr(sv, "get_secret", lambda k, default="": "")
+    r_pub_missing = client.post("/api/chat/message", json={"message": "publish app", "project_id": "demo_proj"})
+    assert r_pub_missing.status_code == 200
+    assert r_pub_missing.json()["status"] == "needs_config"
+    assert "Secrets Vault" in r_pub_missing.json()["reply"]
+
+    monkeypatch.setattr(sv, "get_secret", lambda k, default="": {
+        "RENDER_API_KEY": "rnd_test",
+        "SUPABASE_ACCESS_TOKEN": "sbp_test",
+        "SUPABASE_PROJECT_REF": "demo_ref",
+    }.get(k, default))
+    monkeypatch.setattr(srv, "api_cloud_deploy_one_click", lambda payload: {"status": "creating", "render": {"service_url": "https://demo.onrender.com"}})
+    r_pub_ok = client.post("/api/chat/message", json={"message": "publish app confirm paid worker", "project_id": "demo_proj"})
+    assert r_pub_ok.status_code == 200
+    assert r_pub_ok.json()["status"] == "success"
+    assert "https://demo.onrender.com" in r_pub_ok.json()["reply"]

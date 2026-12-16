@@ -121,9 +121,12 @@
               <a href="/cookies" class="flex items-center justify-between p-3 bg-[#0a0a0a] border border-white/20 hover:bg-white hover:text-black transition"><span>Cookie Preferences</span><span>&rarr;</span></a>
             </div>
           </div>
-          <div class="text-[11px] mono text-white/60 space-y-1">
+          <div class="text-[11px] mono text-white/60 space-y-2">
             <div>Enterprise onboarding? <a href="/contact?topic=Enterprise%20Pilot" class="underline text-white">Contact support</a></div>
             <div id="adminPortalLinkWrap" class="hidden"><a href="/admin" class="underline text-emerald-400 font-bold">Open Owner Admin Dashboard &rarr;</a></div>
+            <div class="pt-2 border-t border-white/15">
+              <button onclick="deleteOwnAccount()" class="mono text-[11px] uppercase text-red-400 hover:text-red-300 underline cursor-pointer">Delete My Account</button>
+            </div>
           </div>
         </div>
       </div>
@@ -206,6 +209,20 @@
         document.getElementById('signedOutView').classList.remove('hidden');
         return;
       }
+      if (d.banned) {
+        const box = document.getElementById('signedOutView');
+        box.innerHTML = `
+          <div class="mono text-xs text-red-400 font-bold uppercase">Account Suspended</div>
+          <h1 class="font-display text-2xl font-bold uppercase">Access Restricted</h1>
+          <p id="banReasonText" class="text-xs text-white/70 max-w-md mx-auto"></p>
+          <button onclick="logout()" class="px-5 py-2.5 border border-white text-white mono text-xs uppercase cursor-pointer">Logout</button>
+        `;
+        document.getElementById('banReasonText').textContent = d.ban_reason
+          ? `Reason: ${d.ban_reason}`
+          : 'Your account has been suspended by the Caldrexa administrator.';
+        box.classList.remove('hidden');
+        return;
+      }
       document.getElementById('signedInView').classList.remove('hidden');
       const p = d.profile || {};
       const plan = (p.plan || 'free').toLowerCase();
@@ -264,6 +281,17 @@
     async function logout() {
       await fetch('/api/auth/logout', { method: 'POST' });
       window.location.href = '/';
+    }
+
+    async function deleteOwnAccount() {
+      if (!confirm('Are you sure you want to permanently delete your Caldrexa account? This cannot be undone.')) return;
+      const r = await fetch('/api/account', { method: 'DELETE' });
+      if (r.ok) {
+        localStorage.removeItem('caldrexa_cookie_consent');
+        window.location.href = '/';
+      } else {
+        alert('Could not delete account. Please try again.');
+      }
     }
 
     loadAccount();

@@ -186,12 +186,38 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
     )
 
 
+_FALLBACK_SESSION_SECRET = os.urandom(32).hex()
+
+
+def _session_secret() -> str:
+    return (
+        _get_cfg("SESSION_SECRET")
+        or _get_cfg("GOOGLE_CLIENT_SECRET")
+        or _get_cfg("SUPABASE_SERVICE_ROLE_KEY")
+        or _FALLBACK_SESSION_SECRET
+    )
+
+
+def _encode_session_cookie(user_obj: dict) -> str:
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    return f"{b64}.{_sign(b64, _session_secret())}"
+
+
 def _current_user(request: Request):
     raw = request.cookies.get("caldrexa_user")
-    if not raw:
+    if not raw or "." not in raw:
         return None
     try:
-        return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        raw_b64, sig = raw.rsplit(".", 1)
+        if not hmac.compare_digest(sig, _sign(raw_b64, _session_secret())):
+            return None
+        user_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
+        if not isinstance(user_obj, dict):
+            return None
+        exp = user_obj.get("exp")
+        if not isinstance(exp, (int, float)) or exp < time.time():
+            return None
+        return user_obj
     except Exception:
         return None
 
@@ -417,6 +443,7 @@ def admin_overview(request: Request):
     contacts = _sb_request("GET", "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200")
     preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=200")
     consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
+    chat_logs = _sb_request("GET", "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300")
 
     local_contacts = []
     log_path = BASE_DIR.parent / "data" / "contact_inquiries.jsonl"
@@ -446,6 +473,7 @@ def admin_overview(request: Request):
         "contacts": contacts if isinstance(contacts, list) and contacts else list(reversed(local_contacts)),
         "preregistrations": preregs if isinstance(preregs, list) else [],
         "consent_logs": consents if isinstance(consents, list) else [],
+        "chat_logs": chat_logs if isinstance(chat_logs, list) else [],
         "system": {
             "supabase_configured": bool(sb_url and sb_key),
             "supabase_error": _SB_LAST_ERROR,
@@ -456,12 +484,19 @@ def admin_overview(request: Request):
     }
 
 
-@app.post("/api/admin/users/plan")
-async def admin_update_user_plan(request: Request):
+def _require_admin(request: Request):
     if not _current_user(request):
         return JSONResponse({"detail": "Sign in required"}, status_code=401)
     if not _is_admin(request):
         return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
+    return None
+
+
+@app.post("/api/admin/users/plan")
+async def admin_update_user_plan(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
     try:
         body = await request.json()
     except Exception:
@@ -479,6 +514,160 @@ async def admin_update_user_plan(request: Request):
     if res is None:
         return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
     return {"status": "updated", "email": target_email, "plan": new_plan}
+
+
+@app.post("/api/admin/users/add")
+async def admin_add_user(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (body.get("email") or "").strip().lower()
+    name = (body.get("name") or "").strip()[:120]
+    plan = (body.get("plan") or "free").strip().lower()
+    role = (body.get("role") or "user").strip().lower()
+    if not email or "@" not in email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if plan not in ("free", "pro", "team", "enterprise"):
+        plan = "free"
+    if role not in ("user", "pilot", "vip"):
+        role = "user"
+    now = _now_iso()
+    row = {
+        "email": email,
+        "name": name or email.split("@")[0],
+        "picture": "",
+        "plan": plan,
+        "role": role,
+        "is_banned": False,
+        "created_at": now,
+    }
+    res = _sb_request(
+        "POST",
+        "caldrexa_users?on_conflict=email",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "added", "user": res[0] if isinstance(res, list) and res else row}
+
+
+@app.post("/api/admin/users/ban")
+async def admin_ban_user(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    target_email = (body.get("email") or "").strip().lower()
+    is_banned = bool(body.get("is_banned", True))
+    reason = str(body.get("ban_reason") or "").strip()[:240]
+    if not target_email or "@" not in target_email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if target_email in _ADMIN_EMAILS:
+        return JSONResponse({"detail": "Cannot ban an owner admin account."}, status_code=400)
+    patch = {
+        "is_banned": is_banned,
+        "banned_at": _now_iso() if is_banned else None,
+        "ban_reason": reason if is_banned else None,
+    }
+    res = _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}",
+        payload=patch,
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    if is_banned:
+        _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(target_email)}")
+    return {"status": "banned" if is_banned else "unbanned", "email": target_email, **patch}
+
+
+@app.post("/api/admin/users/role")
+async def admin_update_user_role(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    target_email = (body.get("email") or "").strip().lower()
+    role = (body.get("role") or "user").strip().lower()
+    if not target_email or role not in ("user", "pilot", "vip"):
+        return JSONResponse({"detail": "Valid email and role (user/pilot/vip) required."}, status_code=400)
+    res = _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}",
+        payload={"role": role},
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "updated", "email": target_email, "role": role}
+
+
+@app.delete("/api/admin/users")
+def admin_delete_user(request: Request, email: str = ""):
+    err = _require_admin(request)
+    if err:
+        return err
+    target_email = (email or "").strip().lower()
+    if not target_email or "@" not in target_email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if target_email in _ADMIN_EMAILS:
+        return JSONResponse({"detail": "Cannot delete an owner admin account."}, status_code=400)
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(target_email)}")
+    res = _sb_request("DELETE", f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}")
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "deleted", "email": target_email}
+
+
+@app.delete("/api/admin/contacts")
+def admin_delete_contact(request: Request, id: int = 0):
+    err = _require_admin(request)
+    if err:
+        return err
+    if not id:
+        return JSONResponse({"detail": "Contact id is required."}, status_code=400)
+    res = _sb_request("DELETE", f"caldrexa_contacts?id=eq.{int(id)}")
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "deleted", "id": int(id)}
+
+
+@app.post("/api/chat-logs")
+async def record_chat_log(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    message = str(body.get("message") or "").strip()
+    if not message:
+        return JSONResponse({"detail": "Message is required"}, status_code=400)
+    user = _current_user(request)
+    user_email = (body.get("user_email") or (user.get("email") if user else "") or "anonymous").strip().lower()[:160]
+    row = {
+        "user_email": user_email,
+        "project_id": str(body.get("project_id") or "")[:120] or None,
+        "role": str(body.get("role") or "user")[:32],
+        "mode": str(body.get("mode") or "action")[:32],
+        "model": str(body.get("model") or "")[:120] or None,
+        "message": message[:8000],
+        "created_at": _now_iso(),
+    }
+    res = _sb_request("POST", "caldrexa_chat_logs", payload=[row])
+    if res is None:
+        return JSONResponse({"status": "skipped", "detail": _SB_LAST_ERROR or "Supabase unavailable"}, status_code=202)
+    return {"status": "recorded"}
 
 
 @app.get("/api/blog")
@@ -690,9 +879,12 @@ def get_account(request: Request):
         "picture": user.get("picture"),
         "plan": "free",
     }
+    is_banned = bool(profile.get("is_banned"))
     return {
         "signed_in": True,
-        "is_admin": _is_admin(request),
+        "is_admin": _is_admin(request) and not is_banned,
+        "banned": is_banned,
+        "ban_reason": profile.get("ban_reason") or "",
         "user": user,
         "profile": profile,
         "consent_cookie": consent_cookie,
@@ -700,11 +892,21 @@ def get_account(request: Request):
     }
 
 
+def _is_user_banned(email: str) -> bool:
+    if not email or email in _ADMIN_EMAILS:
+        return False
+    rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=is_banned&limit=1")
+    return bool(isinstance(rows, list) and rows and rows[0].get("is_banned"))
+
+
 @app.post("/api/account")
 async def update_account(request: Request):
     user = _current_user(request)
     if not user:
         return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return JSONResponse({"detail": "Account suspended"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -725,6 +927,23 @@ async def update_account(request: Request):
     return {"status": "updated", "patch": patch}
 
 
+@app.delete("/api/account")
+def delete_own_account(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    if not email:
+        return JSONResponse({"detail": "Invalid user"}, status_code=400)
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
+    _sb_request("DELETE", f"caldrexa_preregistrations?email=eq.{urllib.parse.quote(email)}")
+    _sb_request("DELETE", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}")
+    resp = JSONResponse({"status": "deleted", "email": email})
+    resp.delete_cookie("caldrexa_user")
+    resp.delete_cookie("caldrexa_consent")
+    return resp
+
+
 def _gen_desktop_code() -> str:
     import secrets
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -739,6 +958,8 @@ def get_desktop_code(request: Request):
     if not user:
         return JSONResponse({"detail": "Sign in first"}, status_code=401)
     email = (user.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return JSONResponse({"detail": "Account suspended"}, status_code=403)
     rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
     if isinstance(rows, list) and rows:
         rec = rows[0]
@@ -874,26 +1095,34 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
 def supabase_auth_callback(desktop_redirect: str = ""):
     safe_desktop = desktop_redirect if _is_safe_local_callback(desktop_redirect) else ""
     html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Signing in — Caldrexa</title></head>
-<body style="background:#000;color:#fff;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;">
-<div>Completing Supabase Google sign-in...</div>
+<html><head><meta charset="utf-8"><title>Caldrexa</title></head>
+<body style="background:#000;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+<div style="width:24px;height:24px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:s .7s linear infinite"></div>
+<style>@keyframes s{{to{{transform:rotate(360deg)}}}}</style>
 <script>
 (async function() {{
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
-  const accessToken = hash.get('access_token') || query.get('access_token') || '';
-  if (!accessToken) {{
+  try {{
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const query = new URLSearchParams(window.location.search);
+    const accessToken = hash.get('access_token') || query.get('access_token') || '';
+    if (!accessToken) {{
+      window.location.replace('/?oauth=failed');
+      return;
+    }}
+    const r = await fetch('/api/auth/supabase/session', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ access_token: accessToken, desktop_redirect: {json.dumps(safe_desktop)} }})
+    }});
+    if (!r.ok) {{
+      window.location.replace('/?oauth=failed');
+      return;
+    }}
+    const d = await r.json();
+    window.location.replace(d.redirect || '/account');
+  }} catch (e) {{
     window.location.replace('/?oauth=failed');
-    return;
   }}
-  const r = await fetch('/api/auth/supabase/session', {{
-    method: 'POST',
-    headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ access_token: accessToken, desktop_redirect: {json.dumps(safe_desktop)} }})
-  }});
-  const d = await r.json();
-  if (d.redirect) window.location.replace(d.redirect);
-  else window.location.replace('/account');
 }})();
 </script>
 </body></html>"""
@@ -934,15 +1163,15 @@ async def supabase_auth_session(request: Request):
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    cookie_val = _encode_session_cookie(user_obj)
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
-        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': b64})}"}
+        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': cookie_val})}"}
     next_url = request.cookies.get("caldrexa_next")
     if next_url not in ("/auth", "/account", "/admin"):
         next_url = "/account"
     resp = JSONResponse({"redirect": next_url})
     resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 
@@ -984,7 +1213,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
 
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    cookie_val = _encode_session_cookie(user_obj)
 
     if state and "." in state:
         try:
@@ -993,7 +1222,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
                 st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
                 target = st_obj.get("r", "")
                 if _is_safe_local_callback(target):
-                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': b64})}")
+                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': cookie_val})}")
         except Exception:
             pass
 
@@ -1002,7 +1231,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         next_url = "/account"
     resp = RedirectResponse(url=next_url)
     resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 

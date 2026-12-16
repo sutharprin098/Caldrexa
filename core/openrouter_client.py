@@ -83,8 +83,32 @@ class OpenRouterClient:
                 pass
         return self.model
 
+    def _resolve_user_provider(self, model: Optional[str] = None):
+        try:
+            from core.ai_providers import PROVIDERS
+            from core.secrets_vault import get_secret
+        except Exception:
+            return None, None
+        m = (model or "").strip()
+        if ":" in m:
+            p_cand, m_cand = m.split(":", 1)
+            p_cand = p_cand.lower().strip()
+            if p_cand in {"openai", "anthropic", "gemini"}:
+                return p_cand, m_cand.strip() or None
+        active = (get_secret("ACTIVE_AI_PROVIDER") or "").lower().strip()
+        if active in {"openai", "anthropic", "gemini"}:
+            cfg = PROVIDERS[active]
+            if get_secret(cfg["key"]) or os.environ.get(cfg["key"], ""):
+                return active, (None if m in ("", "auto") else m)
+        for p_name in ("anthropic", "openai", "gemini"):
+            cfg = PROVIDERS[p_name]
+            if get_secret(cfg["key"]) or os.environ.get(cfg["key"], ""):
+                return p_name, (None if m in ("", "auto") else m)
+        return None, None
+
     def is_configured(self) -> bool:
-        return bool(self._load_env_key()) or self.freellmapi.is_configured() or bool(self._ollama_is_running())
+        p_name, _ = self._resolve_user_provider()
+        return bool(p_name) or bool(self._load_env_key()) or self.freellmapi.is_configured() or bool(self._ollama_is_running())
 
     def get_masked_key(self) -> str:
         return self.freellmapi.get_masked_key()
@@ -178,6 +202,13 @@ class OpenRouterClient:
 
     def chat_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
         errors: List[str] = []
+        user_prov, user_model = self._resolve_user_provider(model)
+        if user_prov:
+            try:
+                from core.ai_providers import chat as provider_chat
+                return provider_chat(user_prov, messages, model=user_model, max_tokens=max_tokens)
+            except Exception as exc:
+                errors.append(f"{user_prov}: {exc}")
         if self._load_env_key():
             try:
                 cloud_model = None if (model or "").strip().lower() in ("", "auto") else model

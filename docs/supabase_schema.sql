@@ -4,12 +4,21 @@ create table if not exists public.caldrexa_users (
   name text,
   picture text,
   plan text not null default 'free',
+  role text not null default 'user',
+  is_banned boolean not null default false,
+  banned_at timestamptz,
+  ban_reason text,
   cookie_consent text,
   cookie_consent_at timestamptz,
   terms_accepted_at timestamptz,
   last_login_at timestamptz default now(),
   created_at timestamptz default now()
 );
+
+alter table public.caldrexa_users add column if not exists role text not null default 'user';
+alter table public.caldrexa_users add column if not exists is_banned boolean not null default false;
+alter table public.caldrexa_users add column if not exists banned_at timestamptz;
+alter table public.caldrexa_users add column if not exists ban_reason text;
 
 create table if not exists public.caldrexa_downloads (
   id bigint generated always as identity primary key,
@@ -55,4 +64,15 @@ create table if not exists public.caldrexa_desktop_codes (
   plan text default 'free',
   created_at timestamptz default now(),
   viewed_at timestamptz
+);
+
+create table if not exists public.caldrexa_chat_logs (
+  id bigint generated always as identity primary key,
+  user_email text,
+  project_id text,
+  role text not null,
+  mode text,
+  model text,
+  message text not null,
+  created_at timestamptz default now()
 );

@@ -500,11 +500,6 @@
           <i data-lucide="activity" class="w-3.5 h-3.5 text-[#52525B] dark:text-[#A1A1AA]"></i><span class="hidden sm:inline">Engine</span>
         </button>
 
-        <button onclick="openPublishModal()" id="btnPublish" class="px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#3F3F46] dark:bg-[#FAFAFA] dark:hover:bg-white dark:text-[#18181B] text-white font-mono font-medium text-[11px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer" title="Publish the full app to Render">
-          <i data-lucide="cloud-upload" class="w-3 h-3"></i>
-          <span>Publish</span>
-        </button>
-
         <button onclick="executeWorkflow()" id="btnExecuteWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Execute Workflow">
           <i data-lucide="play" id="execBtnIcon" class="w-3 h-3 fill-current"></i>
           <span id="execBtnText">Execute</span>
@@ -525,6 +520,7 @@
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openCiceControlCenter()"><i data-lucide="activity" class="w-4 h-4"></i><span>Engine control</span></button>
         <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); clearCanvas()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Reset canvas</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); startCaldrexaOnboarding(true)"><i data-lucide="sparkles" class="w-4 h-4"></i><span>Guided tour</span></button>
         <div class="border-t border-[#E4E4E7] dark:border-[#27272A] my-1.5"></div>
         <button type="button" class="profile-menu-item" onclick="toggleThemeFromProfile()"><i data-lucide="sun-moon" class="w-4 h-4"></i><span id="profileThemeAction">Change theme</span></button>
       </div>
@@ -547,36 +543,6 @@
     </div>
   </div>
 
-  <!-- FULL APP PUBLISH MODAL -->
-  <div id="publishModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
-    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
-        <div>
-          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Publish full Caldrexa app</h3>
-          <p class="text-[11px] text-[#71717A] mt-1">Render Web + GIS Worker · Supabase SQL + Storage</p>
-        </div>
-        <button onclick="closePublishModal()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div class="p-5 space-y-3 text-xs">
-        <input id="publishRenderApiKey" type="password" placeholder="Render API key (saved encrypted locally)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
-        <div class="grid grid-cols-2 gap-2 text-[10px] font-mono">
-          <div id="publishRenderStatus" class="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] px-2 py-2 text-[#71717A]">Render: checking</div>
-          <div id="publishSupabaseStatus" class="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] px-2 py-2 text-[#71717A]">Supabase: checking</div>
-        </div>
-        <p class="text-[11px] leading-relaxed text-[#71717A]">Publish creates the cloud runtime. Your workflow still uses the same AI-generated nodes; heavy Python/GDAL/Rasterio work runs on the Render worker, while Supabase stores SQL data and files.</p>
-        <label class="flex items-start gap-2 text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
-          <input id="publishPaidWorkerConfirm" type="checkbox" class="mt-0.5 accent-emerald-500" />
-          <span>I approve the Render paid background-worker charge required for cloud GIS processing.</span>
-        </label>
-        <div id="publishResult" class="hidden rounded-xl border border-[#E4E4E7] dark:border-[#27272A] px-3 py-2 text-[11px] font-mono whitespace-pre-wrap"></div>
-      </div>
-      <div class="px-5 py-3.5 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-end gap-2">
-        <button onclick="closePublishModal()" class="px-3.5 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-xs cursor-pointer">Close</button>
-        <button onclick="publishFullAppToRender()" id="btnPublishFullApp" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">Publish</button>
-      </div>
-    </div>
-  </div>
-
   <!-- ENCRYPTED SECRETS VAULT MODAL -->
   <div id="secretsVaultModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
     <div class="w-full max-w-md rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-xl p-5 space-y-4 text-xs">
@@ -590,10 +556,7 @@
       <div class="space-y-2">
         <input id="secretNameInput" type="text" placeholder="SECRET_NAME (e.g. API_BEARER_TOKEN)" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
         <input id="secretValueInput" type="password" placeholder="Secret value / token / DB password" class="w-full px-3 py-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px] outline-none" />
-        <div class="grid grid-cols-2 gap-2">
-          <button onclick="saveSecretToVault()" class="py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
-          <button onclick="testReplicateConnection()" class="py-2 rounded-xl border border-[#0EA5E9] text-[#0284C7] dark:text-[#38BDF8] font-mono text-[11px] font-semibold uppercase cursor-pointer">Test Replicate</button>
-        </div>
+        <button onclick="saveSecretToVault()" class="w-full py-2 rounded-xl bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[11px] font-semibold uppercase cursor-pointer">Save Encrypted Secret</button>
       </div>
       <div id="secretsListBox" class="max-h-48 overflow-y-auto space-y-1.5 border-t border-[#E4E4E7] dark:border-[#27272A] pt-3"></div>
     </div>
@@ -633,10 +596,10 @@
           </div>
         </div>
         <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account</button>
-        <div class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1.5 text-[11px]">
+        <div id="deskConsentBox" class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1.5 text-[11px]">
           <div>Terms Accepted: <b id="deskTermsAt">&mdash;</b></div>
           <div>Cookie Preference: <b id="deskCookiePref">&mdash;</b></div>
-          <div class="flex gap-2 pt-1">
+          <div id="deskConsentActions" class="flex gap-2 pt-1">
             <button onclick="recordDesktopConsent('accepted_all')" class="flex-1 py-1.5 rounded-lg bg-[#18181B] text-white text-[10px] font-semibold cursor-pointer">Accept All &amp; Terms</button>
             <button onclick="recordDesktopConsent('essential_only')" class="flex-1 py-1.5 rounded-lg border border-[#E4E4E7] text-[10px] font-semibold cursor-pointer">Essential Only</button>
           </div>
@@ -4041,6 +4004,8 @@ if __name__ == '__main__':
       if (txt) navigator.clipboard.writeText(txt);
     }
 
+    let _publishState = { render: false, supabase: false };
+
     async function openPublishModal() {
       const modal = document.getElementById('publishModal');
       if (!modal) return;
@@ -4051,12 +4016,63 @@ if __name__ == '__main__':
       try {
         const r = await fetch(`${API_BASE}/api/cloud/deploy/status`);
         const d = await r.json();
+        _publishState = { render: !!d.render_configured, supabase: !!d.supabase_configured };
         const render = document.getElementById('publishRenderStatus');
         const supabase = document.getElementById('publishSupabaseStatus');
-        if (render) { render.textContent = `Render: ${d.render_configured ? 'connected' : 'not connected'}`; render.className = `rounded-lg border px-2 py-2 ${d.render_configured ? 'border-emerald-500/40 text-emerald-600' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`; }
-        if (supabase) { supabase.textContent = `Supabase: ${d.supabase_configured ? 'connected' : 'add in Secrets'}`; supabase.className = `rounded-lg border px-2 py-2 ${d.supabase_configured ? 'border-emerald-500/40 text-emerald-600' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`; }
+        if (render) {
+          render.textContent = `Render: ${d.render_configured ? 'connected (vault)' : 'not connected'}`;
+          render.className = `rounded-lg border px-2.5 py-2 ${d.render_configured ? 'border-emerald-500/40 text-emerald-500' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`;
+        }
+        if (supabase) {
+          supabase.textContent = `Supabase: ${d.supabase_configured ? (d.supabase_project_ref || 'connected') : 'not connected'}`;
+          supabase.className = `rounded-lg border px-2.5 py-2 ${d.supabase_configured ? 'border-emerald-500/40 text-emerald-500' : 'border-[#E4E4E7] dark:border-[#27272A] text-[#71717A]'}`;
+        }
+        if (d.render_configured) document.getElementById('publishRenderApiKey').placeholder = 'Render API key saved in vault (optional override)';
+        if (d.supabase_configured) document.getElementById('publishSupabaseToken').placeholder = 'Supabase token saved in vault (optional override)';
+        if (d.supabase_project_ref) document.getElementById('publishSupabaseRef').value = d.supabase_project_ref;
       } catch (_) {}
       lucide.createIcons();
+    }
+
+    function _collectPublishPayload(pid) {
+      const payload = {
+        project_id: pid,
+        worker_plan: 'starter',
+        confirm_paid_worker: !!document.getElementById('publishPaidWorkerConfirm')?.checked
+      };
+      const rk = (document.getElementById('publishRenderApiKey')?.value || '').trim();
+      const st = (document.getElementById('publishSupabaseToken')?.value || '').trim();
+      const sr = (document.getElementById('publishSupabaseRef')?.value || '').trim();
+      const su = (document.getElementById('publishSupabaseUrl')?.value || '').trim();
+      const sk = (document.getElementById('publishSupabaseServiceKey')?.value || '').trim();
+      if (rk) payload.render_api_key = rk;
+      if (st) payload.supabase_access_token = st;
+      if (sr) payload.supabase_project_ref = sr;
+      if (su) payload.supabase_url = su;
+      if (sk) payload.supabase_service_role_key = sk;
+      return payload;
+    }
+
+    async function validatePublishCredentials() {
+      const out = document.getElementById('publishResult');
+      const btn = document.getElementById('btnValidatePublish');
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+      try {
+        const r = await fetch(`${API_BASE}/api/cloud/deploy/validate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(_collectPublishPayload('validate'))
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Validation failed');
+        if (out) {
+          out.textContent = `Validated!\nRender Owner: ${d.render_owner || 'OK'}\nSupabase Project: ${d.supabase_project || d.supabase_project_ref || 'OK'}`;
+          out.classList.remove('hidden');
+        }
+      } catch (e) {
+        if (out) { out.textContent = e.message || 'Validation failed'; out.classList.remove('hidden'); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Validate'; }
+      }
     }
 
     function closePublishModal() {
@@ -4066,21 +4082,19 @@ if __name__ == '__main__':
 
     async function publishFullAppToRender() {
       const pid = (typeof currentProjectId !== 'undefined' && currentProjectId) ? currentProjectId : '';
-      const key = (document.getElementById('publishRenderApiKey')?.value || '').trim();
+      const payload = _collectPublishPayload(pid);
       const btn = document.getElementById('btnPublishFullApp');
       const out = document.getElementById('publishResult');
       if (!pid) { if (out) { out.textContent = 'Create or select a project first.'; out.classList.remove('hidden'); } return; }
-      if (!key) { if (out) { out.textContent = 'Render API key is required. Supabase credentials are read from the encrypted Secrets vault.'; out.classList.remove('hidden'); } return; }
+      if (!payload.render_api_key && !_publishState.render) {
+        if (out) { out.textContent = 'Render API key is required.'; out.classList.remove('hidden'); }
+        return;
+      }
       if (btn) { btn.disabled = true; btn.textContent = 'Publishing...'; }
       try {
         const r = await fetch(`${API_BASE}/api/cloud/deploy/one-click`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            project_id: pid,
-            render_api_key: key,
-            worker_plan: 'starter',
-            confirm_paid_worker: !!document.getElementById('publishPaidWorkerConfirm')?.checked
-          })
+          body: JSON.stringify(payload)
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.detail || 'Publish failed');
@@ -4589,7 +4603,9 @@ if __name__ == '__main__':
         const el = document.getElementById('deskEditPlan');
         if (el) el.textContent = (p.plan || 'free').toUpperCase();
         document.getElementById('deskTermsAt').textContent = p.terms_accepted_at ? new Date(p.terms_accepted_at).toLocaleString() : 'Recorded';
-        document.getElementById('deskCookiePref').textContent = p.cookie_consent || 'Not set';
+        document.getElementById('deskCookiePref').textContent = p.cookie_consent || 'Accepted';
+        const cActs = document.getElementById('deskConsentActions');
+        if (cActs) cActs.classList.toggle('hidden', !!(p.terms_accepted_at || p.cookie_consent));
         const lbl = document.getElementById('topAccountLabel');
         if (lbl && d.user.name) lbl.textContent = d.user.name.split(' ')[0];
       } catch (e) {}
@@ -4629,7 +4645,167 @@ if __name__ == '__main__':
       loadOpenRouterConfig();
       loadChatModels();
       loadDesktopAccount();
+      maybeRunFirstTimeOnboarding();
     };
+  </script>
+
+  <!-- ENTERPRISE FULL-SCREEN INTRO SPLASH + GUIDED SPOTLIGHT TOUR -->
+  <style>
+    @keyframes clxLogoRise {
+      0% { opacity: 0; transform: scale(0.72) translateY(18px); filter: blur(8px); }
+      60% { opacity: 1; transform: scale(1.04) translateY(0); filter: blur(0); }
+      100% { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+    }
+    @keyframes clxTrackIn {
+      0% { opacity: 0; letter-spacing: 0.45em; transform: translateY(10px); }
+      100% { opacity: 1; letter-spacing: 0.18em; transform: translateY(0); }
+    }
+    @keyframes clxPulseRing {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
+      50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
+    }
+    .clx-splash-logo { animation: clxLogoRise 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .clx-splash-title { animation: clxTrackIn 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both; }
+    .clx-tour-spotlight {
+      position: fixed; z-index: 210; pointer-events: none; border-radius: 16px;
+      border: 2px solid #10B981; transition: all 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+      animation: clxPulseRing 2s infinite;
+    }
+  </style>
+
+  <div id="caldrexaIntroSplash" class="hidden fixed inset-0 z-[220] bg-[#050507] text-white flex flex-col items-center justify-center p-6 transition-opacity duration-700">
+    <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 45%, rgba(16,185,129,0.16), rgba(99,102,241,0.08) 38%, transparent 70%);"></div>
+    <div class="relative flex flex-col items-center text-center space-y-6">
+      <div class="clx-splash-logo w-28 h-28 rounded-3xl bg-black border border-white/20 shadow-2xl flex items-center justify-center">
+        <svg viewBox="0 0 64 64" width="68" height="68">
+          <polygon fill="#FFFFFF" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
+          <polygon fill="#10B981" points="32,22 44,29 32,36 20,29"/>
+          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
+        </svg>
+      </div>
+      <div class="space-y-2">
+        <h1 class="clx-splash-title font-bold text-3xl sm:text-5xl uppercase tracking-[0.18em]">CALDREXA</h1>
+        <p class="font-mono text-[11px] sm:text-xs uppercase tracking-[0.25em] text-emerald-400/90">Local-First GIS Studio &bull; Visual AI Workflows</p>
+      </div>
+      <div class="w-48 h-1 rounded-full bg-white/10 overflow-hidden mt-2">
+        <div id="clxSplashBar" class="h-full bg-emerald-400 transition-all duration-[1800ms] ease-out" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="clxTourOverlay" class="hidden fixed inset-0 z-[205] pointer-events-auto">
+    <div id="clxTourSpotlight" class="clx-tour-spotlight"></div>
+    <div id="clxTourCard" class="fixed z-[215] w-[340px] max-w-[92vw] rounded-2xl bg-[#111114] text-white border border-white/20 shadow-2xl p-5 space-y-3 transition-all duration-300">
+      <div class="flex items-center justify-between">
+        <span id="clxTourStepBadge" class="font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">Step 1 of 5</span>
+        <button onclick="finishCaldrexaTour()" class="font-mono text-[10px] uppercase text-white/50 hover:text-white cursor-pointer">Skip</button>
+      </div>
+      <h3 id="clxTourTitle" class="font-bold text-base"></h3>
+      <p id="clxTourDesc" class="text-xs text-white/75 leading-relaxed"></p>
+      <div class="flex items-center justify-between pt-2 border-t border-white/10">
+        <button id="clxTourPrev" onclick="stepCaldrexaTour(-1)" class="px-3 py-1.5 rounded-lg border border-white/20 font-mono text-[11px] uppercase cursor-pointer">Back</button>
+        <button id="clxTourNext" onclick="stepCaldrexaTour(1)" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-mono text-[11px] uppercase font-bold cursor-pointer">Next &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CLX_TOUR_STEPS = [
+      {
+        selector: '#coreNodesSidebar',
+        title: '1. Core Nodes Library',
+        desc: 'Yahan sabhi building blocks hain: Triggers (Schedule/Webhook), Data & GIS (Earth Engine, Raster, HTTP), Compute (Python, AI Agent), aur Outputs (Dashboard, Email/Telegram Alerts). Kisi bhi node ko drag karke canvas par rakhein.'
+      },
+      {
+        selector: 'main',
+        title: '2. Visual DAG Workflow Canvas',
+        desc: 'Nodes ko left-to-right ports se connect karein. Har node ka apna Python ya API config hota hai, aur Execute dabate hi poora pipeline parallel run hokar live metrics deta hai.'
+      },
+      {
+        selector: '#aiChatDrawer',
+        title: '3. AI Sandbox Chat (Action & Ask)',
+        desc: 'Action mode mein AI aapke liye poora GIS/data workflow khud bana deta hai. Ask mode mein aap uploaded files, satellite data, ya code ke baare mein sawaal pooch sakte hain.'
+      },
+      {
+        selector: '#chatModelSelect',
+        title: '4. Your Own AI API Keys',
+        desc: 'Saath wale key icon par click karke apni Claude (Anthropic), OpenAI, ya Gemini API key add karein. Poora Studio aapki apni key se chalega.'
+      },
+      {
+        selector: '#btnProfileMenu',
+        title: '5. Profile, Local Access & Publish',
+        desc: 'Yahan se aap Account, AI API Keys, Local PC Filesystem Access, Visual Designer, Publish to Render+Supabase, aur ye Guided Tour dubara khol sakte hain.'
+      }
+    ];
+    let _clxTourIdx = 0;
+
+    function maybeRunFirstTimeOnboarding() {
+      if (localStorage.getItem('caldrexa_onboarded_v1')) return;
+      startCaldrexaOnboarding(false);
+    }
+
+    function startCaldrexaOnboarding(skipSplash) {
+      const splash = document.getElementById('caldrexaIntroSplash');
+      const bar = document.getElementById('clxSplashBar');
+      if (skipSplash || !splash) {
+        _clxTourIdx = 0;
+        showCaldrexaTourStep();
+        return;
+      }
+      splash.classList.remove('hidden');
+      splash.style.opacity = '1';
+      requestAnimationFrame(() => { if (bar) bar.style.width = '100%'; });
+      setTimeout(() => {
+        splash.style.opacity = '0';
+        setTimeout(() => {
+          splash.classList.add('hidden');
+          if (bar) bar.style.width = '0%';
+          _clxTourIdx = 0;
+          showCaldrexaTourStep();
+        }, 650);
+      }, 2000);
+    }
+
+    function showCaldrexaTourStep() {
+      const overlay = document.getElementById('clxTourOverlay');
+      const spot = document.getElementById('clxTourSpotlight');
+      const card = document.getElementById('clxTourCard');
+      if (!overlay || !spot || !card) return;
+      overlay.classList.remove('hidden');
+      const step = CLX_TOUR_STEPS[_clxTourIdx];
+      const el = document.querySelector(step.selector);
+      const rect = el ? el.getBoundingClientRect() : { left: window.innerWidth/2 - 160, top: 120, width: 320, height: 180 };
+      const pad = 6;
+      spot.style.left = `${Math.max(4, rect.left - pad)}px`;
+      spot.style.top = `${Math.max(4, rect.top - pad)}px`;
+      spot.style.width = `${Math.min(window.innerWidth - 8, rect.width + pad * 2)}px`;
+      spot.style.height = `${Math.min(window.innerHeight - 8, rect.height + pad * 2)}px`;
+
+      let cardLeft = rect.right + 16;
+      if (cardLeft + 350 > window.innerWidth) cardLeft = Math.max(16, rect.left - 356);
+      if (cardLeft < 16 || rect.width > window.innerWidth * 0.5) cardLeft = Math.max(16, (window.innerWidth - 340) / 2);
+      let cardTop = Math.min(window.innerHeight - 250, Math.max(70, rect.top + 12));
+      card.style.left = `${cardLeft}px`;
+      card.style.top = `${cardTop}px`;
+
+      document.getElementById('clxTourStepBadge').textContent = `Step ${_clxTourIdx + 1} of ${CLX_TOUR_STEPS.length}`;
+      document.getElementById('clxTourTitle').textContent = step.title;
+      document.getElementById('clxTourDesc').textContent = step.desc;
+      document.getElementById('clxTourPrev').style.visibility = _clxTourIdx === 0 ? 'hidden' : 'visible';
+      document.getElementById('clxTourNext').textContent = _clxTourIdx === CLX_TOUR_STEPS.length - 1 ? 'Finish \u2713' : 'Next \u2192';
+    }
+
+    function stepCaldrexaTour(delta) {
+      _clxTourIdx += delta;
+      if (_clxTourIdx >= CLX_TOUR_STEPS.length) { finishCaldrexaTour(); return; }
+      if (_clxTourIdx < 0) _clxTourIdx = 0;
+      showCaldrexaTourStep();
+    }
+
+    function finishCaldrexaTour() {
+      localStorage.setItem('caldrexa_onboarded_v1', '1');
+      document.getElementById('clxTourOverlay')?.classList.add('hidden');
+    }
   </script>
 
   <!-- AI API KEYS MODAL (Claude, OpenAI, Gemini, FreeLLMAPI) -->
@@ -4646,13 +4822,13 @@ if __name__ == '__main__':
     </div>
   </div>
 
-  <!-- LOCAL PC ACCESS MODAL (Filesystem + Terminal) -->
+  <!-- LOCAL PC ACCESS MODAL (Filesystem Browser & Editor) -->
   <div id="localAccessModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-5xl h-[85vh] rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden flex flex-col">
+    <div class="w-full max-w-5xl h-[82vh] rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden flex flex-col">
       <div class="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
         <div>
-          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Local PC Filesystem &amp; Terminal Access</h3>
-          <p class="text-[11px] text-[#71717A]">Browse, edit local files, and run local commands directly from Caldrexa Studio.</p>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Local PC Filesystem Access</h3>
+          <p class="text-[11px] text-[#71717A]">Browse and edit local files on your PC directly from Caldrexa Studio.</p>
         </div>
         <button onclick="document.getElementById('localAccessModal').classList.add('hidden')" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
@@ -4670,13 +4846,6 @@ if __name__ == '__main__':
             <button onclick="saveLocalFile()" class="px-3 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B] font-mono text-xs font-semibold cursor-pointer">Save File</button>
           </div>
           <textarea id="localFileEditor" class="flex-1 p-3 font-mono text-xs bg-[#09090B] text-[#F4F4F5] outline-none resize-none" placeholder="File contents will appear here..."></textarea>
-          <div class="border-t border-[#E4E4E7] dark:border-[#27272A] p-2.5 space-y-2 bg-[#FAFAFA] dark:bg-[#09090B]">
-            <div class="flex gap-2">
-              <input id="localCmdInput" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none" placeholder="Run local command (e.g. python --version, dir, ls)..." onkeydown="if(event.key==='Enter') runLocalCommand()" />
-              <button onclick="runLocalCommand()" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-black font-mono text-xs font-bold cursor-pointer">Run</button>
-            </div>
-            <pre id="localCmdOutput" class="max-h-28 overflow-y-auto p-2 rounded-lg bg-black text-emerald-400 font-mono text-[11px] whitespace-pre-wrap">Terminal ready.</pre>
-          </div>
         </div>
       </div>
     </div>
@@ -4789,20 +4958,6 @@ if __name__ == '__main__':
       });
       const d = await r.json();
       showToast(r.ok ? `Saved ${d.bytes} bytes` : (d.detail || 'Save failed'));
-    }
-
-    async function runLocalCommand() {
-      const command = document.getElementById('localCmdInput').value.trim();
-      const cwd = document.getElementById('localPathInput').value.trim();
-      const out = document.getElementById('localCmdOutput');
-      if (!command) return;
-      out.textContent = 'Running...';
-      const r = await fetch(`${API_BASE}/api/local/exec`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ command, cwd })
-      });
-      const d = await r.json();
-      out.textContent = r.ok ? (d.stdout || d.stderr || `(exit ${d.returncode})`) : (d.detail || 'Command failed');
     }
   </script>
 </body>
