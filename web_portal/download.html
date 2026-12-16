@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,84 +7,168 @@
   <title>Download Caldrexa Studio 1.0.0</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
-    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
-    .mono { font-family: 'IBM Plex Mono', monospace; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
     .countdown-cell { min-width: 74px; }
+      .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
   </style>
 </head>
-<body class="antialiased">
-  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-4 sm:px-6 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5">
-      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
-      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
-    </a>
-    <nav class="hidden sm:flex items-center gap-3 text-xs font-medium">
-      <a href="/use-cases" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Use Cases</a>
-      <a href="/download" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Download</a>
-      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
-      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
-    </nav>
-    <a href="/download" class="sm:hidden px-3 py-2 rounded-xl bg-[#262323] text-white text-xs font-semibold">Download</a>
+<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
+  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 shrink-0">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+        <div class="relative nav-dropdown py-3">
+          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span>
+            <span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
+            <div class="border-t border-white/15 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          </div>
+        </div>
+        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
+        <a href="/download" class="hover:text-white transition">Download</a>
+        <a href="/pricing" class="hover:text-white transition">Pricing</a>
+      </nav>
+      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+    </div>
   </header>
 
-  <main class="max-w-5xl mx-auto px-6 py-14 space-y-8">
+  <main class="max-w-5xl w-full mx-auto px-5 md:px-10 py-14 space-y-10 flex-1">
     <div class="space-y-3 text-center max-w-2xl mx-auto">
-      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">WINDOWS 10/11 &bull; 64-BIT</span>
-      <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Download Caldrexa Studio 1.0.0</h1>
-      <p class="text-base text-[#65685e]">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
+      <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase inline-block">WINDOWS 10/11 &bull; 64-BIT</span>
+      <h1 class="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight">Download Caldrexa Studio 1.0.0</h1>
+      <p class="text-sm md:text-base text-white/70">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
     </div>
 
-    <section class="max-w-2xl mx-auto rounded-2xl border border-[#dedfdb] bg-white px-5 py-4 text-center shadow-sm" aria-label="New Year launch countdown">
-      <p class="mono text-[11px] uppercase tracking-[0.18em] text-[#65685e]">New Year launch</p>
-      <div id="launchCountdown" class="mt-3 flex justify-center gap-2 sm:gap-3" role="timer" aria-live="polite">
-        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countDays" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Days</div></div>
-        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countHours" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Hours</div></div>
-        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countMinutes" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Minutes</div></div>
-        <div class="countdown-cell rounded-xl bg-[#f5f5f2] px-3 py-2"><div id="countSeconds" class="text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-[#65685e]">Seconds</div></div>
+    <section class="max-w-2xl mx-auto border border-white/25 bg-[#0a0a0a] px-6 py-6 text-center" aria-label="New Year launch countdown">
+      <p class="mono text-[11px] uppercase tracking-[0.2em] text-white/60">NEW YEAR LAUNCH COUNTDOWN</p>
+      <div id="launchCountdown" class="mt-4 flex justify-center gap-3" role="timer" aria-live="polite">
+        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countDays" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Days</div></div>
+        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countHours" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Hours</div></div>
+        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countMinutes" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Minutes</div></div>
+        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countSeconds" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Seconds</div></div>
       </div>
     </section>
 
-    <div id="downloadLockedNotice" class="max-w-xl mx-auto rounded-2xl border border-[#dedfdb] bg-[#fafaf8] px-5 py-4 text-center text-sm text-[#65685e]">
+    <div id="downloadLockedNotice" class="max-w-xl mx-auto border border-white/20 bg-[#0a0a0a] px-5 py-4 text-center text-xs mono text-white/75 uppercase tracking-wider">
       Downloads will unlock automatically when the New Year launch countdown reaches zero.
     </div>
 
-    <section id="downloadOptions" class="hidden grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Caldrexa downloads">
-      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+    <section id="downloadOptions" class="hidden grid grid-cols-1 md:grid-cols-3 border-t border-l border-white/25" aria-label="Caldrexa downloads">
+      <article class="bg-[#0a0a0a] border-r border-b border-white/25 p-6 flex flex-col gap-4">
         <div>
-          <h2 class="text-xl font-bold">Setup installer</h2>
-          <p class="text-sm text-[#65685e] mt-2">Recommended. Downloads the app bundle, installs it, and can add desktop and Start Menu shortcuts.</p>
+          <div class="mono text-[10px] text-emerald-400 uppercase mb-1">01 // RECOMMENDED</div>
+          <h2 class="font-display text-xl font-bold uppercase">Setup Installer</h2>
+          <p class="text-xs text-white/70 mt-2 leading-relaxed">Downloads the app bundle, installs it, and adds desktop and Start Menu shortcuts.</p>
         </div>
-        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudioSetup.exe" class="mt-auto text-center px-4 py-3 rounded-xl bg-[#262323] text-white text-sm font-semibold hover:bg-[#383838]">Download Setup (.exe)</a>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudioSetup.exe" class="mt-auto text-center px-4 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85">Download Setup (.exe) &rarr;</a>
       </article>
 
-      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+      <article class="bg-black border-r border-b border-white/25 p-6 flex flex-col gap-4">
         <div>
-          <h2 class="text-xl font-bold">Standalone app</h2>
-          <p class="text-sm text-[#65685e] mt-2">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
+          <div class="mono text-[10px] text-white/50 uppercase mb-1">02 // STANDALONE</div>
+          <h2 class="font-display text-xl font-bold uppercase">Standalone App</h2>
+          <p class="text-xs text-white/70 mt-2 leading-relaxed">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
         </div>
-        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio.exe" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download EXE</a>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio.exe" class="mt-auto text-center px-4 py-3 border border-white text-white mono text-xs uppercase font-bold hover:bg-white hover:text-black transition">Download EXE &rarr;</a>
       </article>
 
-      <article class="bg-white border border-[#dedfdb] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+      <article class="bg-black border-r border-b border-white/25 p-6 flex flex-col gap-4">
         <div>
-          <h2 class="text-xl font-bold">Portable ZIP</h2>
-          <p class="text-sm text-[#65685e] mt-2">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
+          <div class="mono text-[10px] text-white/50 uppercase mb-1">03 // PORTABLE</div>
+          <h2 class="font-display text-xl font-bold uppercase">Portable ZIP</h2>
+          <p class="text-xs text-white/70 mt-2 leading-relaxed">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
         </div>
-        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio-win64.zip" class="mt-auto text-center px-4 py-3 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-sm font-semibold hover:bg-white">Download ZIP</a>
+        <a href="https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio-win64.zip" class="mt-auto text-center px-4 py-3 border border-white text-white mono text-xs uppercase font-bold hover:bg-white hover:text-black transition">Download ZIP &rarr;</a>
       </article>
     </section>
 
-    <p class="text-center text-xs text-[#65685e]">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
+    <p class="text-center text-xs mono text-white/55">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
   </main>
+
+  <footer class="bg-white text-black border-t border-black/15">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
+        <div class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA</span>
+          </div>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">LOCAL-FIRST GIS STUDIO &bull; CLOUD-READY TWINS</div>
+          <p class="text-xs text-black/65 max-w-sm leading-relaxed">Local-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
+        </div>
+        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/#workspace" class="hover:text-black transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-black transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
+              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
+        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+        <div class="flex items-center gap-6">
+          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-black transition">TERMS</a>
+          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
 <script>
   const launchTarget = new Date('2027-01-01T00:00:00');
   function updateLaunchCountdown() {
     const remaining = Math.max(0, launchTarget.getTime() - Date.now());
     if (!remaining) {
-      document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold">Caldrexa Studio 1.0.0 is live</div>';
+      document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold mono text-emerald-400">CALDREXA STUDIO 1.0.0 IS LIVE</div>';
       document.getElementById('downloadOptions').classList.remove('hidden');
       document.getElementById('downloadLockedNotice').classList.add('hidden');
       return;

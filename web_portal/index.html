@@ -4,515 +4,562 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Caldrexa — Visual Automation for Data, GIS &amp; AI</title>
+  <title>Caldrexa — Geospatial AI &amp; Mission-Critical GIS Studio</title>
   <link rel="icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
-      --bg: #f5f5f2;
-      --surface: #fafaf8;
-      --card: #ffffff;
-      --ink: #171717;
-      --ink-soft: #262323;
-      --muted: #65685e;
-      --border: #dedfdb;
-      --green: #527d29;
-      --green-bg: #d7edd0;
+      --bg: #000000;
+      --surface: #0a0a0a;
+      --surface-elevated: #141414;
+      --ink: #ffffff;
+      --muted: #9ca3af;
+      --grid-line: rgba(255, 255, 255, 0.24);
     }
     html { scroll-behavior: smooth; }
     body {
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--ink);
+      overflow-x: hidden;
     }
-    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; letter-spacing: -0.02em; }
-    .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
-    .glass-pill {
-      background: rgba(255, 255, 255, 0.20);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.30);
+    .font-display {
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      letter-spacing: -0.03em;
     }
-    .glass-notif {
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.70);
-      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+    .mono {
+      font-family: 'Space Mono', ui-monospace, monospace;
     }
-    .bento-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      box-shadow: 0 10px 30px rgba(23, 23, 23, 0.04);
-      overflow: hidden;
-    }
-    .bento-scenic {
-      background-image: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.68) 48%, rgba(255,255,255,0.18) 100%), url('/bento_sky.jpg');
-      background-size: cover;
-      background-position: center bottom;
-    }
-    .footer-scenic {
-      background-image: url('/footer_bg.jpg');
-      background-size: cover;
-      background-position: center bottom;
-    }
-    .nav-scrolled {
-      background: rgba(245, 245, 242, 0.92) !important;
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
-    }
-    .nav-scrolled .nav-wordmark { color: var(--ink) !important; }
-    .nav-scrolled .nav-link-pill {
-      background: rgba(38, 35, 35, 0.06) !important;
-      color: var(--ink) !important;
-      border-color: rgba(38, 35, 35, 0.12) !important;
-    }
-    .nav-scrolled .nav-cta { background: #262323 !important; color: #ffffff !important; }
 
-    /* Curtain-reveal pinned hero */
-    .hero-viewport { position: relative; min-height: 100svh; clip-path: inset(0); }
-    .hero-pinned { position: sticky; top: 0; min-height: 100svh; }
-    @media (prefers-reduced-motion: reduce) {
-      .hero-pinned { position: relative; }
-      .float-1, .float-2, .float-3 { animation: none !important; }
+    /* Cinematic Orbital Motion for Photorealistic Hero */
+    @keyframes orbitalDrift {
+      0% { transform: scale(1.02) translate3d(0%, 0%, 0); }
+      50% { transform: scale(1.10) translate3d(-1.5%, -1%, 0); }
+      100% { transform: scale(1.02) translate3d(0%, 0%, 0); }
     }
-    @keyframes floatSlow {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-6px); }
+    .orbital-motion {
+      animation: orbitalDrift 28s ease-in-out infinite;
+      will-change: transform;
     }
-    .float-1 { animation: floatSlow 5.2s ease-in-out infinite; }
-    .float-2 { animation: floatSlow 6.0s ease-in-out 0.8s infinite; }
-    .float-3 { animation: floatSlow 5.6s ease-in-out 1.6s infinite; }
-    .reveal { opacity: 0; transform: translateY(40px) scale(0.96); transition: opacity 0.85s ease, transform 0.95s cubic-bezier(.16,1,.3,1); }
-    .reveal.in { opacity: 1; transform: translateY(0) scale(1); }
-    .reveal-delay-1 { transition-delay: 0.08s; }
-    .reveal-delay-2 { transition-delay: 0.16s; }
-    .reveal-delay-3 { transition-delay: 0.24s; }
-    .pc-tilt-wrap { transform-style: flat; will-change: transform; transition: transform 0.12s ease-out; }
-    @keyframes scrollRTL { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
-    .rtl-track { display: flex; width: max-content; animation: scrollRTL 38s linear infinite; }
-    .rtl-wrap:hover .rtl-track { animation-play-state: paused; }
 
-    /* Workflow accordion timer */
-    .stage-panel { transition: flex-grow 0.8s cubic-bezier(.65,0,.25,1); }
-    @keyframes stageTimer { from { width: 0%; } to { width: 100%; } }
-    .timer-fill { animation: stageTimer 18.5s linear forwards; }
+    /* Subtle Orbital Scanline Sweep */
+    @keyframes scanSweep {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(100vh); }
+    }
+    .scan-line {
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.35), transparent);
+      animation: scanSweep 9s linear infinite;
+    }
+
+    /* Halftone dot-matrix sensor overlay */
+    .halftone-overlay {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+      background-size: 4px 4px;
+    }
+
+    /* Scroll reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 0.7s ease, transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .reveal.in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Black PC Studio Display tilt */
+    .pc-tilt-wrap {
+      transform-style: flat;
+      will-change: transform;
+      transition: transform 0.14s ease-out;
+    }
+
+    /* Stage timer progress bar */
+    @keyframes stageTimer {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+    .timer-fill {
+      animation: stageTimer 12s linear forwards;
+    }
+
+    /* Solutions dropdown */
+    .nav-dropdown:hover .nav-dropdown-menu,
+    .nav-dropdown:focus-within .nav-dropdown-menu {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .nav-dropdown-menu {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(4px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    /* Satellite matrix hover zoom */
+    .sat-tile img {
+      transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .sat-tile:hover img {
+      transform: scale(1.06);
+    }
   </style>
 </head>
-<body class="antialiased selection:bg-[#d7edd0] selection:text-[#171717]">
+<body class="antialiased bg-black text-white selection:bg-white selection:text-black">
 
-  <!-- TOP NAVBAR -->
-  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 transition-all duration-200 px-5 md:px-10 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5 nav-wordmark text-white">
-      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg shadow-sm object-cover" />
-      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
-    </a>
-
-    <div class="flex items-center gap-2">
-      <a href="/use-cases" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Use Cases</a>
-      <a href="/download" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Download</a>
-      <a href="/pricing" class="hidden sm:inline-flex nav-link-pill glass-pill text-white text-xs font-medium px-3.5 py-1.5 rounded-full hover:opacity-90">Pricing</a>
-      <a id="navAuthBtn" href="/api/auth/google/login" class="nav-cta bg-white text-[#262323] text-xs font-semibold px-4 py-2 rounded-xl shadow-sm hover:opacity-95 transition flex items-center gap-1.5">
-        <span>Sign in with Google</span>
-        <span>&rsaquo;</span>
+  <!-- 1. TOP NAVIGATION -->
+  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 shrink-0">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA</span>
       </a>
+
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+        <a href="#workspace" class="hover:text-white transition">Platform</a>
+        <div class="relative nav-dropdown py-3">
+          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span>
+            <span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
+            <div class="border-t border-white/15 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          </div>
+        </div>
+        <a href="#capabilities" class="hover:text-white transition">Capabilities</a>
+        <a href="/download" class="hover:text-white transition">Download</a>
+        <a href="/pricing" class="hover:text-white transition">Pricing</a>
+      </nav>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <a id="navAuthBtn" href="/api/auth/google/login"
+           class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">
+          Sign in with Google
+        </a>
+      </div>
     </div>
   </header>
 
-  <!-- 1. PINNED HERO WITH ATMOSPHERIC VIDEO + PIXEL EDGE CANVAS -->
-  <section id="site-hero" class="hero-viewport bg-[#132a22] text-white">
-    <div class="hero-pinned flex flex-col justify-between pt-24 pb-44 md:pb-48 px-6 md:px-12 overflow-hidden">
-      <img src="/hero_bg.jpg" alt="" fetchpriority="high" loading="eager" class="absolute inset-0 w-full h-full object-cover z-0" />
-      <video autoplay muted loop playsinline preload="none" class="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none">
-        <source src="/hero_loop.webm" type='video/webm; codecs="vp09.00.40.08"' />
-        <source src="/hero_loop.mp4" type='video/mp4; codecs="avc1.640032"' />
-      </video>
-      <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(90deg, rgba(16,28,22,0.78) 0%, rgba(16,28,22,0.44) 56%, rgba(16,28,22,0.14) 100%);"></div>
+  <!-- 2. PHOTOREALISTIC ORBITAL HERO WITH CINEMATIC DRIFT & HALFTONE OVERLAY -->
+  <section id="site-hero" class="relative min-h-[92vh] md:min-h-screen flex flex-col justify-between pt-24 pb-44 md:pb-48 px-5 md:px-10 border-b border-white/25 overflow-hidden bg-black">
+    <img src="/hero_bg.jpg?v=2" alt="Low Earth Orbit Satellite Horizon" fetchpriority="high" loading="eager"
+         class="absolute inset-0 w-full h-full object-cover z-0 orbital-motion" />
+    <!-- Halftone dot-matrix sensor texture + subtle orbital scanline + editorial scrim -->
+    <div class="absolute inset-0 z-0 halftone-overlay pointer-events-none"></div>
+    <div class="absolute inset-x-0 top-0 z-0 scan-line pointer-events-none"></div>
+    <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(180deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.22) 45%, rgba(0,0,0,0.88) 100%);"></div>
 
-      <div class="max-w-6xl w-full mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center my-auto pt-2">
-        <div class="lg:col-span-7 space-y-5">
-          <div class="inline-flex items-center gap-2 glass-pill px-3.5 py-1.5 rounded-full text-xs mono text-white/95">
-            <span class="w-2 h-2 rounded-full bg-[#a8db91]"></span>
-            <span>CALDREXA v1.0 &bull; REAL-TIME GEOSPATIAL AI STUDIO</span>
-          </div>
+    <!-- Top telemetry bar -->
+    <div class="max-w-[1440px] w-full mx-auto relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4">
+      <div class="inline-flex items-center gap-2.5 border border-white/30 bg-black/65 backdrop-blur-sm px-3.5 py-1.5 mono text-[11px] uppercase tracking-widest text-white">
+        <span class="w-2 h-2 bg-emerald-400 animate-pulse"></span>
+        <span>CALDREXA v1.0 // LOCAL-FIRST GEOSPATIAL AI STUDIO</span>
+      </div>
+      <div class="hidden sm:flex items-center gap-6 mono text-[11px] uppercase tracking-widest text-white/80">
+        <span>26+ GIS &amp; AI NODES</span>
+        <span>PYTHON + STAC + SAR</span>
+        <span>12-COL OBSERVATORY</span>
+      </div>
+    </div>
 
-          <h1 class="text-5xl md:text-6xl font-bold tracking-tight leading-[1.05]">
-            Build live GIS pipelines and interactive observatories in one studio
-          </h1>
-          <p class="text-lg md:text-xl text-white/85 max-w-xl leading-relaxed">
-            Wire satellite, terrain, weather, and seismic feeds into Python and AI nodes visually—then publish interactive spatial dashboards in minutes.
-          </p>
-
-          <!-- Signed-in Google Profile Card -->
-          <div id="heroUserCard" class="hidden max-w-md glass-notif text-[#171717] rounded-2xl p-3.5 flex items-center gap-3">
-            <img id="heroAvatar" src="/logo.png" alt="User" class="w-10 h-10 rounded-full object-cover border border-white" />
-            <div class="min-w-0 flex-1">
-              <div id="heroName" class="text-sm font-bold truncate"></div>
-              <div id="heroEmail" class="text-xs mono text-[#527d29] truncate"></div>
-            </div>
-            <a href="/account" class="px-3 py-1 rounded-lg bg-[#d7edd0] text-[#527d29] text-xs font-semibold">Account</a>
-            <button onclick="logoutGoogle()" class="px-3 py-1 rounded-lg bg-[#262323] text-white text-xs mono cursor-pointer">Logout</button>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-3 pt-1">
-            <a id="primaryDownloadBtn" href="/download"
-               class="px-6 py-3.5 rounded-xl bg-white text-[#262323] font-semibold text-sm shadow-lg hover:bg-[#fafaf8] transition flex items-center gap-2">
-              <span id="osDownloadLabel">Download Caldrexa</span>
-              <span>&rsaquo;</span>
-            </a>
-            <a id="heroGoogleBtn" href="/api/auth/google/login"
-               class="glass-pill px-5 py-3.5 rounded-xl text-white font-semibold text-sm hover:bg-white/30 transition flex items-center gap-2">
-              <span>Continue with Google</span>
-            </a>
-          </div>
-          <p class="text-xs text-white/80 mono">
-            Free desktop studio &bull; Visual geospatial pipelines, Python nodes &amp; interactive dashboards
-          </p>
-        </div>
-
-        <!-- 3 Floating Glass Notifications -->
-        <div class="lg:col-span-5 flex flex-col gap-3.5 items-end">
-          <div class="glass-notif float-1 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
-            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between text-xs"><span class="font-bold">Live Earth Feeds Synced</span><span class="mono text-[#65685e]">Live</span></div>
-              <div class="text-xs text-[#65685e] mt-0.5 truncate">Satellite, terrain, weather &amp; seismic streams</div>
-            </div>
-          </div>
-          <div class="glass-notif float-2 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5 mr-4">
-            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between text-xs"><span class="font-bold">Spatial Model Complete</span><span class="mono text-[#527d29] font-semibold">Ready</span></div>
-              <div class="text-xs text-[#65685e] mt-0.5 truncate">Geospatial Python &amp; surrogate nodes executed</div>
-            </div>
-          </div>
-          <div class="glass-notif float-3 text-[#171717] rounded-2xl p-4 w-full max-w-sm flex items-center gap-3.5">
-            <img src="/logo.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shrink-0" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between text-xs"><span class="font-bold">Observatory Published</span><span class="mono text-[#527d29] font-semibold">200 OK</span></div>
-              <div class="text-xs text-[#65685e] mt-0.5 truncate">Interactive maps, KPIs &amp; automated alerts</div>
-            </div>
-          </div>
-        </div>
+    <!-- Bottom-anchored 2-column hero block -->
+    <div class="max-w-[1440px] w-full mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end pt-20">
+      <div class="lg:col-span-7">
+        <h1 class="font-display text-4xl sm:text-5xl md:text-6xl xl:text-[68px] font-bold uppercase leading-[0.98] tracking-tight text-white">
+          Turn Satellite Feeds Into Live Digital Twins.
+        </h1>
       </div>
 
-      <!-- Pixelated edge transition canvas into #f5f5f2 (anchored at bottom-0, rises smoothly upward on scroll) -->
-      <canvas id="pixelEdgeTop" class="absolute left-0 right-0 bottom-0 w-full h-[320px] z-20 pointer-events-none"></canvas>
+      <div class="lg:col-span-5 space-y-5 lg:border-l lg:border-white/25 lg:pl-8">
+        <p class="text-sm md:text-base text-white/85 leading-relaxed">
+          Caldrexa is a local-first visual GIS studio. Connect STAC imagery, DEM terrain, weather, and seismic streams to Python and AI nodes—and publish 12-column spatial dashboards without boilerplate.
+        </p>
+
+        <!-- Signed-in Google Profile Card -->
+        <div id="heroUserCard" class="hidden border border-white/30 bg-black/80 backdrop-blur-md p-3 flex items-center gap-3">
+          <img id="heroAvatar" src="/logo.png" alt="User" class="w-9 h-9 object-cover border border-white/30" />
+          <div class="min-w-0 flex-1">
+            <div id="heroName" class="text-xs font-bold uppercase truncate text-white"></div>
+            <div id="heroEmail" class="text-[11px] mono text-white/70 truncate"></div>
+          </div>
+          <a href="/account" class="mono text-[11px] uppercase border border-white/40 px-2.5 py-1 text-white hover:bg-white hover:text-black transition">Account</a>
+          <button onclick="logoutGoogle()" class="mono text-[11px] uppercase bg-white text-black px-2.5 py-1 font-bold cursor-pointer hover:bg-white/85">Logout</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <a id="primaryDownloadBtn" href="/download"
+             class="mono text-xs uppercase tracking-wider font-bold bg-white text-black px-6 py-3.5 hover:bg-white/85 transition inline-flex items-center gap-2">
+            <span id="osDownloadLabel">Download Caldrexa</span>
+            <span>&rarr;</span>
+          </a>
+          <a id="heroGoogleBtn" href="/api/auth/google/login"
+             class="mono text-xs uppercase tracking-wider border border-white text-white px-6 py-3.5 hover:bg-white hover:text-black transition inline-flex items-center gap-2">
+            <span>Continue with Google</span>
+          </a>
+        </div>
+      </div>
     </div>
   </section>
 
-  <!-- 2. LARGE APPLE PC DESKTOP STUDIO SHOWCASE -->
-  <section id="workspace" class="relative z-30 bg-[#f5f5f2] max-w-7xl mx-auto px-5 md:px-8 py-20 space-y-10">
-    <div class="max-w-3xl space-y-3 reveal">
-      <div class="mono text-xs uppercase tracking-wider text-[#527d29] font-semibold">Inside Caldrexa Studio</div>
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-        Design your pipeline, run Python &amp; AI, and <span class="text-[#65685e]">publish live maps.</span>
-      </h2>
-      <p class="text-base text-[#65685e]">
-        Switch between the visual node canvas, the live observatory, and the built-in dashboard designer.
-      </p>
-    </div>
-
-    <div class="bento-card p-4 md:p-6 space-y-4 reveal">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#dedfdb]">
-        <div class="flex flex-wrap gap-2">
-          <button onclick="showMedia('pc', this)" class="media-tab px-4 py-2 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer">Node Canvas</button>
-          <button onclick="showMedia('live_dash', this)" class="media-tab px-4 py-2 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Live Observatory</button>
-          <button onclick="showMedia('live_designer', this)" class="media-tab px-4 py-2 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer">Dashboard Designer</button>
+  <!-- 3. BLACK WORKSTATION PC STUDIO SHOWCASE -->
+  <section id="workspace" class="scroll-mt-20 border-b border-white/25 bg-black">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end reveal">
+        <div class="lg:col-span-7 space-y-2">
+          <div class="mono text-xs uppercase tracking-widest text-white/60">01 // PLATFORM ARCHITECTURE</div>
+          <h2 class="font-display text-5xl sm:text-6xl md:text-7xl font-bold uppercase tracking-tight leading-none">
+            STUDIO
+          </h2>
         </div>
-        <span class="mono text-[11px] text-[#527d29] font-semibold flex items-center gap-1.5">
-          <span class="w-2 h-2 rounded-full bg-[#527d29] animate-pulse"></span>
-          <span>Interactive Studio Preview</span>
-        </span>
+        <div class="lg:col-span-5 space-y-4">
+          <div class="text-lg font-semibold text-white">Caldrexa Visual Node &amp; Observatory Engine</div>
+          <p class="text-sm text-white/70 leading-relaxed">
+            Switch between the visual 26-node pipeline canvas, the live operational observatory, and the 12-column dashboard designer.
+          </p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="showMedia('pc', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 bg-white text-black font-bold cursor-pointer">01 / Studio</button>
+            <button onclick="showMedia('live_dash', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer">02 / Observatory</button>
+            <button onclick="showMedia('live_designer', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer">03 / Designer</button>
+          </div>
+        </div>
       </div>
 
-      <!-- Large Realistic Apple Studio Display Frame -->
-      <div id="pcTiltWrap" class="w-full pc-tilt-wrap">
-        <div class="rounded-[28px] p-3 md:p-4 bg-gradient-to-b from-[#2c2c2e] to-[#141416] border border-[#48484a] shadow-[0_36px_90px_rgba(23,23,23,0.28)]">
+      <!-- Matte Black Workstation Display Frame (PC in Black) -->
+      <div id="pcTiltWrap" class="w-full pc-tilt-wrap reveal">
+        <div class="p-3 md:p-4 bg-gradient-to-b from-[#1e1e22] to-[#0a0a0c] border border-white/30 shadow-[0_36px_90px_rgba(0,0,0,0.9)]">
+          <!-- Display Top Bezel Bar -->
           <div class="flex items-center justify-between px-3 pb-2.5">
             <div class="flex items-center gap-1.5">
-              <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]"></span>
-              <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]"></span>
-              <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]"></span>
+              <span class="w-2.5 h-2.5 bg-white/25"></span>
+              <span class="w-2.5 h-2.5 bg-white/25"></span>
+              <span class="w-2.5 h-2.5 bg-white/25"></span>
             </div>
-            <span class="w-2.5 h-2.5 rounded-full bg-[#3a3a3c] border border-[#636366]"></span>
-            <span class="mono text-[10px] text-[#8e8e93]">Caldrexa Studio</span>
+            <span class="w-2 h-2 bg-[#27272a] border border-white/20"></span>
+            <span class="mono text-[10px] uppercase tracking-widest text-white/50">CALDREXA STUDIO</span>
           </div>
-          <div id="mediaStage" class="rounded-[16px] overflow-hidden bg-white aspect-[1440/840] w-full"></div>
+          <!-- Screen Viewport -->
+          <div id="mediaStage" class="border border-white/15 overflow-hidden bg-black aspect-[16/9] max-h-[650px] w-full"></div>
         </div>
-        <div class="mx-auto w-36 h-7 bg-gradient-to-b from-[#d4d4d8] via-[#e4e4e7] to-[#a1a1aa] rounded-b-lg shadow-inner"></div>
-        <div class="mx-auto w-64 h-2.5 bg-gradient-to-b from-[#e4e4e7] to-[#a1a1aa] rounded-full shadow-md"></div>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 pt-2">
-      <div><h3 class="font-bold text-base">Live Earth &amp; API streams</h3><p class="text-sm text-[#65685e] mt-1">Connect satellite STAC, GLO-30 DEM, Open-Meteo forecasts, USGS seismic feeds, and custom REST endpoints straight into your canvas.</p></div>
-      <div><h3 class="font-bold text-base">Visual nodes meet real Python</h3><p class="text-sm text-[#65685e] mt-1">Combine drag-and-drop triggers, routers, and SQL blocks with custom Python scripts, spatial libraries, and AI surrogates.</p></div>
-      <div><h3 class="font-bold text-base">Built-in KPI designer</h3><p class="text-sm text-[#65685e] mt-1">Arrange 12-column dashboards with interactive terrain maps, time-series charts, and threshold alerts without separate frontend tools.</p></div>
-    </div>
-  </section>
-
-  <!-- 3. 3-STAGE WORKFLOW ACCORDION (18.5s Auto-Advance Timer) -->
-  <section id="workflow" class="max-w-6xl mx-auto px-6 py-16 space-y-8">
-    <div class="max-w-3xl space-y-2">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-        From raw Earth data to <span class="text-[#65685e]">live spatial intelligence.</span>
-      </h2>
-      <p class="text-base text-[#65685e]">Select any stage below to see how Caldrexa turns live feeds into an operational GIS dashboard.</p>
-    </div>
-
-    <div class="flex flex-col md:flex-row gap-4 min-h-[360px]">
-      <div onclick="selectStage(0)" id="stage0" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8] overflow-hidden" style="flex-grow: 3; flex-basis: 0;">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between gap-2"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white whitespace-nowrap">1 &bull; Connect</span><span class="stage-desc mono text-xs text-[#527d29] whitespace-nowrap">Data &amp; Triggers</span></div>
-          <h3 class="text-xl md:text-2xl font-bold">Connect Live Feeds</h3>
-          <p class="stage-desc text-sm text-[#65685e]">Bring satellite imagery, elevation grids, weather forecasts, seismic telemetry, and scheduled triggers onto one visual canvas.</p>
-        </div>
-        <div class="space-y-3 pt-4">
-          <div class="stage-desc grid grid-cols-3 gap-2 text-xs">
-            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">DEM</div><div class="font-semibold">Elevation Grids</div></div>
-            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">WEATHER</div><div class="font-semibold">Live Forecasts</div></div>
-            <div class="p-2.5 rounded-xl bg-white border border-[#dedfdb]"><div class="mono text-[10px] text-[#0ea5e9] font-bold">SEISMIC</div><div class="font-semibold">Sensor Feeds</div></div>
-          </div>
-          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer0" class="timer-fill h-full bg-[#262323]"></div></div>
-        </div>
+        <!-- Matte Black Aluminum Stand -->
+        <div class="mx-auto w-32 md:w-40 h-7 bg-gradient-to-b from-[#27272a] via-[#18181b] to-[#09090b] border-x border-white/15"></div>
+        <div class="mx-auto w-56 md:w-72 h-2.5 bg-gradient-to-b from-[#27272a] to-[#09090b] border border-white/20"></div>
       </div>
 
-      <div onclick="selectStage(1)" id="stage1" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between gap-2"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323] whitespace-nowrap">2 &bull; Compute</span></div>
-          <h3 class="text-xl font-bold">Process with Python &amp; AI</h3>
-          <p class="stage-desc hidden text-sm text-[#65685e]">Transform spatial data with Python, run geospatial analysis or physics-guided surrogates, and route outputs automatically.</p>
+      <!-- 3-Column Hairline Feature Strip -->
+      <div class="grid grid-cols-1 md:grid-cols-3 border border-white/25 reveal">
+        <div class="p-6 md:p-8 border-b md:border-b-0 md:border-r border-white/25 space-y-2">
+          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">01 // INGESTION</div>
+          <h3 class="font-display text-lg font-bold uppercase">Live Earth &amp; API Streams</h3>
+          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Connect satellite STAC catalogs, GLO-30 DEM, Open-Meteo forecasts, USGS seismic feeds, and custom REST APIs directly onto the canvas.</p>
         </div>
-        <div class="space-y-3 pt-4">
-          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#262323]">
-            <div>Inputs &rarr; Spatial Python &rarr; Surrogate Inference</div>
-          </div>
-          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer1" class="h-full bg-[#262323] w-0"></div></div>
+        <div class="p-6 md:p-8 border-b md:border-b-0 md:border-r border-white/25 space-y-2">
+          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">02 // COMPUTATION</div>
+          <h3 class="font-display text-lg font-bold uppercase">Visual Nodes Meet Python</h3>
+          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Combine drag-and-drop triggers, routers, and SQL blocks with custom Python scripts, geospatial libraries, and physics-guided AI surrogates.</p>
         </div>
-      </div>
-
-      <div onclick="selectStage(2)" id="stage2" class="stage-panel bento-card p-6 flex flex-col justify-between cursor-pointer bg-[#fafaf8]" style="flex-grow: 1; flex-basis: 0;">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between gap-2"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#e9e9e3] text-[#262323] whitespace-nowrap">3 &bull; Publish</span></div>
-          <h3 class="text-xl font-bold">Publish Maps &amp; Alerts</h3>
-          <p class="stage-desc hidden text-sm text-[#65685e]">Launch interactive terrain observatories, decadal trend charts, and automated Watch/Warning notifications.</p>
-        </div>
-        <div class="space-y-3 pt-4">
-          <div class="stage-desc hidden p-3 rounded-xl bg-white border border-[#dedfdb] mono text-xs text-[#262323]">
-            <div>Terrain &bull; KPI Dossiers &bull; Automated Alerts</div>
-          </div>
-          <div class="h-1 w-full bg-[#e9e9e3] rounded-full overflow-hidden"><div id="timer2" class="h-full bg-[#262323] w-0"></div></div>
+        <div class="p-6 md:p-8 space-y-2">
+          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">03 // DEPLOYMENT</div>
+          <h3 class="font-display text-lg font-bold uppercase">12-Col KPI Observatory</h3>
+          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Arrange terrain maps, time-series charts, and threshold alerts—then publish to cloud or local twin endpoints in one click.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 4. RIGHT-TO-LEFT SCROLLING GIS USE CASES SHOWCASE -->
-  <section id="features" class="py-16 space-y-8 overflow-hidden">
-    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 reveal">
-      <div class="space-y-2 max-w-2xl">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">BUILT FOR REAL-TIME GIS</span>
-        <h2 class="text-3xl md:text-5xl font-bold tracking-tight leading-tight">
-          Explore what you can <span class="text-[#65685e]">build with Caldrexa.</span>
-        </h2>
+  <!-- 4. CHECKERBOARD CAPABILITIES & PHOTOREALISTIC SATELLITE MATRIX -->
+  <section id="capabilities" class="scroll-mt-20 border-b border-white/25 bg-black">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end reveal">
+        <div class="lg:col-span-7 space-y-2">
+          <div class="mono text-xs uppercase tracking-widest text-white/60">02 // DOMAIN SOLUTIONS</div>
+          <h2 class="font-display text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight leading-none">
+            SPATIAL WORKFLOWS
+          </h2>
+        </div>
+        <div class="lg:col-span-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <p class="text-sm text-white/70">Pre-wired Python, STAC, and AI surrogate templates built for Caldrexa Studio.</p>
+          <a href="/use-cases" class="mono text-xs uppercase tracking-wider border border-white px-4 py-2.5 text-white hover:bg-white hover:text-black transition shrink-0 text-center">
+            All Use Cases &rarr;
+          </a>
+        </div>
       </div>
-      <a href="/use-cases" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838] shrink-0">View All Use Cases &rsaquo;</a>
-    </div>
 
-    <div class="rtl-wrap overflow-hidden py-2">
-      <div class="rtl-track gap-6 px-6">
-        <a href="/use-cases/carbon" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_carbon.jpg" alt="Carbon Monitoring" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Carbon Monitoring</h3></div>
+      <!-- 6-column Checkerboard Grid (100% Photorealistic Satellite/SAR/Terrain Tiles) -->
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border-t border-l border-white/25 reveal">
+        <!-- Row 1 -->
+        <a href="/carbon" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/uc_carbon.jpg" alt="Carbon &amp; Methane Monitoring" class="w-full h-full object-cover" />
+        </a>
+        <a href="/carbon" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">01 / EMISSIONS</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">Methane &amp; Carbon MRV</div>
+            <div class="text-[11px] opacity-70 mt-1">Climate TRACE + B11/B12 SWIR</div>
+          </div>
         </a>
 
-        <a href="/use-cases/ews" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_ews.jpg" alt="Early Warning Systems" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Early Warning Systems</h3></div>
+        <a href="/ews" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/real_observatory_terrain.jpg" alt="Early Warning Systems" class="w-full h-full object-cover" />
+        </a>
+        <a href="/ews" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">02 / HYDROLOGY</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">GLOF &amp; Flood Warning</div>
+            <div class="text-[11px] opacity-70 mt-1">GLO-30 DEM + 5.65ms PGNN</div>
+          </div>
         </a>
 
-        <a href="/use-cases/environment" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_env.jpg" alt="Environmental Modeling" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Environmental Modeling</h3></div>
+        <a href="/defense" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/uc_defense.jpg" alt="Defense ISR" class="w-full h-full object-cover" />
+        </a>
+        <a href="/defense" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">03 / AIRFIELDS</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">Tactical Airfield Vision</div>
+            <div class="text-[11px] opacity-70 mt-1">SAM 3 airframe segmentation</div>
+          </div>
         </a>
 
-        <a href="/use-cases/custom" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-[#182921] text-white group">
-          <img src="/media/uc_custom.jpg" alt="Custom GIS Automation" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Custom GIS Automation</h3></div>
+        <!-- Row 2 -->
+        <a href="/environment" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">04 / ENVIRONMENT</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">Environmental Modeling</div>
+            <div class="text-[11px] opacity-70 mt-1">Decadal Landsat &amp; NDVI basins</div>
+          </div>
+        </a>
+        <a href="/environment" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/uc_env.jpg?v=2" alt="Environmental Modeling" class="w-full h-full object-cover" />
         </a>
 
-        <a href="/use-cases/defense" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_defense.jpg" alt="Defense Geospatial Intelligence" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Defense Geospatial Intelligence</h3></div>
+        <a href="/energy" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">05 / ENERGY</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">Energy &amp; Infrastructure</div>
+            <div class="text-[11px] opacity-70 mt-1">Corridors, renewables &amp; quarries</div>
+          </div>
+        </a>
+        <a href="/energy" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/uc_mining.png?v=2" alt="Energy &amp; Infrastructure" class="w-full h-full object-cover" />
         </a>
 
-        <a href="/use-cases#encroachment" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_encroachment.png" alt="Illegal Construction and Encroachment" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Encroachment Detection</h3></div></a>
-        <a href="/use-cases#mining" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_mining.png" alt="Mining and Quarry Expansion" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Mining Monitoring</h3></div></a>
-        <a href="/use-cases#urban-planning" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_urban_planning.png" alt="Urban Planning" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Urban Planning</h3></div></a>
-        <a href="/use-cases#sea-monitoring" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_naval_sar.jpg" alt="Sea Monitoring" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Sea Monitoring</h3></div></a>
-        <a href="/use-cases#insurance" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_insurance.png" alt="Insurance Risk Mapping" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Insurance Risk Mapping</h3></div></a>
-
-        <!-- Duplicate for seamless infinite R->L scroll -->
-        <a href="/use-cases/carbon" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_carbon.jpg" alt="Carbon Monitoring" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Carbon Monitoring</h3></div>
+        <a href="/custom" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
+          <span class="mono text-[10px] uppercase tracking-widest opacity-60">06 / AUTOMATION</span>
+          <div>
+            <div class="font-display font-bold text-sm uppercase leading-tight">Custom GIS Automation</div>
+            <div class="text-[11px] opacity-70 mt-1">Python, REST &amp; Sentinel-1 SAR</div>
+          </div>
         </a>
-
-        <a href="/use-cases/ews" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_ews.jpg" alt="Early Warning Systems" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Early Warning Systems</h3></div>
+        <a href="/custom" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+          <img src="/media/uc_naval_sar.jpg" alt="Custom GIS Automation" class="w-full h-full object-cover" />
         </a>
+      </div>
 
-        <a href="/use-cases/environment" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_env.jpg" alt="Environmental Modeling" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Environmental Modeling</h3></div>
-        </a>
+      <!-- Lower Split: 3-Stage Execution Pipeline (Full Width, Clean) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 border border-white/25 reveal">
+        <div class="lg:col-span-6 p-6 md:p-10 border-b lg:border-b-0 lg:border-r border-white/25 flex flex-col justify-center space-y-3">
+          <div class="mono text-[11px] uppercase tracking-widest text-white/60">EXECUTION ENGINE // N8N-COMPATIBLE GRAPH</div>
+          <h3 class="font-display text-2xl md:text-4xl font-bold uppercase leading-tight">
+            From Raw Earth Feeds to Live Spatial Intelligence.
+          </h3>
+          <p class="text-sm text-white/70 max-w-xl">
+            Select a pipeline stage to inspect how Caldrexa orchestrates telemetry, Python/AI surrogates, and interactive alerts.
+          </p>
+        </div>
 
-        <a href="/use-cases/custom" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-[#182921] text-white group">
-          <img src="/media/uc_custom.jpg" alt="Custom GIS Automation" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Custom GIS Automation</h3></div>
-        </a>
-
-        <a href="/use-cases/defense" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group">
-          <img src="/media/uc_defense.jpg" alt="Defense Geospatial Intelligence" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" />
-          <div class="p-5"><h3 class="text-lg font-bold">Defense Geospatial Intelligence</h3></div>
-        </a>
-        <a href="/use-cases#encroachment" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_encroachment.png" alt="Illegal Construction and Encroachment" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Encroachment Detection</h3></div></a>
-        <a href="/use-cases#mining" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_mining.png" alt="Mining and Quarry Expansion" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Mining Monitoring</h3></div></a>
-        <a href="/use-cases#urban-planning" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_urban_planning.png" alt="Urban Planning" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Urban Planning</h3></div></a>
-        <a href="/use-cases#sea-monitoring" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_naval_sar.jpg" alt="Sea Monitoring" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Sea Monitoring</h3></div></a>
-        <a href="/use-cases#insurance" class="bento-card w-[320px] md:w-[360px] shrink-0 overflow-hidden bg-white group"><img src="/media/uc_insurance.png" alt="Insurance Risk Mapping" class="w-full h-48 object-cover group-hover:scale-105 transition duration-500" /><div class="p-5"><h3 class="text-lg font-bold">Insurance Risk Mapping</h3></div></a>
+        <div class="lg:col-span-6 p-6 md:p-10 flex flex-col justify-center space-y-4">
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="selectStage(0)" id="stageBtn0" class="stage-btn mono text-xs uppercase py-2.5 px-3 border border-white bg-white text-black font-bold cursor-pointer text-left">1. Connect</button>
+            <button onclick="selectStage(1)" id="stageBtn1" class="stage-btn mono text-xs uppercase py-2.5 px-3 border border-white/25 text-white/75 hover:border-white cursor-pointer text-left">2. Compute</button>
+            <button onclick="selectStage(2)" id="stageBtn2" class="stage-btn mono text-xs uppercase py-2.5 px-3 border border-white/25 text-white/75 hover:border-white cursor-pointer text-left">3. Publish</button>
+          </div>
+          <div id="stageDetail" class="border border-white/20 bg-[#0a0a0a] p-5 space-y-2.5">
+            <div id="stageDetailTitle" class="font-display font-bold text-base uppercase">1. Connect Live Earth &amp; Sensor Feeds</div>
+            <p id="stageDetailDesc" class="text-xs text-white/75 leading-relaxed">Bring satellite imagery, elevation grids, weather forecasts, seismic telemetry, and scheduled triggers onto one visual canvas.</p>
+            <div class="h-0.5 w-full bg-white/15 overflow-hidden"><div id="stageTimerBar" class="timer-fill h-full bg-white"></div></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- 5. PRICING PREVIEW (FREE, PRO, TEAM, ENTERPRISE) -->
-  <section id="pricing" class="max-w-6xl mx-auto px-6 py-16 space-y-8">
-    <div class="text-center max-w-2xl mx-auto space-y-3 reveal">
-      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">PRICING</span>
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Start free, scale when you&rsquo;re ready</h2>
-      <p class="text-sm text-[#65685e]">Build and run geospatial workflows locally at no cost. Cloud scheduling and team workspaces are on the way.</p>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-      <!-- Free -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-white border-2 border-[#527d29]">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="mono text-xs font-bold text-[#527d29]">FREE</span>
-            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">ACTIVE</span>
-          </div>
-          <div class="text-3xl font-extrabold">$0 <span class="text-xs font-normal text-[#65685e]">/ month</span></div>
-          <p class="text-xs text-[#65685e]">For individuals building local GIS, Python &amp; AI pipelines.</p>
-          <ul class="space-y-2 text-xs text-[#262323] pt-2">
-            <li>&bull; Visual 26-node GIS &amp; Python studio</li>
-            <li>&bull; Live satellite, DEM &amp; weather feeds</li>
-            <li>&bull; Local KPI dashboard designer</li>
-          </ul>
+  <!-- 5. PRICING MATRIX -->
+  <section id="pricing" class="scroll-mt-20 border-b border-white/25 bg-black">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end reveal">
+        <div class="lg:col-span-7 space-y-2">
+          <div class="mono text-xs uppercase tracking-widest text-white/60">03 // DEPLOYMENT TIERS</div>
+          <h2 class="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight">
+            Run Locally Free. Deploy Anywhere.
+          </h2>
         </div>
-        <a href="/download" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold hover:bg-[#383838]">Pre-Register Free</a>
+        <div class="lg:col-span-5">
+          <p class="text-sm text-white/70">Build and execute geospatial workflows on your desktop at zero cost. Upgrade when you need 24&times;7 cloud twins or dedicated VPC infrastructure.</p>
+        </div>
       </div>
 
-      <!-- Pro (Coming Soon) -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-[#fafaf8]">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="mono text-xs font-bold text-[#262323]">PRO</span>
-            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#f3f3ef] text-[#65685e] font-semibold">COMING SOON</span>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-t border-l border-white/25 reveal">
+        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-[#0a0a0a]">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="mono text-xs font-bold uppercase tracking-wider">FREE</span>
+              <span class="mono text-[10px] border border-white px-2 py-0.5 uppercase">ACTIVE</span>
+            </div>
+            <div class="font-display text-4xl font-bold">$0 <span class="text-xs font-normal text-white/60 mono">/ MO</span></div>
+            <p class="text-xs text-white/70">For individuals building local GIS, Python &amp; AI pipelines.</p>
+            <ul class="space-y-2 text-xs text-white/85 pt-2 mono">
+              <li>+ 26-node GIS &amp; Python studio</li>
+              <li>+ Live satellite, DEM &amp; weather</li>
+              <li>+ Local KPI dashboard designer</li>
+            </ul>
           </div>
-          <div class="text-3xl font-extrabold">Soon</div>
-          <p class="text-xs text-[#65685e]">For builders running scheduled 24&times;7 cloud observatories.</p>
-          <ul class="space-y-2 text-xs text-[#262323] pt-2">
-            <li>&bull; Scheduled 24&times;7 cloud pipeline runs</li>
-            <li>&bull; Multi-channel webhook &amp; email alerts</li>
-            <li>&bull; Custom domain &amp; cloud twin hosting</li>
-          </ul>
+          <a href="/download" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-white text-black py-3 hover:bg-white/85 transition">
+            Download Free &rarr;
+          </a>
         </div>
-        <button disabled class="mt-6 block w-full text-center px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#f3f3ef] text-[#65685e] text-xs font-semibold cursor-not-allowed">Coming Soon</button>
-      </div>
 
-      <!-- Team (Coming Soon) -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-white">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="mono text-xs font-bold text-[#262323]">TEAM</span>
-            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#f3f3ef] text-[#65685e] font-semibold">COMING SOON</span>
+        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-black">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="mono text-xs font-bold uppercase tracking-wider">PRO</span>
+              <span class="mono text-[10px] border border-white/30 text-white/60 px-2 py-0.5 uppercase">SOON</span>
+            </div>
+            <div class="font-display text-4xl font-bold">SOON</div>
+            <p class="text-xs text-white/70">For builders running scheduled 24&times;7 cloud observatories.</p>
+            <ul class="space-y-2 text-xs text-white/75 pt-2 mono">
+              <li>+ 24&times;7 scheduled cloud runs</li>
+              <li>+ Webhook &amp; email alerts</li>
+              <li>+ Custom domain twin hosting</li>
+            </ul>
           </div>
-          <div class="text-3xl font-extrabold">Soon</div>
-          <p class="text-xs text-[#65685e]">For research groups &amp; GIS teams collaborating live.</p>
-          <ul class="space-y-2 text-xs text-[#262323] pt-2">
-            <li>&bull; Shared GIS workspaces &amp; templates</li>
-            <li>&bull; Role-based access &amp; audit logs</li>
-            <li>&bull; Multi-user observatory publishing</li>
-          </ul>
+          <button disabled class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-white/20 text-white/40 py-3 cursor-not-allowed">
+            Coming Soon
+          </button>
         </div>
-        <button disabled class="mt-6 block w-full text-center px-4 py-2.5 rounded-xl border border-[#dedfdb] bg-[#f3f3ef] text-[#65685e] text-xs font-semibold cursor-not-allowed">Coming Soon</button>
-      </div>
 
-      <!-- Enterprise -->
-      <div class="bento-card p-6 flex flex-col justify-between bg-[#182921] text-white">
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="mono text-xs font-bold text-[#a8db91]">ENTERPRISE</span>
-            <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-[#a8db91] text-[#182921] font-semibold">PILOT OPEN</span>
+        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-black">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="mono text-xs font-bold uppercase tracking-wider">TEAM</span>
+              <span class="mono text-[10px] border border-white/30 text-white/60 px-2 py-0.5 uppercase">SOON</span>
+            </div>
+            <div class="font-display text-4xl font-bold">SOON</div>
+            <p class="text-xs text-white/70">For research groups &amp; GIS teams collaborating live.</p>
+            <ul class="space-y-2 text-xs text-white/75 pt-2 mono">
+              <li>+ Shared GIS workspaces</li>
+              <li>+ Role-based access &amp; audit logs</li>
+              <li>+ Multi-user observatory publish</li>
+            </ul>
           </div>
-          <div class="text-3xl font-extrabold">Custom</div>
-          <p class="text-xs text-white/75">Dedicated deployment, SLA, custom connectors &amp; security reviews.</p>
-          <ul class="space-y-2 text-xs text-white/90 pt-2">
-            <li>&bull; On-prem or private VPC hosting</li>
-            <li>&bull; SSO, custom compliance &amp; SLA</li>
-            <li>&bull; Dedicated solutions engineering</li>
-          </ul>
+          <button disabled class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-white/20 text-white/40 py-3 cursor-not-allowed">
+            Coming Soon
+          </button>
         </div>
-        <a href="mailto:official.princesuthar@gmail.com?subject=Caldrexa%20Enterprise%20Inquiry" class="mt-6 block text-center px-4 py-2.5 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8]">Contact Sales &rsaquo;</a>
+
+        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-white text-black">
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="mono text-xs font-bold uppercase tracking-wider">ENTERPRISE</span>
+              <span class="mono text-[10px] bg-black text-white px-2 py-0.5 uppercase">PILOT OPEN</span>
+            </div>
+            <div class="font-display text-4xl font-bold uppercase">CUSTOM</div>
+            <p class="text-xs text-black/75">Dedicated deployment, SLA, custom connectors &amp; security reviews.</p>
+            <ul class="space-y-2 text-xs text-black/85 pt-2 mono">
+              <li>+ On-prem or private VPC</li>
+              <li>+ SSO, compliance &amp; SLA</li>
+              <li>+ Solutions engineering</li>
+            </ul>
+          </div>
+          <a href="mailto:official.princesuthar@gmail.com?subject=Caldrexa%20Enterprise%20Inquiry" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-black text-white py-3 hover:bg-black/85 transition">
+            Contact Sales &rarr;
+          </a>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- 6. SCENIC FOOTER WITH STACKED CANVAS WORDMARK & LEGAL LINKS -->
-  <footer class="footer-scenic pt-24 pb-10 px-6 text-center relative overflow-hidden">
-    <div class="max-w-3xl mx-auto space-y-6 pb-14">
-      <img src="/logo.png" alt="Caldrexa" class="w-16 h-16 rounded-2xl mx-auto shadow-lg" />
-      <h2 class="text-4xl md:text-5xl font-bold tracking-tight text-[#171717]">
-        One workspace for your entire geospatial AI stack
-      </h2>
-      <div class="flex flex-wrap justify-center gap-3">
-        <a href="/download" class="px-6 py-3.5 rounded-xl bg-[#262323] text-white font-semibold text-sm shadow hover:bg-[#383838] transition">Pre-Register Free &rsaquo;</a>
-        <a href="/pricing" class="px-6 py-3.5 rounded-xl bg-[#eaf3ff] text-[#173e66] font-semibold text-sm hover:bg-white transition">Explore Pricing</a>
+  <!-- 6. INVERTED PURE WHITE FOOTER -->
+  <footer class="bg-white text-black">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-20 space-y-12">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-black/15">
+        <div class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA</span>
+          </div>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">
+            LOCAL-FIRST GIS STUDIO &bull; CLOUD-READY TWINS
+          </div>
+          <p class="text-xs text-black/65 max-w-sm leading-relaxed">
+            Local-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.
+          </p>
+        </div>
+
+        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="#workspace" class="hover:text-black transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-black transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
+              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            </ul>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <div class="max-w-5xl mx-auto py-4">
-      <canvas id="footerWordmark" width="1200" height="190" class="w-full max-w-4xl mx-auto h-auto"></canvas>
-    </div>
-
-    <div class="max-w-6xl mx-auto pt-6 border-t border-white/25 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/95">
-      <div>&copy; 2026 Caldrexa. All rights reserved.</div>
-      <div class="flex flex-wrap items-center justify-center gap-5 font-medium">
-        <a href="/use-cases" class="hover:underline">Use Cases</a>
-        <a href="/download" class="hover:underline">Download</a>
-        <a href="/pricing" class="hover:underline">Pricing</a>
-        <a href="/privacy" class="hover:underline">Privacy Policy</a>
-        <a href="/terms" class="hover:underline">Terms</a>
-        <a href="/cookies" class="hover:underline">Cookies</a>
-        <a href="/account" class="hover:underline">Account</a>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
+        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+        <div class="flex items-center gap-6">
+          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-black transition">TERMS</a>
+          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+        </div>
       </div>
     </div>
   </footer>
 
   <script>
-    // Sticky navbar
-    const nav = document.getElementById('topNav');
-    window.addEventListener('scroll', () => {
-      if (window.scrollY > 40) nav.classList.add('nav-scrolled');
-      else nav.classList.remove('nav-scrolled');
-    });
-
     // OS detection on primary download CTA
     const ua = navigator.userAgent || '';
     const osLbl = document.getElementById('osDownloadLabel');
@@ -521,82 +568,67 @@
       else if (/Linux/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — Linux soon';
     }
 
-    // Retina HD Caldrexa Studio Screenshots fitted edge-to-edge inside Apple Studio Display
+    // Original Caldrexa Studio Screenshot inside Black Workstation Display
     const PC_STUDIO_HTML = `
-      <div class="w-full h-full bg-white">
+      <div class="w-full h-full bg-black">
         <img src="/media/real_studio_nodes.png" alt="Caldrexa Studio 26-Node Chandra Basin Pipeline" class="w-full h-full object-cover object-top block" />
       </div>`;
 
     const LIVE_DASH_HTML = `
-      <div class="w-full h-full flex flex-col bg-white">
-        <div class="h-9 bg-[#fafaf8] border-b border-[#dedfdb] px-4 flex items-center justify-between text-[11px]">
+      <div class="w-full h-full flex flex-col bg-black">
+        <div class="h-9 bg-[#0a0a0a] border-b border-white/20 px-4 flex items-center justify-between text-[11px] mono">
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
-            <span class="font-semibold text-[#171717]">Chandra Basin GLOF Observatory</span>
-            <span class="mono text-[#65685e] hidden sm:inline">https://chandra-basin-glof-twin.onrender.com/</span>
+            <span class="w-2 h-2 bg-emerald-400 animate-pulse"></span>
+            <span class="font-bold text-white uppercase">Chandra Basin GLOF Observatory</span>
+            <span class="text-white/50 hidden sm:inline">chandra-basin-glof-twin.onrender.com</span>
           </div>
-          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#262323] text-white hover:bg-[#383838]">Open Live Twin &nearr;</a>
+          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-white text-black font-bold hover:bg-white/85">OPEN LIVE TWIN &nearr;</a>
         </div>
         <iframe src="https://chandra-basin-glof-twin.onrender.com/" title="Chandra Basin GLOF Observatory" class="w-full flex-1 border-0 bg-white" loading="lazy"></iframe>
       </div>`;
 
     const LIVE_DESIGNER_HTML = `
-      <div class="w-full h-full flex flex-col bg-[#f5f5f2]">
-        <div class="h-10 bg-white border-b border-[#dedfdb] px-4 flex items-center justify-between shrink-0">
-          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 rounded"/><span class="font-bold text-xs">Caldrexa Visual &amp; Code Designer &bull; chandra-basin-glof-twin</span></div>
+      <div class="w-full h-full flex flex-col bg-[#0a0a0a] text-white">
+        <div class="h-10 bg-black border-b border-white/20 px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 border border-white/30"/><span class="mono font-bold text-xs uppercase">Caldrexa Visual &amp; Code Designer</span></div>
           <div class="flex items-center gap-1.5 mono text-[10px]">
-            <span class="px-2.5 py-0.5 rounded-full bg-[#18181B] text-white">Visual</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#f3f3ef]">HTML / JS</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">RENDER READY</span>
-            <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 rounded-full bg-[#FBCFE8] text-[#18181B] font-bold">PUBLISH &amp; OPEN &nearr;</a>
+            <span class="px-2.5 py-0.5 bg-white text-black font-bold">VISUAL</span>
+            <span class="px-2.5 py-0.5 border border-white/25">HTML / JS</span>
+            <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-emerald-400 text-black font-bold">PUBLISH &nearr;</a>
           </div>
         </div>
         <div class="grid grid-cols-12 flex-1 min-h-0">
-          <div class="col-span-3 bg-white border-r border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
-            <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Observatory Blocks</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Satellite Terrain</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Lake Dossier KPIs</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Decadal Trend Chart</div>
-            <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8] font-semibold">Wave Routing Player</div>
-            <div class="p-2 rounded-lg border border-[#EC4899] bg-[#fdf2f8] font-semibold text-[#db2777]">Custom HTML / JS</div>
+          <div class="col-span-3 bg-black border-r border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+            <div class="text-[9px] text-white/50 uppercase">Observatory Blocks</div>
+            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Satellite Terrain</div>
+            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Lake Dossier KPIs</div>
+            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Decadal Trend Chart</div>
+            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Wave Routing Player</div>
           </div>
-          <div class="col-span-6 p-3 flex flex-col justify-center overflow-hidden">
-            <div class="w-full bg-white rounded-xl border border-[#dedfdb] p-3 shadow-sm space-y-2.5 text-[11px]">
-              <div class="flex items-center justify-between p-2 rounded-lg bg-[#fafaf8] border border-[#dedfdb]">
-                <span class="font-bold">Chandra Basin GLOF EWS &bull; Himachal Pradesh</span>
-                <span class="mono text-[10px] text-[#527d29] font-semibold">NORMAL &bull; 12-Col</span>
+          <div class="col-span-6 p-4 flex flex-col justify-center overflow-hidden">
+            <div class="w-full bg-black border border-white/25 p-3 space-y-3 text-[11px]">
+              <div class="flex items-center justify-between p-2 border border-white/20 mono">
+                <span class="font-bold">CHANDRA BASIN GLOF EWS</span>
+                <span class="text-[10px] text-emerald-400">12-COL GRID</span>
               </div>
-              <div class="grid grid-cols-4 gap-1.5 text-[10px]">
-                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">GEPANG P(Y)</div><div class="font-bold text-[#0ea5e9]">4.0%</div></div>
-                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">AREA (2024)</div><div class="font-bold">104.47 ha</div></div>
-                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">VOLUME</div><div class="font-bold">35.94 Mm&sup3;</div></div>
-                <div class="p-2 rounded-lg border border-[#dedfdb] bg-[#fafaf8]"><div class="mono text-[9px] text-[#65685e]">BREACH Qp</div><div class="font-bold text-[#ec4899]">8,518 m&sup3;/s</div></div>
+              <div class="grid grid-cols-4 gap-2 text-[10px] mono">
+                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">GEPANG P(Y)</div><div class="font-bold text-sky-400">4.0%</div></div>
+                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">AREA</div><div class="font-bold">104.47 ha</div></div>
+                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">VOLUME</div><div class="font-bold">35.94 Mm&sup3;</div></div>
+                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">BREACH Qp</div><div class="font-bold text-rose-400">8,518 m&sup3;/s</div></div>
               </div>
-              <div class="grid grid-cols-12 gap-2">
-                <div class="col-span-7 rounded-lg overflow-hidden border border-[#dedfdb] relative h-40">
-                  <img src="/media/real_observatory_terrain.png" alt="Terrain Preview" class="w-full h-full object-cover object-center" />
-                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-white mono text-[9px]">Terrain &bull; Gepang 4069m</span>
-                </div>
-                <div class="col-span-5 p-2.5 rounded-lg border border-[#dedfdb] bg-[#fafaf8] flex flex-col justify-between h-40">
-                  <div class="font-bold text-[10px]">1990&ndash;2024 Expansion</div>
-                  <div class="flex items-end gap-1.5 h-20 pt-2">
-                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[40%]"></div>
-                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[56%]"></div>
-                    <div class="flex-1 bg-[#0ea5e9] rounded-t h-[72%]"></div>
-                    <div class="flex-1 bg-[#10b981] rounded-t h-[86%]"></div>
-                    <div class="flex-1 bg-[#527d29] rounded-t h-[100%]"></div>
-                  </div>
-                  <div class="mono text-[9px] text-[#527d29] font-semibold">+90.6% Net Growth</div>
-                </div>
+              <div class="relative h-44 border border-white/20 overflow-hidden">
+                <img src="/media/real_observatory_terrain.jpg" alt="Terrain Preview" class="w-full h-full object-cover" />
+                <span class="absolute top-2 left-2 px-2 py-0.5 bg-black/80 border border-white/30 mono text-[9px]">TERRAIN // 4069M</span>
               </div>
             </div>
           </div>
-          <div class="col-span-3 bg-white border-l border-[#dedfdb] p-3 space-y-2 text-[11px] overflow-y-auto">
-            <div class="mono text-[9px] text-[#65685e] uppercase font-semibold">Inspector &amp; Deploy</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Layout: 12-Col Grid</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Map: Esri Terrain</div>
-            <div class="p-2 rounded border border-[#dedfdb] mono text-[10px]">Route: /glof_chandra</div>
-            <div class="p-2 rounded border border-[#d7edd0] bg-[#f4faf2] mono text-[10px] text-[#527d29]">Target: Render Web</div>
+          <div class="col-span-3 bg-black border-l border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+            <div class="text-[9px] text-white/50 uppercase">Inspector</div>
+            <div class="p-2 border border-white/20 text-[10px]">Layout: 12-Col Grid</div>
+            <div class="p-2 border border-white/20 text-[10px]">Map: Esri Terrain</div>
+            <div class="p-2 border border-white/20 text-[10px]">Route: /glof_chandra</div>
+            <div class="p-2 border border-emerald-400/50 text-[10px] text-emerald-400">Target: Render Web</div>
           </div>
         </div>
       </div>`;
@@ -607,14 +639,14 @@
       if (!wrap || !svg) return;
       const wr = wrap.getBoundingClientRect();
       const pairs = [
-        ['nc_n1', 'nc_dem', '#a1a1aa', false],
-        ['nc_n1', 'nc_wx', '#a1a1aa', false],
-        ['nc_n1', 'nc_seis', '#a1a1aa', false],
-        ['nc_dem', 'nc_bnn', '#10b981', true],
-        ['nc_wx', 'nc_bnn', '#10b981', true],
-        ['nc_seis', 'nc_bnn', '#10b981', true],
-        ['nc_bnn', 'nc_dash', '#ec4899', true],
-        ['nc_bnn', 'nc_alert', '#0ea5e9', true],
+        ['nc_n1', 'nc_dem', '#52525b', false],
+        ['nc_n1', 'nc_wx', '#52525b', false],
+        ['nc_n1', 'nc_seis', '#52525b', false],
+        ['nc_dem', 'nc_bnn', '#34d399', true],
+        ['nc_wx', 'nc_bnn', '#34d399', true],
+        ['nc_seis', 'nc_bnn', '#34d399', true],
+        ['nc_bnn', 'nc_dash', '#fb7185', true],
+        ['nc_bnn', 'nc_alert', '#38bdf8', true],
       ];
       svg.setAttribute('viewBox', `0 0 ${wr.width} ${wr.height}`);
       svg.innerHTML = pairs.map(([a, b, col, anim]) => {
@@ -625,7 +657,7 @@
         const x2 = eb.left - wr.left, y2 = eb.top + eb.height / 2 - wr.top;
         const cx = (x1 + x2) / 2;
         const d = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
-        return `<path d="${d}" stroke="${col}" stroke-width="${anim ? 2.4 : 1.8}" fill="none" ${anim ? 'stroke-dasharray="6 6"' : ''}>${anim ? '<animate attributeName="stroke-dashoffset" from="24" to="0" dur="1s" repeatCount="indefinite"/>' : ''}</path>`;
+        return `<path d="${d}" stroke="${col}" stroke-width="${anim ? 2 : 1.4}" fill="none" ${anim ? 'stroke-dasharray="5 5"' : ''}>${anim ? '<animate attributeName="stroke-dashoffset" from="20" to="0" dur="1s" repeatCount="indefinite"/>' : ''}</path>`;
       }).join('');
     }
 
@@ -634,13 +666,13 @@
       clearInterval(pcAnimTimer);
       requestAnimationFrame(drawPcWires);
       let step = 0;
-      const steps = ['Triggering 180s Telemetry...', 'Fetching 16 Hazard Inputs...', 'Running BNN + PGNN (5.65ms)...', 'Live 26/26 Completed'];
+      const steps = ['TRIGGERING 180S TELEMETRY...', 'FETCHING 16 HAZARD INPUTS...', 'RUNNING BNN + PGNN (5.65MS)...', 'LIVE 26/26 COMPLETED'];
       pcAnimTimer = setInterval(() => {
         const el = document.getElementById('pcExecStatus');
         if (!el) return;
         el.textContent = steps[step % steps.length];
         step++;
-      }, 1600);
+      }, 1800);
     }
 
     const MEDIA_HTML = {
@@ -648,116 +680,56 @@
       live_dash: LIVE_DASH_HTML,
       live_designer: LIVE_DESIGNER_HTML,
     };
+
     function showMedia(k, btn) {
       document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.pc;
       if (k === 'pc') startPcLoop();
       else clearInterval(pcAnimTimer);
       document.querySelectorAll('.media-tab').forEach(b => {
-        b.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#f3f3ef] text-[#262323] hover:bg-[#e9e9e3] cursor-pointer';
+        b.className = 'media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer';
       });
-      if (btn) btn.className = 'media-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#262323] text-white cursor-pointer';
+      if (btn) {
+        btn.className = 'media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 bg-white text-black font-bold cursor-pointer';
+      }
     }
     showMedia('pc', document.querySelector('.media-tab'));
     window.addEventListener('resize', drawPcWires);
 
-    // 3-Stage Accordion with 18.5s timer
-    let curStage = 0;
+    // 3-Stage Pipeline Selector
+    const STAGES = [
+      {
+        title: '1. Connect Live Earth & Sensor Feeds',
+        desc: 'Bring satellite imagery, elevation grids, weather forecasts, seismic telemetry, and scheduled triggers onto one visual canvas.'
+      },
+      {
+        title: '2. Process with Python & AI Surrogates',
+        desc: 'Transform spatial data with Python, run geospatial analysis or physics-guided neural surrogates in milliseconds, and route outputs automatically.'
+      },
+      {
+        title: '3. Publish Interactive Maps & Alerts',
+        desc: 'Launch 12-column terrain observatories, decadal trend charts, and automated Watch/Warning notifications to cloud or local endpoints.'
+      }
+    ];
     let stageTimerHandle = null;
     function selectStage(idx) {
-      curStage = idx;
       for (let i = 0; i < 3; i++) {
-        const p = document.getElementById('stage' + i);
-        const t = document.getElementById('timer' + i);
-        p.style.flexGrow = i === idx ? '3' : '1';
-        p.querySelectorAll('.stage-desc').forEach(d => d.classList.toggle('hidden', i !== idx));
-        t.classList.remove('timer-fill');
-        t.style.width = '0%';
-        if (i === idx) { void t.offsetWidth; t.classList.add('timer-fill'); }
-      }
-      clearTimeout(stageTimerHandle);
-      stageTimerHandle = setTimeout(() => selectStage((idx + 1) % 3), 18500);
-    }
-    selectStage(0);
-
-    // Interactive 14-bar Bento chart (guarded if removed)
-    const barsEl = document.getElementById('bentoBars');
-    if (barsEl) {
-      const latencies = [6.1, 5.8, 5.4, 5.9, 5.2, 5.7, 5.5, 6.0, 5.3, 5.65, 5.4, 5.8, 5.5, 5.65];
-      latencies.forEach((ms, i) => {
-        const b = document.createElement('button');
-        b.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (i === 9 ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]');
-        b.style.height = Math.round((ms / 6.5) * 90) + '%';
-        b.title = `Scenario ${i + 1}: ${ms} ms`;
-        b.onclick = () => {
-          const ro = document.getElementById('barReadout');
-          if (ro) ro.textContent = `Scenario ${i + 1}: ${ms} ms`;
-          [...barsEl.children].forEach((c, idx) => c.className = 'flex-1 rounded-t-md transition-all cursor-pointer ' + (idx === i ? 'bg-[#527d29]' : 'bg-[#d7edd0] hover:bg-[#8cb43a]'));
-        };
-        barsEl.appendChild(b);
-      });
-    }
-
-    // Upward scroll-reactive Cofounder-style pixel edge canvas (anchored at bottom-0, zero gap)
-    (function initPixelEdge() {
-      const c = document.getElementById('pixelEdgeTop');
-      if (!c) return;
-      c.width = 1440; c.height = 320;
-      const ctx = c.getContext('2d');
-      const sz = 24;
-      const cols = Math.ceil(c.width / sz);
-      const rows = Math.ceil(c.height / sz);
-      function draw(scrollShift) {
-        ctx.clearRect(0, 0, c.width, c.height);
-        // Solid #f5f5f2 floor rises smoothly from bottom (row rows-1) upward as scrollShift -> 1
-        const solidRows = 1.2 + scrollShift * (rows - 3.5);
-        for (let r = 0; r < rows; r++) {
-          const fromBottom = rows - 1 - r;
-          const y = r * sz;
-          for (let col = 0; col < cols; col++) {
-            const x = col * sz;
-            if (fromBottom < solidRows) {
-              ctx.fillStyle = '#f5f5f2';
-              ctx.fillRect(x, y, sz + 1, sz + 1);
-            } else {
-              const distAboveSolid = fromBottom - solidRows;
-              // Deterministic pseudo-random per cell for crisp organic pixel dissolve
-              const noise = Math.abs(Math.sin(col * 12.9898 + r * 78.233) * 43758.5453) % 1;
-              const chance = Math.max(0, 1 - distAboveSolid / 3.8);
-              if (noise < chance) {
-                ctx.fillStyle = noise < chance * 0.65 ? '#f5f5f2' : 'rgba(245,245,242,0.86)';
-                ctx.fillRect(x, y, sz, sz);
-              }
-            }
-          }
+        const b = document.getElementById('stageBtn' + i);
+        if (i === idx) {
+          b.className = 'stage-btn mono text-xs uppercase py-2.5 px-3 border border-white bg-white text-black font-bold cursor-pointer text-left';
+        } else {
+          b.className = 'stage-btn mono text-xs uppercase py-2.5 px-3 border border-white/25 text-white/75 hover:border-white cursor-pointer text-left';
         }
       }
-      draw(0);
-      window.addEventListener('scroll', () => {
-        const shift = Math.min(1, window.scrollY / 420);
-        requestAnimationFrame(() => draw(shift));
-      }, { passive: true });
-    })();
-
-    // Stacked canvas footer wordmark
-    (function drawFooterWordmark() {
-      const c = document.getElementById('footerWordmark');
-      if (!c) return;
-      const ctx = c.getContext('2d');
-      ctx.font = 'italic 700 148px "Instrument Serif", Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(14, 32, 26, 0.32)';
-      ctx.fillText('Caldrexa', 604, 102);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.fillText('Caldrexa', 600, 96);
-    })();
-
-    // Copy SHA-256
-    function copyHash(btn) {
-      navigator.clipboard.writeText(document.getElementById('shaBox').textContent.trim());
-      btn.textContent = 'Copied!';
-      setTimeout(() => btn.textContent = 'Copy', 1500);
+      document.getElementById('stageDetailTitle').textContent = STAGES[idx].title;
+      document.getElementById('stageDetailDesc').textContent = STAGES[idx].desc;
+      const bar = document.getElementById('stageTimerBar');
+      bar.classList.remove('timer-fill');
+      void bar.offsetWidth;
+      bar.classList.add('timer-fill');
+      clearTimeout(stageTimerHandle);
+      stageTimerHandle = setTimeout(() => selectStage((idx + 1) % 3), 12000);
     }
+    selectStage(0);
 
     // Google Auth status
     async function checkAuth() {
@@ -771,7 +743,7 @@
           document.getElementById('heroAvatar').src = d.user.picture || '/logo.png';
           document.getElementById('heroGoogleBtn').classList.add('hidden');
           document.getElementById('navAuthBtn').href = '/account';
-          document.getElementById('navAuthBtn').innerHTML = `<span>${d.user.email || 'Account'}</span>`;
+          document.getElementById('navAuthBtn').textContent = d.user.email || 'Account';
         }
       } catch (e) {}
     }
@@ -781,15 +753,15 @@
     }
     checkAuth();
 
-    // Scroll reveal + Apple Studio Display scroll tilt
+    // Scroll reveal + Black Workstation Display scroll tilt
     const io = new IntersectionObserver((entries) => {
       entries.forEach(e => {
         if (e.isIntersecting) {
           e.target.classList.add('in');
-          if (typeof drawPcWires === 'function') setTimeout(drawPcWires, 820);
+          setTimeout(drawPcWires, 250);
         }
       });
-    }, { threshold: 0.02 });
+    }, { threshold: 0.05 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
     (function initPcScrollTilt() {
@@ -799,7 +771,7 @@
         const rect = pc.getBoundingClientRect();
         const vh = window.innerHeight || 800;
         const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh * 0.65)));
-        const angle = (1 - progress) * 7.5;
+        const angle = (1 - progress) * 6.5;
         const scale = 0.96 + progress * 0.04;
         pc.style.transform = `perspective(1400px) rotateX(${angle.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       }
@@ -812,13 +784,13 @@
       if (localStorage.getItem('caldrexa_cookie_consent')) return;
       const b = document.createElement('div');
       b.id = 'cookieBanner';
-      b.className = 'fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:max-w-md z-50 bg-white border border-[#dedfdb] rounded-2xl shadow-xl p-5 text-xs text-[#262323] space-y-3';
+      b.className = 'fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-50 bg-black/95 backdrop-blur-md border border-white/30 p-3.5 text-xs text-white space-y-2';
       b.innerHTML = `
-        <div class="font-bold text-sm">Cookies &amp; Terms</div>
-        <p class="text-[#65685e] leading-relaxed">We use essential cookies to keep you signed in and remember your preferences. By continuing, you agree to our <a href="/terms" class="underline text-[#527d29]">Terms</a> &amp; <a href="/cookies" class="underline text-[#527d29]">Cookie Policy</a>.</p>
-        <div class="flex items-center gap-2">
-          <button onclick="saveConsent('accepted_all')" class="flex-1 py-2 rounded-xl bg-[#262323] text-white font-semibold cursor-pointer hover:bg-[#383838]">Accept All</button>
-          <button onclick="saveConsent('essential_only')" class="flex-1 py-2 rounded-xl border border-[#dedfdb] bg-[#fafaf8] font-semibold cursor-pointer hover:bg-white">Essential Only</button>
+        <div class="mono font-bold uppercase tracking-wider text-xs">Cookies &amp; Terms</div>
+        <p class="text-white/70 leading-relaxed">We use essential cookies to keep you signed in and remember your preferences. By continuing, you agree to our <a href="/terms" class="underline text-white">Terms</a> &amp; <a href="/cookies" class="underline text-white">Cookie Policy</a>.</p>
+        <div class="flex items-center gap-2 mono">
+          <button onclick="saveConsent('accepted_all')" class="flex-1 py-2 bg-white text-black font-bold uppercase cursor-pointer hover:bg-white/85">Accept All</button>
+          <button onclick="saveConsent('essential_only')" class="flex-1 py-2 border border-white/30 text-white uppercase cursor-pointer hover:border-white">Essential Only</button>
         </div>`;
       document.body.appendChild(b);
     })();

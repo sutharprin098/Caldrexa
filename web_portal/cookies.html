@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,75 +7,146 @@
   <title>Cookie Policy — Caldrexa</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
-    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
-    .mono { font-family: 'IBM Plex Mono', monospace; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+      .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
   </style>
 </head>
-<body class="antialiased">
-  <header class="sticky top-0 z-40 bg-[#f5f5f2]/90 backdrop-blur border-b border-[#dedfdb] px-6 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5">
-      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
-      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
-    </a>
-    <nav class="flex items-center gap-3 text-xs font-medium">
-      <a href="/privacy" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Privacy</a>
-      <a href="/terms" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Terms</a>
-      <a href="/cookies" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Cookies</a>
-      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
-    </nav>
+<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
+  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 shrink-0">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+        <div class="relative nav-dropdown py-3">
+          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span>
+            <span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
+            <div class="border-t border-white/15 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          </div>
+        </div>
+        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
+        <a href="/download" class="hover:text-white transition">Download</a>
+        <a href="/pricing" class="hover:text-white transition">Pricing</a>
+      </nav>
+      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+    </div>
   </header>
 
-  <main class="max-w-3xl mx-auto px-6 py-14 space-y-6">
+  <main class="max-w-3xl w-full mx-auto px-5 md:px-10 py-14 space-y-6 flex-1">
     <div class="space-y-2">
-      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">LEGAL &bull; COOKIES v2026-01</span>
-      <h1 class="text-4xl font-bold tracking-tight">Cookie Policy</h1>
-      <p class="text-xs mono text-[#65685e]">Effective Date: December 8, 2026 &bull; Website: https://caldrexa.vercel.app</p>
+      <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase inline-block">LEGAL // COOKIES v2026-01</span>
+      <h1 class="font-display text-4xl font-bold uppercase tracking-tight">Cookie Policy</h1>
+      <p class="text-xs mono text-white/60">Effective Date: December 8, 2026 &bull; Website: https://caldrexa.vercel.app</p>
     </div>
 
-    <div class="bg-white border border-[#dedfdb] rounded-2xl p-7 space-y-6 text-sm leading-relaxed text-[#262323]">
+    <div class="bg-[#0a0a0a] border border-white/25 p-7 md:p-9 space-y-6 text-sm leading-relaxed text-white/80">
       <section class="space-y-2">
-        <h2 class="font-bold text-lg">1. How Caldrexa Uses Cookies</h2>
+        <h2 class="font-display font-bold text-lg uppercase text-white">1. How Caldrexa Uses Cookies</h2>
         <p>We use only essential and preference cookies required to keep your session secure and remember your consent choice. We do <strong>not</strong> use third-party advertising or cross-site tracking cookies.</p>
       </section>
 
       <section class="space-y-3">
-        <h2 class="font-bold text-lg">2. Cookie &amp; Storage Inventory</h2>
-        <div class="overflow-x-auto border border-[#dedfdb] rounded-xl">
+        <h2 class="font-display font-bold text-lg uppercase text-white">2. Cookie &amp; Storage Inventory</h2>
+        <div class="overflow-x-auto border border-white/20">
           <table class="w-full text-left text-xs">
-            <thead class="bg-[#fafaf8] border-b border-[#dedfdb] mono">
+            <thead class="bg-black border-b border-white/20 mono uppercase">
               <tr><th class="p-3">Name</th><th class="p-3">Type</th><th class="p-3">Duration</th><th class="p-3">Purpose</th></tr>
             </thead>
-            <tbody class="divide-y divide-[#f0efe9]">
-              <tr><td class="p-3 mono font-semibold">caldrexa_user</td><td class="p-3">Essential (HttpOnly)</td><td class="p-3">7 days</td><td class="p-3">Keeps your Google OAuth session active.</td></tr>
-              <tr><td class="p-3 mono font-semibold">caldrexa_consent</td><td class="p-3">Preference</td><td class="p-3">365 days</td><td class="p-3">Stores your cookie choice (accepted_all / essential_only).</td></tr>
-              <tr><td class="p-3 mono font-semibold">caldrexa_cookie_consent</td><td class="p-3">LocalStorage</td><td class="p-3">Persistent</td><td class="p-3">Hides the consent banner once you have chosen.</td></tr>
+            <tbody class="divide-y divide-white/15">
+              <tr><td class="p-3 mono font-bold text-white">caldrexa_user</td><td class="p-3">Essential (HttpOnly)</td><td class="p-3">7 days</td><td class="p-3">Keeps your Google OAuth session active.</td></tr>
+              <tr><td class="p-3 mono font-bold text-white">caldrexa_consent</td><td class="p-3">Preference</td><td class="p-3">365 days</td><td class="p-3">Stores your cookie choice.</td></tr>
+              <tr><td class="p-3 mono font-bold text-white">caldrexa_cookie_consent</td><td class="p-3">LocalStorage</td><td class="p-3">Persistent</td><td class="p-3">Hides the consent banner once chosen.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
       <section class="space-y-3">
-        <h2 class="font-bold text-lg">3. Update Your Cookie Preferences</h2>
-        <p>Every update is recorded with a timestamp in our database and visible on your <a href="/account" class="underline text-[#527d29] font-medium">Account page</a>.</p>
-        <div class="flex flex-wrap gap-3 pt-1">
-          <button onclick="setPref('accepted_all')" class="px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold cursor-pointer hover:bg-[#383838]">Accept All Cookies</button>
-          <button onclick="setPref('essential_only')" class="px-5 py-2.5 rounded-xl border border-[#dedfdb] bg-[#fafaf8] text-xs font-semibold cursor-pointer hover:bg-white">Essential Only</button>
+        <h2 class="font-display font-bold text-lg uppercase text-white">3. Update Your Cookie Preferences</h2>
+        <p>Every update is recorded with a timestamp in our database and visible on your <a href="/account" class="underline text-white">Account page</a>.</p>
+        <div class="flex flex-wrap gap-3 pt-1 mono">
+          <button onclick="setPref('accepted_all')" class="px-5 py-2.5 bg-white text-black text-xs uppercase font-bold cursor-pointer hover:bg-white/85">Accept All Cookies</button>
+          <button onclick="setPref('essential_only')" class="px-5 py-2.5 border border-white text-white text-xs uppercase font-bold cursor-pointer hover:bg-white hover:text-black transition">Essential Only</button>
         </div>
-        <div id="prefMsg" class="text-xs mono text-[#527d29] font-semibold hidden"></div>
+        <div id="prefMsg" class="text-xs mono text-emerald-400 font-bold hidden"></div>
       </section>
     </div>
   </main>
 
-  <footer class="max-w-3xl mx-auto px-6 py-8 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
-    <span>&copy; 2026 Caldrexa. All rights reserved.</span>
-    <div class="flex gap-5">
-      <a href="/" class="hover:underline">Home</a>
-      <a href="/privacy" class="hover:underline">Privacy</a>
-      <a href="/terms" class="hover:underline">Terms</a>
-      <a href="/account" class="hover:underline">Account</a>
+  <footer class="bg-white text-black border-t border-black/15">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
+        <div class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA</span>
+          </div>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">LOCAL-FIRST GIS STUDIO &bull; CLOUD-READY TWINS</div>
+          <p class="text-xs text-black/65 max-w-sm leading-relaxed">Local-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
+        </div>
+        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/#workspace" class="hover:text-black transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-black transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
+              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
+        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+        <div class="flex items-center gap-6">
+          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-black transition">TERMS</a>
+          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+        </div>
+      </div>
     </div>
   </footer>
 
