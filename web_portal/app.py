@@ -6,11 +6,13 @@ import hmac
 import json
 import os
 import re
+import smtplib
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.message import EmailMessage
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -424,6 +426,36 @@ async def preregister(request: Request):
     return {"status": "registered", "email": email, "registered_at": now}
 
 
+def _send_contact_email(record: dict) -> bool:
+    gmail_user = _get_cfg("GMAIL_USER")
+    gmail_pass = _get_cfg("GMAIL_APP_PASSWORD")
+    recipient = _get_cfg("CONTACT_TO_EMAIL") or _get_cfg("ALERT_TO_EMAIL") or "official.princesuthar@gmail.com"
+    if not gmail_user or not gmail_pass or not recipient:
+        return False
+    try:
+        msg = EmailMessage()
+        msg["From"] = gmail_user
+        msg["To"] = recipient
+        msg["Reply-To"] = record["email"]
+        msg["Subject"] = f"[Caldrexa Contact] {record['topic']} — {record['name']}"
+        msg.set_content(
+            f"New Contact Inquiry on Caldrexa\n"
+            f"--------------------------------\n"
+            f"Name:         {record['name']}\n"
+            f"Email:        {record['email']}\n"
+            f"Organization: {record['organization'] or '-'}\n"
+            f"Topic:        {record['topic']}\n"
+            f"Submitted:    {record['submitted_at']}\n\n"
+            f"Message:\n{record['message']}\n"
+        )
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+            smtp.login(gmail_user, gmail_pass)
+            smtp.send_message(msg)
+        return True
+    except Exception:
+        return False
+
+
 @app.post("/api/contact")
 async def submit_contact(request: Request):
     try:
@@ -452,7 +484,8 @@ async def submit_contact(request: Request):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    return {"status": "received", "submitted_at": now}
+    email_sent = _send_contact_email(record)
+    return {"status": "received", "submitted_at": now, "email_sent": email_sent}
 
 
 @app.post("/api/consent")
