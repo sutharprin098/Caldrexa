@@ -84,7 +84,7 @@ class OpenRouterClient:
         return self.model
 
     def is_configured(self) -> bool:
-        return self.freellmapi.is_configured() or bool(self._ollama_is_running())
+        return bool(self._load_env_key()) or self.freellmapi.is_configured() or bool(self._ollama_is_running())
 
     def get_masked_key(self) -> str:
         return self.freellmapi.get_masked_key()
@@ -177,11 +177,24 @@ class OpenRouterClient:
             return re.sub(r"<think>.*?</think>", "", str(content or ""), flags=re.DOTALL).strip()
 
     def chat_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
+        errors: List[str] = []
+        if self._load_env_key():
+            try:
+                cloud_model = None if (model or "").strip().lower() in ("", "auto") else model
+                return self._cloud_chat_completion(messages, model=cloud_model, max_tokens=max_tokens, temperature=temperature)
+            except Exception as exc:
+                errors.append(f"OpenRouter: {exc}")
         if self.freellmapi.is_configured():
-            return self.freellmapi.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+            try:
+                return self.freellmapi.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+            except Exception as exc:
+                errors.append(f"FreeLLMAPI: {exc}")
         if self._ollama_is_running():
-            return self._ollama_chat_completion(messages, max_tokens=max_tokens, temperature=temperature)
-        raise RuntimeError("FreeLLMAPI is unavailable and Local Ollama is not running.")
+            try:
+                return self._ollama_chat_completion(messages, max_tokens=max_tokens, temperature=temperature)
+            except Exception as exc:
+                errors.append(f"Ollama: {exc}")
+        raise RuntimeError("; ".join(errors) if errors else "No AI provider is available.")
 
     def fetch_available_models(self) -> List[Dict[str, Any]]:
         if self.freellmapi.is_configured():

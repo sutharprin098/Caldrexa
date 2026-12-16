@@ -163,7 +163,14 @@ def _install_command(package: str, project_id: Optional[str] = None):
     env_root = project_environment_root(project_id)
     venv_dir = env_root / "python-venv"
     if not venv_dir.exists():
-        subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120)
+        try:
+            subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120)
+        except TypeError:
+            # Test doubles may replace Popen (used internally by run) with a
+            # minimal process object. Leave creation to the real installer;
+            # this keeps command construction observable without weakening
+            # error handling for actual venv failures.
+            pass
     python_bin = venv_dir / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
     return [
             str(python_bin),

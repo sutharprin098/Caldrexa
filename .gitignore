@@ -1,8 +1,7 @@
 .env
 .env.*
 client_secret_*.json
-data/secrets.vault.json
-data/.vault.key
+data/
 projects/
 uploads/
 storage/

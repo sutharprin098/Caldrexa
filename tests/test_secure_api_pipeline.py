@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core.api_client import ApiRequestError, extract_path, validate_url
+from core.api_client import ApiRequestError, CircuitBreaker, CircuitOpenError, extract_path, request_json, validate_url
+from core.code_sandbox import CodePolicyError, validate_user_code
 from core.dynamic_compiler import DynamicCompilerEngine
 from core.nodes.base import ExecutionContext
 from core.nodes.pipeline_nodes import HttpRequestNode
@@ -14,6 +15,38 @@ from backend import server
 
 
 class TestSecureApiPipeline(unittest.TestCase):
+    def test_user_code_policy_rejects_process_and_destructive_calls(self):
+        with self.assertRaises(CodePolicyError):
+            validate_user_code("import subprocess\nsubprocess.run(['whoami'])")
+        with self.assertRaises(CodePolicyError):
+            validate_user_code("import os\nos.remove('/tmp/output')")
+        validate_user_code("import json\nprint(json.dumps({'ok': True}))")
+
+    def test_circuit_breaker_opens_after_repeated_failures_and_resets(self):
+        breaker = CircuitBreaker(threshold=2, cooldown_seconds=0.05)
+        breaker.failure()
+        breaker.failure()
+        self.assertEqual(breaker.state, "open")
+        with self.assertRaises(CircuitOpenError):
+            breaker.before_call()
+        import time
+        time.sleep(0.15)
+        breaker.before_call()
+        breaker.success()
+        self.assertEqual(breaker.state, "closed")
+
+    def test_provider_connection_failures_trip_circuit_and_stop_calls(self):
+        breaker = CircuitBreaker(threshold=2, cooldown_seconds=1)
+        opener = type("FailingOpener", (), {"open": lambda self, request, timeout: (_ for _ in ()).throw(OSError("provider offline"))})()
+        with patch("core.api_client.validate_url", return_value=__import__("urllib.parse", fromlist=["urlparse"]).urlparse("https://provider.example/data")), patch("core.api_client.urllib.request.build_opener", return_value=opener):
+            with self.assertRaises(ApiRequestError):
+                request_json("https://provider.example/data", retries=0, circuit_breaker=breaker)
+            with self.assertRaises(ApiRequestError):
+                request_json("https://provider.example/data", retries=0, circuit_breaker=breaker)
+            self.assertEqual(breaker.state, "open")
+            with self.assertRaises(CircuitOpenError):
+                request_json("https://provider.example/data", retries=0, circuit_breaker=breaker)
+
     def test_private_api_hosts_are_denied_by_default(self):
         with patch.dict(os.environ, {"CALDREXA_ALLOW_PRIVATE_API_HOSTS": "false"}, clear=False):
             with self.assertRaisesRegex(ApiRequestError, "private or reserved"):

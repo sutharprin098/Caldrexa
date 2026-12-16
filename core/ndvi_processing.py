@@ -174,9 +174,10 @@ def calculate_ndvi(data: Dict[str, Any], config: Dict[str, Any], ctx: Any) -> Di
                     dst_height=height,
                     resampling=Resampling.nearest,
                 )
-                # Sentinel-2 SCL classes: cloud shadow, medium/high cloud,
-                # cirrus and snow/ice are excluded from vegetation statistics.
-                valid &= ~np.isin(scl_arr, [3, 8, 9, 10, 11])
+                # Sentinel-2 SCL classes: mask only nodata/saturated (0, 1) and
+                # medium/high/cirrus clouds (8, 9, 10) so mountain snow/shadow (3, 11)
+                # does not punch large transparent holes across the AOI raster.
+                valid &= ~np.isin(scl_arr, [0, 1, 8, 9, 10])
 
         denominator = nir_arr + red_arr
         ndvi = np.full((height, width), -9999.0, dtype="float32")

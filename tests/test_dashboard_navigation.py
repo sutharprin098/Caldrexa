@@ -92,6 +92,7 @@ class TestDashboardNavigation(unittest.TestCase):
 
     def test_light_theme_request_maps_to_light_builder_tokens(self):
         self.assertEqual(infer_dashboard_theme("Create dashboard in light theme"), "light_clean")
+        self.assertEqual(infer_dashboard_theme("Change dashboard theme to white"), "light_clean")
         dashboard_html = _build_instant_manual_dashboard(
             "light-theme-test",
             "Light Dashboard",
@@ -100,6 +101,15 @@ class TestDashboardNavigation(unittest.TestCase):
         self.assertIn("--bg: #f8fafc", dashboard_html)
         self.assertIn("--panel: #ffffff", dashboard_html)
         self.assertIn("--text: #0f172a", dashboard_html)
+
+    def test_studio_contains_live_cice_control_center(self):
+        ui_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ui", "index.html")
+        with open(ui_path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn('id="btnCiceControl"', html)
+        self.assertIn('id="ciceControlModal"', html)
+        self.assertIn("/api/cice/metrics", html)
+        self.assertNotIn("mock metrics", html.lower())
 
 
 if __name__ == "__main__":

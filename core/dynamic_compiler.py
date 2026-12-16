@@ -20,15 +20,34 @@ class DynamicCompilerEngine:
         p = prompt.lower()
         source = "planetary_computer"
         collection = "sentinel-2-l2a"
-        if any(k in p for k in ("weather", "rain", "flood", "temp", "mausam", "barish", "open-meteo")):
+        if any(k in p for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
+            source = "open_meteo_aqi"
+            collection = "us_aqi"
+        elif any(k in p for k in ("wildfire", "eonet", "volcano", "severe storm")):
+            source = "nasa_eonet"
+            collection = "open_events"
+        elif any(k in p for k in ("weather", "rain", "flood", "temp", "mausam", "barish", "open-meteo")):
             source = "open_meteo"
             collection = "forecast"
         elif any(k in p for k in ("earthquake", "seismic", "usgs", "bhukamp")):
             source = "usgs_feeds"
             collection = "all_day"
-        elif any(k in p for k in ("osm", "openstreetmap", "road", "building", "poi", "amenity")):
+        elif any(k in p for k in ("osm", "openstreetmap", "road", "roads", "highway", "street", "building", "buildings", "boundary", "boundaries", "border", "poi", "amenity", "park", "landuse", "waterway")):
             source = "openstreetmap"
-            collection = "amenity"
+            osm_parts = []
+            if any(k in p for k in ("building", "buildings")):
+                osm_parts.append("building")
+            if any(k in p for k in ("road", "roads", "highway", "street", "streets")):
+                osm_parts.append("highway")
+            if any(k in p for k in ("boundary", "boundaries", "border", "admin")):
+                osm_parts.append("boundary")
+            if any(k in p for k in ("park", "parks", "green")):
+                osm_parts.append("park")
+            if "landuse" in p:
+                osm_parts.append("landuse")
+            if any(k in p for k in ("water", "waterway")):
+                osm_parts.append("water")
+            collection = ",".join(osm_parts) if osm_parts else "amenity"
         elif any(k in p for k in ("aws", "earth search")):
             source = "aws_earth_search"
             collection = "sentinel-2-l2a"
@@ -43,7 +62,12 @@ class DynamicCompilerEngine:
             collection = "local"
 
         bbox = "77.10,28.50,77.35,28.75"  # Delhi NCR default
-        if any(k in p for k in ("himachal", "chandra", "gepang", "samudra", "spiti", "kullu", "shimla", "manali")):
+        explicit_bbox_match = re.search(r"(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)", prompt or "")
+        if explicit_bbox_match:
+            bvals = [float(explicit_bbox_match.group(i)) for i in range(1, 5)]
+            if -180 <= bvals[0] <= 180 and -90 <= bvals[1] <= 90 and -180 <= bvals[2] <= 180 and -90 <= bvals[3] <= 90 and bvals[0] < bvals[2] and bvals[1] < bvals[3]:
+                bbox = f"{bvals[0]},{bvals[1]},{bvals[2]},{bvals[3]}"
+        elif any(k in p for k in ("himachal", "chandra", "gepang", "samudra", "spiti", "kullu", "shimla", "manali")):
             bbox = "77.05,31.80,77.70,32.55"
         elif any(k in p for k in ("uttarakhand", "kedarnath", "chamoli", "gangotri", "satopanth", "vasuki")):
             bbox = "78.90,30.15,79.65,30.95"
@@ -65,6 +89,167 @@ class DynamicCompilerEngine:
             bbox = "77.48,12.85,77.72,13.10"
 
         return {"source": source, "collection": collection, "bbox": bbox}
+
+    @staticmethod
+    def _extract_local_files_and_bbox(text: str) -> Dict[str, Any]:
+        """Extract local vector/raster file paths (including spaces) and compute WGS84 bbox."""
+        raw_text = text or ""
+        exts = r"(?:kmz|kml|geojson|json|shp|gpkg|tif|tiff|csv|xlsx|zip)"
+        # Match Windows paths like D:\foo\bar baz.kmz or Unix paths /foo/bar.geojson
+        win_matches = re.findall(rf"([A-Za-z]:\\[^\r\n\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        unix_matches = re.findall(rf"(/(?:[^\s\"'<>|]+/)*[^\r\n\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        paths: List[str] = []
+        for p in win_matches + unix_matches:
+            clean = p.strip().strip("\"'")
+            if clean and clean not in paths:
+                paths.append(clean)
+
+        bbox_str = ""
+        for p in paths:
+            if not os.path.exists(p):
+                continue
+            try:
+                from core.nodes.pipeline_nodes import LocalDataRasterNode
+                from core.nodes.base import ExecutionContext
+                ctx = ExecutionContext(run_id="aoi_probe", job_id="aoi_probe", node_id="aoi_probe", work_dir=".")
+                res = LocalDataRasterNode().run({}, {"file_path": p}, ctx)
+                if res.status == "success":
+                    d = res.outputs.get("data") or {}
+                    rl = d.get("raster_layer") or {}
+                    if isinstance(rl.get("bounds_4326"), list) and len(rl["bounds_4326"]) == 4:
+                        b = rl["bounds_4326"]
+                        bbox_str = f"{float(b[0]):.5f},{float(b[1]):.5f},{float(b[2]):.5f},{float(b[3]):.5f}"
+                        break
+                    fc = d.get("geojson") or {}
+                    coords_all: List[List[float]] = []
+                    def _walk_coords(obj: Any):
+                        if isinstance(obj, list):
+                            if len(obj) >= 2 and isinstance(obj[0], (int, float)) and isinstance(obj[1], (int, float)):
+                                coords_all.append([float(obj[0]), float(obj[1])])
+                            else:
+                                for item in obj:
+                                    _walk_coords(item)
+                    for feat in fc.get("features", []) or []:
+                        _walk_coords((feat.get("geometry") or {}).get("coordinates"))
+                    if coords_all:
+                        lons = [c[0] for c in coords_all]
+                        lats = [c[1] for c in coords_all]
+                        bbox_str = f"{min(lons):.5f},{min(lats):.5f},{max(lons):.5f},{max(lats):.5f}"
+                        break
+            except Exception:
+                continue
+        return {"paths": paths, "bbox": bbox_str}
+
+    def _ai_modify_graph(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], instruction: str) -> Optional[Dict[str, Any]]:
+        """Use AI to apply structured n8n/Lovable-style edits to existing nodes & configs."""
+        try:
+            from core.openrouter_client import OpenRouterClient
+            client = OpenRouterClient()
+            if not client.is_configured():
+                return None
+            compact_nodes = [
+                {
+                    "id": n.get("id"),
+                    "type": n.get("type") or n.get("data", {}).get("node_type"),
+                    "title": n.get("data", {}).get("title"),
+                    "config_keys": list((n.get("data", {}).get("config") or {}).keys()),
+                    **(
+                        {"current_code": str((n.get("data", {}).get("config") or {}).get("code") or "")[:2000]}
+                        if (n.get("type") or n.get("data", {}).get("node_type")) in ("python_process", "custom_python")
+                        else {}
+                    ),
+                }
+                for n in nodes
+            ]
+            sys_prompt = (
+                "You are an AI workflow editor for Caldrexa. "
+                "PREFER modifying existing nodes in-place (for example, updating `config_patch.code` inside an existing `python_process` node with a complete valid `def run(inputs, config, ctx):` function, or updating `bbox`, `prompt`, `threshold`, `schedule_interval`, `collection`) instead of adding redundant new nodes. "
+                "Only add a new node if the user explicitly asks to add a new step/branch/alert.\n"
+                "Given the current nodes and user instruction, output ONLY valid JSON (no markdown) with any applicable keys:\n"
+                '{"updates": [{"node_id": "node_X", "title": "optional", "config_patch": {"key": "val"}}], '
+                '"add_nodes": [{"type": "condition_if|ai_prompt|python_process|alert|data_source|local_data|api_request", "title": "short title", "config": {}, "after_node_id": "node_X", "source_port": "result"}], '
+                '"remove_node_ids": ["node_X"], '
+                '"update_dashboard": "optional dashboard UI/layout/chart/theme instruction or empty string", '
+                '"summary": "short 4-10 word summary of the change"}'
+            )
+            raw = client.chat_completion(
+                [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": f"Nodes: {json.dumps(compact_nodes)}\nInstruction: {instruction}"},
+                ],
+                max_tokens=1200,
+                temperature=0.1,
+            )
+            m = re.search(r"\{.*\}", raw or "", flags=re.DOTALL)
+            if not m:
+                return None
+            parsed = json.loads(m.group(0))
+            if not isinstance(parsed, dict):
+                return None
+            # Validate any AI-updated Python code before applying it
+            for upd in (parsed.get("updates") or []):
+                patch = upd.get("config_patch")
+                if isinstance(patch, dict) and isinstance(patch.get("code"), str):
+                    cleaned_code = re.sub(r"^```python\s*|\s*```$", "", patch["code"].strip(), flags=re.MULTILINE)
+                    try:
+                        compile(cleaned_code, "<ai-modified-node>", "exec")
+                        if "def run(" in cleaned_code:
+                            patch["code"] = cleaned_code
+                        else:
+                            patch.pop("code", None)
+                    except SyntaxError:
+                        patch.pop("code", None)
+            return parsed
+        except Exception:
+            return None
+
+    def _ai_plan_open_request(self, prompt: str) -> Optional[Dict[str, Any]]:
+        """Use AI to plan non-hardcoded locations, public APIs, and custom workflows."""
+        try:
+            from core.openrouter_client import OpenRouterClient
+            client = OpenRouterClient()
+            if not client.is_configured():
+                return None
+            sys_prompt = (
+                "You are a workflow planner for Caldrexa. Given a user request, output ONLY valid JSON (no markdown) with keys:\n"
+                '{"title": "short 3-6 word title", "location_name": "city or Global", '
+                '"bbox": "min_lon,min_lat,max_lon,max_lat", '
+                '"source_type": "open_meteo|usgs_feeds|openstreetmap|planetary_computer|http_api", '
+                '"api_url": "verified no-auth HTTPS JSON API URL if source_type is http_api else empty string", '
+                '"api_label": "short node title", '
+                '"chart_type": "bar|line|doughnut|pie", '
+                '"theme": "light_clean|dark_ops|navy_pro|amber_tactical|emerald_forest", '
+                '"needs_python": true}\n'
+                "Verified public APIs you may use for http_api:\n"
+                "- Wildfires/Natural events: https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=15\n"
+                "- Air Quality (AQI): https://air-quality-api.open-meteo.com/v1/air-quality?latitude=LAT&longitude=LON&hourly=pm10,pm2_5,us_aqi\n"
+                "- Crypto prices: https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true"
+            )
+            raw = client.chat_completion(
+                [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
+                max_tokens=320,
+                temperature=0.1,
+            )
+            match = re.search(r"\{.*\}", raw or "", flags=re.DOTALL)
+            if not match:
+                return None
+            plan = json.loads(match.group(0))
+            if not isinstance(plan, dict):
+                return None
+            if plan.get("source_type") == "http_api" and plan.get("api_url"):
+                import urllib.request as _ureq
+                try:
+                    req = _ureq.Request(str(plan["api_url"]), headers={"User-Agent": "Caldrexa/2.0"})
+                    with _ureq.urlopen(req, timeout=5) as resp:
+                        if getattr(resp, "status", 200) >= 400:
+                            plan["source_type"] = "open_meteo"
+                            plan["api_url"] = ""
+                except Exception:
+                    plan["source_type"] = "open_meteo"
+                    plan["api_url"] = ""
+            return plan
+        except Exception:
+            return None
 
     @staticmethod
     def _bbox_for_source(prompt: str, source: str, default_bbox: str) -> str:
@@ -194,53 +379,99 @@ class DynamicCompilerEngine:
             pass
         return fallback
 
-    def synthesize_flow(self, user_prompt: str) -> Dict[str, Any]:
+    @staticmethod
+    def _extract_trigger_schedule(prompt: str) -> Dict[str, Any]:
+        """Parse natural-language schedule intervals for automated trigger execution."""
+        p = (prompt or "").lower()
+        cfg: Dict[str, Any] = {"mode": "schedule", "schedule_interval": "every_5_min"}
+        if any(k in p for k in ("every 10 sec", "10 sec", "10s", "har 10 second")):
+            cfg["schedule_interval"] = "every_10_sec"
+        elif any(k in p for k in ("every 30 sec", "30 sec", "30s", "har 30 second")):
+            cfg["schedule_interval"] = "every_30_sec"
+        elif any(k in p for k in ("every 1 min", "every minute", "1 min", "1m", "har minute", "har 1 minute")):
+            cfg["schedule_interval"] = "every_1_min"
+        elif any(k in p for k in ("every 5 min", "5 min", "5m", "har 5 minute")):
+            cfg["schedule_interval"] = "every_5_min"
+        elif any(k in p for k in ("every 10 min", "10 min", "10m", "har 10 minute")):
+            cfg["schedule_interval"] = "every_10_min"
+        elif any(k in p for k in ("every 15 min", "15 min", "15m", "har 15 minute")):
+            cfg["schedule_interval"] = "every_15_min"
+        elif any(k in p for k in ("every hour", "hourly", "1 hour", "har ghante")):
+            cfg["schedule_interval"] = "every_1_hour"
+        else:
+            m_daily = re.search(r"(?:daily|roz|everyday)\s*(?:at)?\s*(\d{1,2}:\d{2})", p)
+            if m_daily:
+                hh, mm = m_daily.group(1).split(":")
+                cfg["schedule_interval"] = "daily_at_time"
+                cfg["run_at_time"] = f"{int(hh):02d}:{mm}"
+            elif any(k in p for k in ("manual", "manually", "on demand")):
+                cfg = {"mode": "manual", "schedule_interval": "none (manual)"}
+        return cfg
+
+    def synthesize_flow(self, user_prompt: str, progress_cb: Optional[Any] = None) -> Dict[str, Any]:
+        def _emit(step_id: str, label: str, status: str, detail: str = "") -> None:
+            if progress_cb:
+                try:
+                    progress_cb(step_id, label, status, detail)
+                except Exception:
+                    pass
+
+        _emit("extract_aoi", "Extracting AOI, data source & parameters", "in_progress")
         prompt = self.sanitize_prompt_for_storage(user_prompt)
         # Keep bearer/API query credentials out of flow.json, dashboard
         # metadata, and generated prompts while preserving a usable vault
         # reference for the runtime node.
         sel = self._select_data_source_and_bbox(prompt)
-        title = self._generate_project_title(prompt)
+        p_low_pre = prompt.lower()
+        local_info = self._extract_local_files_and_bbox(prompt)
+        if local_info["bbox"]:
+            sel["bbox"] = local_info["bbox"]
+        explicit_bbox_in_prompt = bool(re.search(r"-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?", prompt or ""))
+        has_explicit_known_loc = bool(local_info["bbox"]) or explicit_bbox_in_prompt or any(
+            k in p_low_pre
+            for k in (
+                "himachal", "chandra", "gepang", "samudra", "spiti", "kullu", "shimla", "manali",
+                "uttarakhand", "kedarnath", "chamoli", "gangotri", "satopanth", "vasuki",
+                "nepal", "khumbu", "everest", "langtang", "thame", "rasuwagadhi", "bhotekoshi",
+                "sikkim", "lhonak", "zemu", "tsomgo", "gurudongmar", "ladakh", "leh",
+                "himalaya", "mumbai", "pune", "assam", "bengaluru", "bangalore", "delhi",
+            )
+        )
+        has_sat_keywords = any(
+            k in p_low_pre
+            for k in ("sentinel", "landsat", "satellite", "ndvi", "ndwi", "dnbr", "nbr", "gee", "earth engine", "aircraft", "sam3", "sam 3", "aws", "local", "csv", "upload")
+        )
+        ai_plan: Optional[Dict[str, Any]] = None
+        if (sel["source"] == "planetary_computer" and not has_sat_keywords) or not has_explicit_known_loc:
+            ai_plan = self._ai_plan_open_request(prompt)
+            if ai_plan:
+                planned_bbox = str(ai_plan.get("bbox") or "").strip()
+                if re.fullmatch(r"-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?", planned_bbox):
+                    sel["bbox"] = planned_bbox
+                planned_src = str(ai_plan.get("source_type") or "").strip()
+                if planned_src in ("open_meteo", "usgs_feeds", "openstreetmap", "planetary_computer"):
+                    sel["source"] = planned_src
+                    if planned_src == "open_meteo":
+                        sel["collection"] = "forecast"
+                    elif planned_src == "usgs_feeds":
+                        sel["collection"] = "bbox_query"
+                    elif planned_src == "openstreetmap":
+                        sel["collection"] = "amenity"
+        title = (ai_plan or {}).get("title") or self._generate_project_title(prompt)
+        _emit("extract_aoi", "Extracting AOI, data source & parameters", "done", f"{sel['source']} ({sel['bbox']})")
 
         from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
         from core.dashboard_synthesizer import next_project_id, get_project_dir, synthesize_project_dashboard
 
         project_id = next_project_id()
 
-        py_code = DEFAULT_PYTHON_CODE
-        try:
-            from core.openrouter_client import OpenRouterClient
-            client = OpenRouterClient()
-            if client.is_configured():
-                sys_prompt = (
-                    "Write ONLY a Python function `def run(inputs, config, ctx):` for Caldrexa. "
-                    "Read `data = inputs.get('data') or {}` (GeoJSON FeatureCollection). "
-                    "Return dict: {'outputs': {'result': {'geojson': data, 'chart': {'label': 'Value', 'labels': [...], 'values': [...]}, 'metrics': {...}}}, "
-                    "'preview': {'type': 'geojson', 'geojson': data}, 'metrics': {...}, 'summary': '...'}."
-                )
-                llm_code = client.chat_completion(
-                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-                    max_tokens=280,
-                )
-                if "def run(" in llm_code:
-                    cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
-                    # Never persist truncated or semantically incompatible AI
-                    # code. The worker must consume the actual node payload,
-                    # not guessed field names or fabricated zero defaults.
-                    try:
-                        compile(cleaned, "<ai-generated-node>", "exec")
-                        weather_request = any(k in prompt.lower() for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
-                        weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
-                        if not weather_request or weather_contract:
-                            py_code = cleaned
-                    except SyntaxError:
-                        pass
-        except Exception:
-            pass
-
         p_low = prompt.lower()
         is_ndvi_request = any(k in p_low for k in ("ndvi", "vegetation index", "crop health", "vegetation health"))
         explicit_api_urls = self._extract_explicit_api_urls(prompt)
+        if not explicit_api_urls and ai_plan and str(ai_plan.get("source_type") or "").strip() == "http_api":
+            planned_api = str(ai_plan.get("api_url") or "").strip()
+            if planned_api.startswith("https://") and urllib.parse.urlparse(planned_api).hostname:
+                explicit_api_urls = [planned_api]
         # Domain-specific analysis is generated only by a validated AI
         # function or an actual processing node. Never synthesize dNBR,
         # GLOF, NDVI, or other scientific measurements from constants.
@@ -256,7 +487,44 @@ class DynamicCompilerEngine:
         # so only add Python when the user explicitly asks for another
         # processing/fan-in stage.
         python_terms = ("python", "analyze", "process", "calculate", "compute", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity")
-        want_python = (any(k in p_low for k in python_terms) and not want_aircraft) or wants_combine
+        want_python = (any(k in p_low for k in python_terms) and not want_aircraft) or wants_combine or (bool(explicit_api_urls) and bool((ai_plan or {}).get("needs_python")))
+
+        py_code = DEFAULT_PYTHON_CODE
+        if want_python and not is_ndvi_request:
+            _emit("synthesize_python", "Synthesizing Python analysis logic", "in_progress")
+            try:
+                from core.openrouter_client import OpenRouterClient
+                client = OpenRouterClient()
+                if client.is_configured():
+                    sys_prompt = (
+                        "Write ONLY a Python function `def run(inputs, config, ctx):` for Caldrexa. "
+                        "Read `data = inputs.get('data') or {}` (which may be an upstream API JSON dict/list or a GeoJSON FeatureCollection; inspect/handle its structure cleanly without re-fetching unless empty). "
+                        "Build a valid GeoJSON FeatureCollection `fc` with Point/Polygon features, a `chart` dict `{'label': '...', 'labels': [...], 'values': [...]}`, and a `metrics` dict of scalar KPIs. "
+                        "Return dict: {'outputs': {'result': {'geojson': fc, 'chart': chart, 'metrics': metrics}}, "
+                        "'preview': {'type': 'geojson', 'geojson': fc}, 'metrics': metrics, 'summary': '...'}."
+                    )
+                    llm_code = client.chat_completion(
+                        [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
+                        max_tokens=1200,
+                    )
+                    if "def run(" in llm_code:
+                        cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
+                        # Never persist truncated or semantically incompatible AI
+                        # code. The worker must consume the actual node payload,
+                        # not guessed field names or fabricated zero defaults.
+                        try:
+                            compile(cleaned, "<ai-generated-node>", "exec")
+                            has_return = bool(re.search(r"\breturn\b", cleaned))
+                            weather_request = any(k in p_low for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
+                            weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
+                            if has_return and (not weather_request or weather_contract):
+                                py_code = cleaned
+                        except SyntaxError:
+                            pass
+            except Exception:
+                pass
+            _emit("synthesize_python", "Synthesizing Python analysis logic", "done")
+        _emit("build_graph", "Building workflow nodes & connections", "in_progress")
         supabase_sql = self._generate_supabase_sql(prompt) if want_supabase else ""
         nodes: List[Dict[str, Any]] = []
         edges: List[Dict[str, Any]] = []
@@ -277,14 +545,20 @@ class DynamicCompilerEngine:
             nodes.append({"id": nid, "type": ntype, "position": {"x": x_pos, "y": y_pos}, "data": d})
             x_pos += 240
 
-        _add_node("node_1", "trigger", "Trigger (New Data)", "input", "default", "zap", {"mode": "new_data", "bbox": sel["bbox"]})
+        if want_aircraft and (not has_explicit_known_loc or "igi" in p_low or "indira gandhi" in p_low):
+            sel["bbox"] = "77.04,28.50,77.16,28.61"  # IGI Airport Delhi (~6km radius)
+        trig_cfg = self._extract_trigger_schedule(prompt)
+        trig_cfg["bbox"] = sel["bbox"]
+        trig_title = f"Auto Trigger ({trig_cfg.get('schedule_interval', 'schedule')})" if trig_cfg.get("mode") == "schedule" else "Trigger (Manual)"
+        _add_node("node_1", "trigger", trig_title, "input", "default", "zap", trig_cfg)
 
         # Detect all distinct data feeds mentioned (multi-source support)
         extra_sources: List[Dict[str, str]] = []
-        if any(k in p_low for k in ("sentinel", "satellite", "ndvi", "ndwi", "dnbr", "nbr")):
-            extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Sentinel-2 Imagery"})
-        if want_aircraft and not any(item["source"] in ("planetary_computer", "aws_earth_search") for item in extra_sources):
-            extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Historical Airport Imagery"})
+        wants_sentinel_explicit = ("sentinel" in p_low) and ("not sentinel" not in p_low) and ("no sentinel" not in p_low)
+        if any(k in p_low for k in ("sentinel", "satellite", "ndvi", "ndwi", "dnbr", "nbr", "raster")) and not (want_aircraft and not wants_sentinel_explicit):
+            extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Sentinel-2 Raster Imagery"})
+        if want_aircraft and not any(item["source"] in ("planetary_computer", "aws_earth_search", "esri_world_imagery") for item in extra_sources):
+            extra_sources.append({"source": "esri_world_imagery", "collection": "world_imagery_z17", "label": "High-Res Satellite Basemap (Airport)"})
         if any(k in p_low for k in ("weather", "rain", "era5", "open-meteo", "snowmelt", "temp", "mausam")):
             extra_sources.append({"source": "open_meteo", "collection": "forecast", "label": "Weather / ERA5 Feed"})
         if any(k in p_low for k in ("earthquake", "seismic", "usgs", "pga")):
@@ -292,6 +566,13 @@ class DynamicCompilerEngine:
             # The global summary feeds ignore the requested bbox and would
             # make a Nepal query return unrelated worldwide earthquakes.
             extra_sources.append({"source": "usgs_feeds", "collection": "bbox_query", "label": "USGS Seismic Feed"})
+        if any(k in p_low for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
+            extra_sources.append({"source": "open_meteo_aqi", "collection": "us_aqi", "label": "Open-Meteo Air Quality"})
+        if any(k in p_low for k in ("wildfire", "eonet", "volcano", "severe storm")):
+            extra_sources.append({"source": "nasa_eonet", "collection": "open_events", "label": "NASA EONET Live Events"})
+        if any(k in p_low for k in ("osm", "openstreetmap", "building", "buildings", "road", "roads", "highway", "street", "boundary", "boundaries", "border", "park", "landuse", "waterway")):
+            osm_col = sel["collection"] if sel["source"] == "openstreetmap" else "building,highway"
+            extra_sources.append({"source": "openstreetmap", "collection": osm_col, "label": f"OSM ({osm_col})"})
         if not extra_sources and not explicit_api_urls:
             extra_sources.append({"source": sel["source"], "collection": sel["collection"], "label": f"Data ({sel['source']})"})
 
@@ -306,6 +587,8 @@ class DynamicCompilerEngine:
         data_node_ids = []
         data_node_ports: Dict[str, str] = {}
         base_data_x = x_pos
+        place_match = re.search(r"\b(?:in|for|of|at|near)\s+([a-zA-Z][a-zA-Z\s]{1,28}?)(?:\s+(?:on|every|with|and|dashboard|map)\b|[.,;]|$)", prompt, flags=re.IGNORECASE)
+        resolved_place = str((ai_plan or {}).get("location_name") or (place_match.group(1).strip() if place_match else "")).strip()
         for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
@@ -323,6 +606,7 @@ class DynamicCompilerEngine:
                     "config": {
                         "source": s_item["source"],
                         "bbox": source_bbox,
+                        "place_name": resolved_place,
                         "collection": s_item["collection"],
                         "limit": 5,
                         # STAC search returns metadata and asset links.  For
@@ -406,18 +690,31 @@ class DynamicCompilerEngine:
         # storage.  Otherwise keep the generated graph contiguous so the UI
         # does not show an unexplained missing node number.
         next_processing_node = 4 if want_local_storage else 3
+        if want_aircraft and (not has_explicit_known_loc or "igi" in p_low or "indira gandhi" in p_low):
+            sel["bbox"] = "77.04,28.50,77.16,28.61"  # IGI Airport Delhi (~6km radius)
         if want_aircraft:
             sam_id = f"node_{next_processing_node}"
+            is_maritime = bool(re.search(r"\b(ship|ships|vessel|vessels|cargo|boat|boats|maritime|harbor|seaport)\b", p_low))
+            sam_title = "Replicate SAM 3 Vessel Segmentation" if is_maritime else "Replicate SAM 3 Aircraft Segmentation"
+            sam_prompt = (
+                "cargo ships and vessels"
+                if is_maritime
+                else (
+                    "Passenger airplanes and helicopters viewed from above."
+                    if ("airplane" in p_low or "aircraft" in p_low) and "helicopter" in p_low
+                    else ("Helicopter viewed from above." if "helicopter" in p_low else "Passenger airplane viewed from above.")
+                )
+            )
             _add_node(
                 sam_id,
                 "replicate_sam3",
-                "Replicate SAM 3 Aircraft Segmentation",
+                sam_title,
                 "ai",
                 "ai",
                 "scan-search",
                 {
-                    "prompt": "Passenger airplane viewed from above." if "helicopter" not in p_low else "Helicopter viewed from above.",
-                    "threshold": 0.5,
+                    "prompt": sam_prompt,
+                    "threshold": 0.28 if is_maritime else 0.38,
                     "mask_only": False,
                     "return_zip": True,
                     "mask_color": "cyan",
@@ -435,7 +732,7 @@ class DynamicCompilerEngine:
 
         if want_python:
             py_title = "Geospatial & AI Python"
-            if any(k in p_low for k in ("dnbr", "nbr", "burn", "wildfire")):
+            if any(k in p_low for k in ("dnbr", "nbr", "burn severity")):
                 py_title = "dNBR Burn Severity Engine"
             elif any(k in p_low for k in ("glof", "glacial", "bnn", "bayesian")):
                 py_title = "BNN GLOF Risk & Guardrail"
@@ -467,6 +764,53 @@ class DynamicCompilerEngine:
             last_id, last_port = python_id, "result"
             next_processing_node += 1
 
+        want_condition = bool(re.search(r"\b(if|else|condition|filter|route)\b", p_low)) and any(k in p_low for k in (">", ">=", "<", "<=", "exceed", "above", "below", "alert", "summarize", "summary", "ai"))
+        want_ai_node = bool(re.search(r"\b(summarize|summary|ai prompt|llm|classify|advisory|draft reply|analyze with ai|ai agent)\b", p_low))
+
+        cond_id = None
+        if want_condition:
+            cond_id = f"node_{next_processing_node}"
+            cond_expr = "int(metrics.get('feature_count', 0)) > 0"
+            if any(k in p_low for k in ("magnitude", "earthquake", "seismic", "usgs")):
+                m_num = re.search(r"(?:magnitude|mag|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
+                thr = m_num.group(1) if m_num else "4.0"
+                cond_expr = f"float(metrics.get('max_magnitude', 0)) >= {thr}"
+            elif any(k in p_low for k in ("aqi", "air quality")):
+                m_num = re.search(r"(?:aqi|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
+                thr = m_num.group(1) if m_num else "150"
+                cond_expr = f"float(metrics.get('us_aqi', 0)) >= {thr}"
+            elif any(k in p_low for k in ("temp", "temperature", "weather")):
+                m_num = re.search(r"(?:temp|temperature|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
+                thr = m_num.group(1) if m_num else "35"
+                cond_expr = f"float(metrics.get('current_temp_c', 0)) >= {thr}"
+            _add_node(cond_id, "condition_if", "Condition / Router (If)", "process", "default", "git-branch", {"preset": "Custom expression", "expression": cond_expr})
+            edges.append({"id": f"edge_{last_id}_{cond_id}", "source": last_id, "target": cond_id, "sourceHandle": last_port, "targetHandle": "data"})
+            last_id, last_port = cond_id, "true_out"
+            next_processing_node += 1
+
+        if want_ai_node:
+            ai_id = f"node_{next_processing_node}"
+            _add_node(
+                ai_id,
+                "ai_prompt",
+                "AI / LLM Agent",
+                "process",
+                "default",
+                "sparkles",
+                {
+                    "output_mode": "text",
+                    "system_prompt": "You are Caldrexa AI Analyst. Summarize key findings and recommended actions concisely.",
+                    "user_prompt": f"User goal: {prompt[:200]}\n\nData:\n{{{{input}}}}",
+                },
+                y_pos=300 if cond_id else 180,
+            )
+            ai_src_port = "false_out" if (cond_id and "else" in p_low) else last_port
+            ai_src_id = cond_id if (cond_id and "else" in p_low) else last_id
+            edges.append({"id": f"edge_{ai_src_id}_{ai_id}", "source": ai_src_id, "target": ai_id, "sourceHandle": ai_src_port, "targetHandle": "data"})
+            if not (cond_id and "else" in p_low):
+                last_id, last_port = ai_id, "result"
+            next_processing_node += 1
+
         next_cloud_node = next_processing_node
         if want_supabase:
             supabase_id = f"node_{next_cloud_node}"
@@ -480,9 +824,22 @@ class DynamicCompilerEngine:
             next_cloud_node += 1
 
         if want_dashboard:
-            dashboard_theme = "light_clean" if any(token in p_low for token in ("light theme", "light mode", "light ui", "white theme", "bright theme", "day mode")) else "dark_ops"
+            from core.dashboard_synthesizer import infer_dashboard_theme
+            planned_theme = str((ai_plan or {}).get("theme") or "").strip()
+            dashboard_theme = infer_dashboard_theme(prompt) or (
+                planned_theme if planned_theme in ("light_clean", "dark_ops", "navy_pro", "amber_tactical", "emerald_forest") else "dark_ops"
+            )
+            chart_type = "bar"
+            for ct in ("line", "doughnut", "pie", "radar"):
+                if re.search(rf"\b{ct}\b", p_low):
+                    chart_type = ct
+                    break
+            else:
+                planned_ct = str((ai_plan or {}).get("chart_type") or "").strip().lower()
+                if planned_ct in ("bar", "line", "doughnut", "pie", "radar"):
+                    chart_type = planned_ct
             dashboard_id = f"node_{next_cloud_node}"
-            _add_node(dashboard_id, "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": "bar", "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
+            _add_node(dashboard_id, "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": chart_type, "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
             edges.append({"id": f"edge_{last_id}_{dashboard_id}", "source": last_id, "target": dashboard_id, "sourceHandle": last_port, "targetHandle": "result"})
             last_id, last_port = dashboard_id, "dashboard"
             next_cloud_node += 1
@@ -509,13 +866,24 @@ class DynamicCompilerEngine:
         }
         with open(os.path.join(proj_dir, "flow.json"), "w", encoding="utf-8") as f:
             json.dump(flow_obj, f, indent=2)
+        _emit("build_graph", "Building workflow nodes & connections", "done", f"{len(nodes)} nodes")
 
         if want_dashboard:
+            _emit("synthesize_dashboard", "Synthesizing live dashboard UI", "in_progress")
             synthesize_project_dashboard(project_id=project_id, title=title, prompt=prompt, use_llm=True, flow=flow_obj)
+            _emit("synthesize_dashboard", "Synthesizing live dashboard UI", "done", f"/{project_id}/dashboard")
         return flow_obj
 
-    def modify_flow(self, current_nodes: List[Dict[str, Any]], current_edges: List[Dict[str, Any]], instruction: str) -> Dict[str, Any]:
+    def modify_flow(self, current_nodes: List[Dict[str, Any]], current_edges: List[Dict[str, Any]], instruction: str, progress_cb: Optional[Any] = None) -> Dict[str, Any]:
         """Iteratively update an existing workflow without wiping the user's canvas."""
+        def _emit(step_id: str, label: str, status: str, detail: str = "") -> None:
+            if progress_cb:
+                try:
+                    progress_cb(step_id, label, status, detail)
+                except Exception:
+                    pass
+
+        _emit("inspect_graph", "Inspecting existing workflow graph", "in_progress")
         import copy
         nodes = copy.deepcopy(current_nodes or [])
         edges = copy.deepcopy(current_edges or [])
@@ -572,6 +940,44 @@ class DynamicCompilerEngine:
 
         def _node_type(node: Dict[str, Any]) -> str:
             return str(node.get("type") or node.get("data", {}).get("node_type") or "").lower()
+
+        local_info = self._extract_local_files_and_bbox(instruction)
+        if local_info["paths"]:
+            fp = local_info["paths"][0]
+            existing_local = next((n for n in nodes if _node_type(n) == "local_data"), None)
+            if existing_local:
+                existing_local.setdefault("data", {}).setdefault("config", {})["file_path"] = fp
+                existing_local.setdefault("parameters", {})["file_path"] = fp
+                changes.append(f"updated Local Data & Raster node to '{os.path.basename(fp)}'")
+            else:
+                lid = _next_node_id()
+                nodes.append({
+                    "id": lid,
+                    "type": "local_data",
+                    "position": {"x": 220, "y": 320},
+                    "data": {
+                        "title": f"Local AOI • {os.path.basename(fp)}",
+                        "node_type": "local_data",
+                        "category": "input",
+                        "worker_tag": "gis",
+                        "icon": "hard-drive",
+                        "config": {"file_path": fp, "data_type": "auto"},
+                    },
+                })
+                if trigger_node:
+                    edges.append({"id": f"edge_{trigger_node['id']}_{lid}", "source": trigger_node["id"], "target": lid, "sourceHandle": "event", "targetHandle": "event"})
+                dash_target = next((n for n in nodes if _node_type(n) == "output_dashboard"), None)
+                if dash_target:
+                    edges.append({"id": f"edge_{lid}_{dash_target['id']}", "source": lid, "target": dash_target["id"], "sourceHandle": "data", "targetHandle": "result"})
+                changes.append(f"added Local AOI layer '{os.path.basename(fp)}'")
+            if local_info["bbox"]:
+                for n in nodes:
+                    cfg = n.get("data", {}).get("config", {})
+                    if isinstance(cfg, dict) and "bbox" in cfg:
+                        cfg["bbox"] = local_info["bbox"]
+                    if isinstance(n.get("parameters"), dict) and "bbox" in n["parameters"]:
+                        n["parameters"]["bbox"] = local_info["bbox"]
+                changes.append(f"updated workflow AOI bbox to {local_info['bbox']}")
 
         def _node_label(node: Dict[str, Any]) -> str:
             data = node.get("data", {}) or {}
@@ -794,13 +1200,20 @@ class DynamicCompilerEngine:
         requested_theme = infer_dashboard_theme(instruction)
         if requested_theme and dash_node:
             dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
-        dashboard_instruction = any(k in inst_low for k in ("chart", "theme", "dark", "light", "ui", "panel", "widget", "color"))
+        dashboard_instruction = any(k in inst_low for k in (
+            "chart", "line", "bar", "pie", "doughnut", "radar", "theme", "dark", "light",
+            "navy", "amber", "emerald", "ui", "panel", "widget", "color", "layout",
+            "kpi", "table", "redesign", "style", "font", "badlo", "white",
+        ))
         if "map" in inst_low and not changes:
             dashboard_instruction = True
         if dashboard_instruction:
+            _emit("inspect_graph", "Inspecting existing workflow graph", "done")
+            _emit("update_dashboard", "Updating dashboard UI & theme", "in_progress")
             if project_id:
                 update_project_dashboard(project_id, instruction)
                 changes.append(f"updated dashboard /{project_id}/dashboard")
+                _emit("update_dashboard", "Updating dashboard UI & theme", "done", f"/{project_id}/dashboard")
             elif last_proc:
                 project_id = next_project_id()
                 nid = _next_node_id()
@@ -821,8 +1234,74 @@ class DynamicCompilerEngine:
                 edges.append({"id": f"edge_{last_proc['id']}_{nid}", "source": last_proc["id"], "target": nid, "sourceHandle": src_port, "targetHandle": "result"})
                 synthesize_project_dashboard(project_id=project_id, title="Updated Workflow", prompt=instruction, use_llm=True)
                 changes.append(f"added Output Dashboard /{project_id}/dashboard")
+                _emit("update_dashboard", "Updating dashboard UI & theme", "done", f"/{project_id}/dashboard")
 
-        # 5. If no specific rule matched, add a new tailored Python processing node at the end
+        # 5. If no specific rule matched, use AI Graph Editor before any fallback
+        if not changes and not removal_requested:
+            _emit("inspect_graph", "Inspecting existing workflow graph", "done")
+            _emit("ai_edit_graph", "Updating workflow nodes & parameters", "in_progress")
+            ai_edit = self._ai_modify_graph(nodes, edges, instruction)
+            if ai_edit:
+                node_by_id = {str(n.get("id")): n for n in nodes}
+                for upd in (ai_edit.get("updates") or []):
+                    nid_target = str(upd.get("node_id") or "")
+                    target_node = node_by_id.get(nid_target)
+                    if not target_node:
+                        continue
+                    if upd.get("title"):
+                        target_node.setdefault("data", {})["title"] = str(upd["title"])[:80]
+                    patch = upd.get("config_patch")
+                    if isinstance(patch, dict) and patch:
+                        target_node.setdefault("data", {}).setdefault("config", {}).update(patch)
+                        if isinstance(target_node.get("parameters"), dict):
+                            target_node["parameters"].update(patch)
+                    changes.append(f"updated {nid_target}")
+                for rem_id in (ai_edit.get("remove_node_ids") or []):
+                    rem_id = str(rem_id)
+                    if any(str(n.get("id")) == rem_id for n in nodes):
+                        inc = [e for e in edges if str(e.get("target")) == rem_id]
+                        outg = [e for e in edges if str(e.get("source")) == rem_id]
+                        nodes = [n for n in nodes if str(n.get("id")) != rem_id]
+                        edges = [e for e in edges if str(e.get("source")) != rem_id and str(e.get("target")) != rem_id]
+                        for u in inc:
+                            for d in outg:
+                                if u.get("source") != d.get("target"):
+                                    edges.append({"id": f"edge_{u.get('source')}_{d.get('target')}", "source": u.get("source"), "target": d.get("target"), "sourceHandle": u.get("sourceHandle", "data"), "targetHandle": d.get("targetHandle", "data")})
+                        changes.append(f"removed {rem_id}")
+
+                allowed_add_types = {"condition_if", "ai_prompt", "python_process", "alert", "data_source", "local_data", "api_request"}
+                for add_spec in (ai_edit.get("add_nodes") or []):
+                    atype = str(add_spec.get("type") or "").strip()
+                    if atype not in allowed_add_types:
+                        continue
+                    new_id = _next_node_id()
+                    atitle = str(add_spec.get("title") or atype.replace("_", " ").title())[:80]
+                    acfg = dict(add_spec.get("config") or {})
+                    if atype == "python_process" and not acfg.get("code"):
+                        from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
+                        acfg["code"] = DEFAULT_PYTHON_CODE
+                    nodes.append({
+                        "id": new_id,
+                        "type": atype,
+                        "position": {"x": max_x + 220, "y": 180},
+                        "data": {"title": atitle, "node_type": atype, "category": "process", "worker_tag": "default", "icon": "sparkles" if atype == "ai_prompt" else "git-branch" if atype == "condition_if" else "code-2", "config": acfg},
+                    })
+                    after_id = str(add_spec.get("after_node_id") or (last_proc.get("id") if last_proc else ""))
+                    if after_id and any(str(n.get("id")) == after_id for n in nodes):
+                        sport = str(add_spec.get("source_port") or "result")
+                        edges.append({"id": f"edge_{after_id}_{new_id}", "source": after_id, "target": new_id, "sourceHandle": sport, "targetHandle": "data"})
+                    changes.append(f"added {atype} node '{atitle}'")
+
+                dash_inst = str(ai_edit.get("update_dashboard") or "").strip()
+                if dash_inst and project_id:
+                    update_project_dashboard(project_id, dash_inst)
+                    changes.append(f"updated dashboard /{project_id}/dashboard")
+                if ai_edit.get("summary") and changes:
+                    changes = [str(ai_edit["summary"])]
+            _emit("ai_edit_graph", "Updating workflow nodes & parameters", "done")
+        else:
+            _emit("inspect_graph", "Inspecting existing workflow graph", "done")
+
         if not changes and last_proc and not removal_requested:
             nid = _next_node_id()
             from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
@@ -2061,6 +2540,7 @@ if __name__ == "__main__":
 '''
 
     def execute_custom_code(self, python_code: str, runtime_inputs: Optional[Dict[str, Any]] = None, user_files: Optional[List[str]] = None, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from core.code_sandbox import validate_user_code
         execution_namespace = {
             "__builtins__": __builtins__,
             "__file__": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dynamic_node.py"),
@@ -2073,6 +2553,7 @@ if __name__ == "__main__":
         sys.stdout = redirected_output
 
         try:
+            validate_user_code(python_code)
             compiled = compile(python_code, "<caldrexa_dynamic_node>", "exec")
             exec(compiled, execution_namespace)
             

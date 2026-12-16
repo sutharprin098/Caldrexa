@@ -24,6 +24,48 @@ class ApiRequestError(RuntimeError):
     """A safe, user-facing API request failure."""
 
 
+class CircuitOpenError(ApiRequestError):
+    """The endpoint is temporarily suspended after repeated failures."""
+
+
+class CircuitBreaker:
+    """Thread-safe failure circuit for unstable external providers."""
+
+    def __init__(self, threshold: int = 5, cooldown_seconds: float = 30.0):
+        import threading
+        self.threshold = max(1, int(threshold))
+        self.cooldown_seconds = max(0.1, float(cooldown_seconds))
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._opened_at = 0.0
+
+    def before_call(self) -> None:
+        with self._lock:
+            if self._opened_at and time.monotonic() - self._opened_at < self.cooldown_seconds:
+                raise CircuitOpenError("External API circuit is open; retry after the cooldown")
+            if self._opened_at:
+                self._opened_at = 0.0
+                self._failures = 0
+
+    def success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._opened_at = 0.0
+
+    def failure(self) -> None:
+        with self._lock:
+            self._failures += 1
+            if self._failures >= self.threshold:
+                self._opened_at = time.monotonic()
+
+    @property
+    def state(self) -> str:
+        with self._lock:
+            if self._opened_at and time.monotonic() - self._opened_at < self.cooldown_seconds:
+                return "open"
+            return "closed"
+
+
 def _env_bool(name: str, default: bool = False) -> bool:
     value = os.environ.get(name)
     if value is None:
@@ -97,8 +139,15 @@ def validate_url(url: str) -> urllib.parse.ParseResult:
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        validate_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        parsed_new = validate_url(newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            parsed_old = urllib.parse.urlparse(req.full_url)
+            if (parsed_old.scheme.lower(), parsed_old.netloc.lower()) != (parsed_new.scheme.lower(), parsed_new.netloc.lower()):
+                for h_name in list(redirected.headers.keys()):
+                    if h_name.lower() in {"authorization", "x-api-key", "cookie", "proxy-authorization"}:
+                        redirected.remove_header(h_name)
+        return redirected
 
 
 def _read_bounded(response: Any, max_bytes: int) -> bytes:
@@ -142,6 +191,7 @@ def request_json(
     max_response_bytes: Optional[int] = None,
     retries: Optional[int] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
+    circuit_breaker: Optional[CircuitBreaker] = None,
 ) -> Dict[str, Any]:
     """Perform a bounded request and return a normalized response envelope."""
     parsed = validate_url(url)
@@ -169,6 +219,8 @@ def request_json(
     for attempt in range(retry_count + 1):
         if cancel_check and cancel_check():
             raise ApiRequestError("API request cancelled")
+        if circuit_breaker:
+            circuit_breaker.before_call()
         req = urllib.request.Request(parsed.geturl(), data=payload, headers=request_headers, method=method)
         response = None
         try:
@@ -181,20 +233,30 @@ def request_json(
                 data = json.loads(text) if text.strip() else None
             except json.JSONDecodeError:
                 data = {"text": text}
+            if circuit_breaker:
+                circuit_breaker.success()
             return {"status_code": status, "content_type": content_type, "data": data, "bytes": len(raw), "url": parsed.geturl()}
         except urllib.error.HTTPError as exc:
             retryable = exc.code in {408, 425, 429} or 500 <= exc.code <= 599
             if retryable and attempt < retry_count:
+                if circuit_breaker:
+                    circuit_breaker.failure()
                 time.sleep(_retry_delay(exc, attempt))
                 continue
             detail = exc.read(512).decode("utf-8", errors="replace") if exc.fp else ""
+            if circuit_breaker and retryable:
+                circuit_breaker.failure()
             raise ApiRequestError(f"API returned HTTP {exc.code}" + (f": {detail[:200]}" if detail else "")) from exc
         except (urllib.error.URLError, TimeoutError, OSError, ApiRequestError) as exc:
             if isinstance(exc, ApiRequestError) and "response exceeds" in str(exc).lower():
                 raise
             if attempt < retry_count:
+                if circuit_breaker:
+                    circuit_breaker.failure()
                 time.sleep(_retry_delay(response, attempt))
                 continue
+            if circuit_breaker:
+                circuit_breaker.failure()
             if isinstance(exc, ApiRequestError):
                 raise
             raise ApiRequestError(f"API request failed: {str(exc)[:240]}") from exc

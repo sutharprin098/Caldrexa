@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextlib import closing
 from typing import Any, Dict, Iterator, List, Optional
 
 from core.workflow_model import normalize_workflow
@@ -52,7 +53,8 @@ class JobStore:
                     edges_json TEXT NOT NULL,
                     context_json TEXT NOT NULL,
                     created_at REAL NOT NULL,
-                    finished_at REAL
+                    finished_at REAL,
+                    priority INTEGER NOT NULL DEFAULT 0
                 );
 
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -97,6 +99,14 @@ class JobStore:
                     created_at REAL NOT NULL,
                     acknowledged INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS workers (
+                    worker_id TEXT PRIMARY KEY,
+                    worker_tag TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    started_at REAL NOT NULL,
+                    last_seen REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_workers_seen ON workers(last_seen);
                 """
             )
             # Additive migrations for databases created before the canonical
@@ -116,6 +126,7 @@ class JobStore:
                     "wait_token": "TEXT",
                     "resume_at": "REAL",
                     "resume_requested": "INTEGER NOT NULL DEFAULT 0",
+                    "priority": "INTEGER NOT NULL DEFAULT 0",
                 },
             }
             for table, columns in migrations.items():
@@ -135,6 +146,9 @@ class JobStore:
         nodes, edges = normalize_workflow(nodes, edges, context.get("connections"))
         nodes = protect_workflow_secrets({"nodes": nodes}).get("nodes", [])
         self.validate_pipeline(nodes, edges)
+        max_nodes = max(1, int(os.environ.get("CALDREXA_MAX_NODES_PER_RUN", "10000")))
+        if len(nodes) > max_nodes:
+            raise ValueError(f"Pipeline exceeds the configured node limit ({max_nodes})")
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         now = time.time()
 
@@ -156,6 +170,11 @@ class JobStore:
                 )
 
         with self._lock, self._connect() as conn:
+            max_queue = max(0, int(os.environ.get("CALDREXA_MAX_QUEUE_DEPTH", "0") or 0))
+            if max_queue:
+                queued = conn.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued','pending','running')").fetchone()[0]
+                if queued + len(nodes) > max_queue:
+                    raise ValueError("Caldrexa queue is at its configured capacity; retry after work drains")
             conn.execute(
                 """
                 INSERT INTO pipeline_runs (run_id, status, nodes_json, edges_json, context_json, mode, workflow_version, created_at)
@@ -188,14 +207,15 @@ class JobStore:
                 max_tries = max(1, int(config.get("maxTries", config.get("max_tries", 1)) or 1))
                 retry_on_fail = 1 if config.get("retryOnFail", config.get("retry_on_fail", True)) else 0
                 continue_on_fail = 1 if config.get("continueOnFail", config.get("continue_on_fail", False)) else 0
+                priority = max(-100, min(100, int(config.get("priority", context.get("priority", 0)) or 0)))
 
                 conn.execute(
                     """
                     INSERT INTO jobs (
                         job_id, run_id, node_id, node_type, node_title, worker_tag,
                         status, dependencies_json, input_bindings_json, config_json,
-                        node_data_json, type_version, max_tries, retry_on_fail, continue_on_fail, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        node_data_json, type_version, max_tries, retry_on_fail, continue_on_fail, priority, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         f"job_{uuid.uuid4().hex[:12]}",
@@ -213,6 +233,7 @@ class JobStore:
                         max_tries,
                         retry_on_fail,
                         continue_on_fail,
+                        priority,
                         now,
                     ),
                 )
@@ -307,8 +328,8 @@ class JobStore:
                 row = conn.execute(
                     """
                     SELECT * FROM jobs
-                    WHERE status = 'queued'
-                    ORDER BY created_at ASC
+                    WHERE status = 'queued' AND run_id IN (SELECT run_id FROM pipeline_runs WHERE status = 'running')
+                    ORDER BY priority DESC, created_at ASC
                     LIMIT 1
                     """
                 ).fetchone()
@@ -318,14 +339,17 @@ class JobStore:
                     f"""
                     SELECT * FROM jobs
                     WHERE status = 'queued' AND worker_tag IN ({placeholders})
-                    ORDER BY created_at ASC
+                      AND run_id IN (SELECT run_id FROM pipeline_runs WHERE status = 'running')
+                    ORDER BY priority DESC, created_at ASC
                     LIMIT 1
                     """,
                     tags,
                 ).fetchone()
 
             if not row:
-                conn.rollback()
+                # Keep stale-worker recovery and timed-wait transitions even
+                # when no replacement job is available to claim.
+                conn.commit()
                 return None
 
             conn.execute(
@@ -413,11 +437,52 @@ class JobStore:
             return {"run_id": run_id, "job_id": match["job_id"]}
 
     def append_log(self, job_id: str, level: str, message: str) -> None:
+        from core.log_redaction import redact_log_message
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO job_logs (job_id, timestamp, level, message) VALUES (?, ?, ?, ?)",
-                (job_id, time.time(), level, message),
+                (job_id, time.time(), level, redact_log_message(message)),
             )
+
+    def register_worker(self, worker_id: str, worker_tag: str = "default") -> None:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO workers (worker_id, worker_tag, status, started_at, last_seen) VALUES (?, ?, 'idle', ?, ?) ON CONFLICT(worker_id) DO UPDATE SET status='idle', last_seen=excluded.last_seen",
+                (worker_id, worker_tag, now, now),
+            )
+
+    def heartbeat_worker(self, worker_id: str, status: str = "idle") -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE workers SET status = ?, last_seen = ? WHERE worker_id = ?", (status, time.time(), worker_id))
+
+    def unregister_worker(self, worker_id: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM workers WHERE worker_id = ?", (worker_id,))
+
+    def worker_health(self, stale_after: float = 60.0) -> Dict[str, Any]:
+        now = time.time()
+        cutoff = now - max(5.0, float(stale_after))
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM workers").fetchall()
+        workers = []
+        for row in rows:
+            data = dict(row)
+            data["healthy"] = float(data["last_seen"]) >= cutoff
+            workers.append(data)
+        return {"total": len(workers), "healthy": sum(1 for worker in workers if worker["healthy"]), "workers": workers}
+
+    def prune_job_logs(self, retention_days: int = 30, max_rows: int = 1_000_000) -> Dict[str, int]:
+        """Bound durable log growth; execution results remain untouched."""
+        retention_days = max(1, min(int(retention_days), 3650))
+        max_rows = max(1000, min(int(max_rows), 10_000_000))
+        cutoff = time.time() - retention_days * 86400
+        with self._lock, self._connect() as conn:
+            old = conn.execute("DELETE FROM job_logs WHERE timestamp < ?", (cutoff,)).rowcount
+            excess = max(0, int(conn.execute("SELECT COUNT(*) FROM job_logs").fetchone()[0]) - max_rows)
+            if excess:
+                conn.execute("DELETE FROM job_logs WHERE id IN (SELECT id FROM job_logs ORDER BY id ASC LIMIT ?)", (excess,))
+            return {"expired": int(old), "excess": int(excess)}
 
     def is_run_cancelled(self, run_id: str) -> bool:
         with self._lock, self._connect() as conn:
@@ -433,6 +498,33 @@ class JobStore:
             conn.execute("UPDATE pipeline_runs SET status = 'cancelled', finished_at = ? WHERE run_id = ?", (now, run_id))
             conn.execute("UPDATE jobs SET status = 'cancelled', wait_token = NULL, resume_at = NULL, finished_at = ? WHERE run_id = ? AND status IN ('queued', 'pending', 'waiting')", (now, run_id))
         return True
+
+    def pause_run(self, run_id: str) -> bool:
+        """Pause queued work at safe boundaries; running nodes finish safely."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+            if not row or row["status"] in {"completed", "failed", "cancelled"}:
+                return False
+            conn.execute("UPDATE pipeline_runs SET status = 'paused', finished_at = NULL WHERE run_id = ?", (run_id,))
+            conn.execute("UPDATE jobs SET status = 'paused' WHERE run_id = ? AND status IN ('queued', 'pending')", (run_id,))
+            return True
+
+    def resume_paused_run(self, run_id: str) -> bool:
+        """Resume a run paused by the control plane without a wait token."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
+            if not row or row["status"] != "paused":
+                return False
+            paused = conn.execute("SELECT job_id, dependencies_json FROM jobs WHERE run_id = ? AND status = 'paused'", (run_id,)).fetchall()
+            for job in paused:
+                try:
+                    dependencies = json.loads(job["dependencies_json"] or "[]")
+                except json.JSONDecodeError:
+                    dependencies = []
+                if not dependencies:
+                    conn.execute("UPDATE jobs SET status = 'queued' WHERE job_id = ?", (job["job_id"],))
+            conn.execute("UPDATE pipeline_runs SET status = 'running', finished_at = NULL WHERE run_id = ?", (run_id,))
+            return True
 
     def get_run_context(self, run_id: str) -> Dict[str, Any]:
         with self._lock, self._connect() as conn:
@@ -501,7 +593,8 @@ class JobStore:
         now = time.time()
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
-            run_cancelled = bool(row and conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone()["status"] == "cancelled") if row else False
+            run_row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone() if row else None
+            run_cancelled = bool(run_row and run_row["status"] == "cancelled")
             conn.execute(
                 "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE job_id = ?",
                 ("cancelled" if run_cancelled else "failed", error, now, job_id),
@@ -600,12 +693,23 @@ class JobStore:
                 "SELECT * FROM jobs WHERE run_id = ? ORDER BY created_at ASC", (run_id,)
             ).fetchall()
 
+            job_ids = [j["job_id"] for j in job_rows]
+            logs_by_job: Dict[str, List[Dict[str, Any]]] = {jid: [] for jid in job_ids}
+            if job_ids:
+                placeholders = ",".join("?" for _ in job_ids)
+                all_log_rows = conn.execute(
+                    f"SELECT job_id, timestamp, level, message FROM job_logs WHERE job_id IN ({placeholders}) ORDER BY id ASC",
+                    tuple(job_ids),
+                ).fetchall()
+                for l in all_log_rows:
+                    logs_by_job.setdefault(l["job_id"], []).append({
+                        "timestamp": l["timestamp"],
+                        "level": l["level"],
+                        "message": l["message"],
+                    })
+
             jobs_out = []
             for j in job_rows:
-                log_rows = conn.execute(
-                    "SELECT timestamp, level, message FROM job_logs WHERE job_id = ? ORDER BY id ASC",
-                    (j["job_id"],),
-                ).fetchall()
                 jobs_out.append(
                     {
                         "job_id": j["job_id"],
@@ -627,7 +731,7 @@ class JobStore:
                         "error": j["error"],
                         "started_at": j["started_at"],
                         "finished_at": j["finished_at"],
-                        "logs": [dict(l) for l in log_rows],
+                        "logs": logs_by_job.get(j["job_id"], []),
                     }
                 )
 
@@ -652,3 +756,47 @@ class JobStore:
             if str(context.get("project_id") or "") == str(project_id):
                 return self.get_run_status(row["run_id"])
         return None
+
+    def backup_to(self, backup_path: str) -> Dict[str, Any]:
+        """Create a consistent SQLite backup without stopping workers."""
+        target = os.path.abspath(backup_path)
+        if target == os.path.abspath(self.db_path):
+            raise ValueError("Backup path must differ from the live job database")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with self._lock, self._connect() as source, closing(sqlite3.connect(target)) as destination:
+            source.backup(destination)
+            destination.commit()
+        with closing(sqlite3.connect(target)) as check:
+            integrity = check.execute("PRAGMA integrity_check").fetchone()[0]
+            runs = check.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[0]
+        if integrity != "ok":
+            raise RuntimeError(f"Backup integrity check failed: {integrity}")
+        return {"path": target, "integrity": integrity, "pipeline_runs": int(runs), "created_at": time.time()}
+
+    @staticmethod
+    def verify_backup(backup_path: str) -> Dict[str, Any]:
+        path = os.path.abspath(backup_path)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        with closing(sqlite3.connect(path)) as db:
+            integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+            tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        if integrity != "ok":
+            raise RuntimeError(f"Backup integrity check failed: {integrity}")
+        return {"path": path, "integrity": integrity, "tables": tables}
+
+    @staticmethod
+    def restore_backup(backup_path: str, target_path: str) -> Dict[str, Any]:
+        """Restore a verified backup into a new database path."""
+        source_path = os.path.abspath(backup_path)
+        target = os.path.abspath(target_path)
+        if source_path == target:
+            raise ValueError("Restore target must differ from the backup")
+        JobStore.verify_backup(source_path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with closing(sqlite3.connect(source_path)) as source, closing(sqlite3.connect(target)) as destination:
+            source.backup(destination)
+            destination.commit()
+        result = JobStore.verify_backup(target)
+        result["restored_from"] = source_path
+        return result

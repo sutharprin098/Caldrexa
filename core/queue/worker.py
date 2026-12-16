@@ -19,6 +19,25 @@ from core.queue.job_store import JobStore
 from core.workflow_model import as_items, enrich_result_with_items, resolve_expression
 
 logger = logging.getLogger("CaldrexaWorker")
+_OUTPUT_REDIRECT_LOCK = threading.RLock()
+
+
+def _resource_snapshot() -> Dict[str, Any]:
+    """Capture bounded host/process telemetry without making it required."""
+    try:
+        import psutil
+        process = psutil.Process(os.getpid())
+        cpu = process.cpu_times()
+        return {
+            "available": True,
+            "cpu_percent": psutil.cpu_percent(interval=None),
+            "process_cpu_seconds": round(float(cpu.user + cpu.system), 4),
+            "process_memory_mb": round(process.memory_info().rss / (1024 * 1024), 2),
+            "memory_percent": psutil.virtual_memory().percent,
+            "disk_percent": psutil.disk_usage(os.path.abspath(os.sep)).percent,
+        }
+    except Exception:
+        return {"available": False}
 
 
 class _LogStream(io.TextIOBase):
@@ -45,10 +64,15 @@ class CaldrexaWorker:
         work_dir: Optional[str] = None,
     ):
         self.store = store or JobStore()
+        # Initialize provenance schema once per worker, not once per node. The
+        # latter creates DDL contention under concurrent execution.
+        from core.cice import CICE
+        self.provenance = CICE(job_store=self.store)
         # The built-in worker can execute any registered/custom node. A
         # wildcard prevents an AI-generated worker tag from leaving a job
         # queued forever; deployments may still pass a restricted tag list.
         self.worker_tags = worker_tags or ["*"]
+        self.worker_id = f"worker_{secrets.token_hex(8)}"
         self.poll_interval = poll_interval
         self.work_dir = work_dir or os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -58,15 +82,19 @@ class CaldrexaWorker:
         os.makedirs(self.work_dir, exist_ok=True)
         self._stop_event = threading.Event()
         NodeRegistry.load_builtins()
+        self.store.register_worker(self.worker_id, self.worker_tags[0] if len(self.worker_tags) == 1 else "*")
 
     def stop(self) -> None:
         self._stop_event.set()
+        self.store.unregister_worker(self.worker_id)
 
     def run_once(self) -> bool:
         """Claim and execute a single job. Returns True if a job was processed."""
+        self.store.heartbeat_worker(self.worker_id, "idle")
         job = self.store.claim_next_job(self.worker_tags)
         if not job:
             return False
+        self.store.heartbeat_worker(self.worker_id, "running")
 
         job_id = job["job_id"]
         run_id = job["run_id"]
@@ -83,6 +111,7 @@ class CaldrexaWorker:
             metadata=self.store.get_run_context(run_id),
         )
         node_started_at = time.time()
+        resource_start = _resource_snapshot()
 
         try:
             if self.store.is_run_cancelled(run_id):
@@ -167,13 +196,14 @@ class CaldrexaWorker:
             stdout_stream = _LogStream(ctx, "info")
             stderr_stream = _LogStream(ctx, "error")
 
-            with redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
-                if node_instance is not None:
-                    # Merge legacy node_data fields (like generated_code) into config if absent
-                    merged_config = resolve_secrets({**node_data, **config})
-                    result = node_instance.run(resolved_inputs, merged_config, ctx)
-                    result_dict = result.model_dump()
-                else:
+            if node_instance is not None:
+                # Merge legacy node_data fields (like generated_code) into config if absent.
+                # Run outside _OUTPUT_REDIRECT_LOCK so multiple worker threads execute concurrently.
+                merged_config = resolve_secrets({**node_data, **config})
+                result = node_instance.run(resolved_inputs, merged_config, ctx)
+                result_dict = result.model_dump()
+            else:
+                with _OUTPUT_REDIRECT_LOCK, redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
                     # Fallback to DynamicCompilerEngine for legacy/autonomous nodes
                     from core.dynamic_compiler import DynamicCompilerEngine
 
@@ -203,6 +233,7 @@ class CaldrexaWorker:
             ctx.log("Node execution returned; normalizing result")
             result_dict = enrich_result_with_items(result_dict)
             finished_at = time.time()
+            resource_end = _resource_snapshot()
             result_dict.setdefault("executionData", {}).update({
                 "nodeId": node_id,
                 "nodeType": node_type,
@@ -212,7 +243,25 @@ class CaldrexaWorker:
                 "startedAt": node_started_at,
                 "finishedAt": finished_at,
                 "durationMs": round((finished_at - node_started_at) * 1000, 2),
+                "resourceStart": resource_start,
+                "resourceEnd": resource_end,
             })
+            # Keep worker executions visible in the same provenance store as
+            # synchronous CICE runs. Store hashes/metadata only; payloads stay
+            # in the existing job result/artifact stores.
+            try:
+                self.provenance.record_lineage(
+                    run_id, node_id, resolved_inputs, result_dict,
+                    {"status": result_dict.get("status", "success"),
+                     "duration_ms": result_dict["executionData"].get("durationMs"),
+                     "attempt": result_dict["executionData"].get("attempt"),
+                     "resource_start": resource_start,
+                     "resource_end": resource_end},
+                )
+            except Exception as lineage_error:
+                # Provenance must never turn a valid node result into a false
+                # execution failure; the error is retained in the node log.
+                ctx.log(f"Lineage recording unavailable: {lineage_error}", "warning")
 
             if self.store.is_run_cancelled(run_id):
                 self.store.fail_job(job_id, "Run cancelled by user")
@@ -267,6 +316,7 @@ class CaldrexaWorker:
             else:
                 self._wait_before_retry(job, ctx)
 
+        self.store.heartbeat_worker(self.worker_id, "idle")
         return True
 
     @staticmethod
@@ -283,9 +333,13 @@ class CaldrexaWorker:
     def run_forever(self) -> None:
         logger.info("CaldrexaWorker listening on tags=%s", self.worker_tags)
         while not self._stop_event.is_set():
-            processed = self.run_once()
-            if not processed:
-                self._stop_event.wait(self.poll_interval)
+            try:
+                processed = self.run_once()
+                if not processed:
+                    self._stop_event.wait(self.poll_interval)
+            except Exception as exc:
+                logger.exception("Worker loop transient error: %s", exc)
+                self._stop_event.wait(min(max(self.poll_interval * 2.0, 0.5), 5.0))
 
 
 def start_background_worker(

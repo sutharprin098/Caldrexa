@@ -52,6 +52,13 @@ class TestFreeLLMAPIClient(unittest.TestCase):
             self.assertEqual([model["id"] for model in models], ["auto", "model:free"])
             self.assertTrue(all(model["is_free"] for model in models))
 
+    def test_provider_timeout_is_normalized_as_truthful_failure(self):
+        with patch.dict(os.environ, {"FREELLMAPI_API_KEY": "test-key"}, clear=False), patch(
+            "urllib.request.urlopen", side_effect=TimeoutError("gateway timed out")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "request failed"):
+                FreeLLMAPIClient().chat_completion([{"role": "user", "content": "hello"}], max_tokens=8)
+
 
 if __name__ == "__main__":
     unittest.main()

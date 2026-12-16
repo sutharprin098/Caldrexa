@@ -58,8 +58,28 @@ def get_project_root(project_id: str) -> str:
     return path
 
 
+import threading
+
+_PROJECT_LOCKS_GUARD = threading.Lock()
+_PROJECT_LOCKS: Dict[str, threading.Lock] = {}
+
+
+def _project_lock(project_id: str) -> threading.Lock:
+    pid = sanitize_project_id(project_id)
+    with _PROJECT_LOCKS_GUARD:
+        lock = _PROJECT_LOCKS.get(pid)
+        if lock is None:
+            lock = threading.Lock()
+            _PROJECT_LOCKS[pid] = lock
+        return lock
+
+
 def get_project_subdir(project_id: str, subdir: str) -> str:
-    path = os.path.join(get_project_root(project_id), subdir)
+    root = os.path.realpath(get_project_root(project_id))
+    safe_sub = os.path.basename(str(subdir or "data").strip()) or "data"
+    path = os.path.realpath(os.path.join(root, safe_sub))
+    if os.path.commonpath([path, root]) != root:
+        raise ValueError(f"Invalid project subdirectory: {subdir}")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -130,17 +150,18 @@ def load_project_chat(project_id: str, limit: int = 40) -> List[Dict[str, Any]]:
 
 
 def append_project_chat(project_id: str, role: str, content: str, action: Optional[str] = None) -> None:
-    path = os.path.join(get_project_root(project_id), "chat_history.json")
-    rows = _read_json(path, [])
-    if not isinstance(rows, list):
-        rows = []
-    rows.append({
-        "role": role,
-        "content": content,
-        "action": action,
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-    })
-    _write_json(path, rows[-100:])
+    with _project_lock(project_id):
+        path = os.path.join(get_project_root(project_id), "chat_history.json")
+        rows = _read_json(path, [])
+        if not isinstance(rows, list):
+            rows = []
+        rows.append({
+            "role": role,
+            "content": content,
+            "action": action,
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        _write_json(path, rows[-100:])
 
 
 def load_project_alerts(project_id: str, limit: int = 20) -> List[Dict[str, Any]]:
@@ -151,15 +172,19 @@ def load_project_alerts(project_id: str, limit: int = 20) -> List[Dict[str, Any]
 
 
 def append_project_alert(project_id: str, alert: Dict[str, Any]) -> None:
-    path = os.path.join(get_project_root(project_id), "alerts.json")
-    rows = _read_json(path, [])
-    if not isinstance(rows, list):
-        rows = []
-    entry = dict(alert or {})
-    entry.setdefault("project_id", sanitize_project_id(project_id))
-    entry.setdefault("created_at", time.strftime("%Y-%m-%d %H:%M:%S"))
-    rows.append(entry)
-    _write_json(path, rows[-200:])
+    with _project_lock(project_id):
+        path = os.path.join(get_project_root(project_id), "alerts.json")
+        rows = _read_json(path, [])
+        if not isinstance(rows, list):
+            rows = []
+        entry = dict(alert or {})
+        entry.setdefault("project_id", sanitize_project_id(project_id))
+        entry.setdefault("created_at", time.strftime("%Y-%m-%d %H:%M:%S"))
+        msg_key = str(entry.get("message") or "").strip()
+        if msg_key:
+            rows = [r for r in rows if not (isinstance(r, dict) and str(r.get("message") or "").strip() == msg_key)]
+        rows.append(entry)
+        _write_json(path, rows[-50:])
 
 
 def list_projects() -> List[Dict[str, Any]]:
