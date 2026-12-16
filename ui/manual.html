@@ -543,7 +543,7 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="/001">
+    <a class="brand" href="/">
       <span class="brand-icon" aria-hidden="true">
         <svg viewBox="0 0 64 64" width="26" height="26">
           <polygon fill="currentColor" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
@@ -560,14 +560,14 @@
         <span class="search-icon" aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </span>
-        <input class="search-box" id="docSearch" type="search" placeholder="Search nodes, Python, API..." aria-label="Search documentation" />
+        <input class="search-box" id="docSearch" type="search" placeholder="Search nodes, Python, AI, API..." aria-label="Search documentation" />
         <span class="kbd-hint">/</span>
       </div>
       <button class="btn icon-btn" id="themeToggle" type="button" title="Toggle dark mode" aria-label="Toggle dark mode">
         <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
-      <a class="btn" href="/glof_chandra">Observatory</a>
-      <a class="btn btn-primary" href="/001">Launch Studio</a>
+      <a class="btn" id="manualObservatoryLink" href="/dashboard">Dashboard</a>
+      <a class="btn btn-primary" href="/">Launch Studio</a>
     </div>
   </header>
 
@@ -580,10 +580,12 @@
       <a href="#nodes">3. Core Nodes</a>
       <a href="#python">4. Python Nodes</a>
       <a href="#designer">5. Visual Designer</a>
-      <h4>Operations</h4>
+      <h4>Operations &amp; AI</h4>
       <a href="#automation">6. Schedules &amp; Alerts</a>
-      <a href="#example">7. Reference: glof_chandra</a>
+      <a href="#example">7. Reference Pipeline</a>
       <a href="#api">8. REST API</a>
+      <a href="#ai-keys">9. AI API Keys</a>
+      <a href="#local-access">10. Local PC Access</a>
     </aside>
 
     <main id="docMain">
@@ -601,19 +603,24 @@
           </div>
           <div class="mini-card">
             <h3>2. Python + AI Runtime</h3>
-            <p>Write real <code>def run(inputs, config, ctx)</code> logic with NumPy, Pandas, ML models, and upstream inputs.</p>
+            <p>Write real <code>def run(inputs, config, ctx)</code> logic with NumPy, Pandas, ML models, and your own Claude, OpenAI, or Gemini keys.</p>
           </div>
           <div class="mini-card">
             <h3>3. Live Dashboards</h3>
             <p>Design 12-column KPI, Map, Chart, Table, and Alert views in Visual or Code mode and publish to <code>/&lt;id&gt;/dashboard</code>.</p>
           </div>
         </div>
+        <div id="liveManualStatus" style="margin-top:16px;padding:12px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-elevated);display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:12px;font-family:'IBM Plex Mono',monospace;">
+          <span>Server: <strong id="msServer">Checking...</strong></span>
+          <span>AI Provider: <strong id="msAi">Checking...</strong></span>
+          <span>Nodes Loaded: <strong id="msNodes">—</strong></span>
+        </div>
       </section>
 
       <section id="quickstart" data-doc>
         <h2><span class="sec-num">02</span> 5-Minute Quick Start</h2>
         <ol>
-          <li><strong>Open a Project:</strong> Go to <code>/001</code> or create a new project ID in the top bar (for example <code>/my_pipeline</code>).</li>
+          <li><strong>Open Studio:</strong> Go to <a href="/"><code>/</code></a> or open any project ID (for example <code>/my_pipeline</code>).</li>
           <li><strong>Add Nodes:</strong> Drag or click nodes from the left sidebar onto the canvas.</li>
           <li><strong>Connect Edges:</strong> Drag from a node's right output port to the next node's left input port.</li>
           <li><strong>Configure Nodes:</strong> Select any node to set its API endpoint, Python script, AI prompt, or alert threshold.</li>
@@ -788,10 +795,36 @@
               <tr><td><span class="method get">GET</span></td><td><code>/api/apps/{id}/live</code></td><td>Fetch latest live dashboard snapshot and alerts</td></tr>
               <tr><td><span class="method post">POST</span></td><td><code>/api/projects/{id}/designer/publish</code></td><td>Publish Visual Designer layout to <code>/{id}/dashboard</code></td></tr>
               <tr><td><span class="method post">POST</span></td><td><code>/api/webhooks/{flow_name}</code></td><td>Trigger a workflow externally via webhook</td></tr>
-              <tr><td><span class="method get">GET</span></td><td><code>/api/secrets</code></td><td>List stored secret keys (values remain encrypted)</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/secrets</code></td><td>List user-stored secret keys (values remain encrypted)</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/ai/providers</code></td><td>List configured Claude, OpenAI, Gemini &amp; FreeLLMAPI providers</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/ai/providers</code></td><td>Save user's own API key &amp; model into the encrypted vault</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/ai/active</code></td><td>Set active AI provider &amp; model for Studio chat &amp; planner</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/local/fs/list</code></td><td>Browse local PC directories from Caldrexa Studio</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/local/fs/write</code></td><td>Create or edit a local file on your PC</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/local/exec</code></td><td>Run a local shell or Python command with stdout/stderr</td></tr>
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section id="ai-keys" data-doc>
+        <h2><span class="sec-num">09</span> Bring Your Own AI API Keys (Claude, OpenAI, Gemini)</h2>
+        <p>Caldrexa Studio routes all AI Chat, Ask Mode, Workflow Planning, and Node Synthesis through your own configured API keys.</p>
+        <ol>
+          <li>Open <strong>Profile &rarr; AI API Keys</strong> (or click the key icon next to the chat model selector).</li>
+          <li>Paste your <strong>Anthropic (Claude)</strong>, <strong>OpenAI</strong>, or <strong>Google Gemini</strong> API key and pick a model.</li>
+          <li>Click <strong>Save</strong> and <strong>Test</strong> to verify connectivity. Keys are encrypted locally and never shown in plain text.</li>
+        </ol>
+      </section>
+
+      <section id="local-access" data-doc>
+        <h2><span class="sec-num">10</span> Local PC Filesystem &amp; Terminal Access</h2>
+        <p>Run Caldrexa Studio with full local machine access when working on local datasets, GIS rasters, or Python scripts:</p>
+        <ol>
+          <li>Open <strong>Profile &rarr; Local PC Access</strong> from the top-right menu.</li>
+          <li>Browse any folder on your PC, open and edit text/Python/JSON files, and save changes directly to disk.</li>
+          <li>Use the built-in command runner to execute local commands (e.g., <code>python</code>, <code>gdalinfo</code>, <code>pytest</code>) in the selected directory.</li>
+        </ol>
       </section>
 
       <div id="emptyState" class="empty-state">
@@ -886,6 +919,37 @@
         setTimeout(() => { btn.textContent = prev; }, 1400);
       });
     }
+
+    // Live Studio telemetry for /manual
+    (async function loadManualTelemetry() {
+      try {
+        const [hRes, pRes, nRes] = await Promise.all([
+          fetch('/api/health').catch(() => null),
+          fetch('/api/ai/providers').catch(() => null),
+          fetch('/api/nodes/catalog').catch(() => null),
+        ]);
+        const srvEl = document.getElementById('msServer');
+        if (hRes && hRes.ok) {
+          srvEl.textContent = 'ONLINE';
+          srvEl.style.color = '#10b981';
+        } else {
+          srvEl.textContent = 'OFFLINE';
+          srvEl.style.color = '#ef4444';
+        }
+        const aiEl = document.getElementById('msAi');
+        if (pRes && pRes.ok) {
+          const pd = await pRes.json();
+          const active = (pd.providers || []).find(p => p.active && p.configured) || (pd.providers || []).find(p => p.configured);
+          aiEl.textContent = active ? `${active.label} (${active.model})` : 'Not Configured (Add in AI API Keys)';
+        }
+        const nodesEl = document.getElementById('msNodes');
+        if (nRes && nRes.ok) {
+          const nd = await nRes.json();
+          const count = Array.isArray(nd.nodes) ? nd.nodes.length : (Array.isArray(nd) ? nd.length : 'Ready');
+          nodesEl.textContent = count;
+        }
+      } catch (e) {}
+    })();
   </script>
 </body>
 </html>
