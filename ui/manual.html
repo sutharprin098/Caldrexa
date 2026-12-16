@@ -37,42 +37,95 @@
     }
 
     html.dark {
-      --bg: #09090b;
-      --bg-elevated: #111114;
-      --bg-subtle: #18181b;
-      --border: #27272a;
-      --border-strong: #3f3f46;
+      --bg: #050507;
+      --bg-elevated: #0c0c10;
+      --bg-subtle: #14141a;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.22);
       --text: #fafafa;
       --text-secondary: #d4d4d8;
       --muted: #a1a1aa;
-      --accent: #818cf8;
-      --accent-soft: rgba(99, 102, 241, 0.14);
+      --accent: #10b981;
+      --accent-soft: rgba(16, 185, 129, 0.14);
       --cyan: #22d3ee;
       --pink: #f472b6;
       --pink-soft: rgba(236, 72, 153, 0.12);
       --pink-border: rgba(244, 114, 182, 0.28);
-      --code-bg: #050507;
-      --code-border: #27272a;
+      --code-bg: #07070a;
+      --code-border: rgba(255, 255, 255, 0.12);
       --code-text: #e4e4e7;
       --inline-code-bg: #18181b;
-      --inline-code-text: #f472b6;
-      --header-bg: rgba(9, 9, 11, 0.85);
-      --dot-color: #27272a;
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-      --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+      --inline-code-text: #34d399;
+      --header-bg: rgba(5, 5, 7, 0.82);
+      --dot-color: rgba(255, 255, 255, 0.08);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 36px rgba(0, 0, 0, 0.55);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 84px; }
 
     body {
       font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
       background-color: var(--bg);
       background-image: radial-gradient(circle, var(--dot-color) 1px, transparent 1px);
-      background-size: 22px 22px;
+      background-size: 24px 24px;
       color: var(--text);
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
+      transition: background-color 0.35s ease, color 0.35s ease;
+    }
+
+    /* Smooth Reading Progress Bar */
+    #readingProgress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2.5px;
+      width: 0%;
+      z-index: 60;
+      background: linear-gradient(90deg, #10b981, #6366f1, #22d3ee);
+      transition: width 0.12s ease-out;
+    }
+
+    /* Smooth Section & Card Reveal Animations */
+    @keyframes clxFadeUp {
+      from { opacity: 0; transform: translateY(18px); filter: blur(4px); }
+      to { opacity: 1; transform: translateY(0); filter: blur(0); }
+    }
+    @keyframes clxAmbientPulse {
+      0%, 100% { opacity: 0.45; transform: scale(1); }
+      50% { opacity: 0.75; transform: scale(1.06); }
+    }
+    [data-doc] {
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1), transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    [data-doc].in-view {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .hero-section {
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-section::before {
+      content: "";
+      position: absolute;
+      inset: -40% -20% auto -20%;
+      height: 320px;
+      background: radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.14), rgba(99, 102, 241, 0.08) 45%, transparent 72%);
+      pointer-events: none;
+      animation: clxAmbientPulse 7s ease-in-out infinite;
+    }
+    .mini-card, .node-card {
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .mini-card:hover, .node-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+      box-shadow: var(--shadow-md);
     }
 
     /* Top Header */
@@ -539,9 +592,9 @@
       .grid-3, .grid-2 { grid-template-columns: 1fr; }
     }
   </style>
-  <link rel="stylesheet" href="/assets/caldrexa-theme.css">
 </head>
 <body>
+  <div id="readingProgress"></div>
   <header>
     <a class="brand" href="/">
       <span class="brand-icon" aria-hidden="true">
@@ -849,7 +902,28 @@
     }
 
     const savedTheme = localStorage.getItem("caldrexa_manual_theme");
-    applyTheme(savedTheme === "dark");
+    applyTheme(savedTheme ? savedTheme === "dark" : true);
+
+    // Scroll reading progress + smooth section reveal
+    window.addEventListener("scroll", () => {
+      const h = document.documentElement;
+      const pct = h.scrollHeight > h.clientHeight ? (h.scrollTop / (h.scrollHeight - h.clientHeight)) * 100 : 0;
+      const bar = document.getElementById("readingProgress");
+      if (bar) bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+    }, { passive: true });
+
+    const revealObs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((en) => {
+          if (en.isIntersecting) en.target.classList.add("in-view");
+        });
+      },
+      { threshold: 0.06 }
+    );
+    document.querySelectorAll("[data-doc]").forEach((el, idx) => {
+      if (idx === 0) el.classList.add("in-view");
+      revealObs.observe(el);
+    });
 
     themeToggle.addEventListener("click", () => {
       const nextDark = !htmlEl.classList.contains("dark");
