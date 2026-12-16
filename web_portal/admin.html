@@ -90,20 +90,55 @@
       </div>
 
       <!-- Users Panel -->
-      <section id="tab-users" class="space-y-3">
+      <section id="tab-users" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-display text-lg font-bold uppercase">All Users (Supabase)</h2>
-          <input id="userSearch" oninput="renderUsers()" placeholder="Search email or name..." class="px-3.5 py-2 border border-white/25 bg-black text-xs mono text-white outline-none focus:border-white w-64" />
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="userSearch" oninput="renderUsers()" placeholder="Search email or name..." class="px-3.5 py-2 border border-white/25 bg-black text-xs mono text-white outline-none focus:border-white w-64" />
+            <button onclick="document.getElementById('addUserForm').classList.toggle('hidden')" class="px-4 py-2 bg-emerald-400 text-black mono text-xs font-bold uppercase hover:bg-emerald-300 cursor-pointer">+ Add User</button>
+          </div>
         </div>
+
+        <form id="addUserForm" onsubmit="addUser(event)" class="hidden border border-white/25 bg-[#0a0a0a] p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs">
+          <div>
+            <label class="block mono text-[10px] text-white/60 mb-1">EMAIL *</label>
+            <input id="newUserEmail" type="email" required placeholder="user@example.com" class="w-full px-3 py-2 border border-white/25 bg-black text-white mono outline-none" />
+          </div>
+          <div>
+            <label class="block mono text-[10px] text-white/60 mb-1">NAME</label>
+            <input id="newUserName" placeholder="Full Name" class="w-full px-3 py-2 border border-white/25 bg-black text-white outline-none" />
+          </div>
+          <div>
+            <label class="block mono text-[10px] text-white/60 mb-1">PLAN</label>
+            <select id="newUserPlan" class="w-full px-3 py-2 border border-white/25 bg-black text-white mono uppercase">
+              <option value="free">free</option>
+              <option value="pro">pro</option>
+              <option value="team">team</option>
+              <option value="enterprise">enterprise</option>
+            </select>
+          </div>
+          <div>
+            <label class="block mono text-[10px] text-white/60 mb-1">ROLE</label>
+            <select id="newUserRole" class="w-full px-3 py-2 border border-white/25 bg-black text-white mono uppercase">
+              <option value="user">user</option>
+              <option value="pilot">pilot</option>
+              <option value="vip">vip</option>
+            </select>
+          </div>
+          <button type="submit" class="px-4 py-2 bg-white text-black mono font-bold uppercase hover:bg-white/85 cursor-pointer">Create User</button>
+        </form>
+
         <div class="overflow-x-auto border border-white/20">
           <table class="w-full text-left text-xs">
             <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
               <tr>
                 <th class="p-3">User</th>
                 <th class="p-3">Email</th>
-                <th class="p-3">Plan (Admin Edit)</th>
-                <th class="p-3">Terms</th>
+                <th class="p-3">Status</th>
+                <th class="p-3">Plan</th>
+                <th class="p-3">Role</th>
                 <th class="p-3">Last Login</th>
+                <th class="p-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody id="usersTbody" class="divide-y divide-white/10"></tbody>
@@ -247,14 +282,23 @@
       );
       const tbody = document.getElementById('usersTbody');
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center mono text-white/50">No users found in Supabase caldrexa_users.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="p-6 text-center mono text-white/50">No users found in Supabase caldrexa_users.</td></tr>';
         return;
       }
+      const myEmail = (ADMIN_DATA?.admin_email || '').toLowerCase();
       tbody.innerHTML = rows.map(u => {
         const plan = (u.plan || 'free').toLowerCase();
-        return `<tr class="hover:bg-white/5">
+        const role = (u.role || 'user').toLowerCase();
+        const banned = !!u.is_banned;
+        const isSelf = (u.email || '').toLowerCase() === myEmail;
+        return `<tr class="hover:bg-white/5 ${banned ? 'bg-red-950/20' : ''}">
           <td class="p-3 font-medium">${esc(u.name || '—')}</td>
           <td class="p-3 mono text-white/80">${esc(u.email)}</td>
+          <td class="p-3 mono">
+            ${banned
+              ? `<span class="px-2 py-0.5 bg-red-500/20 text-red-400 font-bold">BANNED</span>${u.ban_reason ? `<div class="text-[10px] text-red-300/70 mt-0.5">${esc(u.ban_reason)}</div>` : ''}`
+              : `<span class="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 font-bold">ACTIVE</span>`}
+          </td>
           <td class="p-3">
             <select onchange="updateUserPlan('${esc(u.email)}', this.value)" class="bg-black border border-white/30 px-2 py-1 mono text-xs uppercase text-white">
               <option value="free" ${plan==='free'?'selected':''}>free</option>
@@ -263,10 +307,75 @@
               <option value="enterprise" ${plan==='enterprise'?'selected':''}>enterprise</option>
             </select>
           </td>
-          <td class="p-3 mono text-white/70">${u.terms_accepted_at ? 'Accepted' : 'Pending'}</td>
+          <td class="p-3">
+            <select onchange="updateUserRole('${esc(u.email)}', this.value)" class="bg-black border border-white/30 px-2 py-1 mono text-xs uppercase text-white">
+              <option value="user" ${role==='user'?'selected':''}>user</option>
+              <option value="pilot" ${role==='pilot'?'selected':''}>pilot</option>
+              <option value="vip" ${role==='vip'?'selected':''}>vip</option>
+            </select>
+          </td>
           <td class="p-3 mono text-white/60">${fmtDate(u.last_login_at)}</td>
+          <td class="p-3 text-right space-x-1.5 whitespace-nowrap">
+            ${isSelf ? '<span class="mono text-[10px] text-white/40">OWNER</span>' : `
+              <button onclick="toggleBanUser('${esc(u.email)}', ${!banned})" class="px-2.5 py-1 mono text-[10px] uppercase font-bold cursor-pointer ${banned ? 'bg-emerald-400 text-black' : 'border border-amber-400/60 text-amber-300 hover:bg-amber-400 hover:text-black'}">${banned ? 'Unban' : 'Ban'}</button>
+              <button onclick="deleteUser('${esc(u.email)}')" class="px-2.5 py-1 mono text-[10px] uppercase border border-red-500/50 text-red-400 hover:bg-red-500 hover:text-white cursor-pointer">Delete</button>
+            `}
+          </td>
         </tr>`;
       }).join('');
+    }
+
+    async function addUser(ev) {
+      ev.preventDefault();
+      const email = document.getElementById('newUserEmail').value.trim();
+      const name = document.getElementById('newUserName').value.trim();
+      const plan = document.getElementById('newUserPlan').value;
+      const role = document.getElementById('newUserRole').value;
+      const r = await fetch('/api/admin/users/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, name, plan, role })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.detail || 'Could not add user'); return; }
+      ev.target.reset();
+      document.getElementById('addUserForm').classList.add('hidden');
+      await loadAdmin();
+    }
+
+    async function updateUserRole(email, role) {
+      const r = await fetch('/api/admin/users/role', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, role })
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        alert(d.detail || 'Could not update role');
+      }
+    }
+
+    async function toggleBanUser(email, ban) {
+      let reason = '';
+      if (ban) {
+        reason = prompt(`Ban reason for ${email} (optional):`, 'Policy violation') ?? '';
+      }
+      const r = await fetch('/api/admin/users/ban', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, is_banned: ban, ban_reason: reason })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.detail || 'Action failed'); return; }
+      await loadAdmin();
+    }
+
+    async function deleteUser(email) {
+      if (!confirm(`Permanently delete user ${email}?`)) return;
+      const r = await fetch(`/api/admin/users?email=${encodeURIComponent(email)}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.detail || 'Delete failed'); return; }
+      await loadAdmin();
     }
 
     async function updateUserPlan(email, plan) {

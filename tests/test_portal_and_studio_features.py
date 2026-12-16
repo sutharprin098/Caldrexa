@@ -43,11 +43,19 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     assert r_acc.status_code == 200
     assert "plan" not in (r_acc.json().get("patch") or {})
 
-    # Admin user -> 200 on admin overview
+    # Admin user -> 200 on admin overview & user management powers
     client.cookies.set("caldrexa_user", _user_cookie("sutharprince098@gmail.com", "Prince"))
     r_adm = client.get("/api/admin/overview")
     assert r_adm.status_code == 200
     assert r_adm.json()["system"]["contact_recipient"] == "sutharprince098@gmail.com"
+
+    # Admin can add, role-update, ban, unban, delete users; cannot ban/delete self
+    assert client.post("/api/admin/users/add", json={"email": "new@example.com", "name": "New", "plan": "pro", "role": "vip"}).status_code == 200
+    assert client.post("/api/admin/users/role", json={"email": "new@example.com", "role": "pilot"}).status_code == 200
+    assert client.post("/api/admin/users/ban", json={"email": "new@example.com", "is_banned": True, "ban_reason": "Abuse"}).status_code == 200
+    assert client.post("/api/admin/users/ban", json={"email": "sutharprince098@gmail.com", "is_banned": True}).status_code == 400
+    assert client.delete("/api/admin/users", params={"email": "new@example.com"}).status_code == 200
+    assert client.delete("/api/admin/users", params={"email": "sutharprince098@gmail.com"}).status_code == 400
 
     # SMTP config strips spaces from passcode and defaults recipient to sutharprince098@gmail.com
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")

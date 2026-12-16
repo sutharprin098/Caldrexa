@@ -206,6 +206,16 @@
         document.getElementById('signedOutView').classList.remove('hidden');
         return;
       }
+      if (d.banned) {
+        document.getElementById('signedOutView').innerHTML = `
+          <div class="mono text-xs text-red-400 font-bold uppercase">Account Suspended</div>
+          <h1 class="font-display text-2xl font-bold uppercase">Access Restricted</h1>
+          <p class="text-xs text-white/70 max-w-md mx-auto">${d.ban_reason ? 'Reason: ' + d.ban_reason : 'Your account has been suspended by the Caldrexa administrator.'}</p>
+          <button onclick="logout()" class="px-5 py-2.5 border border-white text-white mono text-xs uppercase cursor-pointer">Logout</button>
+        `;
+        document.getElementById('signedOutView').classList.remove('hidden');
+        return;
+      }
       document.getElementById('signedInView').classList.remove('hidden');
       const p = d.profile || {};
       const plan = (p.plan || 'free').toLowerCase();

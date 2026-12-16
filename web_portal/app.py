@@ -456,12 +456,19 @@ def admin_overview(request: Request):
     }
 
 
-@app.post("/api/admin/users/plan")
-async def admin_update_user_plan(request: Request):
+def _require_admin(request: Request):
     if not _current_user(request):
         return JSONResponse({"detail": "Sign in required"}, status_code=401)
     if not _is_admin(request):
         return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
+    return None
+
+
+@app.post("/api/admin/users/plan")
+async def admin_update_user_plan(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
     try:
         body = await request.json()
     except Exception:
@@ -479,6 +486,134 @@ async def admin_update_user_plan(request: Request):
     if res is None:
         return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
     return {"status": "updated", "email": target_email, "plan": new_plan}
+
+
+@app.post("/api/admin/users/add")
+async def admin_add_user(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (body.get("email") or "").strip().lower()
+    name = (body.get("name") or "").strip()[:120]
+    plan = (body.get("plan") or "free").strip().lower()
+    role = (body.get("role") or "user").strip().lower()
+    if not email or "@" not in email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if plan not in ("free", "pro", "team", "enterprise"):
+        plan = "free"
+    if role not in ("user", "pilot", "vip"):
+        role = "user"
+    now = _now_iso()
+    row = {
+        "email": email,
+        "name": name or email.split("@")[0],
+        "picture": "",
+        "plan": plan,
+        "role": role,
+        "is_banned": False,
+        "created_at": now,
+    }
+    res = _sb_request(
+        "POST",
+        "caldrexa_users?on_conflict=email",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "added", "user": res[0] if isinstance(res, list) and res else row}
+
+
+@app.post("/api/admin/users/ban")
+async def admin_ban_user(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    target_email = (body.get("email") or "").strip().lower()
+    is_banned = bool(body.get("is_banned", True))
+    reason = str(body.get("ban_reason") or "").strip()[:240]
+    if not target_email or "@" not in target_email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if target_email in _ADMIN_EMAILS:
+        return JSONResponse({"detail": "Cannot ban an owner admin account."}, status_code=400)
+    patch = {
+        "is_banned": is_banned,
+        "banned_at": _now_iso() if is_banned else None,
+        "ban_reason": reason if is_banned else None,
+    }
+    res = _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}",
+        payload=patch,
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    if is_banned:
+        _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(target_email)}")
+    return {"status": "banned" if is_banned else "unbanned", "email": target_email, **patch}
+
+
+@app.post("/api/admin/users/role")
+async def admin_update_user_role(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    target_email = (body.get("email") or "").strip().lower()
+    role = (body.get("role") or "user").strip().lower()
+    if not target_email or role not in ("user", "pilot", "vip"):
+        return JSONResponse({"detail": "Valid email and role (user/pilot/vip) required."}, status_code=400)
+    res = _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}",
+        payload={"role": role},
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "updated", "email": target_email, "role": role}
+
+
+@app.delete("/api/admin/users")
+def admin_delete_user(request: Request, email: str = ""):
+    err = _require_admin(request)
+    if err:
+        return err
+    target_email = (email or "").strip().lower()
+    if not target_email or "@" not in target_email:
+        return JSONResponse({"detail": "Valid email is required."}, status_code=400)
+    if target_email in _ADMIN_EMAILS:
+        return JSONResponse({"detail": "Cannot delete an owner admin account."}, status_code=400)
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(target_email)}")
+    res = _sb_request("DELETE", f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}")
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "deleted", "email": target_email}
+
+
+@app.delete("/api/admin/contacts")
+def admin_delete_contact(request: Request, id: int = 0):
+    err = _require_admin(request)
+    if err:
+        return err
+    if not id:
+        return JSONResponse({"detail": "Contact id is required."}, status_code=400)
+    res = _sb_request("DELETE", f"caldrexa_contacts?id=eq.{int(id)}")
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "deleted", "id": int(id)}
 
 
 @app.get("/api/blog")
@@ -690,9 +825,12 @@ def get_account(request: Request):
         "picture": user.get("picture"),
         "plan": "free",
     }
+    is_banned = bool(profile.get("is_banned"))
     return {
         "signed_in": True,
-        "is_admin": _is_admin(request),
+        "is_admin": _is_admin(request) and not is_banned,
+        "banned": is_banned,
+        "ban_reason": profile.get("ban_reason") or "",
         "user": user,
         "profile": profile,
         "consent_cookie": consent_cookie,
@@ -700,11 +838,21 @@ def get_account(request: Request):
     }
 
 
+def _is_user_banned(email: str) -> bool:
+    if not email or email in _ADMIN_EMAILS:
+        return False
+    rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=is_banned&limit=1")
+    return bool(isinstance(rows, list) and rows and rows[0].get("is_banned"))
+
+
 @app.post("/api/account")
 async def update_account(request: Request):
     user = _current_user(request)
     if not user:
         return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return JSONResponse({"detail": "Account suspended"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -739,6 +887,8 @@ def get_desktop_code(request: Request):
     if not user:
         return JSONResponse({"detail": "Sign in first"}, status_code=401)
     email = (user.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return JSONResponse({"detail": "Account suspended"}, status_code=403)
     rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
     if isinstance(rows, list) and rows:
         rec = rows[0]
