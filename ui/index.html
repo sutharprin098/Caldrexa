@@ -609,33 +609,63 @@
   </div>
 
   <!-- MANDATORY DESKTOP ACTIVATION GATE (CANNOT USE STUDIO WITHOUT WEB ACCOUNT CODE) -->
-  <div id="desktopLoginGate" class="hidden fixed inset-0 z-[100] bg-[#132a22]/95 backdrop-blur-md items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-3xl bg-white dark:bg-[#18181B] border border-[#dedfdb] dark:border-[#27272A] shadow-2xl p-7 space-y-5 text-xs">
-      <div class="flex items-center gap-3">
-        <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shadow-sm" />
+  <div id="desktopLoginGate" class="hidden fixed inset-0 z-[180] bg-[#f7f7f5] dark:bg-[#09090B] items-center justify-center p-4 sm:p-6 overflow-y-auto" style="background-image: radial-gradient(rgba(24,24,27,0.08) 1px, transparent 1px); background-size: 22px 22px;">
+    <div class="w-full max-w-[780px] rounded-3xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12">
+      <!-- Left Brand Panel (Matches Main Studio Charcoal Theme) -->
+      <div class="md:col-span-5 bg-[#18181B] text-white p-7 flex flex-col justify-between gap-6 border-b md:border-b-0 md:border-r border-[#27272A]">
+        <div class="space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-10 h-10 rounded-xl border border-white/10 shadow-sm" />
+            <div>
+              <div class="font-bold text-base tracking-tight text-white">Caldrexa AI</div>
+              <div class="font-mono text-[10px] uppercase tracking-widest text-[#A1A1AA]">Studio &bull; v1.0.0</div>
+            </div>
+          </div>
+          <p class="text-xs text-[#D4D4D8] leading-relaxed">
+            Local-first geospatial AI &amp; visual DAG workflow studio. Build pipelines, run Python &amp; GIS nodes, and ship live dashboards.
+          </p>
+        </div>
+        <div class="space-y-2.5 text-[11px] text-[#A1A1AA]">
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE] flex-shrink-0"></span>
+            <span>Visual 26-Node DAG Workflow Canvas</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#FAFAFA] flex-shrink-0"></span>
+            <span>AI Copilot with Your Own API Keys</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] flex-shrink-0"></span>
+            <span>12-Column Live Dashboard Designer</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sign-In Panel -->
+      <div class="md:col-span-7 p-7 sm:p-8 space-y-5 text-xs flex flex-col justify-center">
         <div>
-          <h2 class="text-lg font-bold text-[#171717] dark:text-[#FAFAFA]">Sign in to Caldrexa AI Studio</h2>
-          <p class="text-[11px] text-[#71717A]">Enter your unique activation code from your Caldrexa account.</p>
+          <h2 class="text-lg font-bold text-[#18181B] dark:text-[#FAFAFA] tracking-tight">Sign in to Caldrexa AI Studio</h2>
+          <p class="text-[11px] text-[#71717A] mt-0.5">Enter the activation code from your Caldrexa web account to unlock the workspace.</p>
         </div>
-      </div>
 
-      <div class="p-3.5 rounded-2xl bg-[#f5f5f2] dark:bg-[#09090B] border border-[#dedfdb] dark:border-[#27272A] space-y-2.5">
-        <div class="font-semibold text-[#171717] dark:text-[#FAFAFA]">Step 1: Sign in on Caldrexa Web &amp; copy your code</div>
-        <button onclick="openWebAccountForCode()" class="w-full py-2.5 rounded-xl bg-[#262323] text-white font-semibold hover:bg-[#383838] transition cursor-pointer">
-          Get Login Code on caldrexa.vercel.app &nearr;
-        </button>
-      </div>
-
-      <form onsubmit="redeemDesktopCode(event)" class="space-y-3">
-        <div class="space-y-1">
-          <label class="block font-mono text-[10px] text-[#71717A] uppercase">Step 2: Paste Activation Code</label>
-          <input id="gateCodeInput" required placeholder="CLX-XXXX-XXXX" class="w-full px-3.5 py-3 rounded-xl border border-[#dedfdb] dark:border-[#27272A] bg-[#fafaf8] dark:bg-[#09090B] font-mono text-sm tracking-wider uppercase outline-none" />
+        <div class="p-3.5 rounded-2xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-2.5">
+          <div class="font-semibold text-[#18181B] dark:text-[#FAFAFA]">Step 1: Sign in on Caldrexa Web &amp; copy your code</div>
+          <button type="button" onclick="openWebAccountForCode()" class="w-full py-2.5 rounded-xl bg-[#27272A] hover:bg-[#3F3F46] text-white font-semibold transition cursor-pointer">
+            Get Login Code on caldrexa.vercel.app &nearr;
+          </button>
         </div>
-        <button id="gateSubmitBtn" type="submit" class="w-full py-3 rounded-xl bg-[#527d29] hover:opacity-95 text-white font-semibold text-xs cursor-pointer">
-          Activate &amp; Unlock Studio &rsaquo;
-        </button>
-        <div id="gateErrMsg" class="hidden text-[11px] text-red-600 font-medium"></div>
-      </form>
+
+        <form onsubmit="redeemDesktopCode(event)" class="space-y-3">
+          <div class="space-y-1.5">
+            <label class="block font-mono text-[10px] text-[#71717A] uppercase tracking-wider">Step 2: Paste Activation Code</label>
+            <input id="gateCodeInput" required placeholder="CLX-XXXX-XXXX" class="w-full px-3.5 py-3 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[#18181B] dark:text-[#FAFAFA] font-mono text-sm tracking-wider uppercase outline-none focus:border-[#18181B] dark:focus:border-[#FAFAFA] transition" />
+          </div>
+          <button id="gateSubmitBtn" type="submit" class="w-full py-3 rounded-xl bg-[#18181B] hover:bg-[#27272A] dark:bg-[#FAFAFA] dark:hover:bg-[#E4E4E7] text-white dark:text-[#18181B] font-semibold text-xs transition cursor-pointer">
+            Activate &amp; Unlock Studio &rsaquo;
+          </button>
+          <div id="gateErrMsg" class="hidden text-[11px] text-red-600 font-medium"></div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -1648,6 +1678,12 @@
           })
         });
         const enqueueData = await enqueueResp.json();
+        if (!enqueueResp.ok || !enqueueData.run_id) {
+          const detail = enqueueData.detail || enqueueData.error || 'Could not start pipeline.';
+          appendChatMessage('bot', `<div class="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">${escapeInspectorText(detail)}</div>`);
+          showToast(detail, true, 5000);
+          return;
+        }
         const runId = enqueueData.run_id;
         lastPipelineRunId = runId;
 
@@ -1750,7 +1786,10 @@
               })
             });
             const fixData = await fixResp.json();
-            if (fixData && Array.isArray(fixData.nodes) && (fixData.fixes || []).length) {
+            if (fixData && fixData.guidance) {
+              appendChatMessage('bot', `<div class="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">${escapeInspectorText(fixData.guidance)}</div>`);
+              showToast(fixData.guidance, true, 5000);
+            } else if (fixData && Array.isArray(fixData.nodes) && (fixData.fixes || []).length) {
               nodes = fixData.nodes;
               renderCanvasGraph();
               appendChatMessage('bot', `<div class="text-xs text-emerald-600 dark:text-emerald-400 font-medium">AI Auto-Fixed: ${fixData.fixes.join('; ')}</div>`);
@@ -4632,6 +4671,7 @@ if __name__ == '__main__':
         if (cActs) cActs.classList.toggle('hidden', !!(p.terms_accepted_at || p.cookie_consent));
         const lbl = document.getElementById('topAccountLabel');
         if (lbl && d.user.name) lbl.textContent = d.user.name.split(' ')[0];
+        maybeRunFirstTimeOnboarding();
       } catch (e) {}
     }
     async function saveDesktopAccount() {
@@ -4669,7 +4709,6 @@ if __name__ == '__main__':
       loadOpenRouterConfig();
       loadChatModels();
       loadDesktopAccount();
-      maybeRunFirstTimeOnboarding();
     };
   </script>
 
@@ -4685,50 +4724,50 @@ if __name__ == '__main__':
       100% { opacity: 1; letter-spacing: 0.18em; transform: translateY(0); }
     }
     @keyframes clxPulseRing {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
-      50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.45), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
+      50% { box-shadow: 0 0 0 8px rgba(34, 211, 238, 0), 0 0 0 9999px rgba(0, 0, 0, 0.72); }
     }
     .clx-splash-logo { animation: clxLogoRise 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
     .clx-splash-title { animation: clxTrackIn 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both; }
     .clx-tour-spotlight {
       position: fixed; z-index: 210; pointer-events: none; border-radius: 16px;
-      border: 2px solid #10B981; transition: all 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+      border: 2px solid #22D3EE; transition: all 0.38s cubic-bezier(0.16, 1, 0.3, 1);
       animation: clxPulseRing 2s infinite;
     }
   </style>
 
-  <div id="caldrexaIntroSplash" class="hidden fixed inset-0 z-[220] bg-[#050507] text-white flex flex-col items-center justify-center p-6 transition-opacity duration-700">
-    <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 45%, rgba(16,185,129,0.16), rgba(99,102,241,0.08) 38%, transparent 70%);"></div>
+  <div id="caldrexaIntroSplash" class="hidden fixed inset-0 z-[220] bg-[#09090B] text-white flex flex-col items-center justify-center p-6 transition-opacity duration-700">
+    <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 45%, rgba(34,211,238,0.12), rgba(161,161,170,0.06) 38%, transparent 70%);"></div>
     <div class="relative flex flex-col items-center text-center space-y-6">
-      <div class="clx-splash-logo w-28 h-28 rounded-3xl bg-black border border-white/20 shadow-2xl flex items-center justify-center">
+      <div class="clx-splash-logo w-28 h-28 rounded-3xl bg-[#18181B] border border-white/15 shadow-2xl flex items-center justify-center">
         <svg viewBox="0 0 64 64" width="68" height="68">
           <polygon fill="#FFFFFF" points="32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20"/>
-          <polygon fill="#10B981" points="32,22 44,29 32,36 20,29"/>
-          <polygon fill="#22D3EE" points="32,36 44,29 44,35 32,42"/>
+          <polygon fill="#22D3EE" points="32,22 44,29 32,36 20,29"/>
+          <polygon fill="#A1A1AA" points="32,36 44,29 44,35 32,42"/>
         </svg>
       </div>
       <div class="space-y-2">
         <h1 class="clx-splash-title font-bold text-3xl sm:text-5xl uppercase tracking-[0.18em]">CALDREXA AI</h1>
-        <p class="font-mono text-[11px] sm:text-xs uppercase tracking-[0.25em] text-emerald-400/90">Local-First GIS Studio &bull; Visual AI Workflows</p>
+        <p class="font-mono text-[11px] sm:text-xs uppercase tracking-[0.25em] text-[#A1A1AA]">Local-First GIS Studio &bull; Visual AI Workflows</p>
       </div>
       <div class="w-48 h-1 rounded-full bg-white/10 overflow-hidden mt-2">
-        <div id="clxSplashBar" class="h-full bg-emerald-400 transition-all duration-[1800ms] ease-out" style="width:0%"></div>
+        <div id="clxSplashBar" class="h-full bg-[#FAFAFA] transition-all duration-[1800ms] ease-out" style="width:0%"></div>
       </div>
     </div>
   </div>
 
   <div id="clxTourOverlay" class="hidden fixed inset-0 z-[205] pointer-events-auto">
     <div id="clxTourSpotlight" class="clx-tour-spotlight"></div>
-    <div id="clxTourCard" class="fixed z-[215] w-[340px] max-w-[92vw] rounded-2xl bg-[#111114] text-white border border-white/20 shadow-2xl p-5 space-y-3 transition-all duration-300">
+    <div id="clxTourCard" class="fixed z-[215] w-[340px] max-w-[92vw] rounded-2xl bg-[#18181B] text-white border border-white/15 shadow-2xl p-5 space-y-3 transition-all duration-300">
       <div class="flex items-center justify-between">
-        <span id="clxTourStepBadge" class="font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">Step 1 of 5</span>
+        <span id="clxTourStepBadge" class="font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/10 text-[#FAFAFA] font-bold">Step 1 of 5</span>
         <button onclick="finishCaldrexaTour()" class="font-mono text-[10px] uppercase text-white/50 hover:text-white cursor-pointer">Skip</button>
       </div>
       <h3 id="clxTourTitle" class="font-bold text-base"></h3>
       <p id="clxTourDesc" class="text-xs text-white/75 leading-relaxed"></p>
       <div class="flex items-center justify-between pt-2 border-t border-white/10">
         <button id="clxTourPrev" onclick="stepCaldrexaTour(-1)" class="px-3 py-1.5 rounded-lg border border-white/20 font-mono text-[11px] uppercase cursor-pointer">Back</button>
-        <button id="clxTourNext" onclick="stepCaldrexaTour(1)" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-mono text-[11px] uppercase font-bold cursor-pointer">Next &rarr;</button>
+        <button id="clxTourNext" onclick="stepCaldrexaTour(1)" class="px-4 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#18181B] font-mono text-[11px] uppercase font-bold cursor-pointer">Next &rarr;</button>
       </div>
     </div>
   </div>
@@ -4764,6 +4803,8 @@ if __name__ == '__main__':
     let _clxTourIdx = 0;
 
     function maybeRunFirstTimeOnboarding() {
+      const gate = document.getElementById('desktopLoginGate');
+      if (gate && !gate.classList.contains('hidden')) return;
       if (localStorage.getItem('caldrexa_onboarded_v1')) return;
       startCaldrexaOnboarding(false);
     }

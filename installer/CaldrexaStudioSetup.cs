@@ -14,7 +14,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Caldrexa Studio Setup")]
 [assembly: AssemblyProduct("Caldrexa Studio")]
 [assembly: AssemblyCompany("Caldrexa")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
 
 namespace CaldrexaSetup
 {
@@ -40,7 +40,7 @@ namespace CaldrexaSetup
             int r = Height - 2;
 
             using (var bgPath = CreateRoundRect(rect, r))
-            using (var bgBrush = new SolidBrush(Color.FromArgb(228, 232, 223)))
+            using (var bgBrush = new SolidBrush(Color.FromArgb(228, 228, 231)))
             {
                 g.FillPath(bgBrush, bgPath);
             }
@@ -50,7 +50,7 @@ namespace CaldrexaSetup
                 int fillW = Math.Max(Height, (int)((Width - 1) * (_value / 100.0)));
                 var fillRect = new Rectangle(0, 0, Math.Min(Width - 1, fillW), Height - 1);
                 using (var fillPath = CreateRoundRect(fillRect, r))
-                using (var grad = new LinearGradientBrush(fillRect, Color.FromArgb(22, 54, 35), Color.FromArgb(82, 125, 41), LinearGradientMode.Horizontal))
+                using (var grad = new LinearGradientBrush(fillRect, Color.FromArgb(24, 24, 27), Color.FromArgb(63, 63, 70), LinearGradientMode.Horizontal))
                 {
                     g.FillPath(grad, fillPath);
                 }
@@ -86,10 +86,10 @@ namespace CaldrexaSetup
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
             Radius = 10;
-            NormalBack = Color.FromArgb(19, 42, 28);
-            HoverBack = Color.FromArgb(30, 65, 44);
-            DisabledBack = Color.FromArgb(215, 220, 211);
-            DisabledFore = Color.FromArgb(95, 105, 92);
+            NormalBack = Color.FromArgb(24, 24, 27);
+            HoverBack = Color.FromArgb(39, 39, 42);
+            DisabledBack = Color.FromArgb(228, 228, 231);
+            DisabledFore = Color.FromArgb(113, 113, 122);
             BorderCol = Color.Transparent;
             Cursor = Cursors.Hand;
         }
@@ -161,7 +161,7 @@ namespace CaldrexaSetup
             ClientSize = new Size(560, 410);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(245, 246, 242);
+            BackColor = Color.FromArgb(250, 250, 250);
             Font = new Font("Segoe UI", 9.5f);
             SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
 
@@ -171,7 +171,7 @@ namespace CaldrexaSetup
             // Outer subtle border
             Paint += (s, e) =>
             {
-                using (var pen = new Pen(Color.FromArgb(208, 214, 202), 1))
+                using (var pen = new Pen(Color.FromArgb(228, 228, 231), 1))
                 {
                     e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
                 }
@@ -182,13 +182,13 @@ namespace CaldrexaSetup
             {
                 Location = new Point(1, 1),
                 Size = new Size(558, 104),
-                BackColor = Color.FromArgb(16, 36, 24)
+                BackColor = Color.FromArgb(15, 15, 18)
             };
             header.Paint += (s, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var grad = new LinearGradientBrush(header.ClientRectangle, Color.FromArgb(14, 34, 22), Color.FromArgb(26, 60, 39), 15f))
+                using (var grad = new LinearGradientBrush(header.ClientRectangle, Color.FromArgb(15, 15, 18), Color.FromArgb(32, 32, 38), 15f))
                 {
                     g.FillRectangle(grad, header.ClientRectangle);
                 }
@@ -212,10 +212,10 @@ namespace CaldrexaSetup
             };
             var sub = new Label
             {
-                Text = "Geospatial AI & Real-Time GIS Studio  •  v1.1.0",
+                Text = "Geospatial AI & Real-Time GIS Studio  •  v1.0.0",
                 UseMnemonic = false,
                 BackColor = Color.Transparent,
-                ForeColor = Color.FromArgb(168, 219, 145),
+                ForeColor = Color.FromArgb(161, 161, 170),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = true,
                 Location = new Point(84, 56)
@@ -225,7 +225,7 @@ namespace CaldrexaSetup
             {
                 Text = "—",
                 BackColor = Color.Transparent,
-                ForeColor = Color.FromArgb(180, 198, 184),
+                ForeColor = Color.FromArgb(161, 161, 170),
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Size = new Size(32, 28),
@@ -234,13 +234,13 @@ namespace CaldrexaSetup
             };
             btnMin.Click += (s, e) => { WindowState = FormWindowState.Minimized; };
             btnMin.MouseEnter += (s, e) => { btnMin.ForeColor = Color.White; };
-            btnMin.MouseLeave += (s, e) => { btnMin.ForeColor = Color.FromArgb(180, 198, 184); };
+            btnMin.MouseLeave += (s, e) => { btnMin.ForeColor = Color.FromArgb(161, 161, 170); };
 
             var btnClose = new Label
             {
                 Text = "✕",
                 BackColor = Color.Transparent,
-                ForeColor = Color.FromArgb(180, 198, 184),
+                ForeColor = Color.FromArgb(161, 161, 170),
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Size = new Size(32, 28),
@@ -253,7 +253,7 @@ namespace CaldrexaSetup
                 Close();
             };
             btnClose.MouseEnter += (s, e) => { btnClose.ForeColor = Color.FromArgb(255, 140, 140); };
-            btnClose.MouseLeave += (s, e) => { btnClose.ForeColor = Color.FromArgb(180, 198, 184); };
+            btnClose.MouseLeave += (s, e) => { btnClose.ForeColor = Color.FromArgb(161, 161, 170); };
 
             header.Controls.Add(title);
             header.Controls.Add(sub);
@@ -270,7 +270,7 @@ namespace CaldrexaSetup
             };
             pathCard.Paint += (s, e) =>
             {
-                using (var pen = new Pen(Color.FromArgb(222, 226, 217), 1))
+                using (var pen = new Pen(Color.FromArgb(228, 228, 231), 1))
                 {
                     e.Graphics.DrawRectangle(pen, 0, 0, pathCard.Width - 1, pathCard.Height - 1);
                 }
@@ -278,7 +278,7 @@ namespace CaldrexaSetup
             var pathHead = new Label
             {
                 Text = "INSTALL LOCATION",
-                ForeColor = Color.FromArgb(115, 122, 110),
+                ForeColor = Color.FromArgb(113, 113, 122),
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
                 AutoSize = true,
                 Location = new Point(14, 9)
@@ -288,7 +288,7 @@ namespace CaldrexaSetup
                 Text = _installDir,
                 UseMnemonic = false,
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(35, 39, 34),
+                ForeColor = Color.FromArgb(24, 24, 27),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = false,
                 Size = new Size(392, 20),
@@ -299,10 +299,10 @@ namespace CaldrexaSetup
                 Text = "Change",
                 Size = new Size(78, 28),
                 Location = new Point(416, 13),
-                NormalBack = Color.FromArgb(242, 244, 239),
-                HoverBack = Color.FromArgb(228, 232, 223),
-                ForeColor = Color.FromArgb(38, 42, 36),
-                BorderCol = Color.FromArgb(210, 215, 205),
+                NormalBack = Color.FromArgb(244, 244, 245),
+                HoverBack = Color.FromArgb(228, 228, 231),
+                ForeColor = Color.FromArgb(24, 24, 27),
+                BorderCol = Color.FromArgb(212, 212, 216),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 Radius = 6
             };
@@ -359,7 +359,7 @@ namespace CaldrexaSetup
                 Text = "Ready to install the latest Caldrexa Studio release.",
                 UseMnemonic = false,
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(62, 68, 59),
+                ForeColor = Color.FromArgb(82, 82, 91),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = false,
                 Size = new Size(430, 20),
@@ -368,7 +368,7 @@ namespace CaldrexaSetup
             _pctLbl = new Label
             {
                 Text = "0%",
-                ForeColor = Color.FromArgb(25, 67, 43),
+                ForeColor = Color.FromArgb(24, 24, 27),
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleRight,
                 AutoSize = false,
@@ -392,8 +392,8 @@ namespace CaldrexaSetup
                 Text = "Install Caldrexa Studio",
                 Size = new Size(190, 38),
                 Location = new Point(234, 350),
-                NormalBack = Color.FromArgb(19, 42, 28),
-                HoverBack = Color.FromArgb(30, 68, 45),
+                NormalBack = Color.FromArgb(24, 24, 27),
+                HoverBack = Color.FromArgb(39, 39, 42),
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 Radius = 9
@@ -406,9 +406,9 @@ namespace CaldrexaSetup
                 Size = new Size(100, 38),
                 Location = new Point(434, 350),
                 NormalBack = Color.White,
-                HoverBack = Color.FromArgb(236, 238, 232),
-                ForeColor = Color.FromArgb(50, 54, 48),
-                BorderCol = Color.FromArgb(210, 215, 205),
+                HoverBack = Color.FromArgb(244, 244, 245),
+                ForeColor = Color.FromArgb(39, 39, 42),
+                BorderCol = Color.FromArgb(212, 212, 216),
                 Font = new Font("Segoe UI", 9.5f),
                 Radius = 9
             };
