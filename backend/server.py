@@ -2735,7 +2735,24 @@ def serve_project_dashboard(project_id: str):
             )
             with open(dash_file, "r", encoding="utf-8") as f:
                 dashboard_html = f.read()
+    from urllib.parse import quote
     dashboard_html = _prepare_dashboard_html(strip_platform_dashboard_chrome(dashboard_html, project_id))
+    safe_pid = quote(project_id, safe="")
+    back_bar = (
+        f'<div id="caldrexaBackBar" style="position:fixed;top:0;left:0;right:0;height:36px;z-index:99999;'
+        f'background:rgba(10,10,14,0.92);backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,0.12);'
+        f'display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-family:system-ui,-apple-system,sans-serif;">'
+        f'<a href="/{safe_pid}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:7px;'
+        f'background:rgba(255,255,255,0.1);color:#fff;text-decoration:none;font-size:12px;font-weight:600;border:1px solid rgba(255,255,255,0.16);">'
+        f'&larr; Back to Nodes</a>'
+        f'<span style="font-size:11px;color:rgba(255,255,255,0.55);font-family:ui-monospace,monospace;">/{safe_pid}</span>'
+        f'</div><style>body{{padding-top:36px !important;}}</style>'
+    )
+    if "</body>" in dashboard_html.lower():
+        idx = dashboard_html.lower().rfind("</body>")
+        dashboard_html = dashboard_html[:idx] + back_bar + dashboard_html[idx:]
+    else:
+        dashboard_html = back_bar + dashboard_html
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
