@@ -1143,6 +1143,74 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
 
+    # 0. AI Chat Publish / Deploy via Encrypted Secrets Vault
+    is_publish_cmd = any(w in p_lower for w in ["publish app", "publish this app", "publish workflow", "deploy to render", "deploy app", "publish karo", "deploy karo", "cloud publish"])
+    if is_publish_cmd:
+        _emit("publish_cloud", "Checking Secrets Vault for Render & Supabase", "in_progress")
+        from core.secrets_vault import get_secret
+        r_key = (get_secret("RENDER_API_KEY") or "").strip()
+        sb_tok = (get_secret("SUPABASE_ACCESS_TOKEN") or "").strip()
+        sb_ref = (get_secret("SUPABASE_PROJECT_REF") or "").strip()
+        sb_url = (get_secret("SUPABASE_URL") or "").strip()
+        sb_srv = (get_secret("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+
+        missing = []
+        if not r_key:
+            missing.append("`RENDER_API_KEY` (Render Dashboard -> Account Settings -> API Keys)")
+        if not sb_tok:
+            missing.append("`SUPABASE_ACCESS_TOKEN` (Supabase -> Account -> Access Tokens, starts with `sbp_`)")
+        if not sb_ref:
+            missing.append("`SUPABASE_PROJECT_REF` (your Supabase project ID, e.g. `moseaxmckzcdmzxvfnug`)")
+
+        if missing or not (req.project_id or "").strip():
+            steps_msg = []
+            if not (req.project_id or "").strip():
+                steps_msg.append("- First open or create a project in the Studio.")
+            if missing:
+                steps_msg.append("Add these missing keys in **Profile -> Secrets Vault**:\n" + "\n".join(f"- {m}" for m in missing))
+                steps_msg.append("Optional (recommended): `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for SQL/Storage runtime.")
+            steps_msg.append("Once saved in **Secrets Vault**, say **\"publish app\"** in chat and I will deploy it automatically.")
+            _emit("publish_cloud", "Missing Secrets Vault credentials", "done")
+            return {
+                "status": "needs_config",
+                "action": "reply",
+                "reply": "I cannot publish yet because some setup is missing:\n\n" + "\n\n".join(steps_msg),
+            }
+
+        try:
+            confirm_paid = any(k in p_lower for k in ["confirm", "approve", "paid", "worker"])
+            deploy_res = api_cloud_deploy_one_click({
+                "project_id": req.project_id,
+                "render_api_key": r_key,
+                "supabase_access_token": sb_tok,
+                "supabase_project_ref": sb_ref,
+                "supabase_url": sb_url,
+                "supabase_service_role_key": sb_srv,
+                "worker_plan": "starter",
+                "confirm_paid_worker": confirm_paid,
+            })
+            render_info = deploy_res.get("render") or {}
+            _emit("publish_cloud", "Published to Render & Supabase", "done")
+            return {
+                "status": "success",
+                "action": "reply",
+                "reply": (
+                    f"Published **{req.project_id}** using your Secrets Vault credentials!\n\n"
+                    f"- **Status:** `{deploy_res.get('status', 'ready')}`\n"
+                    f"- **Render Service:** {render_info.get('service_url') or 'Created on Render dashboard'}\n"
+                    f"- **Supabase Project:** `{sb_ref}` (SQL + Storage configured)"
+                ),
+            }
+        except HTTPException as exc:
+            _emit("publish_cloud", "Publish needs action", "done")
+            detail = str(exc.detail)
+            hint = "\n\nTip: If this is about the paid Render worker confirmation, reply with **\"publish app confirm paid worker\"**." if "confirm" in detail.lower() or "paid" in detail.lower() else ""
+            return {
+                "status": "error",
+                "action": "reply",
+                "reply": f"Publish could not complete: {detail}{hint}",
+            }
+
     if mode == "ask":
         _emit("analyze_ask", "Analyzing question & context", "in_progress")
         ans = None
@@ -2507,6 +2575,7 @@ class SecretUpsertRequest(BaseModel):
 
 
 _INTERNAL_SECRET_NAMES = {
+    "CALDREXA_DESKTOP_SESSION",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
     "SUPABASE_URL",

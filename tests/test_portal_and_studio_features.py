@@ -87,14 +87,15 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     ids = {p["id"] for p in r_list.json()["providers"]}
     assert {"freellmapi", "openai", "anthropic", "gemini"}.issubset(ids)
 
-    # Secrets Vault UI hides internal OAuth/Supabase/AI keys
+    # Secrets Vault UI hides internal OAuth/Supabase/AI/Session keys
     r_sec = client.get("/api/secrets")
     assert r_sec.status_code == 200
     sec_names = {s["name"] for s in r_sec.json()["secrets"]}
     assert "GOOGLE_CLIENT_ID" not in sec_names
     assert "GOOGLE_CLIENT_SECRET" not in sec_names
+    assert "CALDREXA_DESKTOP_SESSION" not in sec_names
 
-    # Local FS write, read, list, exec
+    # Local FS write, read, list
     with tempfile.TemporaryDirectory() as tmp:
         fpath = os.path.join(tmp, "hello.txt")
         r_w = client.post("/api/local/fs/write", json={"path": fpath, "content": "caldrexa-local-ok"})
@@ -109,14 +110,30 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
         assert r_ls.status_code == 200
         assert any(e["name"] == "hello.txt" for e in r_ls.json()["entries"])
 
-    # Studio UI includes enterprise splash, guided tour, Supabase publish inputs, and no terminal command box
+    # Studio UI includes enterprise splash & guided tour, and removed Publish modal, Test Replicate, and terminal
     ui_html = client.get("/").text
     assert 'id="caldrexaIntroSplash"' in ui_html
     assert 'id="clxTourOverlay"' in ui_html
-    assert 'id="publishSupabaseToken"' in ui_html
+    assert 'id="publishModal"' not in ui_html
+    assert 'id="btnPublish"' not in ui_html
+    assert 'Test Replicate' not in ui_html
     assert 'id="localCmdInput"' not in ui_html
 
-    # Cloud deploy status endpoint works without leaking keys
-    r_dep = client.get("/api/cloud/deploy/status")
-    assert r_dep.status_code == 200
-    assert "render_configured" in r_dep.json() and "supabase_configured" in r_dep.json()
+    # AI Chat Publish: guides user when Vault keys are missing, and deploys when present
+    import core.secrets_vault as sv
+    monkeypatch.setattr(sv, "get_secret", lambda k, default="": "")
+    r_pub_missing = client.post("/api/chat/message", json={"message": "publish app", "project_id": "demo_proj"})
+    assert r_pub_missing.status_code == 200
+    assert r_pub_missing.json()["status"] == "needs_config"
+    assert "Secrets Vault" in r_pub_missing.json()["reply"]
+
+    monkeypatch.setattr(sv, "get_secret", lambda k, default="": {
+        "RENDER_API_KEY": "rnd_test",
+        "SUPABASE_ACCESS_TOKEN": "sbp_test",
+        "SUPABASE_PROJECT_REF": "demo_ref",
+    }.get(k, default))
+    monkeypatch.setattr(srv, "api_cloud_deploy_one_click", lambda payload: {"status": "creating", "render": {"service_url": "https://demo.onrender.com"}})
+    r_pub_ok = client.post("/api/chat/message", json={"message": "publish app confirm paid worker", "project_id": "demo_proj"})
+    assert r_pub_ok.status_code == 200
+    assert r_pub_ok.json()["status"] == "success"
+    assert "https://demo.onrender.com" in r_pub_ok.json()["reply"]
