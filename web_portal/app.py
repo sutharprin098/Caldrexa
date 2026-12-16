@@ -278,6 +278,12 @@ def uc_defense_page():
     return _serve_html("uc_defense.html")
 
 
+@app.get("/energy", response_class=HTMLResponse)
+@app.get("/use-cases/energy", response_class=HTMLResponse)
+def uc_energy_page():
+    return _serve_html("uc_energy.html")
+
+
 @app.get("/blog")
 def blog_page():
     return RedirectResponse(url="/")

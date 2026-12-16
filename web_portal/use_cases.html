@@ -1,231 +1,277 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Use Cases — Caldrexa Real-Time GIS &amp; Geospatial AI</title>
+  <title>Use Cases — Caldrexa Geospatial AI</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #f5f5f2; color: #171717; }
-    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
-    .mono { font-family: 'IBM Plex Mono', monospace; }
-    @keyframes scrollRTL {
-      0% { transform: translateX(0); }
-      100% { transform: translateX(-50%); }
-    }
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; overflow-x: hidden; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+    @keyframes scrollRTL { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
     .marquee-track { display: flex; width: max-content; animation: scrollRTL 34s linear infinite; }
     .marquee-wrap:hover .marquee-track { animation-play-state: paused; }
+    .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
   </style>
 </head>
-<body class="antialiased min-h-screen flex flex-col">
-  <header class="fixed top-0 left-0 right-0 z-50 bg-white/85 backdrop-blur-md border-b border-[#dedfdb] px-5 md:px-10 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5 shrink-0">
-      <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" />
-      <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
-    </a>
-    <nav class="flex items-center gap-2 text-xs font-medium shrink-0">
-      <a href="/use-cases" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Use Cases</a>
-      <a href="/download" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Download</a>
-      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
-      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
-    </nav>
+<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
+  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 shrink-0">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+        <div class="relative nav-dropdown py-3">
+          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span>
+            <span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
+            <div class="border-t border-white/15 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          </div>
+        </div>
+        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
+        <a href="/download" class="hover:text-white transition">Download</a>
+        <a href="/pricing" class="hover:text-white transition">Pricing</a>
+      </nav>
+      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+    </div>
   </header>
 
-  <!-- SCENIC HERO HEADER (MATCHING LANDING HEADER) -->
-  <section class="relative pt-32 pb-20 px-6 md:px-12 text-white overflow-hidden bg-[#132a22]">
-    <img src="/hero_bg.jpg" alt="" class="absolute inset-0 w-full h-full object-cover z-0" />
-    <div class="absolute inset-0 z-0" style="background: linear-gradient(90deg, rgba(16,28,22,0.86) 0%, rgba(16,28,22,0.62) 60%, rgba(16,28,22,0.35) 100%);"></div>
-    <div class="max-w-5xl mx-auto relative z-10 space-y-4">
-      <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-white/15 border border-white/25 inline-block">REAL-TIME GIS &amp; GEOSPATIAL AI</span>
-      <h1 class="text-4xl md:text-6xl font-bold tracking-tight leading-[1.06] max-w-3xl">
-        One GIS studio for Carbon, Early Warning &amp; Custom Automation
+  <!-- HERO HEADER -->
+  <section class="relative pt-32 pb-20 px-5 md:px-10 border-b border-white/25 overflow-hidden bg-black">
+    <img src="/hero_bg.jpg?v=2" alt="" class="absolute inset-0 w-full h-full object-cover z-0 opacity-50" />
+    <div class="absolute inset-0 z-0" style="background: linear-gradient(180deg, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.92) 100%);"></div>
+    <div class="max-w-[1440px] mx-auto relative z-10 space-y-4">
+      <div class="mono text-xs uppercase tracking-widest text-emerald-400">01 // REAL-TIME GIS &amp; GEOSPATIAL AI</div>
+      <h1 class="font-display text-4xl md:text-6xl font-bold uppercase tracking-tight leading-[1.02] max-w-4xl">
+        One GIS Studio for Carbon, Early Warning &amp; Custom Automation.
       </h1>
-      <p class="text-base md:text-lg text-white/85 max-w-2xl leading-relaxed">
+      <p class="text-sm md:text-base text-white/75 max-w-2xl leading-relaxed">
         Instead of juggling separate scripts, notebooks, and map servers, connect live Earth feeds visually, run Python &amp; AI models, and publish interactive GIS twins.
       </p>
     </div>
   </section>
 
-  <!-- RIGHT-TO-LEFT SCROLLING CAPABILITIES STRIP -->
-  <section class="bg-[#182921] text-white py-3.5 border-y border-white/10 overflow-hidden marquee-wrap">
-    <div class="marquee-track gap-4 px-4 text-xs mono">
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Carbon Stock &amp; MRV</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">GLOF Early Warning Systems</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Environmental Modeling</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Blue Carbon &amp; Mangroves</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Flash Flood &amp; Landslide Watch</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Custom Python GIS Automation</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Terrain &amp; Satellite STAC</span>
-      <!-- Duplicate for seamless loop -->
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Carbon Stock &amp; MRV</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">GLOF Early Warning Systems</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Environmental Modeling</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Blue Carbon &amp; Mangroves</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Flash Flood &amp; Landslide Watch</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Custom Python GIS Automation</span>
-      <span class="px-4 py-1.5 rounded-full bg-white/10 border border-white/15">Terrain &amp; Satellite STAC</span>
+  <!-- SCROLLING CAPABILITIES STRIP -->
+  <section class="bg-[#0a0a0a] text-white py-3.5 border-b border-white/20 overflow-hidden marquee-wrap">
+    <div class="marquee-track gap-4 px-4 text-xs mono uppercase">
+      <span class="px-4 py-1.5 border border-white/20">Carbon Stock &amp; MRV</span>
+      <span class="px-4 py-1.5 border border-white/20">GLOF Early Warning Systems</span>
+      <span class="px-4 py-1.5 border border-white/20">Environmental Modeling</span>
+      <span class="px-4 py-1.5 border border-white/20">Blue Carbon &amp; Mangroves</span>
+      <span class="px-4 py-1.5 border border-white/20">Flash Flood &amp; Landslide Watch</span>
+      <span class="px-4 py-1.5 border border-white/20">Custom Python GIS Automation</span>
+      <span class="px-4 py-1.5 border border-white/20">Terrain &amp; Satellite STAC</span>
+      <span class="px-4 py-1.5 border border-white/20">Carbon Stock &amp; MRV</span>
+      <span class="px-4 py-1.5 border border-white/20">GLOF Early Warning Systems</span>
+      <span class="px-4 py-1.5 border border-white/20">Environmental Modeling</span>
+      <span class="px-4 py-1.5 border border-white/20">Blue Carbon &amp; Mangroves</span>
+      <span class="px-4 py-1.5 border border-white/20">Flash Flood &amp; Landslide Watch</span>
+      <span class="px-4 py-1.5 border border-white/20">Custom Python GIS Automation</span>
+      <span class="px-4 py-1.5 border border-white/20">Terrain &amp; Satellite STAC</span>
     </div>
   </section>
 
-  <!-- 5 CLEAN, DEEP DOMAIN EXPLAINERS (1 PER DOMAIN) -->
-  <main class="max-w-5xl w-full mx-auto px-6 py-14 space-y-8 flex-1">
-
+  <!-- DOMAIN EXPLAINERS -->
+  <main class="max-w-[1440px] w-full mx-auto px-5 md:px-10 py-14 space-y-10 flex-1">
     <!-- 1. Carbon Monitoring -->
-    <section class="bg-white border border-[#dedfdb] rounded-3xl p-7 md:p-9 space-y-5 shadow-sm">
+    <section class="bg-[#0a0a0a] border border-white/25 p-7 md:p-10 space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">01 &bull; CARBON MONITORING</span>
-        <span class="mono text-xs text-[#65685e]">Forests &bull; Mangroves &bull; Emissions</span>
+        <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase">01 // CARBON MONITORING</span>
+        <a href="/carbon" class="mono text-xs text-emerald-400 hover:underline uppercase">Explore Methane &amp; Carbon &rarr;</a>
       </div>
-      <h2 class="text-2xl md:text-3xl font-bold">Carbon Monitoring &amp; MRV</h2>
-      <p class="text-sm text-[#65685e] leading-relaxed">
-        Measure, report, and verify above-ground biomass, blue-carbon mangrove cover, and industrial/urban emissions in one automated pipeline.
+      <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Carbon Monitoring &amp; MRV</h2>
+      <p class="text-sm text-white/75 leading-relaxed max-w-3xl">
+        Measure, report, and verify above-ground biomass, blue-carbon mangrove cover, and industrial/urban methane emissions in one automated pipeline.
       </p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#527d29]">1. CONNECT FEEDS</div>
-          <p class="text-[#65685e]">Pull Sentinel-2 optical bands, DEM elevation, and air-quality or sensor telemetry.</p>
+      <div class="grid grid-cols-1 md:grid-cols-3 border-t border-l border-white/20 text-xs">
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-emerald-400">1. CONNECT FEEDS</div>
+          <p class="text-white/70">Pull Sentinel-2 optical/SWIR bands, DEM elevation, and air-quality or sensor telemetry.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#527d29]">2. COMPUTE IN PYTHON</div>
-          <p class="text-[#65685e]">Calculate NDVI/NDWI, biomass carbon stock, and multi-year deforestation or flux deltas.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-emerald-400">2. COMPUTE IN PYTHON</div>
+          <p class="text-white/70">Calculate NDVI/NDWI, biomass carbon stock, and multi-year deforestation or CH4 flux deltas.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#527d29]">3. PUBLISH &amp; AUDIT</div>
-          <p class="text-[#65685e]">Export GeoJSON/KPI dashboards with verifiable spatial history for carbon credits.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-emerald-400">3. PUBLISH &amp; AUDIT</div>
+          <p class="text-white/70">Export GeoJSON/KPI dashboards with verifiable spatial history for carbon credits.</p>
         </div>
       </div>
     </section>
 
     <!-- 2. Early Warning Systems -->
-    <section class="bg-white border-2 border-[#527d29] rounded-3xl p-7 md:p-9 space-y-5 shadow-sm">
+    <section class="bg-[#0a0a0a] border border-white/40 p-7 md:p-10 space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#262323] text-white">02 &bull; EARLY WARNING SYSTEMS</span>
-        <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="mono text-xs font-semibold text-[#527d29] hover:underline">View Live GLOF Twin &nearr;</a>
+        <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase">02 // EARLY WARNING SYSTEMS</span>
+        <div class="flex items-center gap-4">
+          <a href="/ews" class="mono text-xs text-white/80 hover:text-white uppercase">Details &rarr;</a>
+          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="mono text-xs font-bold text-emerald-400 hover:underline uppercase">Live GLOF Twin &nearr;</a>
+        </div>
       </div>
-      <h2 class="text-2xl md:text-3xl font-bold">Real-Time Early Warning Systems (GLOF, Floods &amp; Landslides)</h2>
-      <p class="text-sm text-[#65685e] leading-relaxed">
+      <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Real-Time Early Warning (GLOF, Floods &amp; Landslides)</h2>
+      <p class="text-sm text-white/75 leading-relaxed max-w-3xl">
         Monitor glacial lakes, river basins, and mountain corridors continuously—combining live weather, seismic triggers, and fast flood-routing models with instant alerts.
       </p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">1. STREAM TELEMETRY</div>
-          <p class="text-[#65685e]">Ingest GLO-30 DEM cells, Open-Meteo 16-day forecasts, and USGS seismic PGA automatically.</p>
+      <div class="grid grid-cols-1 md:grid-cols-3 border-t border-l border-white/20 text-xs">
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-white">1. STREAM TELEMETRY</div>
+          <p class="text-white/70">Ingest GLO-30 DEM cells, Open-Meteo 16-day forecasts, and USGS seismic PGA automatically.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">2. RUN SURROGATE AI</div>
-          <p class="text-[#65685e]">Evaluate BNN breach probabilities and PGNN downstream wave arrival times in milliseconds.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-white">2. RUN SURROGATE AI</div>
+          <p class="text-white/70">Evaluate BNN breach probabilities and PGNN downstream wave arrival times in milliseconds.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">3. MAP &amp; ALERTS</div>
-          <p class="text-[#65685e]">Show live terrain dossiers and fire Watch/Warning alerts via email or webhooks.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-white">3. MAP &amp; ALERTS</div>
+          <p class="text-white/70">Show live terrain dossiers and fire Watch/Warning alerts via email or webhooks.</p>
         </div>
       </div>
     </section>
 
     <!-- 3. Environmental Modeling -->
-    <section class="bg-white border border-[#dedfdb] rounded-3xl p-7 md:p-9 space-y-5 shadow-sm">
+    <section class="bg-[#0a0a0a] border border-white/25 p-7 md:p-10 space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#eaf3ff] text-[#173e66]">03 &bull; ENVIRONMENTAL MODELING</span>
-        <span class="mono text-xs text-[#65685e]">Hydrology &bull; Climate &bull; Agriculture</span>
+        <span class="mono text-xs font-bold px-3 py-1 border border-white/30 uppercase">03 // ENVIRONMENTAL MODELING</span>
+        <a href="/environment" class="mono text-xs text-white/80 hover:text-white uppercase">Explore Hydrology &amp; Climate &rarr;</a>
       </div>
-      <h2 class="text-2xl md:text-3xl font-bold">Environmental &amp; Climate Modeling</h2>
-      <p class="text-sm text-[#65685e] leading-relaxed">
+      <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Environmental &amp; Climate Modeling</h2>
+      <p class="text-sm text-white/75 leading-relaxed max-w-3xl">
         Simulate basin water balance, decadal glacier &amp; lake expansion, urban heat islands, and crop drought stress on a unified visual + Python canvas.
       </p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#173e66]">1. MULTI-YEAR DATA</div>
-          <p class="text-[#65685e]">Combine Landsat/Sentinel-2 archives with local CSV, SQL, or raster environmental layers.</p>
+      <div class="grid grid-cols-1 md:grid-cols-3 border-t border-l border-white/20 text-xs">
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-sky-400">1. MULTI-YEAR DATA</div>
+          <p class="text-white/70">Combine Landsat/Sentinel-2 archives with local CSV, SQL, or raster environmental layers.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#173e66]">2. PHYSICS + ML NODES</div>
-          <p class="text-[#65685e]">Run NumPy, Pandas, Shapely, PyProj, and physics-guided neural surrogates side by side.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-sky-400">2. PHYSICS + ML NODES</div>
+          <p class="text-white/70">Run NumPy, Pandas, Shapely, PyProj, and physics-guided neural surrogates side by side.</p>
         </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#173e66]">3. TREND DOSSIERS</div>
-          <p class="text-[#65685e]">Publish interactive decadal charts, depth profiles, and spatial comparisons.</p>
+        <div class="p-5 border-r border-b border-white/20 bg-black space-y-1.5">
+          <div class="mono font-bold text-sky-400">3. TREND DOSSIERS</div>
+          <p class="text-white/70">Publish interactive decadal charts, depth profiles, and spatial comparisons.</p>
         </div>
       </div>
     </section>
 
-    <!-- 4. Climate & Infrastructure -->
-    <section class="bg-white border border-[#dedfdb] rounded-3xl p-7 md:p-9 space-y-5 shadow-sm">
+    <!-- 4. Defense & Security -->
+    <section class="bg-[#0a0a0a] border border-white/25 overflow-hidden">
+      <img src="/media/uc_defense.jpg" alt="Defense geospatial intelligence" class="w-full h-64 object-cover border-b border-white/20" />
+      <div class="p-7 md:p-10 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase">04 // DEFENSE &amp; ISR</span>
+          <span class="mono text-xs text-white/60 uppercase">Terrain &bull; Perimeter &bull; SAR</span>
+        </div>
+        <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Defense Geospatial Intelligence</h2>
+        <p class="text-sm text-white/75 leading-relaxed max-w-3xl">Combine satellite imagery, Sentinel-1 SAR radar, terrain, routes, sensors, and change detection into a clear operational picture for secure geospatial planning.</p>
+        <a href="/defense" class="inline-flex mono text-xs uppercase tracking-wider px-6 py-3 bg-white text-black font-bold hover:bg-white/85 transition">Explore Defense &amp; SAR &rarr;</a>
+      </div>
+    </section>
+
+    <!-- 5. Energy & Infrastructure -->
+    <section class="bg-[#0a0a0a] border border-white/25 overflow-hidden">
+      <img src="/media/uc_mining.png?v=2" alt="Energy and Infrastructure" class="w-full h-64 object-cover border-b border-white/20" />
+      <div class="p-7 md:p-10 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase">05 // ENERGY &amp; INFRASTRUCTURE</span>
+          <span class="mono text-xs text-white/60 uppercase">Corridors &bull; Renewables &bull; Quarries</span>
+        </div>
+        <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Energy, Grid Corridors &amp; Asset Risk</h2>
+        <p class="text-sm text-white/75 leading-relaxed max-w-3xl">Evaluate solar/wind site suitability, monitor pipelines and transmission corridors against terrain and flood hazards, and audit quarry/mining boundary expansion.</p>
+        <a href="/energy" class="inline-flex mono text-xs uppercase tracking-wider px-6 py-3 bg-white text-black font-bold hover:bg-white/85 transition">Explore Energy &amp; Infrastructure &rarr;</a>
+      </div>
+    </section>
+
+    <!-- 6. Custom GIS Automation -->
+    <section class="bg-white text-black p-7 md:p-10 space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#f3f3ef] text-[#262323]">04 &bull; INFRASTRUCTURE &amp; ENERGY</span>
-        <span class="mono text-xs text-[#65685e]">Corridors &bull; Solar &bull; Wildfire</span>
+        <span class="mono text-xs font-bold px-3 py-1 bg-black text-white uppercase">06 // CUSTOM GIS AUTOMATION</span>
+        <span class="mono text-xs uppercase text-black/60">BUILD ANYTHING</span>
       </div>
-      <h2 class="text-2xl md:text-3xl font-bold">Infrastructure, Renewables &amp; Asset Risk</h2>
-      <p class="text-sm text-[#65685e] leading-relaxed">
-        Evaluate solar/wind site suitability, monitor highways and pipelines against weather &amp; flood hazards, and map wildfire spread near critical assets.
-      </p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">1. TERRAIN &amp; ASSETS</div>
-          <p class="text-[#65685e]">Load corridor GeoJSONs, slope/aspect grids, and live wind/irradiance forecasts.</p>
-        </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">2. RISK SCORING</div>
-          <p class="text-[#65685e]">Score site suitability or asset exposure dynamically using modular Python rules.</p>
-        </div>
-        <div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-1">
-          <div class="mono font-bold text-[#262323]">3. 24&times;7 CLOUD TWIN</div>
-          <p class="text-[#65685e]">Push your dashboard to Render with one click for a shareable operations URL.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. Defense & Security -->
-    <section class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm">
-      <img src="/media/uc_defense.jpg" alt="Defense geospatial intelligence" class="w-full h-56 object-cover" />
-      <div class="p-7 md:p-9 space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-2"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">05 &bull; DEFENSE &amp; SECURITY</span><span class="mono text-xs text-[#65685e]">Terrain &bull; Perimeter &bull; Intelligence</span></div>
-        <h2 class="text-2xl md:text-3xl font-bold">Defense Geospatial Intelligence</h2>
-        <p class="text-sm text-[#65685e] leading-relaxed">Combine satellite imagery, terrain, routes, sensors, and change detection into a clear operational picture for secure geospatial planning and monitoring.</p>
-        <a href="/use-cases/defense" class="inline-flex px-5 py-2.5 rounded-xl bg-[#262323] text-white text-xs font-semibold">Explore Defense Use Case &rsaquo;</a>
-      </div>
-    </section>
-
-    <!-- Additional civic, commercial & coastal use cases -->
-    <section class="space-y-5">
-      <div><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">06 &bull; NEW DOMAINS</span><h2 class="text-2xl md:text-3xl font-bold mt-3">Planning, Compliance &amp; Risk Intelligence</h2></div>
-      <div class="grid md:grid-cols-2 gap-5">
-        <article id="encroachment" class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm"><img src="/media/uc_encroachment.png" alt="Illegal construction and encroachment detection" class="w-full h-48 object-cover" /><div class="p-6 space-y-2"><h3 class="text-xl font-bold">Illegal Construction &amp; Encroachment Detection</h3><p class="text-sm text-[#65685e]">Compare parcel boundaries and historical imagery to flag new structures crossing protected, public, or restricted land.</p></div></article>
-        <article id="mining" class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm"><img src="/media/uc_mining.png" alt="Mining and quarry expansion monitoring" class="w-full h-48 object-cover" /><div class="p-6 space-y-2"><h3 class="text-xl font-bold">Mining &amp; Quarry Expansion Monitoring</h3><p class="text-sm text-[#65685e]">Track excavation footprints, haul roads, stockpiles, and permitted-boundary changes over time.</p></div></article>
-        <article id="urban-planning" class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm"><img src="/media/uc_urban_planning.png" alt="Urban planning" class="w-full h-48 object-cover" /><div class="p-6 space-y-2"><h3 class="text-xl font-bold">Urban Planning Intelligence</h3><p class="text-sm text-[#65685e]">Combine land use, transit, green space, population, and infrastructure layers to compare planning scenarios.</p></div></article>
-        <article id="sea-monitoring" class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm"><img src="/media/uc_sea_monitoring.png" alt="Sea and coastal monitoring" class="w-full h-48 object-cover" /><div class="p-6 space-y-2"><h3 class="text-xl font-bold">Sea &amp; Coastal Monitoring</h3><p class="text-sm text-[#65685e]">Monitor shoreline movement, tidal wetlands, ports, vessel routes, coastal flooding, and marine change.</p></div></article>
-        <article id="insurance" class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm md:col-span-2"><img src="/media/uc_insurance.png" alt="Insurance geospatial risk mapping" class="w-full h-48 object-cover" /><div class="p-6 space-y-2"><h3 class="text-xl font-bold">Insurance Risk Mapping</h3><p class="text-sm text-[#65685e]">Create evidence-based property and infrastructure risk views for flood, wildfire, storm, and exposure assessment.</p></div></article>
-      </div>
-    </section>
-
-    <!-- 7. Custom GIS Automation -->
-    <section class="bg-[#182921] text-white rounded-3xl p-7 md:p-9 space-y-5 shadow-md">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-white/15 text-[#a8db91]">05 &bull; CUSTOM GIS AUTOMATION</span>
-        <span class="mono text-xs text-white/75">Build Anything</span>
-      </div>
-      <h2 class="text-2xl md:text-3xl font-bold">Automate Any Custom GIS Workflow</h2>
-      <p class="text-sm text-white/80 leading-relaxed">
+      <h2 class="font-display text-2xl md:text-4xl font-bold uppercase">Automate Any Custom GIS Workflow</h2>
+      <p class="text-sm text-black/75 leading-relaxed max-w-3xl">
         Have your own geospatial problem? Combine Trigger, HTTP/REST API, SQL/PostGIS, Python, AI/LLM, Router, and Dashboard nodes to automate any GIS task end-to-end.
       </p>
       <div class="flex flex-wrap gap-3 pt-1">
-        <a href="/download" class="px-6 py-3 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8] transition">Pre-Register for Free Access &rsaquo;</a>
-        <a href="/pricing" class="px-6 py-3 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-semibold hover:bg-white/20 transition">View Pricing</a>
+        <a href="/download" class="mono text-xs uppercase tracking-wider font-bold px-6 py-3 bg-black text-white hover:bg-black/85 transition">Download Free &rarr;</a>
+        <a href="/pricing" class="mono text-xs uppercase tracking-wider font-bold px-6 py-3 border border-black text-black hover:bg-black hover:text-white transition">View Pricing</a>
       </div>
     </section>
-
   </main>
 
-  <footer class="max-w-5xl w-full mx-auto px-6 py-8 border-t border-[#dedfdb] flex flex-wrap items-center justify-between gap-4 text-xs text-[#65685e]">
-    <span>&copy; 2026 Caldrexa</span>
-    <div class="flex gap-5">
-      <a href="/" class="hover:underline">Home</a>
-      <a href="/download" class="hover:underline">Download</a>
-      <a href="/pricing" class="hover:underline">Pricing</a>
-      <a href="/privacy" class="hover:underline">Privacy Policy</a>
-      <a href="/terms" class="hover:underline">Terms</a>
-      <a href="/cookies" class="hover:underline">Cookies</a>
+  <footer class="bg-white text-black border-t border-black/15">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
+        <div class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA</span>
+          </div>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">LOCAL-FIRST GIS STUDIO &bull; CLOUD-READY TWINS</div>
+          <p class="text-xs text-black/65 max-w-sm leading-relaxed">Local-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
+        </div>
+        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/#workspace" class="hover:text-black transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-black transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
+              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
+        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+        <div class="flex items-center gap-6">
+          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-black transition">TERMS</a>
+          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+        </div>
+      </div>
     </div>
   </footer>
 </body>

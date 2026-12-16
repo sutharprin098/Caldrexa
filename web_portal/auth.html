@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,62 +7,62 @@
   <title>Desktop Sign-In — Caldrexa</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #132a22; color: #171717; }
-    .serif-wordmark { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
-    .mono { font-family: 'IBM Plex Mono', monospace; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
   </style>
 </head>
-<body class="antialiased min-h-screen flex items-center justify-center p-4">
-  <div class="w-full max-w-md bg-white border border-[#dedfdb] rounded-3xl shadow-2xl p-8 space-y-6">
-    <div class="flex items-center justify-between">
-      <a href="/" class="flex items-center gap-2.5">
-        <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 rounded-xl shadow-sm" />
-        <span class="serif-wordmark text-3xl leading-none">Caldrexa</span>
+<body class="antialiased min-h-screen flex items-center justify-center p-4 bg-black text-white selection:bg-white selection:text-black">
+  <div class="w-full max-w-md bg-[#0a0a0a] border border-white/25 p-8 space-y-6">
+    <div class="flex items-center justify-between border-b border-white/15 pb-4">
+      <a href="/" class="flex items-center gap-3">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA</span>
       </a>
-      <span class="mono text-[10px] px-2.5 py-1 rounded-full bg-[#d7edd0] text-[#527d29] font-semibold">DESKTOP AUTH</span>
+      <span class="mono text-[10px] px-2.5 py-1 bg-white text-black font-bold uppercase">DESKTOP AUTH</span>
     </div>
 
     <!-- Signed Out -->
-    <div id="authSignedOut" class="hidden space-y-4">
-      <div class="space-y-1.5">
-        <h1 class="text-2xl font-bold tracking-tight">Sign in to link Caldrexa Studio</h1>
-        <p class="text-xs text-[#65685e] leading-relaxed">
+    <div id="authSignedOut" class="hidden space-y-5">
+      <div class="space-y-2">
+        <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Link Caldrexa Studio</h1>
+        <p class="text-xs text-white/70 leading-relaxed">
           Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
         </p>
       </div>
       <a href="/api/auth/google/login?next=/auth"
-         class="w-full py-3.5 rounded-xl bg-[#262323] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#383838] transition">
+         class="w-full py-3.5 bg-white text-black mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-white/85 transition">
         <span>Continue with Google</span>
-        <span>&rsaquo;</span>
+        <span>&rarr;</span>
       </a>
     </div>
 
     <!-- Signed In -->
     <div id="authSignedIn" class="hidden space-y-5">
-      <div class="flex items-center gap-3 p-3 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]">
-        <img id="authAvatar" src="/logo.png" class="w-10 h-10 rounded-full object-cover border border-[#dedfdb]" />
+      <div class="flex items-center gap-3 p-3 bg-black border border-white/20">
+        <img id="authAvatar" src="/logo.png" class="w-10 h-10 object-cover border border-white/30" />
         <div class="min-w-0 flex-1">
-          <div id="authName" class="text-sm font-bold truncate"></div>
-          <div id="authEmail" class="text-xs mono text-[#527d29] truncate"></div>
+          <div id="authName" class="text-sm font-bold uppercase truncate"></div>
+          <div id="authEmail" class="text-xs mono text-emerald-400 truncate"></div>
         </div>
-        <a href="/account" class="text-[11px] font-semibold text-[#65685e] hover:underline">Account</a>
+        <a href="/account" class="mono text-[11px] uppercase text-white/70 hover:text-white">Account</a>
       </div>
 
-      <div id="codeReadyBox" class="hidden p-5 rounded-2xl bg-[#182921] text-white space-y-3 text-center">
-        <div class="mono text-[10px] text-[#a8db91] uppercase font-semibold">One-Time Activation Code (Shown Once)</div>
-        <div id="oneTimeCode" class="mono text-2xl font-extrabold tracking-widest text-[#a8db91] py-1">CLX-....-....</div>
-        <p class="text-[11px] text-white/75">Copy this code and paste it into Caldrexa Studio. It can only be viewed and used once.</p>
-        <button onclick="copyCode(this)" class="w-full py-2.5 rounded-xl bg-white text-[#262323] text-xs font-semibold hover:bg-[#fafaf8] cursor-pointer">
+      <div id="codeReadyBox" class="hidden p-5 bg-black border border-emerald-400/50 space-y-3 text-center">
+        <div class="mono text-[10px] text-emerald-400 uppercase font-bold">One-Time Activation Code (Shown Once)</div>
+        <div id="oneTimeCode" class="mono text-2xl font-bold tracking-widest text-white py-1">CLX-....-....</div>
+        <p class="text-[11px] text-white/65">Copy this code and paste it into Caldrexa Studio. It can only be viewed and used once.</p>
+        <button onclick="copyCode(this)" class="w-full py-2.5 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 cursor-pointer">
           Copy Code
         </button>
       </div>
 
-      <div id="codeUsedBox" class="hidden p-5 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-3 text-center">
-        <div class="text-sm font-bold">Previous code already shown or used</div>
-        <p class="text-xs text-[#65685e]">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
-        <button onclick="generateFreshCode()" class="w-full py-2.5 rounded-xl bg-[#527d29] text-white text-xs font-semibold hover:opacity-95 cursor-pointer">
+      <div id="codeUsedBox" class="hidden p-5 bg-black border border-white/20 space-y-3 text-center">
+        <div class="font-display text-sm font-bold uppercase">Previous code already shown or used</div>
+        <p class="text-xs text-white/65">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
+        <button onclick="generateFreshCode()" class="w-full py-2.5 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 cursor-pointer">
           Generate New One-Time Code
         </button>
       </div>
