@@ -10,7 +10,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>Caldrexa Studio — Geospatial Workflow Canvas</title>
+  <title>Caldrexa AI Studio — Geospatial Workflow Canvas</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon fill='%2309090B' points='32,6 56,20 46,26 32,18 18,26 18,38 32,46 46,38 56,44 32,58 8,44 8,20'/%3E%3Cpolygon fill='%236366F1' points='32,22 44,29 32,36 20,29'/%3E%3Cpolygon fill='%2322D3EE' points='32,36 44,29 44,35 32,42'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -439,7 +439,7 @@
 
       <div class="flex items-center gap-2.5 min-w-0 max-w-[42vw]">
         <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-7 h-7 rounded-lg flex-shrink-0 object-cover" />
-        <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa</span>
+        <span class="font-bold text-base tracking-tight text-[#18181B] dark:text-[#FAFAFA]">Caldrexa AI</span>
         <div class="hidden md:flex items-center gap-1.5 ml-2 pl-2.5 border-l border-[#E4E4E7] dark:border-[#27272A]">
           <select id="projectSwitcher" onchange="switchProjectWorkspace(this.value)" class="font-mono text-xs bg-transparent text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer max-w-[180px]" title="Switch Isolated Project">
             <option value="">New workspace</option>
@@ -515,7 +515,6 @@
         <button type="button" class="profile-menu-item" onclick="openProjectsFromProfile()"><i data-lucide="folder-kanban" class="w-4 h-4"></i><span>Projects &amp; files</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openSecretsModal()"><i data-lucide="key-round" class="w-4 h-4"></i><span>Secrets vault</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openAiProvidersModal()"><i data-lucide="cpu" class="w-4 h-4"></i><span>AI API Keys</span></button>
-        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openLocalAccessModal()"><i data-lucide="hard-drive" class="w-4 h-4"></i><span>Local PC Access</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openMainDashboard()"><i data-lucide="layout-dashboard" class="w-4 h-4"></i><span>Dashboard</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openCiceControlCenter()"><i data-lucide="activity" class="w-4 h-4"></i><span>Engine control</span></button>
         <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
@@ -615,7 +614,7 @@
       <div class="flex items-center gap-3">
         <img src="/assets/brand/04-folded-prism-app-icon-256.png" alt="Caldrexa" class="w-10 h-10 rounded-xl shadow-sm" />
         <div>
-          <h2 class="text-lg font-bold text-[#171717] dark:text-[#FAFAFA]">Sign in to Caldrexa Studio</h2>
+          <h2 class="text-lg font-bold text-[#171717] dark:text-[#FAFAFA]">Sign in to Caldrexa AI Studio</h2>
           <p class="text-[11px] text-[#71717A]">Enter your unique activation code from your Caldrexa account.</p>
         </div>
       </div>
@@ -798,15 +797,9 @@
       <!-- Console Header (visible when docked to side) -->
       <div class="chat-header-bar h-11 px-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between bg-[#FAFAFA] dark:bg-[#18181B]">
         <div class="flex items-center gap-2">
-          <div class="w-6 h-6 rounded-lg bg-[#18181B] dark:bg-[#27272A] flex items-center justify-center text-white">
-            <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
-          </div>
-          <div>
-            <div class="font-semibold text-[#18181B] dark:text-[#FAFAFA] flex items-center gap-1.5">
-              <span>AI Sandbox</span>
-              <span class="w-1.5 h-1.5 rounded-full bg-[#F472B6]"></span>
-            </div>
-            <div class="text-[10px] font-mono text-[#71717A]">Isolated code &amp; UI synthesizer</div>
+          <div class="font-semibold text-xs text-[#18181B] dark:text-[#FAFAFA] flex items-center gap-1.5">
+            <span>Caldrexa AI</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
           </div>
         </div>
         <button onclick="toggleAiDrawer()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" title="Hide Chat" aria-label="Hide Chat">
@@ -828,31 +821,33 @@
       <div id="aiChatHistory" class="flex-1 p-3 overflow-y-auto space-y-3"></div>
 
       <!-- Chat Input Box -->
-      <div class="chat-input-shell p-3 border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B]">
-        <div class="rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] p-2.5 shadow-sm focus-within:border-[#F472B6] transition-colors">
-          <div id="chatAttachmentChips" class="hidden flex-wrap gap-1.5 mb-2 px-1"></div>
+      <div class="chat-input-shell p-2 border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B]">
+        <div class="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] p-2 shadow-sm focus-within:border-[#F472B6] transition-colors">
+          <div id="chatAttachmentChips" class="hidden flex-wrap gap-1 mb-1.5 px-1"></div>
           <input type="file" id="chatFileInput" accept=".pdf,.doc,.docx,.txt,.md,.csv,.json,image/*" multiple class="hidden" onchange="handleChatFileUpload(this.files)">
-          <textarea id="aiPromptInput" rows="2" placeholder="Describe a geospatial workflow (e.g. GLOF tracking, burn severity dNBR, Sentinel-2 NDVI, or flood alerts)..."
-                    class="w-full px-1.5 py-1 text-sm bg-transparent border-0 text-[#18181B] dark:text-[#FAFAFA] outline-none resize-none font-sans"
+          <textarea id="aiPromptInput" rows="1" placeholder="Ask Caldrexa AI or describe a workflow..."
+                    style="min-height:28px;max-height:92px;"
+                    class="w-full px-1.5 py-0.5 text-xs bg-transparent border-0 text-[#18181B] dark:text-[#FAFAFA] outline-none resize-none font-sans leading-relaxed"
+                    oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,92)+'px';"
                     onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendAiPrompt(); }"></textarea>
-          <div class="flex items-center justify-between gap-2 pt-2 mt-1 border-t border-[#F4F4F5] dark:border-[#27272A]">
-            <div class="flex items-center gap-2 flex-nowrap">
+          <div class="flex items-center justify-between gap-1.5 pt-1.5 mt-1 border-t border-[#F4F4F5] dark:border-[#27272A]">
+            <div class="flex items-center gap-1.5 flex-nowrap">
               <div class="inline-flex p-0.5 rounded-full bg-[#F4F4F5] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] flex-shrink-0">
-                <button type="button" id="btnModeAction" onclick="setChatMode('action')" class="px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer">
+                <button type="button" id="btnModeAction" onclick="setChatMode('action')" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer">
                   Action
                 </button>
-                <button type="button" id="btnModeAsk" onclick="setChatMode('ask')" class="px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer">
+                <button type="button" id="btnModeAsk" onclick="setChatMode('ask')" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer">
                   Ask
                 </button>
               </div>
-              <button type="button" onclick="document.getElementById('chatFileInput').click()" class="px-3 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] text-xs font-mono whitespace-nowrap flex items-center gap-1.5 transition cursor-pointer flex-shrink-0" title="Attach a document or image">
-                <i data-lucide="paperclip" class="w-3.5 h-3.5"></i>
-                <span>Attach file</span>
+              <button type="button" onclick="document.getElementById('chatFileInput').click()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] text-[11px] font-mono whitespace-nowrap flex items-center gap-1 transition cursor-pointer flex-shrink-0" title="Attach a document or image">
+                <i data-lucide="paperclip" class="w-3 h-3"></i>
+                <span>Attach</span>
               </button>
             </div>
-            <div class="flex items-center gap-2.5 flex-shrink-0">
-              <button onclick="sendAiPrompt()" class="h-9 w-9 rounded-xl bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] flex items-center justify-center transition-colors cursor-pointer flex-shrink-0" aria-label="Send Prompt">
-                <i data-lucide="arrow-up" class="w-4 h-4"></i>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button onclick="sendAiPrompt()" class="h-7 w-7 rounded-lg bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] flex items-center justify-center transition-colors cursor-pointer flex-shrink-0" aria-label="Send Prompt">
+                <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
@@ -2020,6 +2015,7 @@
       };
       reader.readAsText(file);
       inputEl.value = '';
+      inputEl.style.height = 'auto';
     }
 
     function clearCanvasFlow() {
@@ -2259,6 +2255,7 @@
         showToast(`Upload failed: ${e.message}`, true, 2500);
       }
       inputEl.value = '';
+      inputEl.style.height = 'auto';
     }
 
     function copyTextToClipboard(txt, label = 'Copied') {
@@ -3035,8 +3032,8 @@
       const btnAction = document.getElementById('btnModeAction');
       const btnAsk = document.getElementById('btnModeAsk');
       const hint = document.getElementById('chatModeHint');
-      const activeCls = 'px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer';
-      const idleCls = 'px-3 py-1 rounded-full text-xs font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer';
+      const activeCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer';
+      const idleCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer';
       if (btnAction && btnAsk) {
         btnAction.className = chatMode === 'action' ? activeCls : idleCls;
         btnAsk.className = chatMode === 'ask' ? activeCls : idleCls;
@@ -4711,7 +4708,7 @@ if __name__ == '__main__':
         </svg>
       </div>
       <div class="space-y-2">
-        <h1 class="clx-splash-title font-bold text-3xl sm:text-5xl uppercase tracking-[0.18em]">CALDREXA</h1>
+        <h1 class="clx-splash-title font-bold text-3xl sm:text-5xl uppercase tracking-[0.18em]">CALDREXA AI</h1>
         <p class="font-mono text-[11px] sm:text-xs uppercase tracking-[0.25em] text-emerald-400/90">Local-First GIS Studio &bull; Visual AI Workflows</p>
       </div>
       <div class="w-48 h-1 rounded-full bg-white/10 overflow-hidden mt-2">
@@ -4750,8 +4747,8 @@ if __name__ == '__main__':
       },
       {
         selector: '#aiChatDrawer',
-        title: '3. AI Sandbox Chat (Action & Ask)',
-        desc: 'Action mode mein AI aapke liye poora GIS/data workflow khud bana deta hai. Ask mode mein aap uploaded files, satellite data, ya code ke baare mein sawaal pooch sakte hain.'
+        title: '3. Caldrexa AI Chat (Action & Ask)',
+        desc: 'Action mode mein Caldrexa AI aapke liye poora GIS/data workflow khud bana deta hai. Ask mode mein aap uploaded files, satellite data, ya real-time web info ke baare mein sawaal pooch sakte hain.'
       },
       {
         selector: '#chatModelSelect',
@@ -4760,8 +4757,8 @@ if __name__ == '__main__':
       },
       {
         selector: '#btnProfileMenu',
-        title: '5. Profile, Local Access & Publish',
-        desc: 'Yahan se aap Account, AI API Keys, Local PC Filesystem Access, Visual Designer, Publish to Render+Supabase, aur ye Guided Tour dubara khol sakte hain.'
+        title: '5. Profile, Secrets & Guided Tour',
+        desc: 'Yahan se aap Account, AI API Keys, Secrets Vault, Dashboard, aur ye Guided Tour dubara khol sakte hain.'
       }
     ];
     let _clxTourIdx = 0;
@@ -4849,35 +4846,6 @@ if __name__ == '__main__':
     </div>
   </div>
 
-  <!-- LOCAL PC ACCESS MODAL (Filesystem Browser & Editor) -->
-  <div id="localAccessModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-5xl h-[82vh] rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden flex flex-col">
-      <div class="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
-        <div>
-          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Local PC Filesystem Access</h3>
-          <p class="text-[11px] text-[#71717A]">Browse and edit local files on your PC directly from Caldrexa Studio.</p>
-        </div>
-        <button onclick="document.getElementById('localAccessModal').classList.add('hidden')" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div class="flex-1 grid grid-cols-12 overflow-hidden">
-        <div class="col-span-5 border-r border-[#E4E4E7] dark:border-[#27272A] flex flex-col overflow-hidden">
-          <div class="p-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex gap-1.5">
-            <input id="localPathInput" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-xs outline-none" placeholder="C:\Users\..." />
-            <button onclick="browseLocalPath()" class="px-3 py-1.5 rounded-lg bg-[#18181B] dark:bg-white text-white dark:text-black font-mono text-xs cursor-pointer">Go</button>
-          </div>
-          <div id="localDirEntries" class="flex-1 overflow-y-auto divide-y divide-[#F4F4F5] dark:divide-[#27272A] text-xs font-mono"></div>
-        </div>
-        <div class="col-span-7 flex flex-col overflow-hidden">
-          <div class="p-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2">
-            <input id="localEditingPath" class="flex-1 px-2.5 py-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px]" placeholder="Select a file or type path to create..." />
-            <button onclick="saveLocalFile()" class="px-3 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B] font-mono text-xs font-semibold cursor-pointer">Save File</button>
-          </div>
-          <textarea id="localFileEditor" class="flex-1 p-3 font-mono text-xs bg-[#09090B] text-[#F4F4F5] outline-none resize-none" placeholder="File contents will appear here..."></textarea>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <script>
     async function openAiProvidersModal() {
       document.getElementById('aiProvidersModal').classList.remove('hidden');
@@ -4941,50 +4909,6 @@ if __name__ == '__main__':
       await fetch(`${API_BASE}/api/ai/providers/${id}`, { method: 'DELETE' });
       await loadChatModels();
       openAiProvidersModal();
-    }
-
-    function openLocalAccessModal() {
-      document.getElementById('localAccessModal').classList.remove('hidden');
-      browseLocalPath(document.getElementById('localPathInput').value || '');
-      lucide.createIcons();
-    }
-
-    async function browseLocalPath(path) {
-      const target = path !== undefined ? path : document.getElementById('localPathInput').value;
-      const r = await fetch(`${API_BASE}/api/local/fs/list?path=${encodeURIComponent(target || '')}`);
-      if (!r.ok) return;
-      const d = await r.json();
-      document.getElementById('localPathInput').value = d.path;
-      const list = document.getElementById('localDirEntries');
-      const rows = [];
-      if (d.parent) rows.push(`<button onclick="browseLocalPath(${JSON.stringify(d.parent).replace(/"/g, '&quot;')})" class="w-full text-left px-3 py-2 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-amber-400 cursor-pointer">.. (Parent)</button>`);
-      for (const e of (d.entries || [])) {
-        const pEsc = JSON.stringify(e.path).replace(/"/g, '&quot;');
-        rows.push(e.is_dir
-          ? `<button onclick="browseLocalPath(${pEsc})" class="w-full text-left px-3 py-1.5 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-sky-400 truncate cursor-pointer">[DIR] ${e.name}</button>`
-          : `<button onclick="openLocalFile(${pEsc})" class="w-full text-left px-3 py-1.5 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] flex justify-between truncate cursor-pointer"><span>${e.name}</span><span class="text-[#71717A]">${e.size}B</span></button>`);
-      }
-      list.innerHTML = rows.join('');
-    }
-
-    async function openLocalFile(path) {
-      const r = await fetch(`${API_BASE}/api/local/fs/read?path=${encodeURIComponent(path)}`);
-      const d = await r.json();
-      if (!r.ok) { showToast(d.detail || 'Cannot read file'); return; }
-      document.getElementById('localEditingPath').value = d.path;
-      document.getElementById('localFileEditor').value = d.content || '';
-    }
-
-    async function saveLocalFile() {
-      const path = document.getElementById('localEditingPath').value.trim();
-      const content = document.getElementById('localFileEditor').value;
-      if (!path) return;
-      const r = await fetch(`${API_BASE}/api/local/fs/write`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ path, content })
-      });
-      const d = await r.json();
-      showToast(r.ok ? `Saved ${d.bytes} bytes` : (d.detail || 'Save failed'));
     }
   </script>
 </body>

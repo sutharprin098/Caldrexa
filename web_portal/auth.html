@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Desktop Sign-In — Caldrexa</title>
+  <title>Desktop Sign-In — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
@@ -19,7 +19,7 @@
     <div class="flex items-center justify-between border-b border-white/15 pb-4">
       <a href="/" class="flex items-center gap-3">
         <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
-        <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA</span>
+        <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA AI</span>
       </a>
       <span class="mono text-[10px] px-2.5 py-1 bg-white text-black font-bold uppercase">DESKTOP AUTH</span>
     </div>
@@ -27,7 +27,7 @@
     <!-- Signed Out -->
     <div id="authSignedOut" class="hidden space-y-5">
       <div class="space-y-2">
-        <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Link Caldrexa Studio</h1>
+        <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Link Caldrexa AI Studio</h1>
         <p class="text-xs text-white/70 leading-relaxed">
           Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
         </p>
@@ -53,7 +53,7 @@
       <div id="codeReadyBox" class="hidden p-5 bg-black border border-emerald-400/50 space-y-3 text-center">
         <div class="mono text-[10px] text-emerald-400 uppercase font-bold">One-Time Activation Code (Shown Once)</div>
         <div id="oneTimeCode" class="mono text-2xl font-bold tracking-widest text-white py-1">CLX-....-....</div>
-        <p class="text-[11px] text-white/65">Copy this code and paste it into Caldrexa Studio. It can only be viewed and used once.</p>
+        <p class="text-[11px] text-white/65">Copy this code and paste it into Caldrexa AI Studio. It can only be viewed and used once.</p>
         <button onclick="copyCode(this)" class="w-full py-2.5 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 cursor-pointer">
           Copy Code
         </button>
@@ -104,7 +104,7 @@
 
     function copyCode(btn) {
       navigator.clipboard.writeText(document.getElementById('oneTimeCode').textContent.trim());
-      btn.textContent = 'Copied! Paste in Caldrexa Studio';
+      btn.textContent = 'Copied! Paste in Caldrexa AI Studio';
       setTimeout(() => btn.textContent = 'Copy Code', 2500);
     }
 
