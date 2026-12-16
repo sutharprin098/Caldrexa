@@ -249,25 +249,30 @@ def use_cases_page():
     return _serve_html("use_cases.html")
 
 
+@app.get("/carbon", response_class=HTMLResponse)
 @app.get("/use-cases/carbon", response_class=HTMLResponse)
 def uc_carbon_page():
     return _serve_html("uc_carbon.html")
 
 
+@app.get("/ews", response_class=HTMLResponse)
 @app.get("/use-cases/ews", response_class=HTMLResponse)
 def uc_ews_page():
     return _serve_html("uc_ews.html")
 
 
+@app.get("/environment", response_class=HTMLResponse)
 @app.get("/use-cases/environment", response_class=HTMLResponse)
 def uc_env_page():
     return _serve_html("uc_environment.html")
 
 
+@app.get("/custom", response_class=HTMLResponse)
 @app.get("/use-cases/custom", response_class=HTMLResponse)
 def uc_custom_page():
     return _serve_html("uc_custom.html")
 
+@app.get("/defense", response_class=HTMLResponse)
 @app.get("/use-cases/defense", response_class=HTMLResponse)
 def uc_defense_page():
     return _serve_html("uc_defense.html")

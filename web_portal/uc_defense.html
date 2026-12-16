@@ -12,16 +12,89 @@
 <body class="antialiased">
   <header class="fixed top-0 left-0 right-0 z-50 bg-white/85 backdrop-blur-md border-b border-[#dedfdb] px-5 md:px-10 h-16 flex items-center justify-between">
     <a href="/" class="flex items-center gap-2.5"><img src="/logo.png" alt="Caldrexa" class="w-8 h-8 rounded-lg object-cover" /><span class="serif-wordmark text-3xl leading-none">Caldrexa</span></a>
-    <nav class="flex items-center gap-2 text-xs font-medium"><a href="/use-cases" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Use Cases</a><a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a><a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a></nav>
+    <nav class="flex items-center gap-2 text-xs font-medium">
+      <a href="/defense" class="px-3.5 py-1.5 rounded-full bg-[#262323] text-white">Defense</a>
+      <a href="/carbon" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Carbon</a>
+      <a href="/pricing" class="px-3.5 py-1.5 rounded-full hover:bg-[#e9e8e3]">Pricing</a>
+      <a href="/account" class="px-3.5 py-1.5 rounded-full border border-[#dedfdb] bg-white">Account</a>
+    </nav>
   </header>
+
   <main class="max-w-5xl mx-auto px-6 pt-28 pb-16 space-y-8">
-    <a href="/use-cases" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#527d29]">&larr; All Use Cases</a>
+    <a href="/" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#527d29]">&larr; Back to Home</a>
+
     <section class="bg-white border border-[#dedfdb] rounded-3xl overflow-hidden shadow-sm">
-      <div class="grid md:grid-cols-2 gap-3 p-3 bg-[#11141a]">
+      <div class="grid md:grid-cols-2 gap-3 p-3 bg-[#090c12]">
         <img src="/media/uc_defense.jpg" alt="Airfield Defense Tactical Radar" class="w-full h-64 md:h-80 object-cover rounded-2xl" />
         <img src="/media/uc_naval_sar.jpg" alt="Naval SAR Radar Mumbai Harbor" class="w-full h-64 md:h-80 object-cover rounded-2xl" />
       </div>
-      <div class="p-7 md:p-10 space-y-5"><span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">05 &bull; DEFENSE &amp; SECURITY</span><h1 class="text-3xl md:text-5xl font-bold tracking-tight">Defense Geospatial Intelligence</h1><p class="text-sm md:text-base text-[#65685e] leading-relaxed max-w-3xl">Build a clear operational picture from satellite imagery, terrain, routes, sensors, and live geospatial feeds. Caldrexa helps teams monitor perimeters, assess terrain, and share secure map-based intelligence.</p><div class="grid md:grid-cols-3 gap-4 text-xs"><div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]"><b class="mono text-[#527d29]">1. CONNECT</b><p class="mt-1 text-[#65685e]">Combine satellite, DEM, sensor, and asset layers.</p></div><div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]"><b class="mono text-[#527d29]">2. ANALYZE</b><p class="mt-1 text-[#65685e]">Run terrain, route, change-detection, and risk models.</p></div><div class="p-4 rounded-2xl bg-[#fafaf8] border border-[#dedfdb]"><b class="mono text-[#527d29]">3. SHARE</b><p class="mt-1 text-[#65685e]">Publish role-aware dashboards and export audit-ready reports.</p></div></div></div>
+
+      <div class="p-7 md:p-10 space-y-8">
+        <div class="space-y-3">
+          <span class="mono text-xs font-bold px-3 py-1 rounded-full bg-[#d7edd0] text-[#527d29]">DEFENSE &amp; MARITIME SAR INTELLIGENCE</span>
+          <h1 class="text-3xl md:text-5xl font-bold tracking-tight">End-to-End Airfield &amp; Naval SAR Target Detection</h1>
+          <p class="text-sm md:text-base text-[#65685e] leading-relaxed max-w-3xl">
+            Caldrexa turns raw satellite radar (Sentinel-1 SAR) and high-resolution optical imagery into live defense command dashboards—automatically detecting ships across wide maritime corridors and aircraft across airfields with per-target confidence scores.
+          </p>
+        </div>
+
+        <!-- Track 1: Naval SAR Radar -->
+        <div class="p-6 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xl font-bold">1. Naval SAR Radar (All-Weather Vessel Detection)</h2>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-red-100 text-red-700 font-semibold">Sentinel-1 RTC • 23&times;29 km Sector</span>
+          </div>
+          <div class="grid md:grid-cols-4 gap-3 text-xs">
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 01 • SAR INGEST</div>
+              <p class="text-[#65685e]">Pulls Sentinel-1D RTC C-band radar (<span class="mono">VV</span> &amp; <span class="mono">VH</span> polarizations) over the entire harbor and offshore anchorage—works 24/7 through clouds and night.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 02 • WATER MASK</div>
+              <p class="text-[#65685e]">Computes a 31&times;31 local clutter background (<span class="mono">VV &lt; 0.032</span>) with coastline erosion so urban buildings and piers are excluded from sea detections.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 03 • CFAR &amp; CONF</div>
+              <p class="text-[#65685e]">Constant False Alarm Rate (CFAR) detector flags bright metallic radar returns (<span class="mono">SNR &gt; 6.5&times;</span>), estimates hull length (m), class, and <span class="mono">76%–99%</span> confidence.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 04 • RADAR UI</div>
+              <p class="text-[#65685e]">Renders grayscale SAR imagery with diamond target boxes, concentric radar rings, confidence filters (<span class="mono">Conf &ge; 95%</span>), and instant contact zoom.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Track 2: Airfield Tactical Radar -->
+        <div class="p-6 rounded-2xl bg-[#fafaf8] border border-[#dedfdb] space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xl font-bold">2. Airfield Tactical Radar (Aircraft &amp; Apron Surveillance)</h2>
+            <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-red-100 text-red-700 font-semibold">High-Res Optical + SAM 3</span>
+          </div>
+          <div class="grid md:grid-cols-4 gap-3 text-xs">
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 01 • PERIMETER AOI</div>
+              <p class="text-[#65685e]">Ingests KMZ/GeoJSON airfield boundaries and fetches sub-meter satellite basemap tiles covering runways, aprons, and hangars.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 02 • AI SEGMENT</div>
+              <p class="text-[#65685e]">Runs zero-shot foundation segmentation (SAM 3) directly on the georeferenced imagery to extract exact airframe masks and polygons.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 03 • CLASS &amp; SCORE</div>
+              <p class="text-[#65685e]">Measures fuselage/wingspan footprint (<span class="mono">Heavy &ge; 38m</span>, <span class="mono">Medium 22–38m</span>, <span class="mono">Light &lt; 22m</span>) and computes per-target confidence.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-white border border-[#dedfdb] space-y-1.5">
+              <div class="mono font-bold text-[#527d29]">STEP 04 • COMMAND VIEW</div>
+              <p class="text-[#65685e]">Displays tactical polygons, diamond radar reticles, fleet class distribution charts, and one-click zoom to every parked or taxiing aircraft.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 flex flex-wrap gap-3">
+          <a href="/download" class="inline-block px-6 py-3 rounded-xl bg-[#262323] text-white text-xs font-semibold">Download Caldrexa Studio &rsaquo;</a>
+          <a href="/carbon" class="inline-block px-6 py-3 rounded-xl border border-[#dedfdb] bg-white text-xs font-semibold">Explore Carbon &amp; CH4 Monitoring &rsaquo;</a>
+        </div>
+      </div>
     </section>
   </main>
 </body>
