@@ -186,12 +186,38 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
     )
 
 
+_FALLBACK_SESSION_SECRET = os.urandom(32).hex()
+
+
+def _session_secret() -> str:
+    return (
+        _get_cfg("SESSION_SECRET")
+        or _get_cfg("GOOGLE_CLIENT_SECRET")
+        or _get_cfg("SUPABASE_SERVICE_ROLE_KEY")
+        or _FALLBACK_SESSION_SECRET
+    )
+
+
+def _encode_session_cookie(user_obj: dict) -> str:
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    return f"{b64}.{_sign(b64, _session_secret())}"
+
+
 def _current_user(request: Request):
     raw = request.cookies.get("caldrexa_user")
-    if not raw:
+    if not raw or "." not in raw:
         return None
     try:
-        return json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
+        raw_b64, sig = raw.rsplit(".", 1)
+        if not hmac.compare_digest(sig, _sign(raw_b64, _session_secret())):
+            return None
+        user_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
+        if not isinstance(user_obj, dict):
+            return None
+        exp = user_obj.get("exp")
+        if not isinstance(exp, (int, float)) or exp < time.time():
+            return None
+        return user_obj
     except Exception:
         return None
 
@@ -1137,15 +1163,15 @@ async def supabase_auth_session(request: Request):
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    cookie_val = _encode_session_cookie(user_obj)
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
-        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': b64})}"}
+        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': cookie_val})}"}
     next_url = request.cookies.get("caldrexa_next")
     if next_url not in ("/auth", "/account", "/admin"):
         next_url = "/account"
     resp = JSONResponse({"redirect": next_url})
     resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 
@@ -1187,7 +1213,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
 
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    cookie_val = _encode_session_cookie(user_obj)
 
     if state and "." in state:
         try:
@@ -1196,7 +1222,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
                 st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
                 target = st_obj.get("r", "")
                 if _is_safe_local_callback(target):
-                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': b64})}")
+                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': cookie_val})}")
         except Exception:
             pass
 
@@ -1205,7 +1231,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         next_url = "/account"
     resp = RedirectResponse(url=next_url)
     resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 

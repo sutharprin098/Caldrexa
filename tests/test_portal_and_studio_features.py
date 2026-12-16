@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 
 
 def _user_cookie(email: str, name: str = "Test User") -> str:
+    import web_portal.app as portal
     payload = {"email": email, "name": name, "picture": "", "exp": int(time.time()) + 3600}
-    return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("utf-8")
+    return portal._encode_session_cookie(payload)
 
 
 def test_portal_account_admin_contact_and_oauth(monkeypatch):
@@ -33,6 +34,20 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
 
     # Unauthenticated admin overview -> 401
     assert client.get("/api/admin/overview").status_code == 401
+
+    # Security: forged unsigned cookie, tampered signature, expired token, and path traversal must all be rejected
+    forged_b64 = base64.urlsafe_b64encode(json.dumps({"email": "sutharprince098@gmail.com", "exp": int(time.time()) + 3600}).encode()).decode()
+    client.cookies.set("caldrexa_user", forged_b64)
+    assert client.get("/api/admin/overview").status_code == 401
+    client.cookies.set("caldrexa_user", f"{forged_b64}.deadbeefdeadbeefdeadbeef")
+    assert client.get("/api/admin/overview").status_code == 401
+    expired = portal._encode_session_cookie({"email": "sutharprince098@gmail.com", "exp": int(time.time()) - 10})
+    client.cookies.set("caldrexa_user", expired)
+    assert client.get("/api/admin/overview").status_code == 401
+    client.cookies.clear()
+    r_trav = client.get("/media/..%2Fapp.py", follow_redirects=False)
+    assert r_trav.status_code in (302, 307, 404)
+    assert "FastAPI" not in r_trav.text
 
     # Non-admin user -> 403 on admin endpoints, and cannot self-update plan
     client.cookies.set("caldrexa_user", _user_cookie("random.user@example.com"))
