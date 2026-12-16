@@ -65,3 +65,14 @@ create table if not exists public.caldrexa_desktop_codes (
   created_at timestamptz default now(),
   viewed_at timestamptz
 );
+
+create table if not exists public.caldrexa_chat_logs (
+  id bigint generated always as identity primary key,
+  user_email text,
+  project_id text,
+  role text not null,
+  mode text,
+  model text,
+  message text not null,
+  created_at timestamptz default now()
+);

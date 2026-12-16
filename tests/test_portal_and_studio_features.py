@@ -58,6 +58,8 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     assert client.post("/api/admin/users/ban", json={"email": "sutharprince098@gmail.com", "is_banned": True}).status_code == 400
     assert client.delete("/api/admin/users", params={"email": "new@example.com"}).status_code == 200
     assert client.delete("/api/admin/users", params={"email": "sutharprince098@gmail.com"}).status_code == 400
+    assert client.post("/api/chat-logs", json={"user_email": "new@example.com", "role": "user", "message": "hello gis"}).status_code == 200
+    assert "chat_logs" in r_adm.json()
 
     # SMTP config strips spaces from passcode and defaults recipient to sutharprince098@gmail.com
     monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
@@ -84,6 +86,13 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     assert r_list.status_code == 200
     ids = {p["id"] for p in r_list.json()["providers"]}
     assert {"freellmapi", "openai", "anthropic", "gemini"}.issubset(ids)
+
+    # Secrets Vault UI hides internal OAuth/Supabase/AI keys
+    r_sec = client.get("/api/secrets")
+    assert r_sec.status_code == 200
+    sec_names = {s["name"] for s in r_sec.json()["secrets"]}
+    assert "GOOGLE_CLIENT_ID" not in sec_names
+    assert "GOOGLE_CLIENT_SECRET" not in sec_names
 
     # Local FS write, read, list, exec
     with tempfile.TemporaryDirectory() as tmp:

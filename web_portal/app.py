@@ -417,6 +417,7 @@ def admin_overview(request: Request):
     contacts = _sb_request("GET", "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200")
     preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=200")
     consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
+    chat_logs = _sb_request("GET", "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300")
 
     local_contacts = []
     log_path = BASE_DIR.parent / "data" / "contact_inquiries.jsonl"
@@ -446,6 +447,7 @@ def admin_overview(request: Request):
         "contacts": contacts if isinstance(contacts, list) and contacts else list(reversed(local_contacts)),
         "preregistrations": preregs if isinstance(preregs, list) else [],
         "consent_logs": consents if isinstance(consents, list) else [],
+        "chat_logs": chat_logs if isinstance(chat_logs, list) else [],
         "system": {
             "supabase_configured": bool(sb_url and sb_key),
             "supabase_error": _SB_LAST_ERROR,
@@ -614,6 +616,32 @@ def admin_delete_contact(request: Request, id: int = 0):
     if res is None:
         return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
     return {"status": "deleted", "id": int(id)}
+
+
+@app.post("/api/chat-logs")
+async def record_chat_log(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    message = str(body.get("message") or "").strip()
+    if not message:
+        return JSONResponse({"detail": "Message is required"}, status_code=400)
+    user = _current_user(request)
+    user_email = (body.get("user_email") or (user.get("email") if user else "") or "anonymous").strip().lower()[:160]
+    row = {
+        "user_email": user_email,
+        "project_id": str(body.get("project_id") or "")[:120] or None,
+        "role": str(body.get("role") or "user")[:32],
+        "mode": str(body.get("mode") or "action")[:32],
+        "model": str(body.get("model") or "")[:120] or None,
+        "message": message[:8000],
+        "created_at": _now_iso(),
+    }
+    res = _sb_request("POST", "caldrexa_chat_logs", payload=[row])
+    if res is None:
+        return JSONResponse({"status": "skipped", "detail": _SB_LAST_ERROR or "Supabase unavailable"}, status_code=202)
+    return {"status": "recorded"}
 
 
 @app.get("/api/blog")

@@ -86,6 +86,7 @@
         <button onclick="switchTab('users')" id="tabBtn-users" class="px-4 py-2 bg-white text-black font-bold cursor-pointer">Users</button>
         <button onclick="switchTab('downloads')" id="tabBtn-downloads" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Downloads</button>
         <button onclick="switchTab('contacts')" id="tabBtn-contacts" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Contacts</button>
+        <button onclick="switchTab('chats')" id="tabBtn-chats" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Chat Logs</button>
         <button onclick="switchTab('preregs')" id="tabBtn-preregs" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Pre-Registrations</button>
       </div>
 
@@ -185,6 +186,28 @@
         </div>
       </section>
 
+      <!-- Chat Logs Panel -->
+      <section id="tab-chats" class="hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-display text-lg font-bold uppercase">User AI Chat Logs (Supabase)</h2>
+          <input id="chatSearch" oninput="renderChats()" placeholder="Filter by email or text..." class="px-3.5 py-2 border border-white/25 bg-black text-xs mono text-white outline-none focus:border-white w-64" />
+        </div>
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">User Email</th>
+                <th class="p-3">Role</th>
+                <th class="p-3">Mode / Model</th>
+                <th class="p-3">Message</th>
+                <th class="p-3">Time</th>
+              </tr>
+            </thead>
+            <tbody id="chatsTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Pre-registrations Panel -->
       <section id="tab-preregs" class="hidden">
         <div class="overflow-x-auto border border-white/20">
@@ -217,7 +240,7 @@
     }
 
     function switchTab(name) {
-      for (const t of ['users', 'downloads', 'contacts', 'preregs']) {
+      for (const t of ['users', 'downloads', 'contacts', 'chats', 'preregs']) {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
         const btn = document.getElementById(`tabBtn-${t}`);
         btn.className = t === name
@@ -272,6 +295,7 @@
       renderUsers();
       renderDownloads();
       renderContacts();
+      renderChats();
       renderPreregs();
     }
 
@@ -421,6 +445,21 @@
         <td class="p-3 max-w-md whitespace-pre-wrap text-white/80">${esc(c.message)}</td>
         <td class="p-3 mono text-white/60">${fmtDate(c.submitted_at)}</td>
       </tr>`).join('') : '<tr><td colspan="6" class="p-6 text-center mono text-white/50">No contact inquiries yet.</td></tr>';
+    }
+
+    function renderChats() {
+      const q = (document.getElementById('chatSearch')?.value || '').trim().toLowerCase();
+      const rows = (ADMIN_DATA?.chat_logs || []).filter(c =>
+        !q || (c.user_email || '').toLowerCase().includes(q) || (c.message || '').toLowerCase().includes(q)
+      );
+      const tbody = document.getElementById('chatsTbody');
+      tbody.innerHTML = rows.length ? rows.map(c => `<tr class="hover:bg-white/5 align-top">
+        <td class="p-3 mono text-emerald-400">${esc(c.user_email || 'anonymous')}</td>
+        <td class="p-3 mono uppercase">${esc(c.role || 'user')}</td>
+        <td class="p-3 mono text-white/70">${esc(c.mode || 'action')}${c.model ? ' / ' + esc(c.model) : ''}</td>
+        <td class="p-3 max-w-xl whitespace-pre-wrap text-white/85">${esc(c.message)}</td>
+        <td class="p-3 mono text-white/60">${fmtDate(c.created_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center mono text-white/50">No chat logs in Supabase caldrexa_chat_logs yet.</td></tr>';
     }
 
     function renderPreregs() {
