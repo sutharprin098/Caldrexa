@@ -1850,7 +1850,7 @@
         btn.classList.remove('hidden');
         btn.classList.add('flex');
       }
-      if (lbl) lbl.textContent = `${currentProjectId}/dashboard`;
+      if (lbl) lbl.textContent = 'Dashboard';
     }
 
     function openVisualDesigner() {
@@ -1886,7 +1886,7 @@
         const emptyOption = '<option value="" ' + (!currentProjectId ? 'selected' : '') + '>New workspace</option>';
         sel.innerHTML = emptyOption + items.map(p => {
           const rawTitle = (p.title || '').replace(`Workspace • ${p.project_id}`, '').trim();
-          const label = rawTitle ? `${p.project_id} — ${rawTitle.slice(0, 22)}` : `Project ${p.project_id}`;
+          const label = rawTitle ? rawTitle.slice(0, 28) : p.project_id;
           return `<option value="${p.project_id}" ${p.project_id === currentProjectId ? 'selected' : ''}>${label}</option>`;
         }).join('');
       } catch (_) {}

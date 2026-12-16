@@ -1696,7 +1696,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         flow_pid = active_pid or sanitize_project_id(flow.get("project_id"), "")
         if not flow_pid:
             from core.dashboard_synthesizer import next_project_id
-            flow_pid = next_project_id()
+            flow_pid = next_project_id(preferred=flow.get("flow_title") or prompt[:32])
         # A follow-up must not rename the project unless the user explicitly
         # requested a rename. Keep the persisted title and dashboard identity.
         from core.project_store import load_project_flow
@@ -2936,7 +2936,7 @@ def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
         raise HTTPException(status_code=422, detail="Project name cannot be empty.")
     if len(name) > 80:
         raise HTTPException(status_code=422, detail="Project name must be 80 characters or fewer.")
-    pid = next_project_id()
+    pid = next_project_id(preferred=name) if name else next_project_id()
     flow = save_project_flow(
         pid,
         {"flow_title": name or f"Workspace • {pid}", "nodes": [], "edges": []},
