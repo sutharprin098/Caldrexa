@@ -117,9 +117,14 @@ def _supabase_cfg():
     return url, key
 
 
+_SB_LAST_ERROR = ""
+
+
 def _sb_request(method: str, path: str, payload=None, extra_headers=None):
+    global _SB_LAST_ERROR
     url, key = _supabase_cfg()
     if not url or not key:
+        _SB_LAST_ERROR = "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY/ANON_KEY not configured"
         return None
     headers = {
         "apikey": key,
@@ -134,8 +139,17 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None):
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             raw = resp.read().decode("utf-8")
+            _SB_LAST_ERROR = ""
             return json.loads(raw) if raw else []
-    except Exception:
+    except urllib.error.HTTPError as exc:
+        try:
+            err_body = exc.read().decode("utf-8")
+        except Exception:
+            err_body = str(exc)
+        _SB_LAST_ERROR = f"HTTP {exc.code}: {err_body[:300]}"
+        return None
+    except Exception as exc:
+        _SB_LAST_ERROR = str(exc)
         return None
 
 
@@ -148,16 +162,21 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
     if not email:
         return
     now = _now_iso()
+    existing = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=email,plan,terms_accepted_at,cookie_consent&limit=1")
+    is_new = not (isinstance(existing, list) and len(existing) > 0)
+    prev = existing[0] if (isinstance(existing, list) and existing) else {}
     row = {
         "email": email,
         "name": user_obj.get("name") or email.split("@")[0],
         "picture": user_obj.get("picture") or "",
         "last_login_at": now,
     }
-    if cookie_consent:
+    if is_new:
+        row["plan"] = "free"
+    if cookie_consent and (is_new or not prev.get("cookie_consent")):
         row["cookie_consent"] = cookie_consent
         row["cookie_consent_at"] = now
-    if terms_accepted:
+    if terms_accepted and (is_new or not prev.get("terms_accepted_at")):
         row["terms_accepted_at"] = now
     _sb_request(
         "POST",
@@ -303,8 +322,28 @@ def download_page():
 @app.post("/api/analytics/download")
 async def record_download_event(request: Request):
     from core.download_analytics import record_download
-    body = await request.json()
-    record_download(str(body.get("asset") or "unknown"), str(body.get("platform") or "unknown"), str(body.get("source") or request.headers.get("referer") or "direct"), str(body.get("version") or ""))
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    asset = str(body.get("asset") or "unknown")[:120]
+    platform = str(body.get("platform") or "unknown")[:40]
+    source = str(body.get("source") or request.headers.get("referer") or "direct")[:160]
+    version = str(body.get("version") or "")[:40]
+    record_download(asset, platform, source, version)
+    user = _current_user(request)
+    _sb_request(
+        "POST",
+        "caldrexa_downloads",
+        payload=[{
+            "asset": asset,
+            "platform": platform,
+            "source": source,
+            "version": version,
+            "user_email": ((user.get("email") if user else "") or "").strip().lower() or None,
+            "downloaded_at": _now_iso(),
+        }],
+    )
     return {"status": "recorded"}
 
 @app.get("/api/analytics/downloads")
@@ -347,13 +386,99 @@ def terms_of_service():
     return _serve_html("terms.html")
 
 
-_ADMIN_EMAILS = {"sutharprince098@gmail.com", "official.princesuthar@gmail.com"}
+_ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in (_get_cfg("ADMIN_EMAILS") or "sutharprince098@gmail.com,official.princesuthar@gmail.com").split(",")
+    if e.strip()
+}
 
 
 def _is_admin(request: Request) -> bool:
     u = _current_user(request)
     email = ((u.get("email") if u else "") or "").strip().lower()
-    return email in _ADMIN_EMAILS
+    return bool(email and email in _ADMIN_EMAILS)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page():
+    return _serve_html("admin.html")
+
+
+@app.get("/api/admin/overview")
+def admin_overview(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in required"}, status_code=401)
+    if not _is_admin(request):
+        return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
+
+    users = _sb_request("GET", "caldrexa_users?select=*&order=last_login_at.desc&limit=500")
+    sb_downloads = _sb_request("GET", "caldrexa_downloads?select=*&order=downloaded_at.desc&limit=500")
+    contacts = _sb_request("GET", "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200")
+    preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=200")
+    consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
+
+    local_contacts = []
+    log_path = BASE_DIR.parent / "data" / "contact_inquiries.jsonl"
+    if log_path.exists():
+        try:
+            for line in log_path.read_text(encoding="utf-8").splitlines()[-100:]:
+                if line.strip():
+                    local_contacts.append(json.loads(line))
+        except Exception:
+            pass
+
+    local_dl_summary = {}
+    try:
+        from core.download_analytics import summary as dl_summary
+        local_dl_summary = dl_summary()
+    except Exception:
+        local_dl_summary = {"total_downloads": 0, "unique_visitors": 0, "today": 0, "by_asset": {}, "by_platform": {}}
+
+    sb_url, sb_key = _supabase_cfg()
+    cid, csec = _google_cfg()
+    gmail_user, gmail_pass, recipient = _smtp_cfg()
+    return {
+        "admin_email": user.get("email"),
+        "users": users if isinstance(users, list) else [],
+        "downloads": sb_downloads if isinstance(sb_downloads, list) else [],
+        "download_summary": local_dl_summary,
+        "contacts": contacts if isinstance(contacts, list) and contacts else list(reversed(local_contacts)),
+        "preregistrations": preregs if isinstance(preregs, list) else [],
+        "consent_logs": consents if isinstance(consents, list) else [],
+        "system": {
+            "supabase_configured": bool(sb_url and sb_key),
+            "supabase_error": _SB_LAST_ERROR,
+            "google_oauth_configured": bool(cid and csec),
+            "smtp_configured": bool(gmail_user and gmail_pass),
+            "contact_recipient": recipient,
+        },
+    }
+
+
+@app.post("/api/admin/users/plan")
+async def admin_update_user_plan(request: Request):
+    if not _current_user(request):
+        return JSONResponse({"detail": "Sign in required"}, status_code=401)
+    if not _is_admin(request):
+        return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    target_email = (body.get("email") or "").strip().lower()
+    new_plan = (body.get("plan") or "").strip().lower()
+    if not target_email or new_plan not in ("free", "pro", "team", "enterprise"):
+        return JSONResponse({"detail": "Valid email and plan (free/pro/team/enterprise) required."}, status_code=400)
+    res = _sb_request(
+        "PATCH",
+        f"caldrexa_users?email=eq.{urllib.parse.quote(target_email)}",
+        payload={"plan": new_plan},
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if res is None:
+        return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
+    return {"status": "updated", "email": target_email, "plan": new_plan}
 
 
 @app.get("/api/blog")
@@ -426,34 +551,59 @@ async def preregister(request: Request):
     return {"status": "registered", "email": email, "registered_at": now}
 
 
-def _send_contact_email(record: dict) -> bool:
-    gmail_user = _get_cfg("GMAIL_USER")
-    gmail_pass = _get_cfg("GMAIL_APP_PASSWORD")
-    recipient = _get_cfg("CONTACT_TO_EMAIL") or _get_cfg("ALERT_TO_EMAIL") or "official.princesuthar@gmail.com"
+def _smtp_cfg():
+    gmail_pass = (
+        _get_cfg("GMAIL_APP_PASSWORD")
+        or _get_cfg("GMAIL_PASSCODE")
+        or _get_cfg("SMTP_PASSWORD")
+        or _get_cfg("SMTP_PASS")
+        or _get_cfg("EMAIL_PASS")
+        or _get_cfg("PASSCODE")
+    ).replace(" ", "")
+    gmail_user = (
+        _get_cfg("GMAIL_USER")
+        or _get_cfg("SMTP_USER")
+        or _get_cfg("EMAIL_USER")
+        or ("sutharprince098@gmail.com" if gmail_pass else "")
+    )
+    recipient = _get_cfg("CONTACT_TO_EMAIL") or _get_cfg("ALERT_TO_EMAIL") or "sutharprince098@gmail.com"
+    return gmail_user, gmail_pass, recipient
+
+
+def _send_contact_email(record: dict) -> tuple[bool, str]:
+    gmail_user, gmail_pass, recipient = _smtp_cfg()
     if not gmail_user or not gmail_pass or not recipient:
-        return False
+        return False, "SMTP credentials (GMAIL_USER / GMAIL_APP_PASSWORD) not configured"
+    msg = EmailMessage()
+    msg["From"] = gmail_user
+    msg["To"] = recipient
+    msg["Reply-To"] = record["email"]
+    msg["Subject"] = f"[Caldrexa Contact] {record['topic']} — {record['name']}"
+    msg.set_content(
+        f"New Contact Inquiry on Caldrexa\n"
+        f"--------------------------------\n"
+        f"Name:         {record['name']}\n"
+        f"Email:        {record['email']}\n"
+        f"Organization: {record['organization'] or '-'}\n"
+        f"Topic:        {record['topic']}\n"
+        f"Submitted:    {record['submitted_at']}\n\n"
+        f"Message:\n{record['message']}\n"
+    )
     try:
-        msg = EmailMessage()
-        msg["From"] = gmail_user
-        msg["To"] = recipient
-        msg["Reply-To"] = record["email"]
-        msg["Subject"] = f"[Caldrexa Contact] {record['topic']} — {record['name']}"
-        msg.set_content(
-            f"New Contact Inquiry on Caldrexa\n"
-            f"--------------------------------\n"
-            f"Name:         {record['name']}\n"
-            f"Email:        {record['email']}\n"
-            f"Organization: {record['organization'] or '-'}\n"
-            f"Topic:        {record['topic']}\n"
-            f"Submitted:    {record['submitted_at']}\n\n"
-            f"Message:\n{record['message']}\n"
-        )
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as smtp:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=12) as smtp:
             smtp.login(gmail_user, gmail_pass)
             smtp.send_message(msg)
-        return True
-    except Exception:
-        return False
+        return True, ""
+    except Exception as exc_ssl:
+        try:
+            with smtplib.SMTP("smtp.gmail.com", 587, timeout=12) as smtp:
+                smtp.ehlo()
+                smtp.starttls()
+                smtp.login(gmail_user, gmail_pass)
+                smtp.send_message(msg)
+            return True, ""
+        except Exception as exc_tls:
+            return False, f"SMTP SSL failed ({exc_ssl}); STARTTLS failed ({exc_tls})"
 
 
 @app.post("/api/contact")
@@ -484,8 +634,8 @@ async def submit_contact(request: Request):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    email_sent = _send_contact_email(record)
-    return {"status": "received", "submitted_at": now, "email_sent": email_sent}
+    email_sent, email_err = _send_contact_email(record)
+    return {"status": "received", "submitted_at": now, "email_sent": email_sent, "email_error": email_err or None}
 
 
 @app.post("/api/consent")
@@ -530,7 +680,7 @@ def get_account(request: Request):
     user = _current_user(request)
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     if not user:
-        return {"signed_in": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
+        return {"signed_in": False, "is_admin": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
     email = (user.get("email") or "").strip().lower()
     profile_rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=*") or []
     logs = _sb_request("GET", f"caldrexa_consent_logs?email=eq.{urllib.parse.quote(email)}&order=accepted_at.desc&limit=10") or []
@@ -542,6 +692,7 @@ def get_account(request: Request):
     }
     return {
         "signed_in": True,
+        "is_admin": _is_admin(request),
         "user": user,
         "profile": profile,
         "consent_cookie": consent_cookie,
@@ -564,8 +715,6 @@ async def update_account(request: Request):
         patch["name"] = str(body["name"]).strip()[:120]
     if body.get("accept_terms"):
         patch["terms_accepted_at"] = _now_iso()
-    if body.get("plan") in ("free", "pro", "team"):
-        patch["plan"] = body["plan"]
     if not patch:
         return {"status": "no_changes"}
     _sb_request(
@@ -671,17 +820,35 @@ async def verify_desktop_code(request: Request):
 @app.get("/api/auth/google/status")
 def google_status(request: Request):
     cid, csec = _google_cfg()
-    return {"configured": bool(cid and csec), "mode": "cloud_broker", "user": _current_user(request)}
+    sb_url, sb_key = _supabase_cfg()
+    return {
+        "configured": bool((cid and csec) or (sb_url and sb_key)),
+        "mode": "supabase_google" if (sb_url and (_get_cfg("AUTH_MODE").lower() == "supabase" or not (cid and csec))) else "cloud_broker",
+        "user": _current_user(request),
+    }
 
 
 @app.get("/api/auth/google/login")
 def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
     cid, csec = _google_cfg()
-    if not cid or not csec:
-        return RedirectResponse(url="/?oauth=not_configured")
+    sb_url, _ = _supabase_cfg()
     origin = str(request.base_url).rstrip("/")
     if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
         origin = "https://" + origin[len("http://"):]
+
+    use_supabase = bool(sb_url and (_get_cfg("AUTH_MODE").lower() == "supabase" or not (cid and csec)))
+    if use_supabase:
+        cb = f"{origin}/api/auth/supabase/callback"
+        if desktop_redirect and _is_safe_local_callback(desktop_redirect):
+            cb = f"{cb}?desktop_redirect={urllib.parse.quote(desktop_redirect)}"
+        params = urllib.parse.urlencode({"provider": "google", "redirect_to": cb})
+        resp = RedirectResponse(url=f"{sb_url}/auth/v1/authorize?{params}")
+        if next in ("/auth", "/account", "/admin"):
+            resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+        return resp
+
+    if not cid or not csec:
+        return RedirectResponse(url="/?oauth=not_configured")
     redirect_uri = f"{origin}/api/auth/google/callback"
     state_val = ""
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
@@ -698,8 +865,84 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
     if state_val:
         params["state"] = state_val
     resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
-    if next in ("/auth", "/account"):
+    if next in ("/auth", "/account", "/admin"):
         resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+    return resp
+
+
+@app.get("/api/auth/supabase/callback", response_class=HTMLResponse)
+def supabase_auth_callback(desktop_redirect: str = ""):
+    safe_desktop = desktop_redirect if _is_safe_local_callback(desktop_redirect) else ""
+    html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Signing in — Caldrexa</title></head>
+<body style="background:#000;color:#fff;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;">
+<div>Completing Supabase Google sign-in...</div>
+<script>
+(async function() {{
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(window.location.search);
+  const accessToken = hash.get('access_token') || query.get('access_token') || '';
+  if (!accessToken) {{
+    window.location.replace('/?oauth=failed');
+    return;
+  }}
+  const r = await fetch('/api/auth/supabase/session', {{
+    method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{ access_token: accessToken, desktop_redirect: {json.dumps(safe_desktop)} }})
+  }});
+  const d = await r.json();
+  if (d.redirect) window.location.replace(d.redirect);
+  else window.location.replace('/account');
+}})();
+</script>
+</body></html>"""
+    return HTMLResponse(content=html)
+
+
+@app.post("/api/auth/supabase/session")
+async def supabase_auth_session(request: Request):
+    sb_url, sb_key = _supabase_cfg()
+    if not sb_url or not sb_key:
+        return JSONResponse({"detail": "Supabase not configured"}, status_code=503)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    access_token = (body.get("access_token") or "").strip()
+    desktop_redirect = (body.get("desktop_redirect") or "").strip()
+    if not access_token:
+        return JSONResponse({"detail": "Missing access_token"}, status_code=400)
+    try:
+        req = urllib.request.Request(
+            f"{sb_url}/auth/v1/user",
+            headers={"apikey": sb_key, "Authorization": f"Bearer {access_token}"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            su = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return JSONResponse({"detail": "Invalid Supabase token"}, status_code=401)
+    meta = su.get("user_metadata") or {}
+    email = (su.get("email") or "").strip().lower()
+    if not email:
+        return JSONResponse({"detail": "Email not found in Supabase user"}, status_code=400)
+    user_obj = {
+        "email": email,
+        "name": meta.get("full_name") or meta.get("name") or email.split("@")[0],
+        "picture": meta.get("avatar_url") or meta.get("picture") or "",
+        "exp": int(time.time()) + 86400 * 7,
+    }
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    if desktop_redirect and _is_safe_local_callback(desktop_redirect):
+        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': b64})}"}
+    next_url = request.cookies.get("caldrexa_next")
+    if next_url not in ("/auth", "/account", "/admin"):
+        next_url = "/account"
+    resp = JSONResponse({"redirect": next_url})
+    resp.delete_cookie("caldrexa_next")
+    resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 
@@ -755,7 +998,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
             pass
 
     next_url = request.cookies.get("caldrexa_next")
-    if next_url not in ("/auth", "/account"):
+    if next_url not in ("/auth", "/account", "/admin"):
         next_url = "/account"
     resp = RedirectResponse(url=next_url)
     resp.delete_cookie("caldrexa_next")

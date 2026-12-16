@@ -203,6 +203,19 @@
   </footer>
 
   <script>
+    (function prefillTopic() {
+      const topic = new URLSearchParams(window.location.search).get('topic');
+      const sel = document.getElementById('cTopic');
+      if (topic && sel) {
+        for (const opt of sel.options) {
+          if (opt.value.toLowerCase() === topic.toLowerCase()) {
+            sel.value = opt.value;
+            break;
+          }
+        }
+      }
+    })();
+
     async function submitContact(ev) {
       ev.preventDefault();
       const btn = document.getElementById('cSubmitBtn');

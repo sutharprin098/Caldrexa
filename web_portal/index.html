@@ -487,7 +487,7 @@
               <li>+ Solutions engineering</li>
             </ul>
           </div>
-          <a href="mailto:official.princesuthar@gmail.com?subject=Caldrexa%20Enterprise%20Inquiry" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-black text-white py-3 hover:bg-black/85 transition">
+          <a href="/contact?topic=Enterprise%20Pilot" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-black text-white py-3 hover:bg-black/85 transition">
             Contact Sales &rarr;
           </a>
         </div>
@@ -783,9 +783,17 @@
       window.addEventListener('scroll', () => requestAnimationFrame(updateTilt), { passive: true });
     })();
 
-    // Cookie & Terms Consent Banner
-    (function initCookieBanner() {
-      if (localStorage.getItem('caldrexa_cookie_consent')) return;
+    // Cookie & Terms Consent Banner (shown once per new user)
+    (async function initCookieBanner() {
+      if (localStorage.getItem('caldrexa_cookie_consent') || document.cookie.includes('caldrexa_consent=')) return;
+      try {
+        const r = await fetch('/api/account');
+        const d = await r.json();
+        if (d.signed_in && (d.profile?.terms_accepted_at || d.consent_cookie)) {
+          localStorage.setItem('caldrexa_cookie_consent', d.profile?.cookie_consent || d.consent_cookie || 'accepted_all');
+          return;
+        }
+      } catch (e) {}
       const b = document.createElement('div');
       b.id = 'cookieBanner';
       b.className = 'fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-50 bg-black/95 backdrop-blur-md border border-white/30 p-3.5 text-xs text-white space-y-2';

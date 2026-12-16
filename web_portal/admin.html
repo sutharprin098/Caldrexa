@@ -1,0 +1,336 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Owner Admin — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
+  <header class="sticky top-0 z-50 bg-black/90 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA</span>
+        <span class="mono text-[10px] px-2 py-0.5 bg-emerald-400 text-black font-bold uppercase">OWNER ADMIN</span>
+      </a>
+      <div class="flex items-center gap-3">
+        <a href="/account" class="mono text-[11px] uppercase border border-white/30 px-3.5 py-2 hover:bg-white hover:text-black transition">Account</a>
+        <button id="btnAdminRefresh" onclick="loadAdmin()" class="hidden mono text-[11px] uppercase bg-white text-black font-bold px-3.5 py-2 hover:bg-white/85 cursor-pointer">Refresh</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] w-full mx-auto px-5 md:px-10 py-10 flex-1 space-y-6">
+    <!-- Loading -->
+    <div id="adminLoading" class="border border-white/20 bg-[#0a0a0a] p-10 text-center mono text-xs text-white/60">
+      Checking owner authorization...
+    </div>
+
+    <!-- Signed Out -->
+    <div id="adminSignedOut" class="hidden max-w-lg mx-auto border border-white/25 bg-[#0a0a0a] p-10 text-center space-y-5">
+      <h1 class="font-display text-2xl font-bold uppercase">Owner Sign-In Required</h1>
+      <p class="text-xs text-white/70">Only the authorized Caldrexa owner email can access users, downloads, and contact inquiries.</p>
+      <a href="/api/auth/google/login?next=/admin" class="inline-flex items-center gap-2 px-6 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85">
+        Continue with Google &rarr;
+      </a>
+    </div>
+
+    <!-- Forbidden (Non-owner) -->
+    <div id="adminForbidden" class="hidden max-w-lg mx-auto border border-red-500/40 bg-[#0a0a0a] p-10 text-center space-y-4">
+      <div class="mono text-xs text-red-400 font-bold uppercase">403 — Access Denied</div>
+      <h1 class="font-display text-2xl font-bold uppercase">Owner Access Only</h1>
+      <p class="text-xs text-white/70">You are signed in as <span id="forbiddenEmail" class="mono text-white"></span>, which is not an owner account.</p>
+      <div class="flex items-center justify-center gap-3 pt-2">
+        <a href="/account" class="px-5 py-2.5 bg-white text-black mono text-xs uppercase font-bold">Go to Account</a>
+        <button onclick="logoutAdmin()" class="px-5 py-2.5 border border-white/30 mono text-xs uppercase cursor-pointer">Switch Account</button>
+      </div>
+    </div>
+
+    <!-- Authorized Dashboard -->
+    <div id="adminDashboard" class="hidden space-y-6">
+      <!-- System Health -->
+      <div id="sysHealthBar" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs mono"></div>
+      <div id="sbErrorBanner" class="hidden border border-amber-400/50 bg-amber-950/30 p-4 text-xs mono text-amber-200"></div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 border-t border-l border-white/25">
+        <div class="border-r border-b border-white/25 bg-[#0a0a0a] p-6">
+          <div class="mono text-[10px] text-white/55 uppercase">Registered Users</div>
+          <div id="kpiUsers" class="font-display text-3xl font-bold mt-2">0</div>
+        </div>
+        <div class="border-r border-b border-white/25 bg-[#0a0a0a] p-6">
+          <div class="mono text-[10px] text-white/55 uppercase">Total Downloads</div>
+          <div id="kpiDownloads" class="font-display text-3xl font-bold mt-2 text-emerald-400">0</div>
+        </div>
+        <div class="border-r border-b border-white/25 bg-[#0a0a0a] p-6">
+          <div class="mono text-[10px] text-white/55 uppercase">Contact Inquiries</div>
+          <div id="kpiContacts" class="font-display text-3xl font-bold mt-2">0</div>
+        </div>
+        <div class="border-r border-b border-white/25 bg-[#0a0a0a] p-6">
+          <div class="mono text-[10px] text-white/55 uppercase">Pre-Registrations</div>
+          <div id="kpiPreregs" class="font-display text-3xl font-bold mt-2">0</div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex flex-wrap gap-2 border-b border-white/20 pb-3 mono text-xs uppercase">
+        <button onclick="switchTab('users')" id="tabBtn-users" class="px-4 py-2 bg-white text-black font-bold cursor-pointer">Users</button>
+        <button onclick="switchTab('downloads')" id="tabBtn-downloads" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Downloads</button>
+        <button onclick="switchTab('contacts')" id="tabBtn-contacts" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Contacts</button>
+        <button onclick="switchTab('preregs')" id="tabBtn-preregs" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Pre-Registrations</button>
+      </div>
+
+      <!-- Users Panel -->
+      <section id="tab-users" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-display text-lg font-bold uppercase">All Users (Supabase)</h2>
+          <input id="userSearch" oninput="renderUsers()" placeholder="Search email or name..." class="px-3.5 py-2 border border-white/25 bg-black text-xs mono text-white outline-none focus:border-white w-64" />
+        </div>
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">User</th>
+                <th class="p-3">Email</th>
+                <th class="p-3">Plan (Admin Edit)</th>
+                <th class="p-3">Terms</th>
+                <th class="p-3">Last Login</th>
+              </tr>
+            </thead>
+            <tbody id="usersTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Downloads Panel -->
+      <section id="tab-downloads" class="hidden space-y-4">
+        <div id="dlBreakdown" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs"></div>
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">Asset</th>
+                <th class="p-3">Platform</th>
+                <th class="p-3">Version</th>
+                <th class="p-3">User Email</th>
+                <th class="p-3">Source</th>
+                <th class="p-3">Time</th>
+              </tr>
+            </thead>
+            <tbody id="downloadsTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Contacts Panel -->
+      <section id="tab-contacts" class="hidden">
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">Name</th>
+                <th class="p-3">Email</th>
+                <th class="p-3">Organization</th>
+                <th class="p-3">Topic</th>
+                <th class="p-3">Message</th>
+                <th class="p-3">Submitted</th>
+              </tr>
+            </thead>
+            <tbody id="contactsTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Pre-registrations Panel -->
+      <section id="tab-preregs" class="hidden">
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">Name</th>
+                <th class="p-3">Email</th>
+                <th class="p-3">OS Preference</th>
+                <th class="p-3">Registered At</th>
+              </tr>
+            </thead>
+            <tbody id="preregsTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    let ADMIN_DATA = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString(); } catch { return iso; }
+    }
+
+    function switchTab(name) {
+      for (const t of ['users', 'downloads', 'contacts', 'preregs']) {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
+        const btn = document.getElementById(`tabBtn-${t}`);
+        btn.className = t === name
+          ? 'px-4 py-2 bg-white text-black font-bold cursor-pointer'
+          : 'px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer';
+      }
+    }
+
+    async function loadAdmin() {
+      const accRes = await fetch('/api/account');
+      const acc = await accRes.json();
+      document.getElementById('adminLoading').classList.add('hidden');
+      if (!acc.signed_in) {
+        document.getElementById('adminSignedOut').classList.remove('hidden');
+        return;
+      }
+      if (!acc.is_admin) {
+        document.getElementById('forbiddenEmail').textContent = acc.user?.email || '';
+        document.getElementById('adminForbidden').classList.remove('hidden');
+        return;
+      }
+
+      document.getElementById('btnAdminRefresh').classList.remove('hidden');
+      document.getElementById('adminDashboard').classList.remove('hidden');
+
+      const res = await fetch('/api/admin/overview');
+      if (!res.ok) return;
+      ADMIN_DATA = await res.json();
+
+      const sys = ADMIN_DATA.system || {};
+      document.getElementById('sysHealthBar').innerHTML = `
+        <div class="border border-white/20 bg-[#0a0a0a] p-3">SUPABASE: <span class="${sys.supabase_configured ? 'text-emerald-400' : 'text-red-400'} font-bold">${sys.supabase_configured ? 'CONNECTED' : 'NOT CONFIGURED'}</span></div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-3">GOOGLE AUTH: <span class="${sys.google_oauth_configured ? 'text-emerald-400' : 'text-amber-400'} font-bold">${sys.google_oauth_configured ? 'GOOGLE OAUTH' : 'SUPABASE AUTH'}</span></div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-3">SMTP EMAIL: <span class="${sys.smtp_configured ? 'text-emerald-400' : 'text-red-400'} font-bold">${sys.smtp_configured ? 'READY' : 'MISSING PASSCODE'}</span></div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-3 truncate">INBOX: <span class="text-white font-bold">${esc(sys.contact_recipient || 'sutharprince098@gmail.com')}</span></div>
+      `;
+
+      const errBanner = document.getElementById('sbErrorBanner');
+      if (sys.supabase_error) {
+        errBanner.textContent = `Supabase Notice: ${sys.supabase_error}`;
+        errBanner.classList.remove('hidden');
+      } else {
+        errBanner.classList.add('hidden');
+      }
+
+      const dlTotal = Math.max((ADMIN_DATA.downloads || []).length, ADMIN_DATA.download_summary?.total_downloads || 0);
+      document.getElementById('kpiUsers').textContent = (ADMIN_DATA.users || []).length;
+      document.getElementById('kpiDownloads').textContent = dlTotal;
+      document.getElementById('kpiContacts').textContent = (ADMIN_DATA.contacts || []).length;
+      document.getElementById('kpiPreregs').textContent = (ADMIN_DATA.preregistrations || []).length;
+
+      renderUsers();
+      renderDownloads();
+      renderContacts();
+      renderPreregs();
+    }
+
+    function renderUsers() {
+      const q = (document.getElementById('userSearch').value || '').trim().toLowerCase();
+      const rows = (ADMIN_DATA?.users || []).filter(u =>
+        !q || (u.email || '').toLowerCase().includes(q) || (u.name || '').toLowerCase().includes(q)
+      );
+      const tbody = document.getElementById('usersTbody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center mono text-white/50">No users found in Supabase caldrexa_users.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(u => {
+        const plan = (u.plan || 'free').toLowerCase();
+        return `<tr class="hover:bg-white/5">
+          <td class="p-3 font-medium">${esc(u.name || '—')}</td>
+          <td class="p-3 mono text-white/80">${esc(u.email)}</td>
+          <td class="p-3">
+            <select onchange="updateUserPlan('${esc(u.email)}', this.value)" class="bg-black border border-white/30 px-2 py-1 mono text-xs uppercase text-white">
+              <option value="free" ${plan==='free'?'selected':''}>free</option>
+              <option value="pro" ${plan==='pro'?'selected':''}>pro</option>
+              <option value="team" ${plan==='team'?'selected':''}>team</option>
+              <option value="enterprise" ${plan==='enterprise'?'selected':''}>enterprise</option>
+            </select>
+          </td>
+          <td class="p-3 mono text-white/70">${u.terms_accepted_at ? 'Accepted' : 'Pending'}</td>
+          <td class="p-3 mono text-white/60">${fmtDate(u.last_login_at)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function updateUserPlan(email, plan) {
+      const r = await fetch('/api/admin/users/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, plan })
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        alert(d.detail || 'Could not update user plan');
+      }
+    }
+
+    function renderDownloads() {
+      const s = ADMIN_DATA?.download_summary || {};
+      const byAsset = Object.entries(s.by_asset || {}).map(([k, v]) => `<div class="flex justify-between py-1 border-b border-white/10"><span class="mono">${esc(k)}</span><span class="font-bold">${v}</span></div>`).join('') || '<div class="text-white/50">No local SQLite downloads yet</div>';
+      const byPlat = Object.entries(s.by_platform || {}).map(([k, v]) => `<div class="flex justify-between py-1 border-b border-white/10"><span class="mono">${esc(k)}</span><span class="font-bold">${v}</span></div>`).join('') || '<div class="text-white/50">No platform data yet</div>';
+      document.getElementById('dlBreakdown').innerHTML = `
+        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Asset (Local Cache)</div>${byAsset}</div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Platform (Local Cache)</div>${byPlat}</div>
+      `;
+      const rows = ADMIN_DATA?.downloads || [];
+      const tbody = document.getElementById('downloadsTbody');
+      tbody.innerHTML = rows.length ? rows.map(d => `<tr class="hover:bg-white/5">
+        <td class="p-3 mono">${esc(d.asset)}</td>
+        <td class="p-3 mono">${esc(d.platform)}</td>
+        <td class="p-3 mono">${esc(d.version || '—')}</td>
+        <td class="p-3 mono text-white/75">${esc(d.user_email || 'anonymous')}</td>
+        <td class="p-3 text-white/60 truncate max-w-xs">${esc(d.source || 'direct')}</td>
+        <td class="p-3 mono text-white/60">${fmtDate(d.downloaded_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="6" class="p-6 text-center mono text-white/50">No download events in Supabase caldrexa_downloads yet.</td></tr>';
+    }
+
+    function renderContacts() {
+      const rows = ADMIN_DATA?.contacts || [];
+      const tbody = document.getElementById('contactsTbody');
+      tbody.innerHTML = rows.length ? rows.map(c => `<tr class="hover:bg-white/5 align-top">
+        <td class="p-3 font-medium">${esc(c.name)}</td>
+        <td class="p-3 mono text-emerald-400">${esc(c.email)}</td>
+        <td class="p-3">${esc(c.organization || '—')}</td>
+        <td class="p-3 mono">${esc(c.topic || '—')}</td>
+        <td class="p-3 max-w-md whitespace-pre-wrap text-white/80">${esc(c.message)}</td>
+        <td class="p-3 mono text-white/60">${fmtDate(c.submitted_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="6" class="p-6 text-center mono text-white/50">No contact inquiries yet.</td></tr>';
+    }
+
+    function renderPreregs() {
+      const rows = ADMIN_DATA?.preregistrations || [];
+      const tbody = document.getElementById('preregsTbody');
+      tbody.innerHTML = rows.length ? rows.map(p => `<tr class="hover:bg-white/5">
+        <td class="p-3 font-medium">${esc(p.name)}</td>
+        <td class="p-3 mono text-white/80">${esc(p.email)}</td>
+        <td class="p-3 mono">${esc(p.os_preference || '—')}</td>
+        <td class="p-3 mono text-white/60">${fmtDate(p.registered_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="4" class="p-6 text-center mono text-white/50">No pre-registrations yet.</td></tr>';
+    }
+
+    async function logoutAdmin() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/api/auth/google/login?next=/admin';
+    }
+
+    loadAdmin();
+  </script>
+</body>
+</html>
