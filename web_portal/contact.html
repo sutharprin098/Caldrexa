@@ -1,0 +1,242 @@
+<!-- Copyright (c) 2026 Caldrexa. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Contact Us — Caldrexa</title>
+  <link rel="icon" href="/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; overflow-x: hidden; }
+    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+    .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
+  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-3 shrink-0">
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+        <div class="relative nav-dropdown py-3">
+          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span>
+            <span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
+            <div class="border-t border-white/15 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          </div>
+        </div>
+        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
+        <a href="/download" class="hover:text-white transition">Download</a>
+        <a href="/pricing" class="hover:text-white transition">Pricing</a>
+        <a href="/contact" class="text-white font-bold">Contact</a>
+      </nav>
+      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-5 md:px-10 py-14 space-y-12 flex-1">
+    <div class="space-y-3 max-w-2xl">
+      <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase inline-block">GET IN TOUCH</span>
+      <h1 class="font-display text-4xl md:text-6xl font-bold uppercase tracking-tight leading-none">
+        Contact Caldrexa
+      </h1>
+      <p class="text-sm md:text-base text-white/75 leading-relaxed">
+        Questions about Enterprise pilots, custom geospatial pipelines, dedicated VPC deployments, or technical support? Send us a message directly.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 border-t border-l border-white/25">
+      <!-- Contact Form -->
+      <form id="contactForm" onsubmit="submitContact(event)" class="lg:col-span-7 bg-[#0a0a0a] border-r border-b border-white/25 p-7 md:p-10 space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-1.5">
+            <label for="cName" class="block mono text-[11px] uppercase tracking-wider text-white/60">Full Name</label>
+            <input id="cName" required placeholder="Your name" class="w-full px-4 py-3 border border-white/25 bg-black text-white text-sm outline-none focus:border-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="cEmail" class="block mono text-[11px] uppercase tracking-wider text-white/60">Work Email</label>
+            <input id="cEmail" type="email" required placeholder="you@company.com" class="w-full px-4 py-3 border border-white/25 bg-black text-white text-sm outline-none focus:border-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-1.5">
+            <label for="cOrg" class="block mono text-[11px] uppercase tracking-wider text-white/60">Organization (Optional)</label>
+            <input id="cOrg" placeholder="Company or Research Lab" class="w-full px-4 py-3 border border-white/25 bg-black text-white text-sm outline-none focus:border-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="cTopic" class="block mono text-[11px] uppercase tracking-wider text-white/60">Inquiry Type</label>
+            <select id="cTopic" class="w-full px-4 py-3 border border-white/25 bg-black text-white text-sm outline-none focus:border-white">
+              <option value="Enterprise Pilot">Enterprise Pilot / VPC</option>
+              <option value="Pro / Team Waitlist">Pro / Team Plan Inquiry</option>
+              <option value="Custom GIS Pipeline">Custom GIS &amp; AI Pipeline</option>
+              <option value="Technical Support">Technical Support</option>
+              <option value="Partnership">Partnership &amp; Research</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="cMessage" class="block mono text-[11px] uppercase tracking-wider text-white/60">Project Details</label>
+          <textarea id="cMessage" required rows="5" placeholder="Tell us about your satellite feeds, GIS workflow, or deployment goals..." class="w-full px-4 py-3 border border-white/25 bg-black text-white text-sm outline-none focus:border-white"></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <button id="cSubmitBtn" type="submit" class="mono text-xs uppercase tracking-wider font-bold px-7 py-3.5 bg-white text-black hover:bg-white/85 transition cursor-pointer">
+            Send Message &rarr;
+          </button>
+          <span id="cStatus" class="mono text-xs text-white hidden"></span>
+        </div>
+      </form>
+
+      <!-- Direct Channels -->
+      <aside class="lg:col-span-5 bg-black border-r border-b border-white/25 p-7 md:p-10 flex flex-col justify-between space-y-8">
+        <div class="space-y-6">
+          <div class="space-y-2 border-b border-white/15 pb-5">
+            <div class="mono text-[11px] uppercase tracking-widest text-white/50">DIRECT EMAIL</div>
+            <a href="mailto:official.princesuthar@gmail.com?subject=Caldrexa%20Inquiry" class="font-display text-lg font-bold hover:underline break-all">
+              official.princesuthar@gmail.com
+            </a>
+            <p class="text-xs text-white/65">For enterprise pilots, security reviews, and licensing.</p>
+          </div>
+
+          <div class="space-y-2 border-b border-white/15 pb-5">
+            <div class="mono text-[11px] uppercase tracking-widest text-white/50">ENTERPRISE PILOTS</div>
+            <div class="font-display text-lg font-bold uppercase">30-Day Private Deployment</div>
+            <p class="text-xs text-white/65 leading-relaxed">Includes dedicated VPC or on-premise setup, up to 5 users, 100 GB storage, and custom geospatial connectors.</p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="mono text-[11px] uppercase tracking-widest text-white/50">RESPONSE WINDOW</div>
+            <div class="font-display text-lg font-bold uppercase">Within 24 Hours</div>
+            <p class="text-xs text-white/65">Engineering &amp; solutions support Monday through Saturday (IST / UTC).</p>
+          </div>
+        </div>
+
+        <div class="border border-white/20 bg-[#0a0a0a] p-4 space-y-2">
+          <div class="mono text-[10px] uppercase tracking-wider text-white/60">QUICK LINKS</div>
+          <div class="flex flex-wrap gap-3 mono text-xs uppercase">
+            <a href="/download" class="underline hover:text-white/75">Download</a>
+            <a href="/pricing" class="underline hover:text-white/75">Pricing</a>
+            <a href="/use-cases" class="underline hover:text-white/75">Use Cases</a>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="bg-white text-black border-t border-black/15">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
+        <div class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-3">
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA</span>
+          </div>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">LOCAL-FIRST GIS STUDIO &bull; CLOUD-READY TWINS</div>
+          <p class="text-xs text-black/65 max-w-sm leading-relaxed">Local-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
+        </div>
+        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/#workspace" class="hover:text-black transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-black transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
+              <li><a href="/contact" class="hover:text-black transition">Contact Us</a></li>
+              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            </ul>
+          </div>
+          <div class="space-y-3">
+            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
+            <ul class="space-y-2 text-black/70">
+              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
+        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+        <div class="flex items-center gap-6">
+          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-black transition">TERMS</a>
+          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    async function submitContact(ev) {
+      ev.preventDefault();
+      const btn = document.getElementById('cSubmitBtn');
+      const st = document.getElementById('cStatus');
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      st.classList.remove('hidden');
+      st.textContent = '';
+      try {
+        const r = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('cName').value,
+            email: document.getElementById('cEmail').value,
+            organization: document.getElementById('cOrg').value,
+            topic: document.getElementById('cTopic').value,
+            message: document.getElementById('cMessage').value
+          })
+        });
+        const d = await r.json();
+        if (r.ok) {
+          st.textContent = 'Message received! We will reply shortly.';
+          ev.target.reset();
+        } else {
+          st.textContent = d.detail || 'Could not send message.';
+        }
+      } catch (e) {
+        st.textContent = 'Network error. Please email official.princesuthar@gmail.com.';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send Message \u2192';
+      }
+    }
+  </script>
+</body>
+</html>

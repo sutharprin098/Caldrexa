@@ -284,6 +284,11 @@ def uc_energy_page():
     return _serve_html("uc_energy.html")
 
 
+@app.get("/contact", response_class=HTMLResponse)
+def contact_page():
+    return _serve_html("contact.html")
+
+
 @app.get("/blog")
 def blog_page():
     return RedirectResponse(url="/")
@@ -417,6 +422,37 @@ async def preregister(request: Request):
     if res is None:
         return JSONResponse({"detail": "Could not save pre-registration."}, status_code=503)
     return {"status": "registered", "email": email, "registered_at": now}
+
+
+@app.post("/api/contact")
+async def submit_contact(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = (body.get("name") or "").strip()
+    email = (body.get("email") or "").strip().lower()
+    organization = (body.get("organization") or "").strip()
+    topic = (body.get("topic") or "General").strip()
+    message = (body.get("message") or "").strip()
+    if not name or not email or "@" not in email or not message:
+        return JSONResponse({"detail": "Name, valid email, and message are required."}, status_code=400)
+    now = _now_iso()
+    record = {
+        "name": name,
+        "email": email,
+        "organization": organization,
+        "topic": topic,
+        "message": message,
+        "submitted_at": now,
+    }
+    res = _sb_request("POST", "caldrexa_contacts", payload=[record])
+    if res is None:
+        log_path = BASE_DIR.parent / "data" / "contact_inquiries.jsonl"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return {"status": "received", "submitted_at": now}
 
 
 @app.post("/api/consent")
