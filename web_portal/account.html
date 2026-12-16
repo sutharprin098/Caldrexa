@@ -65,7 +65,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <h1 id="accName" class="font-display text-2xl font-bold uppercase truncate"></h1>
-              <span class="mono text-[10px] px-2.5 py-0.5 bg-white text-black font-bold">FREE PLAN</span>
+              <span id="accPlanBadge" class="mono text-[10px] px-2.5 py-0.5 bg-white text-black font-bold uppercase">FREE PLAN</span>
             </div>
             <div id="accEmail" class="text-xs mono text-white/65 truncate mt-0.5"></div>
           </div>
@@ -97,11 +97,14 @@
             <input id="editName" class="w-full px-4 py-2.5 border border-white/25 bg-black text-white focus:border-white outline-none" />
           </div>
           <div class="space-y-1.5 text-xs">
-            <label class="block text-white/60 mono">ACTIVE PLAN (ENTERPRISE PILOT BY REQUEST)</label>
-            <select id="editPlan" class="w-full px-4 py-2.5 border border-white/25 bg-black text-white outline-none">
-              <option value="free">Free ($0 / mo)</option>
-            </select>
+            <label class="block text-white/60 mono">ACTIVE PLAN</label>
+            <div class="flex items-center justify-between gap-3 px-4 py-2.5 border border-white/25 bg-black text-white">
+              <span id="currentPlanLabel" class="mono font-bold uppercase">Free ($0 / mo)</span>
+              <a href="/pricing" class="mono text-[11px] uppercase underline text-emerald-400 hover:text-emerald-300">Upgrade / Compare &rarr;</a>
+            </div>
+            <p class="text-[11px] text-white/50">Plan changes are managed by Caldrexa billing or enterprise pilot onboarding.</p>
           </div>
+          <div id="termsStatusRow" class="text-[11px] mono text-white/60 hidden"></div>
           <div class="flex items-center gap-3 pt-1">
             <button onclick="saveProfile()" class="mono text-xs uppercase px-5 py-2.5 bg-white text-black font-bold hover:bg-white/85 cursor-pointer">Save Changes</button>
             <span id="saveMsg" class="text-xs mono text-emerald-400 hidden"></span>
@@ -118,8 +121,9 @@
               <a href="/cookies" class="flex items-center justify-between p-3 bg-[#0a0a0a] border border-white/20 hover:bg-white hover:text-black transition"><span>Cookie Preferences</span><span>&rarr;</span></a>
             </div>
           </div>
-          <div class="text-[11px] mono text-white/60">
-            Enterprise onboarding? <a href="mailto:official.princesuthar@gmail.com" class="underline text-white">Contact support</a>
+          <div class="text-[11px] mono text-white/60 space-y-1">
+            <div>Enterprise onboarding? <a href="/contact?topic=Enterprise%20Pilot" class="underline text-white">Contact support</a></div>
+            <div id="adminPortalLinkWrap" class="hidden"><a href="/admin" class="underline text-emerald-400 font-bold">Open Owner Admin Dashboard &rarr;</a></div>
           </div>
         </div>
       </div>
@@ -188,6 +192,13 @@
   </footer>
 
   <script>
+    const PLAN_LABELS = {
+      free: 'Free ($0 / mo)',
+      pro: 'Pro ($19 / mo)',
+      team: 'Team ($59 / mo)',
+      enterprise: 'Enterprise Pilot'
+    };
+
     async function loadAccount() {
       const r = await fetch('/api/account');
       const d = await r.json();
@@ -197,11 +208,22 @@
       }
       document.getElementById('signedInView').classList.remove('hidden');
       const p = d.profile || {};
+      const plan = (p.plan || 'free').toLowerCase();
       document.getElementById('accAvatar').src = p.picture || d.user.picture || '/logo.png';
       document.getElementById('accName').textContent = p.name || d.user.name || 'Caldrexa User';
       document.getElementById('accEmail').textContent = p.email || d.user.email || '';
+      document.getElementById('accPlanBadge').textContent = `${plan.toUpperCase()} PLAN`;
+      document.getElementById('currentPlanLabel').textContent = PLAN_LABELS[plan] || `${plan.toUpperCase()} PLAN`;
       document.getElementById('editName').value = p.name || d.user.name || '';
-      document.getElementById('editPlan').value = 'free';
+      if (p.terms_accepted_at) {
+        localStorage.setItem('caldrexa_cookie_consent', p.cookie_consent || 'accepted_all');
+        const tr = document.getElementById('termsStatusRow');
+        tr.textContent = `Privacy & Terms accepted (${new Date(p.terms_accepted_at).toLocaleDateString()})`;
+        tr.classList.remove('hidden');
+      }
+      if (d.is_admin) {
+        document.getElementById('adminPortalLinkWrap').classList.remove('hidden');
+      }
       loadDesktopCode();
     }
 
@@ -230,8 +252,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: document.getElementById('editName').value,
-          plan: document.getElementById('editPlan').value
+          name: document.getElementById('editName').value
         })
       });
       const m = document.getElementById('saveMsg');

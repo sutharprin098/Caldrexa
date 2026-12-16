@@ -1,0 +1,58 @@
+-- Caldrexa Web Portal Supabase Schema
+create table if not exists public.caldrexa_users (
+  email text primary key,
+  name text,
+  picture text,
+  plan text not null default 'free',
+  cookie_consent text,
+  cookie_consent_at timestamptz,
+  terms_accepted_at timestamptz,
+  last_login_at timestamptz default now(),
+  created_at timestamptz default now()
+);
+
+create table if not exists public.caldrexa_downloads (
+  id bigint generated always as identity primary key,
+  asset text not null,
+  platform text,
+  source text,
+  version text,
+  user_email text,
+  downloaded_at timestamptz default now()
+);
+
+create table if not exists public.caldrexa_contacts (
+  id bigint generated always as identity primary key,
+  name text not null,
+  email text not null,
+  organization text,
+  topic text,
+  message text not null,
+  submitted_at timestamptz default now()
+);
+
+create table if not exists public.caldrexa_preregistrations (
+  email text primary key,
+  name text,
+  os_preference text,
+  registered_at timestamptz default now()
+);
+
+create table if not exists public.caldrexa_consent_logs (
+  id bigint generated always as identity primary key,
+  email text,
+  consent_type text not null,
+  policy_version text,
+  accepted_at timestamptz default now(),
+  user_agent text
+);
+
+create table if not exists public.caldrexa_desktop_codes (
+  code text primary key,
+  email text not null,
+  name text,
+  picture text,
+  plan text default 'free',
+  created_at timestamptz default now(),
+  viewed_at timestamptz
+);

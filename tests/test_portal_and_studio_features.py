@@ -1,0 +1,95 @@
+import base64
+import json
+import os
+import tempfile
+import time
+
+from fastapi.testclient import TestClient
+
+
+def _user_cookie(email: str, name: str = "Test User") -> str:
+    payload = {"email": email, "name": name, "picture": "", "exp": int(time.time()) + 3600}
+    return base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("utf-8")
+
+
+def test_portal_account_admin_contact_and_oauth(monkeypatch):
+    import web_portal.app as portal
+
+    monkeypatch.setattr(portal, "_sb_request", lambda *a, **kw: [])
+    client = TestClient(portal.app)
+
+    # Pages serve 200
+    assert client.get("/account").status_code == 200
+    assert client.get("/admin").status_code == 200
+    assert client.get("/contact").status_code == 200
+
+    # Account page has no editPlan select
+    acc_html = client.get("/account").text
+    assert 'id="editPlan"' not in acc_html
+
+    # Index & Pricing route enterprise inquiry to /contact
+    assert "/contact?topic=Enterprise%20Pilot" in client.get("/").text
+    assert "/contact?topic=Enterprise%20Pilot" in client.get("/pricing").text
+
+    # Unauthenticated admin overview -> 401
+    assert client.get("/api/admin/overview").status_code == 401
+
+    # Non-admin user -> 403 on admin endpoints, and cannot self-update plan
+    client.cookies.set("caldrexa_user", _user_cookie("random.user@example.com"))
+    assert client.get("/api/admin/overview").status_code == 403
+    assert client.post("/api/admin/users/plan", json={"email": "random.user@example.com", "plan": "pro"}).status_code == 403
+
+    r_acc = client.post("/api/account", json={"name": "Updated Name", "plan": "pro"})
+    assert r_acc.status_code == 200
+    assert "plan" not in (r_acc.json().get("patch") or {})
+
+    # Admin user -> 200 on admin overview
+    client.cookies.set("caldrexa_user", _user_cookie("sutharprince098@gmail.com", "Prince"))
+    r_adm = client.get("/api/admin/overview")
+    assert r_adm.status_code == 200
+    assert r_adm.json()["system"]["contact_recipient"] == "sutharprince098@gmail.com"
+
+    # SMTP config strips spaces from passcode and defaults recipient to sutharprince098@gmail.com
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
+    user, pw, rcpt = portal._smtp_cfg()
+    assert pw == "abcdefghijklmnop"
+    assert rcpt == "sutharprince098@gmail.com"
+
+    # Supabase Google OAuth when AUTH_MODE=supabase
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+    r_login = client.get("/api/auth/google/login?next=/admin", follow_redirects=False)
+    assert r_login.status_code in (302, 307)
+    assert "https://demo.supabase.co/auth/v1/authorize?provider=google" in r_login.headers["location"]
+
+
+def test_studio_ai_providers_and_local_access(monkeypatch):
+    import backend.server as srv
+
+    client = TestClient(srv.app)
+
+    # AI providers list includes anthropic, openai, gemini, freellmapi
+    r_list = client.get("/api/ai/providers")
+    assert r_list.status_code == 200
+    ids = {p["id"] for p in r_list.json()["providers"]}
+    assert {"freellmapi", "openai", "anthropic", "gemini"}.issubset(ids)
+
+    # Local FS write, read, list, exec
+    with tempfile.TemporaryDirectory() as tmp:
+        fpath = os.path.join(tmp, "hello.txt")
+        r_w = client.post("/api/local/fs/write", json={"path": fpath, "content": "caldrexa-local-ok"})
+        assert r_w.status_code == 200
+        assert r_w.json()["status"] == "saved"
+
+        r_r = client.get("/api/local/fs/read", params={"path": fpath})
+        assert r_r.status_code == 200
+        assert r_r.json()["content"] == "caldrexa-local-ok"
+
+        r_ls = client.get("/api/local/fs/list", params={"path": tmp})
+        assert r_ls.status_code == 200
+        assert any(e["name"] == "hello.txt" for e in r_ls.json()["entries"])
+
+        r_ex = client.post("/api/local/exec", json={"command": "python -c \"print('ok_exec')\"", "cwd": tmp})
+        assert r_ex.status_code == 200
+        assert "ok_exec" in r_ex.json()["stdout"]

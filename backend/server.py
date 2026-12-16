@@ -733,7 +733,7 @@ class OpenRouterChatRequest(BaseModel):
 
 class AiProviderConfigRequest(BaseModel):
     provider: str
-    api_key: str
+    api_key: str = ""
     model: Optional[str] = None
 
 class AiProviderChatRequest(BaseModel):
@@ -753,11 +753,129 @@ def save_ai_provider(req: AiProviderConfigRequest):
     try: return {"status": "saved", **save_provider_key(req.provider, req.api_key, req.model)}
     except ValueError as exc: raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/ai/providers/test")
+def test_ai_provider(req: AiProviderConfigRequest):
+    from core.ai_providers import test_provider_connection
+    try:
+        return test_provider_connection(req.provider, req.model)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.delete("/api/ai/providers/{provider}")
+def delete_ai_provider(provider: str):
+    from core.ai_providers import remove_provider_key
+    try:
+        return {"status": "removed", **remove_provider_key(provider)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/ai/active")
+def set_active_ai_provider(req: AiProviderConfigRequest):
+    from core.ai_providers import set_active_provider
+    try:
+        return {"status": "ok", **set_active_provider(req.provider, req.model)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+class LocalWriteRequest(BaseModel):
+    path: str
+    content: str
+
+
+class LocalExecRequest(BaseModel):
+    command: str
+    cwd: Optional[str] = None
+    timeout: int = 30
+
+
+@app.get("/api/local/fs/list")
+def local_fs_list(path: str = ""):
+    target = os.path.abspath(os.path.expanduser(path.strip() or os.path.expanduser("~")))
+    if not os.path.exists(target) or not os.path.isdir(target):
+        raise HTTPException(status_code=404, detail=f"Directory not found: {target}")
+    entries = []
+    try:
+        for name in sorted(os.listdir(target), key=lambda s: (not os.path.isdir(os.path.join(target, s)), s.lower()))[:250]:
+            full = os.path.join(target, name)
+            try:
+                is_dir = os.path.isdir(full)
+                size = 0 if is_dir else os.path.getsize(full)
+                entries.append({"name": name, "path": full, "is_dir": is_dir, "size": size})
+            except Exception:
+                continue
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    parent = os.path.dirname(target)
+    return {"path": target, "parent": parent if parent != target else "", "entries": entries}
+
+
+@app.get("/api/local/fs/read")
+def local_fs_read(path: str):
+    target = os.path.abspath(os.path.expanduser((path or "").strip()))
+    if not target or not os.path.isfile(target):
+        raise HTTPException(status_code=404, detail="File not found")
+    if os.path.getsize(target) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (>2 MB) to open in editor")
+    try:
+        with open(target, "r", encoding="utf-8", errors="replace") as fh:
+            return {"path": target, "content": fh.read()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/local/fs/write")
+def local_fs_write(req: LocalWriteRequest):
+    target = os.path.abspath(os.path.expanduser((req.path or "").strip()))
+    if not target:
+        raise HTTPException(status_code=400, detail="Path is required")
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(req.content)
+        return {"status": "saved", "path": target, "bytes": len(req.content.encode("utf-8"))}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/local/exec")
+def local_exec(req: LocalExecRequest):
+    import subprocess
+    cmd = (req.command or "").strip()
+    if not cmd:
+        raise HTTPException(status_code=400, detail="Command cannot be empty")
+    cwd = os.path.abspath(os.path.expanduser(req.cwd.strip())) if req.cwd and req.cwd.strip() else os.path.expanduser("~")
+    if not os.path.isdir(cwd):
+        cwd = os.path.expanduser("~")
+    timeout = max(1, min(int(req.timeout or 30), 120))
+    try:
+        proc = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return {
+            "status": "ok" if proc.returncode == 0 else "error",
+            "returncode": proc.returncode,
+            "cwd": cwd,
+            "stdout": proc.stdout[-12000:],
+            "stderr": proc.stderr[-8000:],
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=408, detail=f"Command timed out after {timeout}s")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.post("/api/ai/chat")
 def ai_provider_chat(req: AiProviderChatRequest):
     from core.ai_providers import chat
     try: return {"status": "success", "provider": req.provider, "reply": chat(req.provider, req.messages, req.model, req.max_tokens)}
     except Exception as exc: raise HTTPException(status_code=502, detail=str(exc))
+
+@app.get("/api/ai/web-search")
+def ai_web_search(q: str, max_results: int = 5):
+    from core.web_search import search_web
+    query = (q or "").strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+    results = search_web(query, max_results=max(1, min(int(max_results or 5), 10)))
+    return {"status": "success", "query": query, "results": results}
 
 @app.get("/api/openrouter/config")
 def get_openrouter_config():
@@ -846,6 +964,7 @@ class ChatMessageRequest(BaseModel):
     mode: Optional[str] = "action"
     attachments: Optional[List[Dict[str, Any]]] = None
     model: Optional[str] = None
+    web_search: Optional[bool] = None
 
 @app.post("/api/chat/upload")
 async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
@@ -931,6 +1050,16 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             except Exception:
                 pass
 
+    def _maybe_fetch_web_context(query_text: str):
+        from core.web_search import build_web_context, should_search_web
+        want_search = req.web_search if req.web_search is not None else should_search_web(query_text)
+        if not want_search:
+            return "", []
+        _emit("web_search", "Searching the web", "in_progress", query_text[:80])
+        web_ctx, web_sources = build_web_context(query_text, max_results=5)
+        _emit("web_search", "Searching the web", "done", f"{len(web_sources)} result(s)")
+        return web_ctx, web_sources
+
     prompt = req.message.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
@@ -1005,6 +1134,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     if mode == "ask":
         _emit("analyze_ask", "Analyzing question & context", "in_progress")
         ans = None
+        web_ctx, web_sources = _maybe_fetch_web_context(prompt)
 
         # Try vision-capable local Ollama model if images are attached
         if image_b64_list:
@@ -1026,19 +1156,46 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
         if not ans and openrouter.is_configured():
             try:
-                ans = openrouter.chat_completion(
-                    messages=[
-                        {"role": "system", "content": "You are Caldrexa Assistant. Answer clearly and concisely using any provided attachment details. Never ask the user to re-upload files already listed in Uploaded attachments."},
-                        {"role": "user", "content": prompt + context_block},
-                    ],
-                    model=req.model,
-                    max_tokens=500,
+                ask_sys = (
+                    "You are Caldrexa Assistant. Answer clearly and concisely using any provided attachment details "
+                    "or Live Web Search Results. Cite source URLs when using web search results. "
+                    "Never ask the user to re-upload files already listed in Uploaded attachments."
                 )
+                user_content = prompt + context_block + (f"\n\n{web_ctx}" if web_ctx else "")
+                chat_msgs = [
+                    {"role": "system", "content": ask_sys},
+                    {"role": "user", "content": user_content},
+                ]
+                sel_model = (req.model or "").strip()
+                active_prov = None
+                active_mod = None
+                if ":" in sel_model and sel_model.split(":", 1)[0].lower() in {"openai", "anthropic", "gemini", "freellmapi"}:
+                    active_prov, active_mod = sel_model.split(":", 1)
+                    active_prov = active_prov.lower()
+                else:
+                    from core.secrets_vault import get_secret
+                    cand_prov = (get_secret("ACTIVE_AI_PROVIDER") or "").lower()
+                    if cand_prov in {"openai", "anthropic", "gemini"}:
+                        active_prov = cand_prov
+                        active_mod = sel_model if sel_model and sel_model != "auto" else None
+
+                if active_prov in {"openai", "anthropic", "gemini"}:
+                    from core.ai_providers import chat as provider_chat
+                    ans = provider_chat(active_prov, chat_msgs, model=active_mod, max_tokens=900 if web_ctx else 700)
+                else:
+                    ans = openrouter.chat_completion(
+                        messages=chat_msgs,
+                        model=active_mod or req.model,
+                        max_tokens=700 if web_ctx else 500,
+                    )
             except Exception:
                 ans = None
 
         if not ans:
-            if extracted_details:
+            if web_sources:
+                from core.web_search import format_fallback_reply
+                ans = format_fallback_reply(web_sources)
+            elif extracted_details:
                 ans = "Uploaded file(s) received:\n" + "\n".join(f"- {d}" for d in extracted_details) + "\n\n(Note: Local text-only Ollama cannot visually inspect pixels unless a vision model like `llava` or `llama3.2-vision` is pulled in Ollama.)"
             else:
                 node_count = len(req.current_nodes or [])
@@ -1046,11 +1203,14 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
         memory_store.append_chat("assistant", ans)
         _emit("analyze_ask", "Analyzing question & context", "done")
-        return {
+        resp_payload = {
             "status": "success",
             "reply": ans,
             "action": "reply",
         }
+        if web_sources:
+            resp_payload["web_sources"] = web_sources
+        return resp_payload
     
     # 1. Clear Canvas Command
     is_clear_cmd = any(w in p_lower for w in ["clear canvas", "clear workflow", "reset canvas", "hatao sab", "sab hatao", "delete all nodes"])
@@ -1233,9 +1393,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     )
     is_workflow_request = ((any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit) and not is_greeting and not is_casual_question
     if not is_workflow_request:
+        web_ctx, web_sources = ("", []) if is_greeting else _maybe_fetch_web_context(prompt)
         chat_sys = (
             "You are Caldrexa, a helpful, concise geospatial AI assistant. "
-            "Respond naturally and briefly (1-2 sentences) in the same language as the user (English or Hinglish). "
+            "Respond naturally and briefly (1-2 sentences, or a concise summary with source links if Live Web Search Results are provided) "
+            "in the same language as the user (English or Hinglish). "
             "Do NOT invent actions, regions, or workflows unless the user asked for them."
         )
         # Keep a useful local fallback when no hosted/local chat model is
@@ -1253,9 +1415,13 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "test": "Test received. I’m online and ready for a real GIS or data workflow.",
             "ping": "Pong. Caldrexa is online and ready for your next task.",
         }
-        reply = casual_fallbacks.get(p_lower) or (
-            "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
-        )
+        if web_sources:
+            from core.web_search import format_fallback_reply
+            reply = format_fallback_reply(web_sources)
+        else:
+            reply = casual_fallbacks.get(p_lower) or (
+                "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
+            )
         if openrouter.is_configured():
             try:
                 msgs = [{"role": "system", "content": chat_sys}]
@@ -1263,8 +1429,13 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                     for h in req.history[-4:]:
                         if h.get("content"):
                             msgs.append({"role": h.get("role", "user"), "content": h["content"]})
-                msgs.append({"role": "user", "content": prompt})
-                reply = openrouter.chat_completion(msgs, model=req.model, max_tokens=120)
+                user_msg = prompt + (f"\n\n{web_ctx}" if web_ctx else "")
+                msgs.append({"role": "user", "content": user_msg})
+                reply = openrouter.chat_completion(
+                    msgs,
+                    model=req.model,
+                    max_tokens=400 if web_ctx else 120,
+                )
             except Exception:
                 pass
         # Do not silently write casual root-chat messages into legacy project
@@ -1275,11 +1446,14 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             if chat_project_id:
                 append_project_chat(chat_project_id, "user", prompt)
                 append_project_chat(chat_project_id, "assistant", reply, action="chat")
-        return {
+        resp_payload = {
             "status": "success",
             "reply": reply,
             "action": "chat",
         }
+        if web_sources:
+            resp_payload["web_sources"] = web_sources
+        return resp_payload
 
     # Ask only when a spatial workflow cannot be grounded to a location. Do
     # not create a project with an invisible Delhi/default assumption.

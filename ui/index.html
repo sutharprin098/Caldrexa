@@ -519,6 +519,8 @@
         <a class="profile-menu-item" href="/manual"><i data-lucide="book-open" class="w-4 h-4"></i><span>Documentation</span></a>
         <button type="button" class="profile-menu-item" onclick="openProjectsFromProfile()"><i data-lucide="folder-kanban" class="w-4 h-4"></i><span>Projects &amp; files</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openSecretsModal()"><i data-lucide="key-round" class="w-4 h-4"></i><span>Secrets vault</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openAiProvidersModal()"><i data-lucide="cpu" class="w-4 h-4"></i><span>AI API Keys</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openLocalAccessModal()"><i data-lucide="hard-drive" class="w-4 h-4"></i><span>Local PC Access</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openMainDashboard()"><i data-lucide="layout-dashboard" class="w-4 h-4"></i><span>Dashboard</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openCiceControlCenter()"><i data-lucide="activity" class="w-4 h-4"></i><span>Engine control</span></button>
         <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
@@ -626,10 +628,8 @@
             <input id="deskEditName" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]" />
           </div>
           <div>
-            <label class="block text-[10px] font-mono text-[#71717A] mb-1">PLAN (PRO &amp; TEAM SOON)</label>
-            <select id="deskEditPlan" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px]">
-              <option value="free">Free ($0 / mo)</option>
-            </select>
+            <label class="block text-[10px] font-mono text-[#71717A] mb-1">ACTIVE PLAN</label>
+            <div id="deskEditPlan" class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] text-[11px] font-mono uppercase">free</div>
           </div>
         </div>
         <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account</button>
@@ -856,6 +856,9 @@
         <select id="chatModelSelect" onchange="selectChatModel(this.value)" class="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer" title="Select AI model">
           <option value="auto">FreeLLMAPI • Auto</option>
         </select>
+        <button type="button" onclick="openAiProvidersModal()" class="p-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer" title="Configure Claude, OpenAI &amp; Gemini API Keys">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+        </button>
       </div>
 
       <!-- Chat History (empty on start; fills after first message) -->
@@ -3003,27 +3006,45 @@
       const select = document.getElementById('chatModelSelect');
       if (!select) return;
       try {
-        const resp = await fetch(`${API_BASE}/api/freellmapi/models`);
-        const data = await resp.json();
+        const [flResp, provResp] = await Promise.all([
+          fetch(`${API_BASE}/api/freellmapi/models`),
+          fetch(`${API_BASE}/api/ai/providers`).catch(() => null),
+        ]);
+        const data = await flResp.json();
         const models = Array.isArray(data.models) ? data.models : [];
-        const current = selectedChatModel || 'auto';
-        select.innerHTML = models.length
-          ? models.map(m => `<option value="${m.id}">${m.name || m.id}${m.is_free ? ' • FREE' : ''}</option>`).join('')
-          : '<option value="auto">FreeLLMAPI • Auto</option>';
+        const options = models.length
+          ? models.map(m => `<option value="freellmapi:${m.id}">${m.name || m.id}${m.is_free ? ' • FREE' : ''}</option>`)
+          : ['<option value="freellmapi:auto">FreeLLMAPI • Auto</option>'];
+        let activeVal = 'freellmapi:auto';
+        if (provResp && provResp.ok) {
+          const pd = await provResp.json();
+          for (const p of (pd.providers || [])) {
+            if (p.id === 'freellmapi') continue;
+            if (p.configured) {
+              const val = `${p.id}:${p.model}`;
+              options.push(`<option value="${val}">${p.label} • ${p.model}</option>`);
+              if (p.active) activeVal = val;
+            }
+          }
+        }
+        const current = selectedChatModel || activeVal;
+        select.innerHTML = options.join('');
         selectedChatModel = current;
         if ([...select.options].some(o => o.value === current)) select.value = current;
       } catch (e) {}
     }
 
     async function selectChatModel(model) {
-      selectedChatModel = model || '';
+      selectedChatModel = model || 'freellmapi:auto';
+      const [prov, ...rest] = selectedChatModel.includes(':') ? selectedChatModel.split(':') : ['freellmapi', selectedChatModel];
+      const mod = rest.join(':');
       try {
-        await fetch(`${API_BASE}/api/freellmapi/config`, {
+        await fetch(`${API_BASE}/api/ai/active`, {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ model: selectedChatModel })
+          body: JSON.stringify({ provider: prov, model: mod })
         });
       } catch (e) {}
-      showToast(`Chat model selected: ${selectedChatModel}`);
+      showToast(`AI model selected: ${selectedChatModel}`);
     }
 
     function startNewAiChat() {
@@ -4565,7 +4586,8 @@ if __name__ == '__main__':
         document.getElementById('deskAccName').textContent = p.name || d.user.name || 'User';
         document.getElementById('deskAccEmail').textContent = p.email || d.user.email || '';
         document.getElementById('deskEditName').value = p.name || d.user.name || '';
-        document.getElementById('deskEditPlan').value = p.plan || 'free';
+        const el = document.getElementById('deskEditPlan');
+        if (el) el.textContent = (p.plan || 'free').toUpperCase();
         document.getElementById('deskTermsAt').textContent = p.terms_accepted_at ? new Date(p.terms_accepted_at).toLocaleString() : 'Recorded';
         document.getElementById('deskCookiePref').textContent = p.cookie_consent || 'Not set';
         const lbl = document.getElementById('topAccountLabel');
@@ -4578,7 +4600,6 @@ if __name__ == '__main__':
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: document.getElementById('deskEditName').value,
-          plan: document.getElementById('deskEditPlan').value,
           accept_terms: true
         })
       });
@@ -4606,8 +4627,183 @@ if __name__ == '__main__':
     window.onload = () => {
       lucide.createIcons();
       loadOpenRouterConfig();
+      loadChatModels();
       loadDesktopAccount();
     };
+  </script>
+
+  <!-- AI API KEYS MODAL (Claude, OpenAI, Gemini, FreeLLMAPI) -->
+  <div id="aiProvidersModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-3">
+        <div>
+          <h3 class="font-semibold text-base text-[#18181B] dark:text-[#FAFAFA]">AI Provider API Keys</h3>
+          <p class="text-xs text-[#71717A]">Add your own Claude, OpenAI, or Gemini keys. Stored encrypted locally in Caldrexa Vault.</p>
+        </div>
+        <button onclick="document.getElementById('aiProvidersModal').classList.add('hidden')" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="aiProvidersList" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- LOCAL PC ACCESS MODAL (Filesystem + Terminal) -->
+  <div id="localAccessModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl h-[85vh] rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl overflow-hidden flex flex-col">
+      <div class="px-5 py-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Local PC Filesystem &amp; Terminal Access</h3>
+          <p class="text-[11px] text-[#71717A]">Browse, edit local files, and run local commands directly from Caldrexa Studio.</p>
+        </div>
+        <button onclick="document.getElementById('localAccessModal').classList.add('hidden')" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="flex-1 grid grid-cols-12 overflow-hidden">
+        <div class="col-span-5 border-r border-[#E4E4E7] dark:border-[#27272A] flex flex-col overflow-hidden">
+          <div class="p-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex gap-1.5">
+            <input id="localPathInput" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-xs outline-none" placeholder="C:\Users\..." />
+            <button onclick="browseLocalPath()" class="px-3 py-1.5 rounded-lg bg-[#18181B] dark:bg-white text-white dark:text-black font-mono text-xs cursor-pointer">Go</button>
+          </div>
+          <div id="localDirEntries" class="flex-1 overflow-y-auto divide-y divide-[#F4F4F5] dark:divide-[#27272A] text-xs font-mono"></div>
+        </div>
+        <div class="col-span-7 flex flex-col overflow-hidden">
+          <div class="p-2.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between gap-2">
+            <input id="localEditingPath" class="flex-1 px-2.5 py-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] font-mono text-[11px]" placeholder="Select a file or type path to create..." />
+            <button onclick="saveLocalFile()" class="px-3 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B] font-mono text-xs font-semibold cursor-pointer">Save File</button>
+          </div>
+          <textarea id="localFileEditor" class="flex-1 p-3 font-mono text-xs bg-[#09090B] text-[#F4F4F5] outline-none resize-none" placeholder="File contents will appear here..."></textarea>
+          <div class="border-t border-[#E4E4E7] dark:border-[#27272A] p-2.5 space-y-2 bg-[#FAFAFA] dark:bg-[#09090B]">
+            <div class="flex gap-2">
+              <input id="localCmdInput" class="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none" placeholder="Run local command (e.g. python --version, dir, ls)..." onkeydown="if(event.key==='Enter') runLocalCommand()" />
+              <button onclick="runLocalCommand()" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-black font-mono text-xs font-bold cursor-pointer">Run</button>
+            </div>
+            <pre id="localCmdOutput" class="max-h-28 overflow-y-auto p-2 rounded-lg bg-black text-emerald-400 font-mono text-[11px] whitespace-pre-wrap">Terminal ready.</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function openAiProvidersModal() {
+      document.getElementById('aiProvidersModal').classList.remove('hidden');
+      const r = await fetch(`${API_BASE}/api/ai/providers`);
+      const d = await r.json();
+      const box = document.getElementById('aiProvidersList');
+      box.innerHTML = (d.providers || []).map(p => `
+        <div class="p-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="font-semibold text-xs">${p.label} ${p.configured ? '<span class="ml-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">Configured</span>' : '<span class="ml-1.5 px-2 py-0.5 rounded-full bg-zinc-500/20 text-zinc-400 font-mono text-[10px]">Not Set</span>'}</div>
+            <div class="font-mono text-[10px] text-[#71717A]">${p.masked_key || ''}</div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="key-${p.id}" type="password" placeholder="Paste ${p.label} API Key..." class="px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none" />
+            <select id="model-${p.id}" class="px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none">
+              ${(p.models || [p.model]).map(m => `<option value="${m}" ${m===p.model?'selected':''}>${m}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="saveAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg bg-[#18181B] dark:bg-white text-white dark:text-black font-mono text-[11px] font-semibold cursor-pointer">Save</button>
+            <button onclick="testAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] cursor-pointer">Test</button>
+            ${p.configured && p.id !== 'freellmapi' ? `<button onclick="removeAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg text-red-400 font-mono text-[11px] cursor-pointer">Remove</button>` : ''}
+            <span id="status-${p.id}" class="font-mono text-[11px] text-[#71717A] truncate"></span>
+          </div>
+        </div>
+      `).join('');
+      lucide.createIcons();
+    }
+
+    async function saveAiProvider(id) {
+      const apiKey = document.getElementById(`key-${id}`).value.trim();
+      const model = document.getElementById(`model-${id}`).value;
+      const st = document.getElementById(`status-${id}`);
+      const r = await fetch(`${API_BASE}/api/ai/providers`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ provider: id, api_key: apiKey, model })
+      });
+      const d = await r.json();
+      st.textContent = r.ok ? `Saved (${d.model})` : (d.detail || 'Error');
+      if (r.ok) {
+        selectedChatModel = `${id}:${d.model}`;
+        await fetch(`${API_BASE}/api/ai/active`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ provider: id, model: d.model }) });
+        await loadChatModels();
+        openAiProvidersModal();
+      }
+    }
+
+    async function testAiProvider(id) {
+      const st = document.getElementById(`status-${id}`);
+      st.textContent = 'Testing...';
+      const model = document.getElementById(`model-${id}`).value;
+      const r = await fetch(`${API_BASE}/api/ai/providers/test`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ provider: id, model })
+      });
+      const d = await r.json();
+      st.textContent = r.ok ? `OK: ${d.reply || 'Connected'}` : (d.detail || 'Test failed');
+    }
+
+    async function removeAiProvider(id) {
+      await fetch(`${API_BASE}/api/ai/providers/${id}`, { method: 'DELETE' });
+      await loadChatModels();
+      openAiProvidersModal();
+    }
+
+    function openLocalAccessModal() {
+      document.getElementById('localAccessModal').classList.remove('hidden');
+      browseLocalPath(document.getElementById('localPathInput').value || '');
+      lucide.createIcons();
+    }
+
+    async function browseLocalPath(path) {
+      const target = path !== undefined ? path : document.getElementById('localPathInput').value;
+      const r = await fetch(`${API_BASE}/api/local/fs/list?path=${encodeURIComponent(target || '')}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById('localPathInput').value = d.path;
+      const list = document.getElementById('localDirEntries');
+      const rows = [];
+      if (d.parent) rows.push(`<button onclick="browseLocalPath(${JSON.stringify(d.parent).replace(/"/g, '&quot;')})" class="w-full text-left px-3 py-2 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-amber-400 cursor-pointer">.. (Parent)</button>`);
+      for (const e of (d.entries || [])) {
+        const pEsc = JSON.stringify(e.path).replace(/"/g, '&quot;');
+        rows.push(e.is_dir
+          ? `<button onclick="browseLocalPath(${pEsc})" class="w-full text-left px-3 py-1.5 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-sky-400 truncate cursor-pointer">[DIR] ${e.name}</button>`
+          : `<button onclick="openLocalFile(${pEsc})" class="w-full text-left px-3 py-1.5 hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] flex justify-between truncate cursor-pointer"><span>${e.name}</span><span class="text-[#71717A]">${e.size}B</span></button>`);
+      }
+      list.innerHTML = rows.join('');
+    }
+
+    async function openLocalFile(path) {
+      const r = await fetch(`${API_BASE}/api/local/fs/read?path=${encodeURIComponent(path)}`);
+      const d = await r.json();
+      if (!r.ok) { showToast(d.detail || 'Cannot read file'); return; }
+      document.getElementById('localEditingPath').value = d.path;
+      document.getElementById('localFileEditor').value = d.content || '';
+    }
+
+    async function saveLocalFile() {
+      const path = document.getElementById('localEditingPath').value.trim();
+      const content = document.getElementById('localFileEditor').value;
+      if (!path) return;
+      const r = await fetch(`${API_BASE}/api/local/fs/write`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ path, content })
+      });
+      const d = await r.json();
+      showToast(r.ok ? `Saved ${d.bytes} bytes` : (d.detail || 'Save failed'));
+    }
+
+    async function runLocalCommand() {
+      const command = document.getElementById('localCmdInput').value.trim();
+      const cwd = document.getElementById('localPathInput').value.trim();
+      const out = document.getElementById('localCmdOutput');
+      if (!command) return;
+      out.textContent = 'Running...';
+      const r = await fetch(`${API_BASE}/api/local/exec`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ command, cwd })
+      });
+      const d = await r.json();
+      out.textContent = r.ok ? (d.stdout || d.stderr || `(exit ${d.returncode})`) : (d.detail || 'Command failed');
+    }
   </script>
 </body>
 </html>
