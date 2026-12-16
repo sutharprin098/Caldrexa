@@ -873,6 +873,23 @@ async def update_account(request: Request):
     return {"status": "updated", "patch": patch}
 
 
+@app.delete("/api/account")
+def delete_own_account(request: Request):
+    user = _current_user(request)
+    if not user:
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    email = (user.get("email") or "").strip().lower()
+    if not email:
+        return JSONResponse({"detail": "Invalid user"}, status_code=400)
+    _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
+    _sb_request("DELETE", f"caldrexa_preregistrations?email=eq.{urllib.parse.quote(email)}")
+    _sb_request("DELETE", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}")
+    resp = JSONResponse({"status": "deleted", "email": email})
+    resp.delete_cookie("caldrexa_user")
+    resp.delete_cookie("caldrexa_consent")
+    return resp
+
+
 def _gen_desktop_code() -> str:
     import secrets
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -1024,26 +1041,34 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
 def supabase_auth_callback(desktop_redirect: str = ""):
     safe_desktop = desktop_redirect if _is_safe_local_callback(desktop_redirect) else ""
     html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Signing in — Caldrexa</title></head>
-<body style="background:#000;color:#fff;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;">
-<div>Completing Supabase Google sign-in...</div>
+<html><head><meta charset="utf-8"><title>Caldrexa</title></head>
+<body style="background:#000;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+<div style="width:24px;height:24px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:s .7s linear infinite"></div>
+<style>@keyframes s{{to{{transform:rotate(360deg)}}}}</style>
 <script>
 (async function() {{
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
-  const accessToken = hash.get('access_token') || query.get('access_token') || '';
-  if (!accessToken) {{
+  try {{
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const query = new URLSearchParams(window.location.search);
+    const accessToken = hash.get('access_token') || query.get('access_token') || '';
+    if (!accessToken) {{
+      window.location.replace('/?oauth=failed');
+      return;
+    }}
+    const r = await fetch('/api/auth/supabase/session', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify({{ access_token: accessToken, desktop_redirect: {json.dumps(safe_desktop)} }})
+    }});
+    if (!r.ok) {{
+      window.location.replace('/?oauth=failed');
+      return;
+    }}
+    const d = await r.json();
+    window.location.replace(d.redirect || '/account');
+  }} catch (e) {{
     window.location.replace('/?oauth=failed');
-    return;
   }}
-  const r = await fetch('/api/auth/supabase/session', {{
-    method: 'POST',
-    headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ access_token: accessToken, desktop_redirect: {json.dumps(safe_desktop)} }})
-  }});
-  const d = await r.json();
-  if (d.redirect) window.location.replace(d.redirect);
-  else window.location.replace('/account');
 }})();
 </script>
 </body></html>"""

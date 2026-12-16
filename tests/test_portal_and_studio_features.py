@@ -42,6 +42,8 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     r_acc = client.post("/api/account", json={"name": "Updated Name", "plan": "pro"})
     assert r_acc.status_code == 200
     assert "plan" not in (r_acc.json().get("patch") or {})
+    assert client.delete("/api/account").status_code == 200
+    assert "Completing Supabase Google sign-in" not in client.get("/api/auth/supabase/callback").text
 
     # Admin user -> 200 on admin overview & user management powers
     client.cookies.set("caldrexa_user", _user_cookie("sutharprince098@gmail.com", "Prince"))
