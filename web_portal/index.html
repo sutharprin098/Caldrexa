@@ -19,12 +19,19 @@
       --muted: #9ca3af;
       --grid-line: rgba(255, 255, 255, 0.24);
     }
-    html { scroll-behavior: smooth; }
+    html, body {
+      scroll-behavior: smooth;
+      overflow-x: hidden;
+      max-width: 100%;
+    }
     body {
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--ink);
-      overflow-x: hidden;
+    }
+    @media (max-width: 767px) {
+      .orbital-motion, .scan-line { animation: none !important; will-change: auto !important; }
+      .scan-line { display: none; }
     }
     .font-display {
       font-family: 'Space Grotesk', system-ui, sans-serif;
@@ -146,17 +153,26 @@
         <a href="/contact" class="hover:text-white transition">Contact</a>
       </nav>
 
-      <div class="flex items-center gap-3 shrink-0">
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
         <a id="navAuthBtn" href="/api/auth/google/login"
-           class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">
-          Sign in with Google
+           class="mono text-[10px] sm:text-[11px] uppercase tracking-wider border border-white px-2.5 py-1.5 sm:px-4 sm:py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">
+          <span class="sm:hidden">Sign in</span><span class="hidden sm:inline">Sign in with Google</span>
         </a>
+        <button type="button" onclick="document.getElementById('mobileNavDrawer').classList.toggle('hidden')" class="md:hidden p-2 border border-white/30 text-white mono text-xs cursor-pointer" aria-label="Menu">&#9776;</button>
       </div>
+    </div>
+    <div id="mobileNavDrawer" class="hidden md:hidden bg-black border-t border-white/20 px-5 py-4 space-y-2.5 text-xs mono uppercase tracking-wider">
+      <a href="#workspace" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-white/85">Platform</a>
+      <a href="/use-cases" class="block py-1.5 text-white/85">Solutions &amp; Use Cases</a>
+      <a href="#capabilities" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-white/85">Capabilities</a>
+      <a href="/download" class="block py-1.5 text-white/85">Download</a>
+      <a href="/pricing" class="block py-1.5 text-white/85">Pricing</a>
+      <a href="/contact" class="block py-1.5 text-white/85">Contact</a>
     </div>
   </header>
 
   <!-- 2. PHOTOREALISTIC ORBITAL HERO WITH CINEMATIC DRIFT & HALFTONE OVERLAY -->
-  <section id="site-hero" class="relative min-h-[92vh] md:min-h-screen flex flex-col justify-between pt-24 pb-44 md:pb-48 px-5 md:px-10 border-b border-white/25 overflow-hidden bg-black">
+  <section id="site-hero" class="relative min-h-[85vh] md:min-h-screen flex flex-col justify-between pt-20 pb-14 md:pt-24 md:pb-36 px-4 sm:px-6 md:px-10 border-b border-white/25 overflow-hidden bg-black">
     <img src="/hero_bg.jpg?v=2" alt="Low Earth Orbit Satellite Horizon" fetchpriority="high" loading="eager"
          class="absolute inset-0 w-full h-full object-cover z-0 orbital-motion" />
     <!-- Halftone dot-matrix sensor texture + subtle orbital scanline + editorial scrim -->
@@ -222,7 +238,7 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end reveal">
         <div class="lg:col-span-7 space-y-2">
           <div class="mono text-xs uppercase tracking-widest text-white/60">01 // PLATFORM ARCHITECTURE</div>
-          <h2 class="font-display text-5xl sm:text-6xl md:text-7xl font-bold uppercase tracking-tight leading-none">
+          <h2 class="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight leading-none">
             STUDIO
           </h2>
         </div>
@@ -253,7 +269,7 @@
             <span class="mono text-[10px] uppercase tracking-widest text-white/50">CALDREXA STUDIO</span>
           </div>
           <!-- Screen Viewport -->
-          <div id="mediaStage" class="border border-white/15 overflow-hidden bg-black aspect-[16/9] max-h-[650px] w-full"></div>
+          <div id="mediaStage" class="border border-white/15 overflow-hidden bg-black aspect-[4/3] sm:aspect-[16/9] max-h-[650px] w-full"></div>
         </div>
         <!-- Matte Black Aluminum Stand -->
         <div class="mx-auto w-32 md:w-40 h-7 bg-gradient-to-b from-[#27272a] via-[#18181b] to-[#09090b] border-x border-white/15"></div>
@@ -303,7 +319,7 @@
       <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border-t border-l border-white/25 reveal">
         <!-- Row 1 -->
         <a href="/carbon" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_carbon.jpg" alt="Carbon &amp; Methane Monitoring" class="w-full h-full object-cover" />
+          <img src="/media/uc_carbon.jpg" alt="Carbon &amp; Methane Monitoring" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
         <a href="/carbon" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">01 / EMISSIONS</span>
@@ -314,7 +330,7 @@
         </a>
 
         <a href="/ews" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/real_observatory_terrain.jpg" alt="Early Warning Systems" class="w-full h-full object-cover" />
+          <img src="/media/real_observatory_terrain.jpg" alt="Early Warning Systems" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
         <a href="/ews" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">02 / HYDROLOGY</span>
@@ -325,7 +341,7 @@
         </a>
 
         <a href="/defense" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_defense.jpg" alt="Defense ISR" class="w-full h-full object-cover" />
+          <img src="/media/uc_defense.jpg" alt="Defense ISR" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
         <a href="/defense" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">03 / AIRFIELDS</span>
@@ -344,7 +360,7 @@
           </div>
         </a>
         <a href="/environment" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_env.jpg?v=2" alt="Environmental Modeling" class="w-full h-full object-cover" />
+          <img src="/media/uc_env.jpg?v=2" alt="Environmental Modeling" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
 
         <a href="/energy" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
@@ -355,7 +371,7 @@
           </div>
         </a>
         <a href="/energy" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_mining.png?v=2" alt="Energy &amp; Infrastructure" class="w-full h-full object-cover" />
+          <img src="/media/uc_mining.png?v=2" alt="Energy &amp; Infrastructure" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
 
         <a href="/custom" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group">
@@ -366,7 +382,7 @@
           </div>
         </a>
         <a href="/custom" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_naval_sar.jpg" alt="Custom GIS Automation" class="w-full h-full object-cover" />
+          <img src="/media/uc_naval_sar.jpg" alt="Custom GIS Automation" loading="lazy" decoding="async" class="w-full h-full object-cover" />
         </a>
       </div>
 
@@ -575,7 +591,7 @@
     // Original Caldrexa Studio Screenshot inside Black Workstation Display
     const PC_STUDIO_HTML = `
       <div class="w-full h-full bg-black">
-        <img src="/media/real_studio_nodes.png" alt="Caldrexa Studio 26-Node Chandra Basin Pipeline" class="w-full h-full object-cover object-top block" />
+        <img src="/media/real_studio_nodes.png" alt="Caldrexa Studio 26-Node Chandra Basin Pipeline" loading="lazy" decoding="async" class="w-full h-full object-cover object-top block" />
       </div>`;
 
     const LIVE_DASH_HTML = `
@@ -601,33 +617,33 @@
             <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-emerald-400 text-black font-bold">PUBLISH &nearr;</a>
           </div>
         </div>
-        <div class="grid grid-cols-12 flex-1 min-h-0">
-          <div class="col-span-3 bg-black border-r border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+        <div class="grid grid-cols-1 md:grid-cols-12 flex-1 min-h-0 overflow-y-auto">
+          <div class="hidden md:block md:col-span-3 bg-black border-r border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
             <div class="text-[9px] text-white/50 uppercase">Observatory Blocks</div>
             <div class="p-2 border border-white/20 bg-[#0a0a0a]">Satellite Terrain</div>
             <div class="p-2 border border-white/20 bg-[#0a0a0a]">Lake Dossier KPIs</div>
             <div class="p-2 border border-white/20 bg-[#0a0a0a]">Decadal Trend Chart</div>
             <div class="p-2 border border-white/20 bg-[#0a0a0a]">Wave Routing Player</div>
           </div>
-          <div class="col-span-6 p-4 flex flex-col justify-center overflow-hidden">
+          <div class="col-span-1 md:col-span-6 p-3 sm:p-4 flex flex-col justify-center overflow-hidden">
             <div class="w-full bg-black border border-white/25 p-3 space-y-3 text-[11px]">
               <div class="flex items-center justify-between p-2 border border-white/20 mono">
-                <span class="font-bold">CHANDRA BASIN GLOF EWS</span>
-                <span class="text-[10px] text-emerald-400">12-COL GRID</span>
+                <span class="font-bold truncate">CHANDRA BASIN GLOF EWS</span>
+                <span class="text-[10px] text-emerald-400 shrink-0">12-COL GRID</span>
               </div>
-              <div class="grid grid-cols-4 gap-2 text-[10px] mono">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] mono">
                 <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">GEPANG P(Y)</div><div class="font-bold text-sky-400">4.0%</div></div>
                 <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">AREA</div><div class="font-bold">104.47 ha</div></div>
                 <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">VOLUME</div><div class="font-bold">35.94 Mm&sup3;</div></div>
                 <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">BREACH Qp</div><div class="font-bold text-rose-400">8,518 m&sup3;/s</div></div>
               </div>
-              <div class="relative h-44 border border-white/20 overflow-hidden">
-                <img src="/media/real_observatory_terrain.jpg" alt="Terrain Preview" class="w-full h-full object-cover" />
+              <div class="relative h-36 sm:h-44 border border-white/20 overflow-hidden">
+                <img src="/media/real_observatory_terrain.jpg" alt="Terrain Preview" loading="lazy" decoding="async" class="w-full h-full object-cover" />
                 <span class="absolute top-2 left-2 px-2 py-0.5 bg-black/80 border border-white/30 mono text-[9px]">TERRAIN // 4069M</span>
               </div>
             </div>
           </div>
-          <div class="col-span-3 bg-black border-l border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+          <div class="hidden md:block md:col-span-3 bg-black border-l border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
             <div class="text-[9px] text-white/50 uppercase">Inspector</div>
             <div class="p-2 border border-white/20 text-[10px]">Layout: 12-Col Grid</div>
             <div class="p-2 border border-white/20 text-[10px]">Map: Esri Terrain</div>
