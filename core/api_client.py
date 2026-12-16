@@ -139,8 +139,15 @@ def validate_url(url: str) -> urllib.parse.ParseResult:
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        validate_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        parsed_new = validate_url(newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            parsed_old = urllib.parse.urlparse(req.full_url)
+            if (parsed_old.scheme.lower(), parsed_old.netloc.lower()) != (parsed_new.scheme.lower(), parsed_new.netloc.lower()):
+                for h_name in list(redirected.headers.keys()):
+                    if h_name.lower() in {"authorization", "x-api-key", "cookie", "proxy-authorization"}:
+                        redirected.remove_header(h_name)
+        return redirected
 
 
 def _read_bounded(response: Any, max_bytes: int) -> bytes:

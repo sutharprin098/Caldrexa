@@ -114,7 +114,13 @@ async def web_only_auth_guard(request: Request, call_next):
         role_token_match = False
         try:
             configured_roles = json.loads(os.environ.get("CALDREXA_ROLE_TOKENS", "{}"))
-            role_values = [token for values in configured_roles.values() if isinstance(values, list) for token in values]
+            role_values = []
+            if isinstance(configured_roles, dict):
+                for values in configured_roles.values():
+                    if isinstance(values, str):
+                        role_values.append(values)
+                    elif isinstance(values, list):
+                        role_values.extend(values)
             role_token_match = any(isinstance(token, str) and _secrets.compare_digest(supplied, token) for token in role_values)
         except (json.JSONDecodeError, AttributeError):
             pass
@@ -475,19 +481,34 @@ def get_python_package_install(install_id: str, request: Request):
 
 
 @app.post("/api/substudio/upload-image")
-async def upload_custom_image(file: UploadFile = File(...), node_id: str = Form(...)):
-    file_path = os.path.join(UPLOAD_DIR, file.filename)
+async def upload_custom_image(request: Request, file: UploadFile = File(...), node_id: str = Form(...)):
+    _require_control_role(request, {"operator", "admin"})
+    safe_name = os.path.basename(file.filename or "image.png").replace(" ", "_")
+    if not safe_name or safe_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    upload_root = os.path.realpath(UPLOAD_DIR)
+    file_path = os.path.realpath(os.path.join(upload_root, safe_name))
+    if os.path.commonpath([file_path, upload_root]) != upload_root:
+        raise HTTPException(status_code=400, detail="Invalid upload path")
+    max_bytes = int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+    total_size = 0
     with open(file_path, "wb") as f:
-        content = await file.read()
-        f.write(content)
-        
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise HTTPException(status_code=413, detail="Uploaded file exceeds size limit")
+            f.write(chunk)
+
     return {
         "status": "uploaded",
-        "filename": file.filename,
-        "size_bytes": len(content),
+        "filename": safe_name,
+        "size_bytes": total_size,
         "node_id": node_id,
         "file_path": file_path,
-        "web_url": f"http://127.0.0.1:8765/user_uploads/{file.filename}",
+        "web_url": f"http://127.0.0.1:8765/user_uploads/{safe_name}",
         "message": "Image loaded into Caldrexa Sub-Studio for real-time labeling and model training."
     }
 
@@ -534,12 +555,15 @@ def train_custom_model(req: TrainModelRequest):
     }
 
 @app.post("/api/substudio/save-annotations")
-def save_annotations(req: SaveAnnotationsRequest):
-    annot_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "annotations")
+def save_annotations(req: SaveAnnotationsRequest, request: Request):
+    _require_control_role(request, {"operator", "admin"})
+    annot_dir = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "annotations"))
     os.makedirs(annot_dir, exist_ok=True)
-    
-    base_name = os.path.splitext(req.image_name)[0]
-    out_file = os.path.join(annot_dir, f"{base_name}_labels.json")
+    safe_img = os.path.basename(req.image_name or "image")
+    base_name = re.sub(r"[^a-zA-Z0-9_-]", "_", os.path.splitext(safe_img)[0]) or "image"
+    out_file = os.path.realpath(os.path.join(annot_dir, f"{base_name}_labels.json"))
+    if os.path.commonpath([out_file, annot_dir]) != annot_dir:
+        raise HTTPException(status_code=400, detail="Invalid annotation target")
     
     with open(out_file, "w") as f:
         json.dump({
@@ -558,8 +582,12 @@ def save_annotations(req: SaveAnnotationsRequest):
 
 @app.get("/api/flows/{flow_name}")
 def get_saved_flow(flow_name: str):
-    flows_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "flows")
-    file_path = os.path.join(flows_dir, f"{flow_name}.json")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", flow_name or ""):
+        raise HTTPException(status_code=400, detail="Invalid flow name")
+    flows_dir = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "flows"))
+    file_path = os.path.realpath(os.path.join(flows_dir, f"{flow_name}.json"))
+    if os.path.commonpath([file_path, flows_dir]) != flows_dir:
+        raise HTTPException(status_code=400, detail="Invalid flow path")
     if os.path.exists(file_path):
         with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
@@ -921,13 +949,20 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     # Extract attachment context once for both Ask and Action modes
     extracted_details = []
     image_b64_list = []
+    from core.project_store import get_projects_root
+    allowed_roots = [os.path.realpath(UPLOAD_DIR), os.path.realpath(get_projects_root())]
     for a in attachments:
         fpath = a.get("saved_path", "")
         fname = a.get("filename", "file")
         ftype = a.get("file_type", "file")
+        if fpath:
+            real_f = os.path.realpath(fpath)
+            if not any(os.path.commonpath([real_f, r]) == r for r in allowed_roots):
+                continue
         if ftype == "image" and fpath and os.path.exists(fpath):
             import base64, struct
-            raw = open(fpath, "rb").read()
+            with open(fpath, "rb") as _img_f:
+                raw = _img_f.read()
             image_b64_list.append(base64.b64encode(raw).decode("ascii"))
             dims = ""
             if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 24:
@@ -944,7 +979,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                         root = ET.fromstring(zf.read("word/document.xml"))
                     pdf_text = " ".join(x.text or "" for x in root.iter() if x.tag.endswith("}t"))
                 else:
-                    pdf_text = open(fpath, "r", encoding="utf-8", errors="replace").read()
+                    with open(fpath, "r", encoding="utf-8", errors="replace") as _doc_f:
+                        pdf_text = _doc_f.read()
             except Exception:
                 pdf_text = ""
             snippet = (pdf_text[:3000] + "...") if len(pdf_text) > 3000 else pdf_text
@@ -2244,6 +2280,8 @@ def get_live_dashboard():
 
 @app.post("/api/webhooks/{flow_name}")
 def trigger_webhook_pipeline(flow_name: str, payload: Optional[Dict[str, Any]] = None):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", flow_name or ""):
+        raise HTTPException(status_code=400, detail="Invalid flow name")
     flow = None
     is_project = False
     if flow_name == "active" and os.path.exists(ACTIVE_FLOW_FILE):
@@ -2630,20 +2668,19 @@ def _extract_project_schedule(flow: Dict[str, Any]) -> Optional[Dict[str, str]]:
 
 
 def _project_schedule_loop():
-    from core.dashboard_synthesizer import PROJECTS_ROOT
+    from core.project_store import get_projects_root
     while True:
         try:
-            if os.path.isdir(PROJECTS_ROOT):
+            projects_root = get_projects_root()
+            if os.path.isdir(projects_root):
                 now = time.time()
                 hhmm = time.strftime("%H:%M")
                 today = time.strftime("%Y-%m-%d")
-                for pid in os.listdir(PROJECTS_ROOT):
-                    flow_file = os.path.join(PROJECTS_ROOT, pid, "flow.json")
+                for pid in os.listdir(projects_root):
+                    flow_file = os.path.join(projects_root, pid, "flow.json")
                     if not os.path.exists(flow_file):
                         continue
                     try:
-                        if (now - os.path.getmtime(flow_file)) > 1800:
-                            continue
                         with open(flow_file, "r", encoding="utf-8") as f:
                             flow = json.load(f)
                     except Exception:
@@ -2662,14 +2699,17 @@ def _project_schedule_loop():
                             continue
                         if (now - last) >= sec:
                             _schedule_last_run[pid] = now
-                            with execution_store._lock, execution_store._connect() as conn:
-                                active = conn.execute(
-                                    "SELECT 1 FROM pipeline_runs WHERE status IN ('queued','running') AND context_json LIKE ? LIMIT 1",
-                                    (f'%"{pid}"%',),
-                                ).fetchone()
-                                total_active = conn.execute(
-                                    "SELECT COUNT(*) FROM pipeline_runs WHERE status IN ('queued','running')"
-                                ).fetchone()[0]
+                            active = False
+                            total_active = 0
+                            if hasattr(execution_store, "_lock") and hasattr(execution_store, "_connect"):
+                                with execution_store._lock, execution_store._connect() as conn:
+                                    active = bool(conn.execute(
+                                        "SELECT 1 FROM pipeline_runs WHERE status IN ('queued','running') AND context_json LIKE ? LIMIT 1",
+                                        (f'%"{pid}"%',),
+                                    ).fetchone())
+                                    total_active = conn.execute(
+                                        "SELECT COUNT(*) FROM pipeline_runs WHERE status IN ('queued','running')"
+                                    ).fetchone()[0]
                             if not active and total_active < 2:
                                 execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
                     elif iv == "daily_at_time" and sched.get("run_at_time"):
@@ -2677,8 +2717,8 @@ def _project_schedule_loop():
                             _schedule_last_day[pid] = today
                             _schedule_last_run[pid] = now
                             execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"daily:{hhmm}"})
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger("CaldrexaAPI").warning("Schedule loop error: %s", exc)
         time.sleep(5)
 
 
@@ -3619,6 +3659,13 @@ def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
             found = m.group(0)
             break
     if not found:
+        try:
+            p.terminate()
+            if p.stdout:
+                p.stdout.close()
+        except Exception:
+            pass
+        _LIVE_TUNNEL["proc"] = None
         raise HTTPException(status_code=504, detail="Timed out waiting for Cloudflare Quick Tunnel URL")
     _LIVE_TUNNEL["public_url"] = found
     return {"active": True, "public_url": found, "studio_url": f"{found}/{pid}", "dashboard_url": f"{found}/{pid}/dashboard"}
@@ -3839,7 +3886,9 @@ async def api_open_external(request: Request):
     import webbrowser
     body = await request.json()
     url = str(body.get("url") or "https://caldrexa.vercel.app/account").strip()
-    if not url.startswith(("https://caldrexa.vercel.app", "https://caldrexa.onrender.com", "http://127.0.0.1")):
+    parsed_ext = urllib.parse.urlparse(url)
+    allowed_ext = {("https", "caldrexa.vercel.app"), ("https", "caldrexa.onrender.com"), ("http", "127.0.0.1"), ("http", "localhost")}
+    if (parsed_ext.scheme.lower(), (parsed_ext.hostname or "").lower()) not in allowed_ext:
         url = "https://caldrexa.vercel.app/account"
     try:
         if sys.platform == "win32":

@@ -498,13 +498,14 @@ class DynamicCompilerEngine:
                 if client.is_configured():
                     sys_prompt = (
                         "Write ONLY a Python function `def run(inputs, config, ctx):` for Caldrexa. "
-                        "Read `data = inputs.get('data') or {}` (GeoJSON FeatureCollection). "
-                        "Return dict: {'outputs': {'result': {'geojson': data, 'chart': {'label': 'Value', 'labels': [...], 'values': [...]}, 'metrics': {...}}}, "
-                        "'preview': {'type': 'geojson', 'geojson': data}, 'metrics': {...}, 'summary': '...'}."
+                        "Read `data = inputs.get('data') or {}` (which may be an upstream API JSON dict/list or a GeoJSON FeatureCollection; inspect/handle its structure cleanly without re-fetching unless empty). "
+                        "Build a valid GeoJSON FeatureCollection `fc` with Point/Polygon features, a `chart` dict `{'label': '...', 'labels': [...], 'values': [...]}`, and a `metrics` dict of scalar KPIs. "
+                        "Return dict: {'outputs': {'result': {'geojson': fc, 'chart': chart, 'metrics': metrics}}, "
+                        "'preview': {'type': 'geojson', 'geojson': fc}, 'metrics': metrics, 'summary': '...'}."
                     )
                     llm_code = client.chat_completion(
                         [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-                        max_tokens=280,
+                        max_tokens=1200,
                     )
                     if "def run(" in llm_code:
                         cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
@@ -513,9 +514,10 @@ class DynamicCompilerEngine:
                         # not guessed field names or fabricated zero defaults.
                         try:
                             compile(cleaned, "<ai-generated-node>", "exec")
+                            has_return = bool(re.search(r"\breturn\b", cleaned))
                             weather_request = any(k in p_low for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
                             weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
-                            if not weather_request or weather_contract:
+                            if has_return and (not weather_request or weather_contract):
                                 py_code = cleaned
                         except SyntaxError:
                             pass
@@ -763,7 +765,7 @@ class DynamicCompilerEngine:
             next_processing_node += 1
 
         want_condition = bool(re.search(r"\b(if|else|condition|filter|route)\b", p_low)) and any(k in p_low for k in (">", ">=", "<", "<=", "exceed", "above", "below", "alert", "summarize", "summary", "ai"))
-        want_ai_node = any(k in p_low for k in ("summarize", "summary", "ai prompt", "llm", "classify", "advisory", "draft reply", "analyze with ai", "ai agent"))
+        want_ai_node = bool(re.search(r"\b(summarize|summary|ai prompt|llm|classify|advisory|draft reply|analyze with ai|ai agent)\b", p_low))
 
         cond_id = None
         if want_condition:

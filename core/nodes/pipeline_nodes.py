@@ -174,8 +174,6 @@ SOURCE_DATASETS: Dict[str, List[str]] = {
         "soil_moisture", "solar_radiation", "hourly_all",
     ],
     "open_meteo_aqi": ["us_aqi", "pm2_5", "pm10", "air_quality"],
-    "nasa_eonet": ["open_events", "wildfires", "severeStorms", "volcanoes"],
-    "openstreetmap": ["building", "highway", "boundary", "amenity", "water", "landuse", "park"],
     "esri_world_imagery": ["world_imagery_z17", "world_imagery_z18"],
     "open_meteo_flood": [
         "river_discharge", "river_discharge_mean", "river_discharge_median",
@@ -1017,24 +1015,31 @@ class DataSourceNode(BaseNode):
             )
 
         if source == "nasa_eonet":
-            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={max(int(limit or 15), 15)}"
-            eonet = self._http_json(url, timeout=15)
+            has_bbox = bool(config.get("bbox")) and len(bbox) == 4
+            eonet_cats = {"wildfires", "floods", "severeStorms", "volcanoes", "landslides", "seaLakeIce", "drought", "dustHaze", "snow"}
+            cat_param = f"&category={urllib.parse.quote(collection)}" if collection in eonet_cats else ""
+            bbox_param = f"&bbox={bbox[0]},{bbox[3]},{bbox[2]},{bbox[1]}" if has_bbox else ""
+            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={max(int(limit or 15), 25)}{cat_param}{bbox_param}"
+            eonet = self._http_json(url, timeout=20)
             ev_features = []
             cat_counts = {}
             for ev in eonet.get("events", [])[:25]:
                 cats = [c.get("title") for c in (ev.get("categories") or []) if isinstance(c, dict) and c.get("title")]
                 cat = cats[0] if cats else "Event"
-                cat_counts[cat] = cat_counts.get(cat, 0) + 1
                 geoms = ev.get("geometry") or []
                 g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else {}
                 coords = g0.get("coordinates")
                 if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)):
-                    ev_features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]}, "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date")}})
+                    lon_f, lat_f = float(coords[0]), float(coords[1])
+                    if has_bbox and not (bbox[0] <= lon_f <= bbox[2] and bbox[1] <= lat_f <= bbox[3]):
+                        continue
+                    cat_counts[cat] = cat_counts.get(cat, 0) + 1
+                    ev_features.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": "Point", "coordinates": [lon_f, lat_f]}, "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date"), "source": "nasa_eonet", "layer_type": cat}})
             fc = {"type": "FeatureCollection", "features": ev_features}
             metrics = {"events_count": len(ev_features), "feature_count": len(ev_features)}
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()), "values": list(cat_counts.values())}, "metrics": metrics, "dedup_key": f"eonet:{len(ev_features)}", "source": source},
+                outputs={"data": fc, "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()) or ["Events"], "values": list(cat_counts.values()) or [len(ev_features)]}, "metrics": metrics, "dedup_key": f"eonet:{len(ev_features)}", "source": source},
                 preview={"type": "geojson", "geojson": fc},
                 metrics=metrics,
                 summary=f"NASA EONET: {len(ev_features)} active events",
@@ -1109,9 +1114,11 @@ class DataSourceNode(BaseNode):
             )
 
         if source == "nasa_eonet":
+            has_bbox = bool(config.get("bbox")) and len(bbox) == 4
             eonet_cats = {"wildfires", "floods", "severeStorms", "volcanoes", "landslides", "seaLakeIce", "drought", "dustHaze", "snow"}
             cat_param = f"&category={urllib.parse.quote(collection)}" if collection in eonet_cats else ""
-            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}{cat_param}"
+            bbox_param = f"&bbox={bbox[0]},{bbox[3]},{bbox[2]},{bbox[1]}" if has_bbox else ""
+            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}{cat_param}{bbox_param}"
             eonet = self._http_json(url, timeout=20)
             features = []
             labels, values = [], []
@@ -1123,12 +1130,16 @@ class DataSourceNode(BaseNode):
                 coords = g.get("coordinates")
                 if not isinstance(coords, list) or len(coords) < 2:
                     continue
+                if has_bbox and isinstance(coords[0], (int, float)) and isinstance(coords[1], (int, float)):
+                    lon_f, lat_f = float(coords[0]), float(coords[1])
+                    if not (bbox[0] <= lon_f <= bbox[2] and bbox[1] <= lat_f <= bbox[3]):
+                        continue
                 cats = [c.get("title", "") for c in (ev.get("categories") or [])]
                 features.append({
                     "type": "Feature",
                     "id": ev.get("id"),
                     "geometry": {"type": g.get("type", "Point"), "coordinates": coords},
-                    "properties": {"title": ev.get("title"), "category": ", ".join(cats), "date": g.get("date"), "source": "nasa_eonet"},
+                    "properties": {"title": ev.get("title"), "category": ", ".join(cats), "date": g.get("date"), "source": "nasa_eonet", "layer_type": ", ".join(cats) or "event"},
                 })
                 labels.append(str(ev.get("title", ""))[:16])
                 values.append(float(g.get("magnitudeValue") or 1.0))
@@ -1238,10 +1249,14 @@ class DataStorageNode(BaseNode):
         if data is None:
             return NodeResult(status="failed", error="DataStorageNode received no input data.")
 
-        os.makedirs(STORAGE_DIR, exist_ok=True)
-        collection = (config.get("collection") or "default_stream").strip().replace(" ", "_")
-        index_file = os.path.join(STORAGE_DIR, f"{collection}_index.json")
-        latest_file = os.path.join(STORAGE_DIR, f"{collection}_latest.geojson")
+        storage_root = os.path.realpath(STORAGE_DIR)
+        os.makedirs(storage_root, exist_ok=True)
+        raw_col = (config.get("collection") or "default_stream").strip()
+        collection = re.sub(r"[^a-zA-Z0-9_-]", "_", raw_col).strip("_") or "default_stream"
+        index_file = os.path.realpath(os.path.join(storage_root, f"{collection}_index.json"))
+        latest_file = os.path.realpath(os.path.join(storage_root, f"{collection}_latest.geojson"))
+        if os.path.commonpath([index_file, storage_root]) != storage_root or os.path.commonpath([latest_file, storage_root]) != storage_root:
+            return NodeResult(status="failed", error="Invalid storage collection path.")
 
         raw_str = json.dumps(data, sort_keys=True)
         content_hash = hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:16]
@@ -1582,7 +1597,16 @@ class PythonProcessNode(BaseNode):
                     datasets = [value]
                 combined_features = []
                 source_counts: Dict[str, int] = {}
+                raw_source_counts: Dict[str, int] = {}
                 rows = []
+                _src_labels = {
+                    "usgs_feeds": "USGS Seismic",
+                    "nasa_eonet": "NASA EONET",
+                    "open_meteo": "Weather",
+                    "open_meteo_aqi": "Air Quality",
+                    "openstreetmap": "OpenStreetMap",
+                }
+                max_mag = None
                 for dataset in datasets:
                     if not isinstance(dataset, dict):
                         continue
@@ -1590,31 +1614,47 @@ class PythonProcessNode(BaseNode):
                     if not isinstance(geo, dict) or geo.get("type") != "FeatureCollection":
                         continue
                     features = geo.get("features") or []
-                    source_name = "unknown"
-                    if features and isinstance(features[0], dict):
-                        source_name = str((features[0].get("properties") or {}).get("source") or source_name)
-                    source_counts[source_name] = source_counts.get(source_name, 0) + len(features)
+                    source_name = str(dataset.get("source") or "").strip()
+                    if not source_name and features and isinstance(features[0], dict):
+                        source_name = str((features[0].get("properties") or {}).get("source") or "")
+                    if not source_name:
+                        source_name = "dataset"
+                    raw_source_counts[source_name] = raw_source_counts.get(source_name, 0) + len(features)
+                    display_name = _src_labels.get(source_name, source_name.replace("_", " ").title())
+                    source_counts[display_name] = source_counts.get(display_name, 0) + len(features)
+                    for feat in features:
+                        if isinstance(feat, dict):
+                            p = feat.setdefault("properties", {})
+                            p.setdefault("source", source_name)
+                            if p.get("mag") is not None:
+                                try:
+                                    m_val = float(p["mag"])
+                                    max_mag = m_val if max_mag is None else max(max_mag, m_val)
+                                except (TypeError, ValueError):
+                                    pass
                     combined_features.extend(features)
                     rows.extend((f.get("properties") or {}) for f in features[:15] if isinstance(f, dict))
                 combined_geojson = {"type": "FeatureCollection", "features": combined_features}
                 metrics = {
-                    "dataset_count": len([v for v in source_counts.values() if v >= 0]),
+                    "dataset_count": len(raw_source_counts),
                     "feature_count": len(combined_features),
-                    **{f"{key}_feature_count": count for key, count in source_counts.items()},
+                    **{f"{key}_feature_count": count for key, count in raw_source_counts.items()},
                 }
+                if max_mag is not None:
+                    metrics["max_magnitude"] = round(max_mag, 2)
                 chart_labels = list(source_counts.keys())
                 chart_values = [source_counts[key] for key in chart_labels]
                 raw = {
                     "outputs": {"result": {
                         "geojson": combined_geojson,
                         "chart_type": "bar",
-                        "chart": {"label": "Features by source", "labels": chart_labels, "values": chart_values},
+                        "chart": {"label": "Events by Source", "labels": chart_labels, "values": chart_values},
                         "table": rows[:30],
                         "metrics": metrics,
                     }},
                     "preview": {"type": "geojson", "geojson": combined_geojson},
                     "metrics": metrics,
-                    "summary": f"Combined {len(source_counts)} live data source(s) with {len(combined_features)} feature(s)",
+                    "summary": f"Combined {len(source_counts)} live source(s): {len(combined_features)} events",
                 }
             else:
                 with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
@@ -1841,7 +1881,11 @@ def _build_instant_manual_dashboard(
           }}
           return {{ color: MARKER_COLOR, weight: 2 }};
         }},
-        pointToLayer: (feature, latlng) => L.circleMarker(latlng, {{ radius: 7, color: MARKER_COLOR, fillColor: MARKER_COLOR, fillOpacity: 0.65, weight: 2 }}),
+        pointToLayer: (feature, latlng) => {{
+          const src = String((feature.properties || {{}}).source || '').toLowerCase();
+          const ptColor = src.includes('eonet') ? '#EF4444' : (src.includes('usgs') ? '#F59E0B' : (src.includes('aqi') ? '#10B981' : MARKER_COLOR));
+          return L.circleMarker(latlng, {{ radius: 7, color: ptColor, fillColor: ptColor, fillOpacity: 0.7, weight: 2 }});
+        }},
         onEachFeature: (f, layer) => layer.bindPopup(`<pre class="text-xs max-w-xs overflow-auto">${{JSON.stringify(f.properties || {{}}, null, 2)}}</pre>`)
       }}).addTo(map);
     }}
@@ -1869,10 +1913,12 @@ def _build_instant_manual_dashboard(
         const kpiEl = document.getElementById('kpi-grid');
         if (kpiEl) {{
           const hiddenKpiKeys = new Set(['output_path', 'output_file_url', 'output_manifest_url']);
-          const visibleMetrics = Object.entries(d.metrics || {{}}).filter(([k, v]) => !hiddenKpiKeys.has(String(k).toLowerCase()) && String(v ?? '').length < 48);
+          const metricsObj = d.metrics || {{}};
+          if (metricsObj.total_events !== undefined || metricsObj.feature_count !== undefined) hiddenKpiKeys.add('features');
+          const visibleMetrics = Object.entries(metricsObj).filter(([k, v]) => !hiddenKpiKeys.has(String(k).toLowerCase()) && String(v ?? '').length < 48);
           kpiEl.innerHTML = visibleMetrics.slice(0, 8).map(([k, v]) => `
             <div class="esri-card border rounded-xl p-2.5 min-w-[110px] max-w-[200px] overflow-hidden">
-              <div class="text-[10px] font-mono uppercase truncate" style="color:var(--muted)">${{k.replace(/_/g, ' ')}}</div>
+              <div class="text-[10px] font-mono uppercase truncate" style="color:var(--muted)">${{k.replace(/_feature_count$/i, '').replace(/_/g, ' ')}}</div>
               <div class="text-sm font-bold mt-0.5 truncate" style="color:var(--accent)" title="${{String(v)}}">${{typeof v === 'number' ? Number(v.toFixed(3)) : v}}</div>
             </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">Auto-syncing pipeline metrics...</div>';
         }}
@@ -1950,10 +1996,16 @@ def _build_instant_manual_dashboard(
             }}
           }}
           if (recEl) {{
-            recEl.innerHTML = d.geojson.features.slice(0, 15).map((f, i) => `
+            recEl.innerHTML = d.geojson.features.slice(0, 20).map((f, i) => {{
+              const p = f.properties || {{}};
+              const title = p.title || p.place || p.name || p.highway || p.building || p.amenity || p.layer_type || ('Feature ' + (i + 1));
+              const sub = [p.category, p.mag ? ('M ' + p.mag) : '', p.source].filter(Boolean).join(' • ');
+              return `
               <div class="esri-card p-2 rounded-lg border cursor-pointer" onclick="if(geoLayer){{const c=geoLayer.getLayers()[${{i}}];if(c){{map.setView(c.getLatLng?c.getLatLng():c.getBounds().getCenter(),10);c.openPopup();}}}}">
-                <div class="font-medium truncate">${{f.properties?.title || f.properties?.place || f.properties?.name || f.properties?.highway || f.properties?.building || f.properties?.amenity || f.properties?.layer_type || 'Feature ' + (i + 1)}}</div>
-              </div>`).join('');
+                <div class="font-medium truncate">${{title}}</div>
+                ${{sub ? `<div class="text-[10px] font-mono truncate mt-0.5" style="color:var(--muted)">${{sub}}</div>` : ''}}
+              </div>`;
+            }}).join('');
           }}
         }}
       }} catch (_) {{}}
@@ -2246,6 +2298,20 @@ class AlertNode(BaseNode):
             triggered = (num_val > threshold) if cond == "gt" else (num_val < threshold)
 
         msg = config.get("message") or "New data processed"
+        if isinstance(res, dict) and ("New data processed" in msg):
+            if res.get("summary"):
+                prefix = msg.split(":")[0].strip() if ":" in msg else "Alert"
+                msg = f"{prefix}: {res['summary']}"
+            elif isinstance(metrics, dict) and metrics:
+                ev_cnt = metrics.get("total_events") or metrics.get("feature_count") or metrics.get("features")
+                max_m = metrics.get("max_magnitude")
+                parts = []
+                if ev_cnt is not None:
+                    parts.append(f"{ev_cnt} live events")
+                if max_m is not None:
+                    parts.append(f"Max M {max_m}")
+                if parts:
+                    msg = f"Hazard Alert: {', '.join(parts)}"
         channels_sent: List[str] = []
 
         if triggered:
@@ -3005,12 +3071,29 @@ class ConditionBranchNode(BaseNode):
         NodeConfigField(name="expression", label="Custom Python Condition", field_type="text", default="float(metrics.get('score', 0)) >= 0.7"),
     ]
 
+    @staticmethod
+    def _validate_condition_expr(expr: str) -> None:
+        tree = ast.parse(expr, mode="eval")
+        allowed_funcs = {"float", "int", "str", "len", "max", "min", "abs", "bool"}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                raise ValueError(f"Unsupported syntax in condition expression: {type(node).__name__}")
+            if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+                raise ValueError("Dunder attribute access is forbidden in condition expressions.")
+            if isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in allowed_funcs:
+                    continue
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+                    continue
+                raise ValueError("Only basic type/math helpers and .get() are allowed in condition expressions.")
+
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         data = inputs.get("data") or inputs.get("result") or {}
         metrics = data.get("metrics", {}) if isinstance(data, dict) else {}
         expr = CONDITION_PRESETS.get(config.get("preset")) or (config.get("expression") or "True").strip()
+        self._validate_condition_expr(expr)
         env = {"data": data, "metrics": metrics, "inputs": inputs}
-        passed = bool(eval(expr, {"__builtins__": {"float": float, "int": int, "str": str, "len": len, "max": max, "min": min, "abs": abs}}, env))
+        passed = bool(eval(compile(expr, "<condition>", "eval"), {"__builtins__": {"float": float, "int": int, "str": str, "len": len, "max": max, "min": min, "abs": abs, "bool": bool}}, env))
         ctx.log(f"Condition `{expr}` -> {passed}")
         outputs = {"true_out": data} if passed else {"false_out": data}
         return NodeResult(status="success", outputs=outputs, metrics={"condition_passed": 1 if passed else 0}, summary=f"Condition: {passed}")

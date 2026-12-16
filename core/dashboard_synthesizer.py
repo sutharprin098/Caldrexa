@@ -12,6 +12,7 @@ HTML, a clear RuntimeError is raised rather than falling back to a hardcoded tem
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -156,12 +157,13 @@ def _load_gis_dashboard_skill() -> str:
 
 
 def next_project_id(preferred: Optional[str] = None) -> str:
-    os.makedirs(PROJECTS_ROOT, exist_ok=True)
+    projects_root = get_projects_root()
+    os.makedirs(projects_root, exist_ok=True)
     if preferred:
         clean = re.sub(r"[^a-zA-Z0-9_-]", "_", preferred.strip().lower()).strip("_")
         if clean:
             return clean[:32]
-    existing = [d for d in os.listdir(PROJECTS_ROOT) if os.path.isdir(os.path.join(PROJECTS_ROOT, d))]
+    existing = [d for d in os.listdir(projects_root) if os.path.isdir(os.path.join(projects_root, d))]
     nums = []
     for d in existing:
         m = re.match(r"^(?:pro)?(\d+)$", d)
@@ -274,6 +276,9 @@ def _validate_dashboard_runtime(html: str) -> None:
     scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html or "", flags=re.IGNORECASE | re.DOTALL)
     if not scripts:
         raise ValueError("dashboard has no inline runtime script")
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
     for index, script in enumerate(scripts):
         if not script.strip():
             continue
@@ -281,7 +286,7 @@ def _validate_dashboard_runtime(html: str) -> None:
             tmp.write(script)
             temp_name = tmp.name
         try:
-            checked = subprocess.run(["node", "--check", temp_name], capture_output=True, text=True, timeout=8)
+            checked = subprocess.run([node_bin, "--check", temp_name], capture_output=True, text=True, timeout=8)
             if checked.returncode:
                 detail = (checked.stderr or checked.stdout or "syntax error").strip().splitlines()[-1]
                 raise ValueError(f"inline script {index + 1}: {detail}")

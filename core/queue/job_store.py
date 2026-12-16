@@ -593,7 +593,8 @@ class JobStore:
         now = time.time()
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
-            run_cancelled = bool(row and conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone()["status"] == "cancelled") if row else False
+            run_row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone() if row else None
+            run_cancelled = bool(run_row and run_row["status"] == "cancelled")
             conn.execute(
                 "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE job_id = ?",
                 ("cancelled" if run_cancelled else "failed", error, now, job_id),
@@ -692,12 +693,23 @@ class JobStore:
                 "SELECT * FROM jobs WHERE run_id = ? ORDER BY created_at ASC", (run_id,)
             ).fetchall()
 
+            job_ids = [j["job_id"] for j in job_rows]
+            logs_by_job: Dict[str, List[Dict[str, Any]]] = {jid: [] for jid in job_ids}
+            if job_ids:
+                placeholders = ",".join("?" for _ in job_ids)
+                all_log_rows = conn.execute(
+                    f"SELECT job_id, timestamp, level, message FROM job_logs WHERE job_id IN ({placeholders}) ORDER BY id ASC",
+                    tuple(job_ids),
+                ).fetchall()
+                for l in all_log_rows:
+                    logs_by_job.setdefault(l["job_id"], []).append({
+                        "timestamp": l["timestamp"],
+                        "level": l["level"],
+                        "message": l["message"],
+                    })
+
             jobs_out = []
             for j in job_rows:
-                log_rows = conn.execute(
-                    "SELECT timestamp, level, message FROM job_logs WHERE job_id = ? ORDER BY id ASC",
-                    (j["job_id"],),
-                ).fetchall()
                 jobs_out.append(
                     {
                         "job_id": j["job_id"],
@@ -719,7 +731,7 @@ class JobStore:
                         "error": j["error"],
                         "started_at": j["started_at"],
                         "finished_at": j["finished_at"],
-                        "logs": [dict(l) for l in log_rows],
+                        "logs": logs_by_job.get(j["job_id"], []),
                     }
                 )
 

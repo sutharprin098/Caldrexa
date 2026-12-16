@@ -60,12 +60,8 @@ class CICE:
 
     @contextmanager
     def _connect(self):
-        db = sqlite3.connect(self.db_path, timeout=30.0)
-        try:
+        with self.job_store._lock, self.job_store._connect() as db:
             yield db
-            db.commit()
-        finally:
-            db.close()
 
     @staticmethod
     def validate(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -116,10 +112,6 @@ class CICE:
         return status
 
     def record_lineage(self, run_id: str, node_id: str, input_value: Any, output_value: Any, metadata: Optional[Dict[str, Any]] = None) -> None:
-        def digest(value: Any) -> Optional[str]:
-            if value is None: return None
-            raw = json.dumps(value, sort_keys=True, default=str).encode()
-            return hashlib.sha256(raw).hexdigest()
         def encoded(value: Any) -> Optional[bytes]:
             return None if value is None else json.dumps(value, sort_keys=True, default=str).encode()
         def schema(value: Any) -> Dict[str, Any]:
@@ -129,10 +121,12 @@ class CICE:
                 return {"kind": "array", "length": len(value), "item_types": sorted({type(item).__name__ for item in value})}
             return {"kind": type(value).__name__} if value is not None else {"kind": "null"}
         input_raw, output_raw = encoded(input_value), encoded(output_value)
+        in_digest = hashlib.sha256(input_raw).hexdigest() if input_raw is not None else None
+        out_digest = hashlib.sha256(output_raw).hexdigest() if output_raw is not None else None
         with self._connect() as db:
             db.execute("INSERT INTO cice_lineage (run_id,node_id,input_digest,output_digest,input_type,output_type,input_bytes,output_bytes,input_schema_json,output_schema_json,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (run_id, node_id, digest(input_value), digest(output_value), type(input_value).__name__, type(output_value).__name__,
-                        len(input_raw) if input_raw else None, len(output_raw) if output_raw else None,
+                       (run_id, node_id, in_digest, out_digest, type(input_value).__name__, type(output_value).__name__,
+                        len(input_raw) if input_raw is not None else None, len(output_raw) if output_raw is not None else None,
                         json.dumps(schema(input_value)), json.dumps(schema(output_value)), json.dumps(metadata or {}, default=str), time.time()))
 
     def lineage(self, run_id: str) -> List[Dict[str, Any]]:

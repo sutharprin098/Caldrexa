@@ -196,16 +196,14 @@ class CaldrexaWorker:
             stdout_stream = _LogStream(ctx, "info")
             stderr_stream = _LogStream(ctx, "error")
 
-            # Python's stdout/stderr streams are process-global. Serialize the
-            # redirection boundary so concurrent workers cannot steal one
-            # another's logs or redirect the API process's output.
-            with _OUTPUT_REDIRECT_LOCK, redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
-                if node_instance is not None:
-                    # Merge legacy node_data fields (like generated_code) into config if absent
-                    merged_config = resolve_secrets({**node_data, **config})
-                    result = node_instance.run(resolved_inputs, merged_config, ctx)
-                    result_dict = result.model_dump()
-                else:
+            if node_instance is not None:
+                # Merge legacy node_data fields (like generated_code) into config if absent.
+                # Run outside _OUTPUT_REDIRECT_LOCK so multiple worker threads execute concurrently.
+                merged_config = resolve_secrets({**node_data, **config})
+                result = node_instance.run(resolved_inputs, merged_config, ctx)
+                result_dict = result.model_dump()
+            else:
+                with _OUTPUT_REDIRECT_LOCK, redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
                     # Fallback to DynamicCompilerEngine for legacy/autonomous nodes
                     from core.dynamic_compiler import DynamicCompilerEngine
 
@@ -335,9 +333,13 @@ class CaldrexaWorker:
     def run_forever(self) -> None:
         logger.info("CaldrexaWorker listening on tags=%s", self.worker_tags)
         while not self._stop_event.is_set():
-            processed = self.run_once()
-            if not processed:
-                self._stop_event.wait(self.poll_interval)
+            try:
+                processed = self.run_once()
+                if not processed:
+                    self._stop_event.wait(self.poll_interval)
+            except Exception as exc:
+                logger.exception("Worker loop transient error: %s", exc)
+                self._stop_event.wait(min(max(self.poll_interval * 2.0, 0.5), 5.0))
 
 
 def start_background_worker(

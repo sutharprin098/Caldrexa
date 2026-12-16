@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -105,28 +106,55 @@ class FreeLLMAPIClient:
 
     def _request_json(self, path: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         method = "POST" if payload is not None else "GET"
-        request = urllib.request.Request(
-            f"{self._base_url()}/{path.lstrip('/')}",
-            data=json.dumps(payload).encode("utf-8") if payload is not None else None,
-            headers=self._headers(),
-            method=method,
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self._timeout()) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            if exc.code == 401:
-                raise RuntimeError("FreeLLMAPI rejected the key. Set FREELLMAPI_API_KEY to the gateway key.") from exc
-            raise RuntimeError(f"FreeLLMAPI HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"FreeLLMAPI is unreachable at {self._base_url()}: {exc.reason}") from exc
-        except (TimeoutError, OSError) as exc:
-            # urlopen may surface socket timeouts and connection resets as
-            # built-in exceptions rather than URLError. Normalize both so the
-            # workflow records a truthful provider failure instead of leaking
-            # a transport-specific exception through the node boundary.
-            raise RuntimeError(f"FreeLLMAPI request failed at {self._base_url()}: {str(exc)[:240]}") from exc
+        body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            request = urllib.request.Request(
+                f"{self._base_url()}/{path.lstrip('/')}",
+                data=body_bytes,
+                headers=self._headers(),
+                method=method,
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=self._timeout()) as response:
+                    try:
+                        raw_bytes = response.read(4 * 1024 * 1024)
+                    except TypeError:
+                        raw_bytes = response.read()[:4 * 1024 * 1024]
+                    raw = raw_bytes.decode("utf-8", errors="replace")
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise RuntimeError(f"FreeLLMAPI returned non-JSON response: {raw[:200]}") from exc
+                if not isinstance(parsed, dict):
+                    raise RuntimeError("FreeLLMAPI returned a non-object JSON payload.")
+                return parsed
+            except urllib.error.HTTPError as exc:
+                try:
+                    err_bytes = exc.read(1024)
+                except TypeError:
+                    err_bytes = exc.read()[:1024]
+                detail = err_bytes.decode("utf-8", errors="replace")[:500]
+                if exc.code == 401:
+                    raise RuntimeError("FreeLLMAPI rejected the key. Set FREELLMAPI_API_KEY to the gateway key.") from exc
+                last_exc = RuntimeError(f"FreeLLMAPI HTTP {exc.code}: {detail}")
+                if exc.code in {429, 502, 503, 504} and attempt == 0:
+                    time.sleep(0.6)
+                    continue
+                raise last_exc from exc
+            except urllib.error.URLError as exc:
+                last_exc = RuntimeError(f"FreeLLMAPI is unreachable at {self._base_url()}: {exc.reason}")
+                if attempt == 0:
+                    time.sleep(0.5)
+                    continue
+                raise last_exc from exc
+            except (TimeoutError, OSError) as exc:
+                last_exc = RuntimeError(f"FreeLLMAPI request failed at {self._base_url()}: {str(exc)[:240]}")
+                if attempt == 0:
+                    time.sleep(0.5)
+                    continue
+                raise last_exc from exc
+        raise last_exc or RuntimeError("FreeLLMAPI request failed")
 
     def is_configured(self) -> bool:
         return self._enabled() and bool(self._load_api_key())
