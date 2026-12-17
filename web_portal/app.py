@@ -341,9 +341,65 @@ def blog_page():
     return RedirectResponse(url="/")
 
 
+_DOWNLOAD_ASSETS = {
+    "setup": (
+        "CaldrexaStudioSetup.exe",
+        "https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudioSetup.exe",
+    ),
+    "standalone": (
+        "CaldrexaStudio.exe",
+        "https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio.exe",
+    ),
+    "portable": (
+        "CaldrexaStudio-win64.zip",
+        "https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio-win64.zip",
+    ),
+}
+
+
 @app.get("/download", response_class=HTMLResponse)
 def download_page():
     return _serve_html("download.html")
+
+
+@app.get("/api/download/{asset_key}")
+def download_asset(asset_key: str, request: Request):
+    entry = _DOWNLOAD_ASSETS.get(asset_key)
+    if not entry:
+        return JSONResponse({"detail": "Unknown download asset"}, status_code=404)
+    user = _current_user(request)
+    if not user:
+        if "application/json" in (request.headers.get("accept") or "").lower():
+            return JSONResponse({"detail": "Login required to download"}, status_code=401)
+        return RedirectResponse(url="/api/auth/google/login?next=/download", status_code=302)
+
+    asset_name, target_url = entry
+    ua = request.headers.get("user-agent") or ""
+    platform = (
+        "windows" if "Windows" in ua else
+        "macos" if "Mac" in ua else
+        "linux" if "Linux" in ua else
+        "other"
+    )
+    source = (request.headers.get("referer") or "download-page")[:160]
+    try:
+        from core.download_analytics import record_download
+        record_download(asset_name, platform, source, "1.0.0")
+    except Exception:
+        pass
+    _sb_request(
+        "POST",
+        "caldrexa_downloads",
+        payload=[{
+            "asset": asset_name,
+            "platform": platform,
+            "source": source,
+            "version": "1.0.0",
+            "user_email": (user.get("email") or "").strip().lower() or None,
+            "downloaded_at": _now_iso(),
+        }],
+    )
+    return RedirectResponse(url=target_url, status_code=302)
 
 @app.post("/api/analytics/download")
 async def record_download_event(request: Request):
@@ -1064,7 +1120,7 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
             cb = f"{cb}?desktop_redirect={urllib.parse.quote(desktop_redirect)}"
         params = urllib.parse.urlencode({"provider": "google", "redirect_to": cb})
         resp = RedirectResponse(url=f"{sb_url}/auth/v1/authorize?{params}")
-        if next in ("/auth", "/account", "/admin"):
+        if next in ("/auth", "/account", "/admin", "/download"):
             resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
         return resp
 
@@ -1086,7 +1142,7 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
     if state_val:
         params["state"] = state_val
     resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
-    if next in ("/auth", "/account", "/admin"):
+    if next in ("/auth", "/account", "/admin", "/download"):
         resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
     return resp
 
@@ -1167,7 +1223,7 @@ async def supabase_auth_session(request: Request):
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
         return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': cookie_val})}"}
     next_url = request.cookies.get("caldrexa_next")
-    if next_url not in ("/auth", "/account", "/admin"):
+    if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
     resp = JSONResponse({"redirect": next_url})
     resp.delete_cookie("caldrexa_next")
@@ -1227,7 +1283,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
             pass
 
     next_url = request.cookies.get("caldrexa_next")
-    if next_url not in ("/auth", "/account", "/admin"):
+    if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
     resp = RedirectResponse(url=next_url)
     resp.delete_cookie("caldrexa_next")

@@ -163,3 +163,33 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     assert r_pub_ok.status_code == 200
     assert r_pub_ok.json()["status"] == "success"
     assert "https://demo.onrender.com" in r_pub_ok.json()["reply"]
+
+
+def test_download_requires_login(monkeypatch):
+    import web_portal.app as portal
+
+    monkeypatch.setattr(portal, "_sb_request", lambda *a, **kw: [])
+    client = TestClient(portal.app)
+
+    dl_html = client.get("/download").text
+    assert 'id="downloadAuthGate"' in dl_html
+    assert "/api/download/setup" in dl_html
+    assert "Caldrexa-Releases" not in dl_html
+
+    # Unauthenticated browser request redirects to Google login with next=/download
+    r_unauth = client.get("/api/download/setup", follow_redirects=False)
+    assert r_unauth.status_code in (302, 307)
+    assert r_unauth.headers["location"] == "/api/auth/google/login?next=/download"
+
+    # Unauthenticated JSON request returns 401
+    r_unauth_json = client.get("/api/download/setup", headers={"Accept": "application/json"}, follow_redirects=False)
+    assert r_unauth_json.status_code == 401
+
+    # Unknown asset returns 404
+    assert client.get("/api/download/nonexistent", follow_redirects=False).status_code == 404
+
+    # Authenticated user is redirected to the official release asset
+    client.cookies.set("caldrexa_user", _user_cookie("pilot@example.com"))
+    r_auth = client.get("/api/download/setup", follow_redirects=False)
+    assert r_auth.status_code in (302, 307)
+    assert r_auth.headers["location"].endswith("/CaldrexaStudioSetup.exe")
