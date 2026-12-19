@@ -63,7 +63,7 @@
       <p class="text-sm md:text-base text-white/70">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
     </div>
 
-    <section class="max-w-2xl mx-auto border border-white/25 bg-[#0a0a0a] px-6 py-6 text-center" aria-label="New Year launch countdown">
+    <section id="launchCountdownSection" class="hidden max-w-2xl mx-auto border border-white/25 bg-[#0a0a0a] px-6 py-6 text-center" aria-label="New Year launch countdown">
       <p class="mono text-[11px] uppercase tracking-[0.2em] text-white/60">NEW YEAR LAUNCH COUNTDOWN</p>
       <div id="launchCountdown" class="mt-4 flex justify-center gap-3" role="timer" aria-live="polite">
         <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countDays" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Days</div></div>
@@ -86,7 +86,7 @@
       Signed in as <span id="downloadUserEmail" class="font-bold text-white"></span> &bull; <a href="/account" class="underline hover:text-white">Account</a>
     </div>
 
-    <div id="downloadLockedNotice" class="max-w-xl mx-auto border border-white/20 bg-[#0a0a0a] px-5 py-4 text-center text-xs mono text-white/75 uppercase tracking-wider">
+    <div id="downloadLockedNotice" class="hidden max-w-xl mx-auto border border-white/20 bg-[#0a0a0a] px-5 py-4 text-center text-xs mono text-white/75 uppercase tracking-wider">
       Downloads will unlock automatically when the New Year launch countdown reaches zero.
     </div>
 
@@ -191,12 +191,14 @@
   function renderDownloadVisibility() {
     const authGate = document.getElementById('downloadAuthGate');
     const authBadge = document.getElementById('downloadAuthBadge');
+    const countdownSection = document.getElementById('launchCountdownSection');
     const lockedNotice = document.getElementById('downloadLockedNotice');
     const options = document.getElementById('downloadOptions');
 
     authGate.classList.toggle('hidden', isAuthenticated);
     authBadge.classList.toggle('hidden', !isAuthenticated);
-    lockedNotice.classList.toggle('hidden', isCountdownDone);
+    countdownSection.classList.toggle('hidden', !isAuthenticated);
+    lockedNotice.classList.toggle('hidden', !isAuthenticated || isCountdownDone);
     options.classList.toggle('hidden', !(isCountdownDone && isAuthenticated));
   }
 
