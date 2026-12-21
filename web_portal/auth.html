@@ -37,7 +37,12 @@
           Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
         </p>
       </div>
-      <a href="/api/auth/google/login?next=/auth"
+      <label class="flex items-start gap-2.5 p-3 bg-black border border-white/20 text-[11px] text-white/80 cursor-pointer">
+        <input id="signupPolicyCheck" type="checkbox" checked class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="document.getElementById('googleSignupBtn').classList.toggle('opacity-40', !this.checked); document.getElementById('googleSignupBtn').classList.toggle('pointer-events-none', !this.checked);" />
+        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a> and <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a> (recorded once at account creation).</span>
+      </label>
+      <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth"
+         onclick="if(!document.getElementById('signupPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
          class="w-full py-3.5 bg-white text-black mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-white/85 transition">
         <span>Continue with Google</span>
         <span>&rarr;</span>

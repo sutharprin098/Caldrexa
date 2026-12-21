@@ -595,13 +595,9 @@
           </div>
         </div>
         <button onclick="saveDesktopAccount()" class="w-full py-2 rounded-xl bg-[#10B981] text-white font-semibold cursor-pointer">Save Account</button>
-        <div id="deskConsentBox" class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1.5 text-[11px]">
+        <div id="deskConsentBox" class="p-2.5 rounded-xl bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] space-y-1 text-[11px]">
           <div>Terms Accepted: <b id="deskTermsAt">&mdash;</b></div>
           <div>Cookie Preference: <b id="deskCookiePref">&mdash;</b></div>
-          <div id="deskConsentActions" class="flex gap-2 pt-1">
-            <button onclick="recordDesktopConsent('accepted_all')" class="flex-1 py-1.5 rounded-lg bg-[#18181B] text-white text-[10px] font-semibold cursor-pointer">Accept All &amp; Terms</button>
-            <button onclick="recordDesktopConsent('essential_only')" class="flex-1 py-1.5 rounded-lg border border-[#E4E4E7] text-[10px] font-semibold cursor-pointer">Essential Only</button>
-          </div>
         </div>
         <div id="deskAccMsg" class="text-[11px] font-mono text-[#10B981] hidden"></div>
       </div>
@@ -783,7 +779,7 @@
       </div>
 
       <!-- Clean Block-Coding Empty Canvas Notice -->
-      <div id="emptyCanvasNotice" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center p-6 z-10">
+      <div id="emptyCanvasNotice" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center p-6 z-30">
         <span class="px-3 py-1 mb-3 rounded-full text-[11px] font-mono uppercase tracking-widest bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
           Visual Block Coding Studio
         </span>
@@ -824,26 +820,16 @@
     <!-- AI COPILOT CHAT -->
     <aside id="aiChatDrawer" class="chat-mode-side" data-open="true">
 
-      <!-- Console Header (visible when docked to side) -->
-      <div class="chat-header-bar h-11 px-3.5 border-b border-[#E4E4E7] dark:border-[#27272A] flex items-center justify-between bg-[#FAFAFA] dark:bg-[#18181B]">
-        <div class="flex items-center gap-2">
-          <div class="font-semibold text-xs text-[#18181B] dark:text-[#FAFAFA] flex items-center gap-1.5">
-            <span>Caldrexa AI</span>
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          </div>
-        </div>
-        <button onclick="toggleAiDrawer()" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" title="Hide Chat" aria-label="Hide Chat">
-          <i data-lucide="chevron-right" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      <div class="chat-model-bar px-3 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex items-center gap-2">
+      <div class="chat-model-bar px-3 py-2 border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#09090B] flex items-center gap-1.5">
         <button type="button" onclick="startNewAiChat()" class="px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] whitespace-nowrap cursor-pointer">New Chat</button>
         <select id="chatModelSelect" onchange="selectChatModel(this.value)" class="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] text-[10px] font-mono text-[#52525B] dark:text-[#A1A1AA] outline-none cursor-pointer" title="Select AI model">
           <option value="auto">FreeLLMAPI • Auto</option>
         </select>
         <button type="button" onclick="openAiProvidersModal()" class="p-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer" title="Configure Claude, OpenAI &amp; Gemini API Keys">
           <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+        </button>
+        <button onclick="toggleAiDrawer()" class="p-1.5 rounded-lg hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#71717A] cursor-pointer" title="Hide Chat" aria-label="Hide Chat">
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
         </button>
       </div>
 
@@ -1606,10 +1592,17 @@
       }
     }
 
-    function addCatalogNodeToCanvas(nodeType) {
+    async function addCatalogNodeToCanvas(nodeType) {
+      if (!coreNodesCatalog.length) await loadCoreNodesCatalog();
       const schema = coreNodesCatalog.find(n => n.node_type === nodeType);
-      if (!schema) return;
-      const nodeId = `node_${Date.now().toString().slice(-5)}`;
+      if (!schema) {
+        showToast('Node catalog is unavailable. Please retry.', true, 3500);
+        return;
+      }
+      const baseId = `node_${Date.now().toString().slice(-5)}`;
+      let nodeId = baseId;
+      let suffix = 1;
+      while (nodes.some(n => n.id === nodeId)) nodeId = `${baseId}_${suffix++}`;
       const defaultConfig = {};
       (schema.config_schema || []).forEach(f => { defaultConfig[f.name] = f.default; });
       if ('project_id' in defaultConfig && typeof currentProjectId !== 'undefined' && currentProjectId) {
@@ -4874,16 +4867,16 @@ if __name__ == '__main__':
   </script>
 
   <!-- AI API KEYS MODAL (Claude, OpenAI, Gemini, FreeLLMAPI) -->
-  <div id="aiProvidersModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl p-6 space-y-4">
-      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-3">
+  <div id="aiProvidersModal" class="hidden fixed inset-0 z-[160] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-2">
         <div>
-          <h3 class="font-semibold text-base text-[#18181B] dark:text-[#FAFAFA]">AI Provider API Keys</h3>
-          <p class="text-xs text-[#71717A]">Add your own Claude, OpenAI, or Gemini keys. Stored encrypted locally in Caldrexa Vault.</p>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">AI Provider API Keys</h3>
+          <p class="text-[10px] text-[#71717A]">Stored encrypted locally in Caldrexa Vault.</p>
         </div>
-        <button onclick="document.getElementById('aiProvidersModal').classList.add('hidden')" class="p-1.5 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button onclick="document.getElementById('aiProvidersModal').classList.add('hidden')" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
       </div>
-      <div id="aiProvidersList" class="space-y-3"></div>
+      <div id="aiProvidersList" class="space-y-1.5"></div>
     </div>
   </div>
 
@@ -4894,22 +4887,22 @@ if __name__ == '__main__':
       const d = await r.json();
       const box = document.getElementById('aiProvidersList');
       box.innerHTML = (d.providers || []).map(p => `
-        <div class="p-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] space-y-2.5">
-          <div class="flex items-center justify-between">
-            <div class="font-semibold text-xs">${p.label} ${p.configured ? '<span class="ml-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">Configured</span>' : '<span class="ml-1.5 px-2 py-0.5 rounded-full bg-zinc-500/20 text-zinc-400 font-mono text-[10px]">Not Set</span>'}</div>
-            <div class="font-mono text-[10px] text-[#71717A]">${p.masked_key || ''}</div>
+        <div class="p-2.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-semibold text-[11px] flex items-center gap-1.5">${p.label} ${p.configured ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500 font-mono text-[9px] leading-none">Configured</span>' : '<span class="px-1.5 py-0.5 rounded-full bg-zinc-500/20 text-zinc-400 font-mono text-[9px] leading-none">Not Set</span>'}</div>
+            <div class="font-mono text-[9px] text-[#71717A] truncate">${p.masked_key || ''}</div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="key-${p.id}" type="password" placeholder="Paste ${p.label} API Key..." class="px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none" />
-            <select id="model-${p.id}" class="px-3 py-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-xs outline-none">
+          <div class="grid grid-cols-2 gap-1.5">
+            <input id="key-${p.id}" type="password" placeholder="API Key..." class="px-2 py-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-[11px] outline-none" />
+            <select id="model-${p.id}" class="px-2 py-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] font-mono text-[11px] outline-none">
               ${(p.models || [p.model]).map(m => `<option value="${m}" ${m===p.model?'selected':''}>${m}</option>`).join('')}
             </select>
           </div>
-          <div class="flex items-center gap-2">
-            <button onclick="saveAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg bg-[#18181B] dark:bg-white text-white dark:text-black font-mono text-[11px] font-semibold cursor-pointer">Save</button>
-            <button onclick="testAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[11px] cursor-pointer">Test</button>
-            ${p.configured && p.id !== 'freellmapi' ? `<button onclick="removeAiProvider('${p.id}')" class="px-3 py-1.5 rounded-lg text-red-400 font-mono text-[11px] cursor-pointer">Remove</button>` : ''}
-            <span id="status-${p.id}" class="font-mono text-[11px] text-[#71717A] truncate"></span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="saveAiProvider('${p.id}')" class="px-2.5 py-1 rounded-md bg-[#18181B] dark:bg-white text-white dark:text-black font-mono text-[10px] font-semibold cursor-pointer">Save</button>
+            <button onclick="testAiProvider('${p.id}')" class="px-2.5 py-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[10px] cursor-pointer">Test</button>
+            ${p.configured && p.id !== 'freellmapi' ? `<button onclick="removeAiProvider('${p.id}')" class="px-2 py-1 rounded-md text-red-400 font-mono text-[10px] cursor-pointer">Remove</button>` : ''}
+            <span id="status-${p.id}" class="font-mono text-[10px] text-[#71717A] truncate"></span>
           </div>
         </div>
       `).join('');

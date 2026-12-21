@@ -184,6 +184,18 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
         payload=[row],
         extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
     )
+    if is_new and terms_accepted:
+        _sb_request(
+            "POST",
+            "caldrexa_consent_logs",
+            payload=[{
+                "email": email,
+                "consent_type": cookie_consent or "account_signup",
+                "policy_version": "2026-01",
+                "accepted_at": now,
+                "user_agent": "account-creation",
+            }],
+        )
 
 
 _FALLBACK_SESSION_SECRET = os.urandom(32).hex()
@@ -334,6 +346,22 @@ def uc_energy_page():
 @app.get("/contact", response_class=HTMLResponse)
 def contact_page():
     return _serve_html("contact.html")
+
+
+@app.get("/about", response_class=HTMLResponse)
+def about_page():
+    return _serve_html("about.html")
+
+
+@app.get("/security", response_class=HTMLResponse)
+@app.get("/support", response_class=HTMLResponse)
+def security_page():
+    return _serve_html("security.html")
+
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs_page():
+    return _serve_html("docs.html")
 
 
 @app.get("/blog")
@@ -494,10 +522,10 @@ def admin_overview(request: Request):
     if not _is_admin(request):
         return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
 
-    users = _sb_request("GET", "caldrexa_users?select=*&order=last_login_at.desc&limit=500")
+    users = _sb_request("GET", "caldrexa_users?select=*&order=last_login_at.desc&limit=1000")
     sb_downloads = _sb_request("GET", "caldrexa_downloads?select=*&order=downloaded_at.desc&limit=500")
     contacts = _sb_request("GET", "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200")
-    preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=200")
+    preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=1000")
     consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
     chat_logs = _sb_request("GET", "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300")
 

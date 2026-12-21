@@ -320,8 +320,11 @@
         const role = (u.role || 'user').toLowerCase();
         const banned = !!u.is_banned;
         const isSelf = (u.email || '').toLowerCase() === myEmail;
+        const newBadge = !u.last_login_at
+          ? '<span class="ml-2 inline-block px-1.5 py-0.5 text-[10px] mono font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-400/40 align-middle">NEW</span>'
+          : '';
         return `<tr class="hover:bg-white/5 ${banned ? 'bg-red-950/20' : ''}">
-          <td class="p-3 font-medium">${esc(u.name || '—')}</td>
+          <td class="p-3 font-medium">${esc(u.name || '—')}${newBadge}</td>
           <td class="p-3 mono text-white/80">${esc(u.email)}</td>
           <td class="p-3 mono">
             ${banned
@@ -421,11 +424,11 @@
 
     function renderDownloads() {
       const s = ADMIN_DATA?.download_summary || {};
-      const byAsset = Object.entries(s.by_asset || {}).map(([k, v]) => `<div class="flex justify-between py-1 border-b border-white/10"><span class="mono">${esc(k)}</span><span class="font-bold">${v}</span></div>`).join('') || '<div class="text-white/50">No local SQLite downloads yet</div>';
+      const byAsset = Object.entries(s.by_asset || {}).map(([k, v]) => `<div class="flex justify-between py-1 border-b border-white/10"><span class="mono">${esc(k)}</span><span class="font-bold">${v}</span></div>`).join('') || '<div class="text-white/50">No on-prem SQLite downloads yet</div>';
       const byPlat = Object.entries(s.by_platform || {}).map(([k, v]) => `<div class="flex justify-between py-1 border-b border-white/10"><span class="mono">${esc(k)}</span><span class="font-bold">${v}</span></div>`).join('') || '<div class="text-white/50">No platform data yet</div>';
       document.getElementById('dlBreakdown').innerHTML = `
-        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Asset (Local Cache)</div>${byAsset}</div>
-        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Platform (Local Cache)</div>${byPlat}</div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Asset (On-Prem Cache)</div>${byAsset}</div>
+        <div class="border border-white/20 bg-[#0a0a0a] p-4"><div class="mono text-[10px] text-white/55 uppercase mb-2">By Platform (On-Prem Cache)</div>${byPlat}</div>
       `;
       const rows = ADMIN_DATA?.downloads || [];
       const tbody = document.getElementById('downloadsTbody');
@@ -469,13 +472,24 @@
 
     function renderPreregs() {
       const rows = ADMIN_DATA?.preregistrations || [];
+      const loggedIn = new Set(
+        (ADMIN_DATA?.users || [])
+          .filter(u => !!u.last_login_at)
+          .map(u => (u.email || '').toLowerCase())
+      );
       const tbody = document.getElementById('preregsTbody');
-      tbody.innerHTML = rows.length ? rows.map(p => `<tr class="hover:bg-white/5">
-        <td class="p-3 font-medium">${esc(p.name)}</td>
-        <td class="p-3 mono text-white/80">${esc(p.email)}</td>
-        <td class="p-3 mono">${esc(p.os_preference || '—')}</td>
-        <td class="p-3 mono text-white/60">${fmtDate(p.registered_at)}</td>
-      </tr>`).join('') : '<tr><td colspan="4" class="p-6 text-center mono text-white/50">No pre-registrations yet.</td></tr>';
+      tbody.innerHTML = rows.length ? rows.map(p => {
+        const isNew = !loggedIn.has((p.email || '').toLowerCase());
+        const newBadge = isNew
+          ? '<span class="ml-2 inline-block px-1.5 py-0.5 text-[10px] mono font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-400/40 align-middle">NEW</span>'
+          : '';
+        return `<tr class="hover:bg-white/5">
+          <td class="p-3 font-medium">${esc(p.name)}${newBadge}</td>
+          <td class="p-3 mono text-white/80">${esc(p.email)}</td>
+          <td class="p-3 mono">${esc(p.os_preference || '—')}</td>
+          <td class="p-3 mono text-white/60">${fmtDate(p.registered_at)}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="4" class="p-6 text-center mono text-white/50">No pre-registrations yet.</td></tr>';
     }
 
     async function logoutAdmin() {
