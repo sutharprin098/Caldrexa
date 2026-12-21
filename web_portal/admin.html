@@ -93,6 +93,7 @@
         <button onclick="switchTab('contacts')" id="tabBtn-contacts" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Contacts</button>
         <button onclick="switchTab('chats')" id="tabBtn-chats" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Chat Logs</button>
         <button onclick="switchTab('preregs')" id="tabBtn-preregs" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Pre-Registrations</button>
+        <button onclick="switchTab('telemetry')" id="tabBtn-telemetry" class="px-4 py-2 border border-white/25 text-emerald-400 hover:border-emerald-400 cursor-pointer">Active &amp; Bugs</button>
       </div>
 
       <!-- Users Panel -->
@@ -229,6 +230,61 @@
           </table>
         </div>
       </section>
+
+      <!-- Live Activity & Bug Reports Panel -->
+      <section id="tab-telemetry" class="hidden space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="border border-white/20 bg-[#0a0a0a] p-4">
+            <div class="mono text-[10px] text-white/55 uppercase">Active Now (&lt; 2 min)</div>
+            <div id="telActiveNow" class="font-display text-2xl font-bold text-emerald-400 mt-1">0</div>
+          </div>
+          <div class="border border-white/20 bg-[#0a0a0a] p-4">
+            <div class="mono text-[10px] text-white/55 uppercase">Tracked Sessions</div>
+            <div id="telTotalSessions" class="font-display text-2xl font-bold mt-1">0</div>
+          </div>
+          <div class="border border-white/20 bg-[#0a0a0a] p-4">
+            <div class="mono text-[10px] text-white/55 uppercase">Bug Reports</div>
+            <div id="telTotalBugs" class="font-display text-2xl font-bold text-rose-400 mt-1">0</div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <h2 class="font-display text-lg font-bold uppercase">User Active Time &amp; Sessions (Supabase)</h2>
+          <div class="overflow-x-auto border border-white/20">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+                <tr>
+                  <th class="p-3">User Email</th>
+                  <th class="p-3">Status</th>
+                  <th class="p-3">Active Duration</th>
+                  <th class="p-3">Version</th>
+                  <th class="p-3">OS</th>
+                  <th class="p-3">Last Seen</th>
+                </tr>
+              </thead>
+              <tbody id="telemetryTbody" class="divide-y divide-white/10"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <h2 class="font-display text-lg font-bold uppercase">Per-User Bug &amp; Error Reports (Supabase)</h2>
+          <div class="overflow-x-auto border border-white/20">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+                <tr>
+                  <th class="p-3">User Email</th>
+                  <th class="p-3">Component</th>
+                  <th class="p-3">Error Message</th>
+                  <th class="p-3">Version</th>
+                  <th class="p-3">Time</th>
+                </tr>
+              </thead>
+              <tbody id="bugsTbody" class="divide-y divide-white/10"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -245,7 +301,7 @@
     }
 
     function switchTab(name) {
-      for (const t of ['users', 'downloads', 'contacts', 'chats', 'preregs']) {
+      for (const t of ['users', 'downloads', 'contacts', 'chats', 'preregs', 'telemetry']) {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
         const btn = document.getElementById(`tabBtn-${t}`);
         btn.className = t === name
@@ -302,6 +358,7 @@
       renderContacts();
       renderChats();
       renderPreregs();
+      renderTelemetry();
     }
 
     function renderUsers() {
@@ -490,6 +547,51 @@
           <td class="p-3 mono text-white/60">${fmtDate(p.registered_at)}</td>
         </tr>`;
       }).join('') : '<tr><td colspan="4" class="p-6 text-center mono text-white/50">No pre-registrations yet.</td></tr>';
+    }
+
+    function fmtDuration(sec) {
+      const s = Math.max(0, Number(sec || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = Math.floor(s % 60);
+      if (h > 0) return `${h}h ${m}m ${rem}s`;
+      if (m > 0) return `${m}m ${rem}s`;
+      return `${rem}s`;
+    }
+
+    function renderTelemetry() {
+      const sessions = ADMIN_DATA?.telemetry || [];
+      const bugs = ADMIN_DATA?.bugs || [];
+      const nowMs = Date.now();
+      const activeCount = sessions.filter(s => s.last_seen_at && (nowMs - new Date(s.last_seen_at).getTime()) < 120000).length;
+      document.getElementById('telActiveNow').textContent = activeCount;
+      document.getElementById('telTotalSessions').textContent = sessions.length;
+      document.getElementById('telTotalBugs').textContent = bugs.length;
+
+      const telTbody = document.getElementById('telemetryTbody');
+      telTbody.innerHTML = sessions.length ? sessions.map(s => {
+        const isLive = s.last_seen_at && (nowMs - new Date(s.last_seen_at).getTime()) < 120000;
+        const badge = isLive
+          ? '<span class="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-400/40 mono text-[10px] uppercase">ACTIVE</span>'
+          : '<span class="px-2 py-0.5 bg-white/10 text-white/60 mono text-[10px] uppercase">IDLE</span>';
+        return `<tr class="hover:bg-white/5">
+          <td class="p-3 mono text-emerald-400">${esc(s.email || 'anonymous')}</td>
+          <td class="p-3">${badge}</td>
+          <td class="p-3 mono font-bold">${fmtDuration(s.active_seconds)}</td>
+          <td class="p-3 mono">${esc(s.app_version || '1.0.0')}</td>
+          <td class="p-3 mono text-white/70">${esc(s.os_name || 'Windows')}</td>
+          <td class="p-3 mono text-white/60">${fmtDate(s.last_seen_at)}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="6" class="p-6 text-center mono text-white/50">No active sessions recorded yet.</td></tr>';
+
+      const bugsTbody = document.getElementById('bugsTbody');
+      bugsTbody.innerHTML = bugs.length ? bugs.map(b => `<tr class="hover:bg-white/5 align-top">
+        <td class="p-3 mono text-rose-400">${esc(b.email || 'anonymous')}</td>
+        <td class="p-3 mono">${esc(b.component || 'studio')}</td>
+        <td class="p-3 max-w-md whitespace-pre-wrap text-white/85">${esc(b.error_message)}${b.stack_trace ? `<details class="mt-1 text-[10px] mono text-white/50"><summary class="cursor-pointer">Stack Trace</summary><pre class="mt-1 whitespace-pre-wrap">${esc(b.stack_trace)}</pre></details>` : ''}</td>
+        <td class="p-3 mono">${esc(b.app_version || '1.0.0')}</td>
+        <td class="p-3 mono text-white/60">${fmtDate(b.created_at)}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center mono text-white/50">No bugs reported.</td></tr>';
     }
 
     async function logoutAdmin() {

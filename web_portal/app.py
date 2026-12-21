@@ -528,6 +528,28 @@ def admin_overview(request: Request):
     preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=1000")
     consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
     chat_logs = _sb_request("GET", "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300")
+    sb_telemetry = _sb_request("GET", "caldrexa_user_telemetry?select=*&order=last_seen_at.desc&limit=500")
+    sb_bugs = _sb_request("GET", "caldrexa_bug_reports?select=*&order=created_at.desc&limit=300")
+
+    local_telemetry = []
+    tel_path = BASE_DIR.parent / "data" / "telemetry_sessions.json"
+    if tel_path.exists():
+        try:
+            raw_tel = json.loads(tel_path.read_text(encoding="utf-8"))
+            if isinstance(raw_tel, dict):
+                local_telemetry = sorted(raw_tel.values(), key=lambda x: x.get("last_seen_at", ""), reverse=True)[:500]
+        except Exception:
+            pass
+
+    local_bugs = []
+    bug_path = BASE_DIR.parent / "data" / "telemetry_bugs.jsonl"
+    if bug_path.exists():
+        try:
+            for line in bug_path.read_text(encoding="utf-8").splitlines()[-200:]:
+                if line.strip():
+                    local_bugs.append(json.loads(line))
+        except Exception:
+            pass
 
     local_contacts = []
     log_path = BASE_DIR.parent / "data" / "contact_inquiries.jsonl"
@@ -558,6 +580,8 @@ def admin_overview(request: Request):
         "preregistrations": preregs if isinstance(preregs, list) else [],
         "consent_logs": consents if isinstance(consents, list) else [],
         "chat_logs": chat_logs if isinstance(chat_logs, list) else [],
+        "telemetry": sb_telemetry if isinstance(sb_telemetry, list) and sb_telemetry else local_telemetry,
+        "bugs": sb_bugs if isinstance(sb_bugs, list) and sb_bugs else list(reversed(local_bugs)),
         "system": {
             "supabase_configured": bool(sb_url and sb_key),
             "supabase_error": _SB_LAST_ERROR,
@@ -1329,6 +1353,135 @@ def logout():
 @app.get("/aircraft-segmentation", response_class=HTMLResponse)
 def aircraft_dashboard():
     return HTMLResponse(content=(BASE_DIR / "aircraft.html").read_text(encoding="utf-8"))
+
+@app.post("/api/telemetry/heartbeat")
+async def telemetry_heartbeat(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "anonymous").strip().lower()
+    session_id = (body.get("session_id") or "").strip()[:120]
+    if not session_id:
+        return JSONResponse({"detail": "session_id required"}, status_code=400)
+    now = _now_iso()
+    row = {
+        "session_id": session_id,
+        "email": email,
+        "active_seconds": max(0, int(body.get("active_seconds") or 0)),
+        "app_version": str(body.get("app_version") or "1.0.0")[:32],
+        "os_name": str(body.get("os_name") or "Windows")[:64],
+        "status": str(body.get("status") or "active")[:32],
+        "last_seen_at": now,
+    }
+    _sb_request(
+        "POST",
+        "caldrexa_user_telemetry?on_conflict=session_id",
+        payload=[row],
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+    )
+    try:
+        tel_path = BASE_DIR.parent / "data" / "telemetry_sessions.json"
+        tel_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = json.loads(tel_path.read_text(encoding="utf-8")) if tel_path.exists() else {}
+        if not isinstance(existing, dict):
+            existing = {}
+        prev = existing.get(session_id, {})
+        row["started_at"] = prev.get("started_at") or now
+        existing[session_id] = row
+        # Keep most recent 500 sessions locally
+        if len(existing) > 500:
+            sorted_keys = sorted(existing.keys(), key=lambda k: existing[k].get("last_seen_at", ""), reverse=True)[:500]
+            existing = {k: existing[k] for k in sorted_keys}
+        tel_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return {"status": "ok", "last_seen_at": now}
+
+
+@app.post("/api/telemetry/bug")
+async def telemetry_bug(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    user = _current_user(request)
+    email = (body.get("email") or (user.get("email") if user else "") or "anonymous").strip().lower()
+    now = _now_iso()
+    row = {
+        "email": email,
+        "session_id": str(body.get("session_id") or "")[:120],
+        "app_version": str(body.get("app_version") or "1.0.0")[:32],
+        "component": str(body.get("component") or "studio")[:120],
+        "error_message": str(body.get("error_message") or "Unknown error")[:1000],
+        "stack_trace": str(body.get("stack_trace") or "")[:4000],
+        "created_at": now,
+    }
+    _sb_request("POST", "caldrexa_bug_reports", payload=[row])
+    try:
+        bug_path = BASE_DIR.parent / "data" / "telemetry_bugs.jsonl"
+        bug_path.parent.mkdir(parents=True, exist_ok=True)
+        with bug_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+    return {"status": "recorded", "created_at": now}
+
+
+_DELTA_ALLOWED_ROOTS = ("ui/", "core/", "backend/", "skills/")
+
+
+def _build_delta_manifest() -> dict:
+    root = BASE_DIR.parent
+    ver_file = root / "VERSION"
+    version = ver_file.read_text(encoding="utf-8").strip() if ver_file.exists() else "1.0.0"
+    version = os.environ.get("CALDREXA_LATEST_VERSION", version).strip() or "1.0.0"
+    notes = os.environ.get("CALDREXA_RELEASE_NOTES", "Incremental performance, UI, and stability updates.")
+    manifest_file = root / "release_manifest.json"
+    if manifest_file.exists():
+        try:
+            return json.loads(manifest_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    files = []
+    for folder in ("ui", "core", "backend", "skills"):
+        fdir = root / folder
+        if not fdir.is_dir():
+            continue
+        for p in sorted(fdir.rglob("*")):
+            if not p.is_file() or "__pycache__" in p.parts or p.suffix == ".pyc":
+                continue
+            rel = p.relative_to(root).as_posix()
+            data = p.read_bytes()
+            files.append({
+                "path": rel,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size_bytes": len(data),
+            })
+    return {
+        "version": version,
+        "release_notes": notes,
+        "files": files,
+    }
+
+
+@app.get("/api/app/release-manifest")
+def get_release_manifest():
+    return _build_delta_manifest()
+
+
+@app.get("/api/app/delta-file/{file_path:path}")
+def get_delta_file(file_path: str):
+    norm = file_path.replace("\\", "/").lstrip("/")
+    if not any(norm.startswith(prefix) for prefix in _DELTA_ALLOWED_ROOTS) or ".." in norm:
+        return JSONResponse({"detail": "Invalid delta file path"}, status_code=403)
+    target = (BASE_DIR.parent / norm).resolve()
+    root_resolved = BASE_DIR.parent.resolve()
+    if not str(target).startswith(str(root_resolved)) or not target.is_file():
+        return JSONResponse({"detail": "File not found"}, status_code=404)
+    return FileResponse(target)
+
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/{full_path:path}", response_class=HTMLResponse)

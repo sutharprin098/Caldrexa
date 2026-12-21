@@ -500,6 +500,11 @@
           <i data-lucide="activity" class="w-3.5 h-3.5 text-[#52525B] dark:text-[#A1A1AA]"></i><span class="hidden sm:inline">Engine</span>
         </button>
 
+        <button onclick="openAppUpdateModal()" id="topUpdatePill" class="hidden px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] uppercase tracking-wider items-center gap-1.5 hover:bg-emerald-500/25 transition-colors cursor-pointer" title="New update available">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="topUpdateLabel">Update</span>
+        </button>
+
         <button onclick="executeWorkflow()" id="btnExecuteWorkflow" class="hidden px-3.5 py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[11px] uppercase tracking-wider items-center gap-1.5 transition-colors cursor-pointer" aria-label="Execute Workflow">
           <i data-lucide="play" id="execBtnIcon" class="w-3 h-3 fill-current"></i>
           <span id="execBtnText">Execute</span>
@@ -4944,6 +4949,122 @@ if __name__ == '__main__':
       await loadChatModels();
       openAiProvidersModal();
     }
+  </script>
+
+  <!-- 1-CLICK DELTA UPDATE POPUP -->
+  <div id="appUpdateModal" class="hidden fixed inset-0 z-[180] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-2">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">Software Update Available</h3>
+          <p id="updateVersionMeta" class="font-mono text-[10px] text-emerald-500"></p>
+        </div>
+        <button onclick="document.getElementById('appUpdateModal').classList.add('hidden')" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+      </div>
+      <p id="updateReleaseNotes" class="text-[11px] text-[#52525B] dark:text-[#A1A1AA] leading-relaxed"></p>
+      <div id="updateDeltaInfo" class="p-2.5 rounded-lg bg-[#FAFAFA] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[10px] text-[#71717A]"></div>
+      <div id="updateStatusMsg" class="hidden font-mono text-[11px] text-emerald-500"></div>
+      <button id="btnApplyDeltaUpdate" onclick="applyDeltaUpdate()" class="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-black font-mono text-xs font-bold uppercase cursor-pointer transition">
+        Update Now (1-Click)
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // 1) Delta Update Checker
+    let _latestUpdateInfo = null;
+    async function checkAppUpdate() {
+      try {
+        const r = await fetch(`${API_BASE}/api/app/version`);
+        if (!r.ok) return;
+        const d = await r.json();
+        _latestUpdateInfo = d;
+        if (d.update_available) {
+          const pill = document.getElementById('topUpdatePill');
+          const lbl = document.getElementById('topUpdateLabel');
+          if (lbl) lbl.textContent = `Update v${d.latest_version}`;
+          if (pill) { pill.classList.remove('hidden'); pill.classList.add('flex'); }
+        }
+      } catch (e) {}
+    }
+
+    function openAppUpdateModal() {
+      const d = _latestUpdateInfo || {};
+      document.getElementById('updateVersionMeta').textContent = `v${d.current_version || '1.0.0'} -> v${d.latest_version || '1.0.1'}`;
+      document.getElementById('updateReleaseNotes').textContent = d.release_notes || 'Performance, UI, and stability improvements.';
+      const kb = Math.max(1, Math.round((d.delta_bytes || 0) / 1024));
+      document.getElementById('updateDeltaInfo').textContent = `Incremental patch: ${d.delta_count || 0} changed file(s) (~${kb} KB). No full reinstall required.`;
+      document.getElementById('appUpdateModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function applyDeltaUpdate() {
+      const btn = document.getElementById('btnApplyDeltaUpdate');
+      const msg = document.getElementById('updateStatusMsg');
+      btn.disabled = true;
+      btn.textContent = 'Updating...';
+      try {
+        const r = await fetch(`${API_BASE}/api/app/apply-delta-update`, { method: 'POST' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || 'Update failed');
+        msg.textContent = `Updated to v${d.version} (${(d.updated_files || []).length} files). Reloading...`;
+        msg.classList.remove('hidden');
+        setTimeout(() => window.location.reload(), 1200);
+      } catch (e) {
+        msg.textContent = `Error: ${e.message}`;
+        msg.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Retry Update';
+      }
+    }
+
+    // 2) Active Session Telemetry & Automatic Bug Reporter
+    const _clxSessionId = sessionStorage.getItem('clx_sid') || ('sid_' + Math.random().toString(36).slice(2, 12));
+    sessionStorage.setItem('clx_sid', _clxSessionId);
+    let _clxActiveSeconds = 0;
+
+    async function sendTelemetryHeartbeat() {
+      try {
+        await fetch(`${API_BASE}/api/telemetry/heartbeat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: _clxSessionId,
+            active_seconds: _clxActiveSeconds,
+            status: document.hidden ? 'idle' : 'active'
+          })
+        });
+      } catch (e) {}
+    }
+
+    function reportStudioBug(component, errMsg, stack) {
+      try {
+        fetch(`${API_BASE}/api/telemetry/bug`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: _clxSessionId,
+            component: String(component || 'studio').slice(0, 120),
+            error_message: String(errMsg || 'Unknown error').slice(0, 1000),
+            stack_trace: String(stack || '').slice(0, 4000)
+          })
+        }).catch(() => {});
+      } catch (e) {}
+    }
+
+    window.addEventListener('error', (ev) => {
+      reportStudioBug('window.onerror', ev.message || 'Script error', ev.error?.stack || `${ev.filename}:${ev.lineno}`);
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      const reason = ev.reason;
+      reportStudioBug('unhandledrejection', reason?.message || String(reason), reason?.stack || '');
+    });
+
+    setInterval(() => {
+      if (!document.hidden) _clxActiveSeconds += 30;
+      sendTelemetryHeartbeat();
+    }, 30000);
+    setTimeout(() => { sendTelemetryHeartbeat(); checkAppUpdate(); }, 2000);
   </script>
 </body>
 </html>

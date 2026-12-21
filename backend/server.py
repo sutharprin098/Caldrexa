@@ -4732,6 +4732,186 @@ async def api_desktop_consent(request: Request):
     return {"status": "recorded", "accepted_at": now}
 
 
+def _portal_base_url() -> str:
+    return (os.environ.get("CALDREXA_PORTAL_URL") or "https://caldrexa.vercel.app").rstrip("/")
+
+
+def _current_app_version() -> str:
+    ver_path = os.path.join(BASE_DIR, "VERSION")
+    if os.path.exists(ver_path):
+        try:
+            v = open(ver_path, "r", encoding="utf-8").read().strip()
+            if v:
+                return v
+        except Exception:
+            pass
+    return os.environ.get("CALDREXA_APP_VERSION", "1.0.0").strip() or "1.0.0"
+
+
+def _post_portal_json(path: str, payload: dict) -> None:
+    import urllib.request
+    for base in (_portal_base_url(), "http://127.0.0.1:8766"):
+        try:
+            req = urllib.request.Request(
+                f"{base}{path}",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3) as r:
+                if r.status < 400:
+                    return
+        except Exception:
+            continue
+
+
+@app.post("/api/telemetry/heartbeat")
+async def studio_telemetry_heartbeat(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    acct = _load_desktop_account() or {}
+    email = (body.get("email") or acct.get("email") or "anonymous").strip().lower()
+    session_id = str(body.get("session_id") or "")[:120]
+    if not session_id:
+        return {"status": "ignored"}
+    now = dt.datetime.now(dt.timezone.utc).isoformat() if "dt" in globals() else datetime.now(timezone.utc).isoformat()
+    payload = {
+        "session_id": session_id,
+        "email": email,
+        "active_seconds": max(0, int(body.get("active_seconds") or 0)),
+        "app_version": _current_app_version(),
+        "os_name": platform.system() if "platform" in globals() else "Windows",
+        "status": str(body.get("status") or "active")[:32],
+        "last_seen_at": now,
+    }
+    try:
+        _desktop_sb_req(
+            "POST",
+            "caldrexa_user_telemetry?on_conflict=session_id",
+            payload=[payload],
+            extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+        )
+    except Exception:
+        pass
+    threading.Thread(target=_post_portal_json, args=("/api/telemetry/heartbeat", payload), daemon=True).start()
+    return {"status": "ok"}
+
+
+@app.post("/api/telemetry/bug")
+async def studio_telemetry_bug(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    acct = _load_desktop_account() or {}
+    email = (body.get("email") or acct.get("email") or "anonymous").strip().lower()
+    payload = {
+        "email": email,
+        "session_id": str(body.get("session_id") or "")[:120],
+        "app_version": _current_app_version(),
+        "component": str(body.get("component") or "studio")[:120],
+        "error_message": str(body.get("error_message") or "Unknown error")[:1000],
+        "stack_trace": str(body.get("stack_trace") or "")[:4000],
+    }
+    try:
+        _desktop_sb_req("POST", "caldrexa_bug_reports", payload=[payload])
+    except Exception:
+        pass
+    threading.Thread(target=_post_portal_json, args=("/api/telemetry/bug", payload), daemon=True).start()
+    return {"status": "recorded"}
+
+
+def _fetch_release_manifest():
+    import urllib.request
+    for base in (_portal_base_url(), "http://127.0.0.1:8766"):
+        try:
+            req = urllib.request.Request(f"{base}/api/app/release-manifest", method="GET")
+            with urllib.request.urlopen(req, timeout=3) as r:
+                if r.status == 200:
+                    return base, json.loads(r.read().decode("utf-8"))
+        except Exception:
+            continue
+    return None, None
+
+
+def _compute_changed_files(manifest: dict) -> list:
+    import hashlib
+    changed = []
+    for item in (manifest or {}).get("files", []):
+        rel = (item.get("path") or "").replace("\\", "/").lstrip("/")
+        if not rel or ".." in rel:
+            continue
+        local_path = os.path.join(BASE_DIR, rel)
+        local_sha = ""
+        if os.path.isfile(local_path):
+            try:
+                with open(local_path, "rb") as f:
+                    local_sha = hashlib.sha256(f.read()).hexdigest()
+            except Exception:
+                pass
+        if local_sha != item.get("sha256"):
+            changed.append(item)
+    return changed
+
+
+@app.get("/api/app/version")
+def get_app_version_status():
+    cur = _current_app_version()
+    base, manifest = _fetch_release_manifest()
+    if not manifest:
+        return {
+            "current_version": cur,
+            "latest_version": cur,
+            "update_available": False,
+            "release_notes": "",
+            "delta_count": 0,
+            "delta_bytes": 0,
+        }
+    latest = str(manifest.get("version") or cur).strip()
+    changed = _compute_changed_files(manifest)
+    update_avail = (latest != cur) or (len(changed) > 0 and latest != cur)
+    return {
+        "current_version": cur,
+        "latest_version": latest,
+        "update_available": update_avail,
+        "release_notes": manifest.get("release_notes") or "",
+        "delta_count": len(changed),
+        "delta_bytes": sum(int(c.get("size_bytes") or 0) for c in changed),
+        "changed_files": [c.get("path") for c in changed],
+    }
+
+
+@app.post("/api/app/apply-delta-update")
+def apply_delta_update():
+    import hashlib
+    import urllib.request
+    base, manifest = _fetch_release_manifest()
+    if not base or not manifest:
+        raise HTTPException(status_code=503, detail="Release server unreachable")
+    changed = _compute_changed_files(manifest)
+    updated = []
+    for item in changed:
+        rel = (item.get("path") or "").replace("\\", "/").lstrip("/")
+        if not rel or ".." in rel or not rel.startswith(("ui/", "core/", "backend/", "skills/")):
+            continue
+        url = f"{base}/api/app/delta-file/{rel}"
+        with urllib.request.urlopen(url, timeout=10) as r:
+            data = r.read()
+        if item.get("sha256") and hashlib.sha256(data).hexdigest() != item["sha256"]:
+            raise HTTPException(status_code=500, detail=f"Checksum mismatch for {rel}")
+        dest = os.path.join(BASE_DIR, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
+            f.write(data)
+        updated.append(rel)
+    latest = str(manifest.get("version") or _current_app_version()).strip()
+    with open(os.path.join(BASE_DIR, "VERSION"), "w", encoding="utf-8") as vf:
+        vf.write(latest + "\n")
+    return {"status": "updated", "version": latest, "updated_files": updated}
+
+
 @app.get("/manual", response_class=HTMLResponse)
 @app.get("/guide", response_class=HTMLResponse)
 def serve_user_manual():
