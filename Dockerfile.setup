@@ -1,0 +1,13 @@
+FROM mono:latest
+
+WORKDIR /src
+COPY installer/CaldrexaStudioSetup.cs /src/installer/CaldrexaStudioSetup.cs
+COPY assets/app_icon.ico /src/assets/app_icon.ico
+
+RUN mkdir -p /out && mcs -target:winexe \
+    -win32icon:assets/app_icon.ico \
+    -r:System.Windows.Forms.dll \
+    -r:System.Drawing.dll \
+    -r:System.IO.Compression.FileSystem.dll \
+    -out:/out/CaldrexaStudioSetup.exe \
+    installer/CaldrexaStudioSetup.cs
