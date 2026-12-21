@@ -33,9 +33,9 @@ PROVIDERS = {
     },
     "gemini": {
         "key": "GEMINI_API_KEY",
-        "model": "gemini-2.0-flash",
+        "model": "gemini-3.5-flash-lite",
         "label": "Gemini (Google)",
-        "models": ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-pro"],
+        "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest", "gemini-pro-latest"],
     },
 }
 

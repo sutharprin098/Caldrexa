@@ -5,6 +5,7 @@ import sys
 import os
 import io
 import re
+import ast
 import time
 import json
 import hashlib
@@ -12,15 +13,79 @@ import traceback
 import urllib.parse
 from typing import Dict, List, Any, Optional
 
+class InvalidBoundingBox(ValueError):
+    """A user-supplied geographic bounding box is invalid."""
+
+class InvalidAlertCondition(ValueError):
+    """An alert comparison cannot be mapped to a known output metric."""
+
+class InvalidWorkflowCondition(ValueError):
+    """A requested conditional branch cannot be represented safely."""
+
 class DynamicCompilerEngine:
     def __init__(self, gemini_api_key: Optional[str] = None):
         self.api_key = gemini_api_key
+
+    @staticmethod
+    def _node_count_warning(prompt: str, actual_count: int) -> Optional[str]:
+        request = re.search(r"(?<![\d.\-])(?:(at least|at most|exactly)\s+)?(\d+)\s*[- ]?\s*nodes?\b", (prompt or "").lower())
+        if not request:
+            return None
+        qualifier, requested = request.group(1), int(request.group(2))
+        matches = actual_count >= requested if qualifier == "at least" else actual_count <= requested if qualifier == "at most" else actual_count == requested
+        if matches:
+            return None
+        return f"Requested {qualifier + ' ' if qualifier else ''}{requested} nodes, but generated {actual_count}; the workflow may be incomplete."
+
+    @staticmethod
+    def _parse_alert_threshold(instruction: str) -> Optional[Dict[str, Any]]:
+        """Parse explicit numeric alert comparisons without changing their inclusivity."""
+        text = instruction.lower()
+        comparisons = list(re.finditer(r"(>=|<=|>|<|\bat least\b|\bat most\b|\bgreater than\b|\bless than\b|\bbelow\b|\bunder\b|\babove\b|\bover\b|\bexceeds?\b)\s*(-?\d+(?:\.\d+)?)", text))
+        if not comparisons:
+            return None
+        alert_word = re.search(r"\b(?:alert|warn|notify|notification)\b", text)
+        after_alert = [match for match in comparisons if alert_word and match.start() > alert_word.start()]
+        comparison = after_alert[0] if after_alert else comparisons[-1]
+        metric_text = text[alert_word.end():comparison.start()] if after_alert else text[:comparison.start()]
+        metric_patterns = (
+            (r"\b(?:mean[_\s]+)?ndvi\b", "mean_ndvi"),
+            (r"\b(?:max(?:imum)?[_\s]+)?(?:magnitude|mag)\b", "max_magnitude"),
+            (r"\b(?:current[_\s]+)?(?:temperature|temp)(?:[_\s]+c)?\b", "current_temp_c"),
+            (r"\b(?:us[_\s]+)?aqi\b", "us_aqi"),
+            (r"\b(?:feature[_\s]+count|number of features)\b", "feature_count"),
+            (r"\b(?:flood[_\s]+)?risk[_\s]+score\b", "risk_score"),
+            (r"\b(?:current[_\s]+)?rain(?:fall)?(?:[_\s]+mm)?\b", "current_rain_mm"),
+        )
+        found = [(match.start(), key) for pattern, key in metric_patterns for match in re.finditer(pattern, metric_text)]
+        if not found:
+            raise InvalidAlertCondition("Cannot identify the metric for the requested alert threshold; specify a metric such as mean NDVI, magnitude, AQI, temperature, feature count, or risk score.")
+        metric = max(found)[1]
+        operator = comparison.group(1)
+        condition = {">=": "gte", "<=": "lte", ">": "gt", "<": "lt", "at least": "gte", "at most": "lte", "greater than": "gt", "less than": "lt", "below": "lt", "under": "lt", "above": "gt", "over": "gt", "exceed": "gt", "exceeds": "gt"}[operator]
+        return {"condition": condition, "metric_key": metric, "threshold": float(comparison.group(2))}
+
+    @staticmethod
+    def _has_valid_run_function(code: str) -> bool:
+        """Verify code compiles and top-level `def run(...)` contains a return statement."""
+        try:
+            tree = ast.parse(code)
+            compile(tree, "<ai-generated-node>", "exec")
+        except SyntaxError:
+            return False
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "run":
+                return any(isinstance(sub, ast.Return) for sub in ast.walk(node))
+        return False
 
     def _select_data_source_and_bbox(self, prompt: str) -> Dict[str, Any]:
         p = prompt.lower()
         source = "planetary_computer"
         collection = "sentinel-2-l2a"
-        if any(k in p for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
+        if any(k in p for k in (".geojson", ".tif", ".tiff", ".shp", ".gpkg", ".kmz", ".kml", "data/storage/", "data/user_uploads/", "local geojson", "local file")):
+            source = "local_files"
+            collection = "local"
+        elif any(k in p for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
             source = "open_meteo_aqi"
             collection = "us_aqi"
         elif any(k in p for k in ("wildfire", "eonet", "volcano", "severe storm")):
@@ -67,6 +132,8 @@ class DynamicCompilerEngine:
             bvals = [float(explicit_bbox_match.group(i)) for i in range(1, 5)]
             if -180 <= bvals[0] <= 180 and -90 <= bvals[1] <= 90 and -180 <= bvals[2] <= 180 and -90 <= bvals[3] <= 90 and bvals[0] < bvals[2] and bvals[1] < bvals[3]:
                 bbox = f"{bvals[0]},{bvals[1]},{bvals[2]},{bvals[3]}"
+            else:
+                raise InvalidBoundingBox("Invalid bounding box: expected west,south,east,north within longitude/latitude bounds, with west < east and south < north.")
         elif any(k in p for k in ("himachal", "chandra", "gepang", "samudra", "spiti", "kullu", "shimla", "manali")):
             bbox = "77.05,31.80,77.70,32.55"
         elif any(k in p for k in ("uttarakhand", "kedarnath", "chamoli", "gangotri", "satopanth", "vasuki")):
@@ -87,6 +154,12 @@ class DynamicCompilerEngine:
             bbox = "91.50,26.00,92.20,26.40"
         elif "bengaluru" in p or "bangalore" in p:
             bbox = "77.48,12.85,77.72,13.10"
+        elif any(k in p for k in ("contiguous united states", "contiguous us", "conus", "united states", "usa")):
+            bbox = "-125.0,24.0,-66.5,49.5"
+        elif "california" in p:
+            bbox = "-124.48,32.53,-114.13,42.01"
+        elif "europe" in p:
+            bbox = "-10.0,35.0,30.0,71.0"
 
         return {"source": source, "collection": collection, "bbox": bbox}
 
@@ -97,9 +170,12 @@ class DynamicCompilerEngine:
         exts = r"(?:kmz|kml|geojson|json|shp|gpkg|tif|tiff|csv|xlsx|zip)"
         # Match Windows paths like D:\foo\bar baz.kmz or Unix paths /foo/bar.geojson
         win_matches = re.findall(rf"([A-Za-z]:\\[^\r\n\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
-        unix_matches = re.findall(rf"(/(?:[^\s\"'<>|]+/)*[^\r\n\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        unix_matches = re.findall(rf"(?<![\w./\\:])(/(?:[^\s\"'<>|]+/)*[^\r\n\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        relative_matches = re.findall(rf"(?<![\w./\\:])((?:\.{{1,2}}/|[\w.-]+/)+[^\s\"'<>|]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        bare_matches = re.findall(rf"(?<![\w./\\:])([\w.-]+?\.{exts})(?=\s|$|[\"'.,;)])", raw_text, flags=re.IGNORECASE)
+        quoted_matches = re.findall(rf"[\"']([^\"'\r\n]+?\.{exts})[\"']", raw_text, flags=re.IGNORECASE)
         paths: List[str] = []
-        for p in win_matches + unix_matches:
+        for p in win_matches + unix_matches + quoted_matches + relative_matches + bare_matches:
             clean = p.strip().strip("\"'")
             if clean and clean not in paths:
                 paths.append(clean)
@@ -177,7 +253,7 @@ class DynamicCompilerEngine:
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": f"Nodes: {json.dumps(compact_nodes)}\nInstruction: {instruction}"},
                 ],
-                max_tokens=1200,
+                max_tokens=4096,
                 temperature=0.1,
             )
             m = re.search(r"\{.*\}", raw or "", flags=re.DOTALL)
@@ -191,19 +267,59 @@ class DynamicCompilerEngine:
                 patch = upd.get("config_patch")
                 if isinstance(patch, dict) and isinstance(patch.get("code"), str):
                     cleaned_code = re.sub(r"^```python\s*|\s*```$", "", patch["code"].strip(), flags=re.MULTILINE)
-                    try:
-                        compile(cleaned_code, "<ai-modified-node>", "exec")
-                        if "def run(" in cleaned_code:
-                            patch["code"] = cleaned_code
-                        else:
-                            patch.pop("code", None)
-                    except SyntaxError:
+                    if self._has_valid_run_function(cleaned_code):
+                        patch["code"] = cleaned_code
+                    else:
                         patch.pop("code", None)
             return parsed
         except Exception:
             return None
 
-    def _ai_plan_open_request(self, prompt: str) -> Optional[Dict[str, Any]]:
+    @staticmethod
+    def _research_online_context(prompt: str) -> str:
+        """Fetch lightweight live online context (location bbox + public API hints) before planning."""
+        import urllib.parse as _uparse
+        import urllib.request as _ureq
+
+        notes: List[str] = []
+        clean = re.sub(r"\s+", " ", str(prompt or "")).strip()
+        if not clean:
+            return ""
+        # 1. Resolve place/city/airport bounding box via OpenStreetMap Nominatim
+        place_match = re.search(
+            r"\b(?:in|at|over|near|for|around)\s+([A-Z][A-Za-z0-9\s\-]{2,45})",
+            clean,
+        )
+        if place_match:
+            place_q = place_match.group(1).strip(" .,;:")
+            try:
+                url = f"https://nominatim.openstreetmap.org/search?q={_uparse.quote(place_q)}&format=json&limit=1"
+                req = _ureq.Request(url, headers={"User-Agent": "Caldrexa/2.0 (geospatial-planner)"})
+                with _ureq.urlopen(req, timeout=4) as resp:
+                    items = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if isinstance(items, list) and items:
+                    bb = items[0].get("boundingbox")  # [south, north, west, east]
+                    if isinstance(bb, list) and len(bb) == 4:
+                        s, n, w, e = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
+                        notes.append(f"Resolved '{place_q}' bbox: {w:.4f},{s:.4f},{e:.4f},{n:.4f} ({items[0].get('display_name', '')[:80]})")
+            except Exception:
+                pass
+
+        # 2. Quick DuckDuckGo Instant Answer lookup for unfamiliar domain/API terms
+        try:
+            q = clean[:140]
+            ddg_url = f"https://api.duckduckgo.com/?q={_uparse.quote(q)}&format=json&no_html=1&skip_disambig=1"
+            req = _ureq.Request(ddg_url, headers={"User-Agent": "Caldrexa/2.0"})
+            with _ureq.urlopen(req, timeout=4) as resp:
+                ddg = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            abstract = str((ddg or {}).get("AbstractText") or "").strip()
+            if abstract:
+                notes.append(f"Web context: {abstract[:220]}")
+        except Exception:
+            pass
+        return "\n".join(notes)
+
+    def _ai_plan_open_request(self, prompt: str, research_context: str = "") -> Optional[Dict[str, Any]]:
         """Use AI to plan non-hardcoded locations, public APIs, and custom workflows."""
         try:
             from core.openrouter_client import OpenRouterClient
@@ -215,22 +331,27 @@ class DynamicCompilerEngine:
                 '{"title": "short 3-6 word title", "location_name": "city or Global", '
                 '"bbox": "min_lon,min_lat,max_lon,max_lat", '
                 '"source_type": "open_meteo|usgs_feeds|openstreetmap|planetary_computer|http_api", '
+                '"sources": [{"source_type": "...", "collection": "...", "label": "...", "bbox": "..."}], '
+                '"analysis_steps": ["normalize", "spatial_join", "aggregate", "rank"], '
                 '"api_url": "verified no-auth HTTPS JSON API URL if source_type is http_api else empty string", '
                 '"api_label": "short node title", '
                 '"chart_type": "bar|line|doughnut|pie", '
                 '"theme": "light_clean|dark_ops|navy_pro|amber_tactical|emerald_forest", '
                 '"needs_python": true}\n'
+                "Plan the complete evidence-backed workflow, not just one convenient source. When the request implies multiple datasets, return every relevant source in `sources`, explain their join/overlay/aggregation through `analysis_steps`, and never invent a source that cannot be queried. Prefer authoritative open data and preserve source attribution.\n"
                 "Verified public APIs you may use for http_api:\n"
                 "- Wildfires/Natural events: https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=15\n"
                 "- Air Quality (AQI): https://air-quality-api.open-meteo.com/v1/air-quality?latitude=LAT&longitude=LON&hourly=pm10,pm2_5,us_aqi\n"
                 "- Crypto prices: https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true"
             )
+            user_msg = f"{prompt}\n\nOnline research:\n{research_context}" if research_context else prompt
             raw = client.chat_completion(
-                [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-                max_tokens=320,
+                [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
+                max_tokens=1500,
                 temperature=0.1,
             )
-            match = re.search(r"\{.*\}", raw or "", flags=re.DOTALL)
+            cleaned_raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip(), flags=re.IGNORECASE | re.MULTILINE)
+            match = re.search(r"\{.*\}", cleaned_raw, flags=re.DOTALL)
             if not match:
                 return None
             plan = json.loads(match.group(0))
@@ -371,7 +492,7 @@ class DynamicCompilerEngine:
             reply = chat("freellmapi", [
                 {"role": "system", "content": "Write only executable PostgreSQL SQL for Supabase. No markdown, no explanation, no fake data. Use public schema unless the user specifies another schema."},
                 {"role": "user", "content": prompt[:6000]},
-            ], max_tokens=1200)
+            ], max_tokens=2048)
             sql = re.sub(r"^```(?:sql|postgresql)?\s*|\s*```$", "", str(reply or "").strip(), flags=re.IGNORECASE | re.DOTALL).strip()
             if sql and re.match(r"^(select|with|insert|update|delete|create|alter|drop|grant|revoke)\b", sql, flags=re.IGNORECASE):
                 return sql
@@ -384,6 +505,12 @@ class DynamicCompilerEngine:
         """Parse natural-language schedule intervals for automated trigger execution."""
         p = (prompt or "").lower()
         cfg: Dict[str, Any] = {"mode": "schedule", "schedule_interval": "every_5_min"}
+        # A live dashboard must keep its source snapshot moving even when the
+        # user did not spell out an interval.  Keep an explicit interval (or
+        # manual mode) authoritative, but make live/realtime language mean a
+        # bounded, production-friendly refresh cadence.
+        if any(k in p for k in ("real time", "realtime", "real-time", "live update", "live data", "continuously", "continuous", "auto refresh", "automatic refresh")):
+            cfg["schedule_interval"] = "every_30_sec"
         if any(k in p for k in ("every 10 sec", "10 sec", "10s", "har 10 second")):
             cfg["schedule_interval"] = "every_10_sec"
         elif any(k in p for k in ("every 30 sec", "30 sec", "30s", "har 30 second")):
@@ -442,12 +569,34 @@ class DynamicCompilerEngine:
             for k in ("sentinel", "landsat", "satellite", "ndvi", "ndwi", "dnbr", "nbr", "gee", "earth engine", "aircraft", "sam3", "sam 3", "aws", "local", "csv", "upload")
         )
         ai_plan: Optional[Dict[str, Any]] = None
-        if (sel["source"] == "planetary_computer" and not has_sat_keywords) or not has_explicit_known_loc:
-            ai_plan = self._ai_plan_open_request(prompt)
+        research_place = ""
+        research_bbox = ""
+        has_known_feed_intent = any(
+            k in p_low_pre for k in (
+                "weather", "rain", "wind", "temperature", "mausam", "open-meteo",
+                "earthquake", "seismic", "usgs", "wildfire", "eonet", "nasa",
+                "osm", "openstreetmap", "building", "road", "air quality", "aqi",
+            )
+        )
+        # Known place + known connector intent is deterministic; reserve the
+        # slower research/planner call for genuinely open-ended requests.
+        if not has_explicit_known_loc or (sel["source"] == "planetary_computer" and not has_sat_keywords and not has_known_feed_intent):
+            _emit("research_online", "Researching best APIs & location online", "in_progress")
+            research_ctx = self._research_online_context(prompt)
+            _emit("research_online", "Researching best APIs & location online", "done")
+            res_match = re.search(r"Resolved '([^']+)' bbox:\s*(-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?)", research_ctx or "")
+            if res_match:
+                research_place = res_match.group(1).strip()
+                research_bbox = res_match.group(2).strip()
+            _emit("plan_workflow", "Planning workflow architecture", "in_progress")
+            ai_plan = self._ai_plan_open_request(prompt, research_context=research_ctx)
+            _emit("plan_workflow", "Planning workflow architecture", "done")
             if ai_plan:
                 planned_bbox = str(ai_plan.get("bbox") or "").strip()
                 if re.fullmatch(r"-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?", planned_bbox):
                     sel["bbox"] = planned_bbox
+                elif research_bbox:
+                    sel["bbox"] = research_bbox
                 planned_src = str(ai_plan.get("source_type") or "").strip()
                 if planned_src in ("open_meteo", "usgs_feeds", "openstreetmap", "planetary_computer"):
                     sel["source"] = planned_src
@@ -457,12 +606,17 @@ class DynamicCompilerEngine:
                         sel["collection"] = "bbox_query"
                     elif planned_src == "openstreetmap":
                         sel["collection"] = "amenity"
+            elif research_bbox:
+                sel["bbox"] = research_bbox
         title = (ai_plan or {}).get("title") or self._generate_project_title(prompt)
         _emit("extract_aoi", "Extracting AOI, data source & parameters", "done", f"{sel['source']} ({sel['bbox']})")
 
         from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
         from core.dashboard_synthesizer import next_project_id, get_project_dir, synthesize_project_dashboard
 
+        # Prompt-derived titles are display metadata, not an explicit project
+        # name. Keep the stable numeric workspace IDs used by the desktop
+        # runtime; explicit named-project flows pass ``preferred`` elsewhere.
         project_id = next_project_id()
 
         p_low = prompt.lower()
@@ -486,8 +640,18 @@ class DynamicCompilerEngine:
         # generic Python node after it would discard the prediction artifact,
         # so only add Python when the user explicitly asks for another
         # processing/fan-in stage.
-        python_terms = ("python", "analyze", "process", "calculate", "compute", "ndvi", "ndwi", "dnbr", "nbr", "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity")
-        want_python = (any(k in p_low for k in python_terms) and not want_aircraft) or wants_combine or (bool(explicit_api_urls) and bool((ai_plan or {}).get("needs_python")))
+        python_terms = (
+            "python", "analyze", "process", "calculate", "compute", "ndvi", "ndwi", "dnbr", "nbr",
+            "temp", "code", "bnn", "model", "neural", "glof", "risk", "probability", "severity",
+            "slope", "aspect", "terrain", "solar irradiance", "rank", "siting",
+            "buffer", "intersect", "area", "statistics", "aggregate", "cluster", "heatmap", "clean", "convert",
+        )
+        mcdm_request = any(k in p_low for k in ("mcdm", "mcda", "multi criteria", "multi-criteria", "suitability", "weighted overlay", "decision matrix"))
+        want_python = (
+            (any(k in p_low for k in python_terms) and not want_aircraft)
+            or wants_combine
+            or bool((ai_plan or {}).get("needs_python"))
+        )
 
         py_code = DEFAULT_PYTHON_CODE
         if want_python and not is_ndvi_request:
@@ -496,31 +660,38 @@ class DynamicCompilerEngine:
                 from core.openrouter_client import OpenRouterClient
                 client = OpenRouterClient()
                 if client.is_configured():
+                    loc_hint = research_place or (ai_plan or {}).get("location_name") or "auto"
                     sys_prompt = (
-                        "Write ONLY a Python function `def run(inputs, config, ctx):` for Caldrexa. "
-                        "Read `data = inputs.get('data') or {}` (which may be an upstream API JSON dict/list or a GeoJSON FeatureCollection; inspect/handle its structure cleanly without re-fetching unless empty). "
-                        "Build a valid GeoJSON FeatureCollection `fc` with Point/Polygon features, a `chart` dict `{'label': '...', 'labels': [...], 'values': [...]}`, and a `metrics` dict of scalar KPIs. "
-                        "Return dict: {'outputs': {'result': {'geojson': fc, 'chart': chart, 'metrics': metrics}}, "
-                        "'preview': {'type': 'geojson', 'geojson': fc}, 'metrics': metrics, 'summary': '...'}."
+                        "Write ONLY valid, complete Python code defining `def run(inputs, config, ctx):` for Caldrexa. "
+                        "Use ONLY Python standard library (`json`, `math`, `statistics`, `datetime`, `collections`, `re`) so it runs reliably in any sandbox.\n"
+                        "Read `data = inputs.get('data') or inputs.get('result') or {}`. Handle both upstream GeoJSON `FeatureCollection` (from `inputs['data']['geojson']` or `inputs['data']`) and raw JSON dicts/lists cleanly; if `data` is empty and the user asked for sample/synthetic data, generate realistic GeoJSON features for the requested location.\n"
+                        "Always compute:\n"
+                        "1. `fc`: a valid GeoJSON `FeatureCollection` with `Point` or `Polygon` features and informative `properties`.\n"
+                        "2. `chart`: `{'label': '...', 'labels': [...], 'values': [...]}` (non-empty numeric values).\n"
+                        "3. `table`: list of flat dicts (max 25 rows) summarizing the features/records.\n"
+                        "4. `metrics`: dict of scalar KPIs (int/float/str).\n"
+                        "Return exactly:\n"
+                        "`{'outputs': {'result': {'geojson': fc, 'chart': chart, 'table': table, 'metrics': metrics}}, 'preview': {'type': 'geojson', 'geojson': fc}, 'metrics': metrics, 'summary': '...'}`.\n"
+                        "No markdown explanations; output ONLY Python code."
                     )
-                    llm_code = client.chat_completion(
-                        [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
-                        max_tokens=1200,
+                    user_ctx = (
+                        f"Request: {prompt}\n"
+                        f"Context -> Location: {loc_hint}, BBox: {sel['bbox']}, Upstream source: {sel['source']} ({sel['collection']})."
                     )
-                    if "def run(" in llm_code:
+                    weather_request = any(k in p_low for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
+                    messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_ctx}]
+                    for attempt in range(2):
+                        llm_code = client.chat_completion(messages, max_tokens=4096, temperature=0.15 if attempt == 0 else 0.05)
+                        if "def run(" not in (llm_code or ""):
+                            break
                         cleaned = re.sub(r"^```python\s*|\s*```$", "", llm_code.strip(), flags=re.MULTILINE)
-                        # Never persist truncated or semantically incompatible AI
-                        # code. The worker must consume the actual node payload,
-                        # not guessed field names or fabricated zero defaults.
-                        try:
-                            compile(cleaned, "<ai-generated-node>", "exec")
-                            has_return = bool(re.search(r"\breturn\b", cleaned))
-                            weather_request = any(k in p_low for k in ("weather", "rain", "wind", "temperature", "mausam", "open-meteo"))
+                        if self._has_valid_run_function(cleaned):
                             weather_contract = all(k in cleaned for k in ("latest_temp_c", "latest_rain_mm", "latest_wind_speed_kmh", "weather_condition"))
-                            if has_return and (not weather_request or weather_contract):
+                            if not weather_request or weather_contract:
                                 py_code = cleaned
-                        except SyntaxError:
-                            pass
+                                break
+                        messages.append({"role": "assistant", "content": llm_code})
+                        messages.append({"role": "user", "content": "Your previous code was incomplete or failed syntax/return validation. Output the complete, valid Python file ending with the `return {...}` inside `def run(inputs, config, ctx):`."})
             except Exception:
                 pass
             _emit("synthesize_python", "Synthesizing Python analysis logic", "done")
@@ -554,45 +725,99 @@ class DynamicCompilerEngine:
 
         # Detect all distinct data feeds mentioned (multi-source support)
         extra_sources: List[Dict[str, str]] = []
-        wants_sentinel_explicit = ("sentinel" in p_low) and ("not sentinel" not in p_low) and ("no sentinel" not in p_low)
-        if any(k in p_low for k in ("sentinel", "satellite", "ndvi", "ndwi", "dnbr", "nbr", "raster")) and not (want_aircraft and not wants_sentinel_explicit):
+        source_prompt = p_low
+        for local_path in local_info["paths"]:
+            source_prompt = source_prompt.replace(local_path.lower(), " ")
+            extra_sources.append({"source": "local_files", "collection": "local", "label": f"Local Data • {os.path.basename(local_path)}", "file_path": local_path})
+        wants_sentinel_explicit = ("sentinel" in source_prompt) and ("not sentinel" not in source_prompt) and ("no sentinel" not in source_prompt)
+        satellite_terms = ("sentinel", "satellite", "landsat") if local_info["paths"] else ("sentinel", "satellite", "ndvi", "ndwi", "dnbr", "nbr", "raster")
+        if any(k in source_prompt for k in satellite_terms) and not (want_aircraft and not wants_sentinel_explicit):
             extra_sources.append({"source": "planetary_computer", "collection": "sentinel-2-l2a", "label": "Sentinel-2 Raster Imagery"})
+        dem_terms = ("glo-30", "cop-dem", "copernicus dem", "srtm", "nasadem") if local_info["paths"] else ("dem", "glo-30", "cop-dem", "elevation", "slope", "aspect", "terrain", "solar siting", "renewable energy")
+        if any(k in source_prompt for k in dem_terms):
+            extra_sources.append({"source": "planetary_computer", "collection": "cop-dem-glo-30", "label": "Copernicus DEM GLO-30 Terrain"})
         if want_aircraft and not any(item["source"] in ("planetary_computer", "aws_earth_search", "esri_world_imagery") for item in extra_sources):
             extra_sources.append({"source": "esri_world_imagery", "collection": "world_imagery_z17", "label": "High-Res Satellite Basemap (Airport)"})
-        if any(k in p_low for k in ("weather", "rain", "era5", "open-meteo", "snowmelt", "temp", "mausam")):
+        if any(k in source_prompt for k in ("weather", "rain", "era5", "open-meteo", "snowmelt", "temp", "mausam")):
             extra_sources.append({"source": "open_meteo", "collection": "forecast", "label": "Weather / ERA5 Feed"})
-        if any(k in p_low for k in ("earthquake", "seismic", "usgs", "pga")):
+        if any(k in source_prompt for k in ("earthquake", "seismic", "usgs", "pga")):
             # Use the bounding-box endpoint for a location-scoped request.
             # The global summary feeds ignore the requested bbox and would
             # make a Nepal query return unrelated worldwide earthquakes.
             extra_sources.append({"source": "usgs_feeds", "collection": "bbox_query", "label": "USGS Seismic Feed"})
-        if any(k in p_low for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
+        if any(k in source_prompt for k in ("aqi", "air quality", "pm2.5", "pm10", "pollution")):
             extra_sources.append({"source": "open_meteo_aqi", "collection": "us_aqi", "label": "Open-Meteo Air Quality"})
-        if any(k in p_low for k in ("wildfire", "eonet", "volcano", "severe storm")):
+        if any(k in source_prompt for k in ("wildfire", "eonet", "volcano", "severe storm")):
             extra_sources.append({"source": "nasa_eonet", "collection": "open_events", "label": "NASA EONET Live Events"})
-        if any(k in p_low for k in ("osm", "openstreetmap", "building", "buildings", "road", "roads", "highway", "street", "boundary", "boundaries", "border", "park", "landuse", "waterway")):
-            osm_col = sel["collection"] if sel["source"] == "openstreetmap" else "building,highway"
+        osm_terms = ("osm", "openstreetmap", "overpass") if local_info["paths"] else ("osm", "openstreetmap", "building", "buildings", "road", "roads", "highway", "street", "boundary", "boundaries", "border", "park", "landuse", "waterway", "steel plant", "steel factory", "industrial", "factory", "methane")
+        if any(k in source_prompt for k in osm_terms):
+            osm_col = sel["collection"] if sel["source"] == "openstreetmap" else ("industrial,landuse,building" if any(k in p_low for k in ("steel", "factory", "industrial", "methane")) else "building,highway")
             extra_sources.append({"source": "openstreetmap", "collection": osm_col, "label": f"OSM ({osm_col})"})
         if not extra_sources and not explicit_api_urls:
             extra_sources.append({"source": sel["source"], "collection": sel["collection"], "label": f"Data ({sel['source']})"})
+
+        # Let the autonomous planner widen the graph beyond the small keyword
+        # vocabulary above. This is the Caldrexa equivalent of a connector
+        # catalogue: planned sources are still allow-listed and pass through
+        # the same bbox/runtime validation before becoming nodes.
+        planned_sources = (ai_plan or {}).get("sources") if isinstance(ai_plan, dict) else None
+        allowed_planned = {"open_meteo", "usgs_feeds", "openstreetmap", "planetary_computer", "aws_earth_search", "nasa_eonet", "open_meteo_aqi"}
+        if isinstance(planned_sources, list):
+            for planned in planned_sources[:8]:
+                if not isinstance(planned, dict):
+                    continue
+                planned_type = str(planned.get("source_type") or planned.get("source") or "").strip()
+                if planned_type not in allowed_planned:
+                    continue
+                planned_bbox = str(planned.get("bbox") or "").strip()
+                if not re.fullmatch(r"-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+\.?\d*", planned_bbox):
+                    planned_bbox = self._bbox_for_source(prompt, planned_type, sel["bbox"])
+                extra_sources.append({
+                    "source": planned_type,
+                    "collection": str(planned.get("collection") or "auto").strip()[:80],
+                    "label": str(planned.get("label") or planned_type.replace("_", " ").title()).strip()[:80],
+                    "bbox": planned_bbox,
+                })
 
         # Deduplicate by source
         seen_src = set()
         unique_sources = []
         for s_item in extra_sources:
-            if s_item["source"] not in seen_src:
-                seen_src.add(s_item["source"])
+            source_key = (s_item["source"], s_item.get("collection", ""), s_item.get("file_path", ""))
+            if source_key not in seen_src:
+                seen_src.add(source_key)
                 unique_sources.append(s_item)
 
         data_node_ids = []
         data_node_ports: Dict[str, str] = {}
         base_data_x = x_pos
         place_match = re.search(r"\b(?:in|for|of|at|near)\s+([a-zA-Z][a-zA-Z\s]{1,28}?)(?:\s+(?:on|every|with|and|dashboard|map)\b|[.,;]|$)", prompt, flags=re.IGNORECASE)
-        resolved_place = str((ai_plan or {}).get("location_name") or (place_match.group(1).strip() if place_match else "")).strip()
+        raw_place = place_match.group(1).strip() if place_match else ""
+        non_place_terms = {
+            "python", "geospatial", "geospatial ai", "ai", "code", "json", "csv", "geojson",
+            "square kilometers", "square meters", "kilometers", "meters", "km", "km2", "hectares", "acres",
+            "english", "urdu", "hindi", "detail", "real time", "realtime", "the", "a", "an",
+        }
+        if raw_place.lower() in non_place_terms:
+            raw_place = ""
+        resolved_place = str((ai_plan or {}).get("location_name") or research_place or raw_place).strip()
+        if resolved_place.lower() in non_place_terms:
+            known_places = ("delhi", "mumbai", "pune", "bengaluru", "bangalore", "assam", "nepal", "himachal", "uttarakhand", "sikkim", "ladakh")
+            found_place = next((name for name in known_places if re.search(rf"\b{re.escape(name)}\b", prompt, flags=re.IGNORECASE)), None)
+            resolved_place = found_place.title() if found_place else ""
         for idx, s_item in enumerate(unique_sources):
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
-            source_bbox = self._bbox_for_source(prompt, s_item["source"], sel["bbox"])
+            if s_item["source"] == "local_files" and s_item.get("file_path"):
+                nodes.append({"id": nid, "type": "local_data", "position": {"x": base_data_x, "y": y_off},
+                              "data": {"title": s_item["label"], "node_type": "local_data", "category": "input",
+                                       "worker_tag": "gis", "icon": "hard-drive",
+                                       "config": {"file_path": s_item["file_path"], "data_type": "auto"}}})
+                edges.append({"id": f"edge_1_{nid}", "source": "node_1", "target": nid, "sourceHandle": "event", "targetHandle": "event"})
+                data_node_ids.append(nid)
+                data_node_ports[nid] = "data"
+                continue
+            source_bbox = str(s_item.get("bbox") or self._bbox_for_source(prompt, s_item["source"], sel["bbox"]))
             nodes.append({
                 "id": nid,
                 "type": "data_source",
@@ -608,24 +833,23 @@ class DynamicCompilerEngine:
                         "bbox": source_bbox,
                         "place_name": resolved_place,
                         "collection": s_item["collection"],
-                        "limit": 5,
+                        "limit": 100 if s_item.get("source") == "openstreetmap" else 5,
                         # STAC search returns metadata and asset links.  For
                         # satellite workflows, make the real image download
                         # an explicit part of the generated graph so later
                         # nodes receive a local, verified raster artifact.
                         "download_assets": s_item["source"] in ("planetary_computer", "aws_earth_search"),
-                        # `preview` is a provider-created GeoTIFF thumbnail
-                        # available for Sentinel scenes without pulling a
-                        # multi-hundred-megabyte full scene by default.
-                        # Users can select `visual`/a band for native data.
-                        # The Sentinel preview is a 320 m overview and is not
-                        # suitable for aircraft segmentation. Use the native
-                        # 10 m visual COG for that workflow.
-                        "asset_key": "B04" if is_ndvi_request else ("visual" if want_aircraft else "preview"),
+                        # Never default to a provider thumbnail. Use native
+                        # spectral bands for indices and the native visual COG
+                        # for general imagery/segmentation.
+                        "asset_key": "B04" if is_ndvi_request else "visual",
                         "asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
                         "required_asset_keys": "B04,B08,SCL" if is_ndvi_request else "",
-                        "clip_to_bbox": bool(is_ndvi_request or want_aircraft),
-                        "max_downloads": 3 if is_ndvi_request else 1,
+                        "clip_to_bbox": bool(is_ndvi_request or want_aircraft or s_item.get("collection") == "cop-dem-glo-30"),
+                        # A boundary search is not a viewport preview: retain
+                        # every intersecting item and let the Data node apply
+                        # its bounded safety ceiling (currently 50 assets/run).
+                        "max_downloads": "all",
                     },
                 },
             })
@@ -746,6 +970,18 @@ class DynamicCompilerEngine:
                 # but route NDVI through the validated raster engine instead
                 # of allowing an LLM snippet to invent statistics.
                 python_config.update({"analysis": "ndvi", "bbox": sel["bbox"], "project_id": project_id})
+            elif mcdm_request:
+                # Preserve the user's stated decision preferences as an
+                # auditable MCDM policy. Unmentioned fields remain equal
+                # weight at runtime; no criterion is invented.
+                mcdm_criteria = {}
+                for field in ("distance", "distance_to_road", "distance_to_grid", "slope", "risk", "cloud_cover"):
+                    if field.replace("_", " ") in p_low or field in p_low:
+                        mcdm_criteria[field] = {"weight": 1.0, "direction": "cost"}
+                for field in ("area", "solar", "irradiance", "elevation", "accessibility"):
+                    if field in p_low:
+                        mcdm_criteria[field] = {"weight": 1.0, "direction": "benefit"}
+                python_config.update({"analysis": "mcdm", "project_id": project_id, "criteria": mcdm_criteria})
             elif len(unique_sources) > 1 or wants_combine:
                 # Fan-in is a real processing operation, not an implicit
                 # connection to the first feed.  The node runtime preserves
@@ -764,25 +1000,30 @@ class DynamicCompilerEngine:
             last_id, last_port = python_id, "result"
             next_processing_node += 1
 
-        want_condition = bool(re.search(r"\b(if|else|condition|filter|route)\b", p_low)) and any(k in p_low for k in (">", ">=", "<", "<=", "exceed", "above", "below", "alert", "summarize", "summary", "ai"))
-        want_ai_node = bool(re.search(r"\b(summarize|summary|ai prompt|llm|classify|advisory|draft reply|analyze with ai|ai agent)\b", p_low))
+        p_no_urls = re.sub(r"https?://\S+", " ", p_low)
+        want_condition = bool(re.search(r"\b(if|else|condition|route)\b", p_no_urls)) and bool(
+            re.search(r"(?:>=|<=|>|<|\bexceed\b|\babove\b|\bbelow\b|\balert\b)", p_no_urls)
+        )
+        want_ai_node = bool(re.search(r"\b(summarize|summary|ai prompt|llm|classify|advisory|draft reply|analyze with ai|ai agent)\b", p_no_urls))
 
         cond_id = None
         if want_condition:
             cond_id = f"node_{next_processing_node}"
-            cond_expr = "int(metrics.get('feature_count', 0)) > 0"
-            if any(k in p_low for k in ("magnitude", "earthquake", "seismic", "usgs")):
-                m_num = re.search(r"(?:magnitude|mag|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
-                thr = m_num.group(1) if m_num else "4.0"
-                cond_expr = f"float(metrics.get('max_magnitude', 0)) >= {thr}"
-            elif any(k in p_low for k in ("aqi", "air quality")):
-                m_num = re.search(r"(?:aqi|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
-                thr = m_num.group(1) if m_num else "150"
-                cond_expr = f"float(metrics.get('us_aqi', 0)) >= {thr}"
-            elif any(k in p_low for k in ("temp", "temperature", "weather")):
-                m_num = re.search(r"(?:temp|temperature|>=|>)\s*(\d+(?:\.\d+)?)", p_low)
-                thr = m_num.group(1) if m_num else "35"
-                cond_expr = f"float(metrics.get('current_temp_c', 0)) >= {thr}"
+            condition_start = re.search(r"\b(?:if|condition|filter|route)\b", p_low)
+            condition_text = p_low[condition_start.start():] if condition_start else ""
+            condition_text = re.split(r"\b(?:then|alert|notify|otherwise|else)\b|[;]", condition_text, maxsplit=1)[0]
+            try:
+                comparison = self._parse_alert_threshold(condition_text)
+            except InvalidAlertCondition as exc:
+                raise InvalidWorkflowCondition(str(exc)) from exc
+            if comparison:
+                operator = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[comparison["condition"]]
+                metric_key = repr(comparison["metric_key"])
+                cond_expr = f"float(metrics[{metric_key}]) {operator} {comparison['threshold']!r}"
+            elif re.search(r"\b(?:any|non[- ]?empty)\b", condition_text):
+                cond_expr = "int(metrics.get('feature_count', 0)) > 0"
+            else:
+                raise InvalidWorkflowCondition("Cannot determine the requested branch condition; specify a metric and numeric comparison.")
             _add_node(cond_id, "condition_if", "Condition / Router (If)", "process", "default", "git-branch", {"preset": "Custom expression", "expression": cond_expr})
             edges.append({"id": f"edge_{last_id}_{cond_id}", "source": last_id, "target": cond_id, "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = cond_id, "true_out"
@@ -848,7 +1089,8 @@ class DynamicCompilerEngine:
             if want_dashboard:
                 x_pos -= 240
             alert_id = f"node_{next_cloud_node}"
-            _add_node(alert_id, "alert", "Alert", "output", "default", "bell-ring", {"project_id": project_id, "condition": "always", "metric_key": "feature_count", "threshold": 0, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
+            alert_config = self._parse_alert_threshold(prompt) or {"condition": "always", "metric_key": "feature_count", "threshold": 0}
+            _add_node(alert_id, "alert", "Alert", "output", "default", "bell-ring", {"project_id": project_id, **alert_config, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
             edges.append({"id": f"edge_{last_id}_{alert_id}", "source": last_id, "target": alert_id, "sourceHandle": last_port, "targetHandle": "result"})
             last_id, last_port = alert_id, "alert"
             next_cloud_node += 1
@@ -864,13 +1106,30 @@ class DynamicCompilerEngine:
             "nodes": nodes,
             "edges": edges,
         }
+        count_warning = self._node_count_warning(prompt, len(nodes))
+        if count_warning:
+            flow_obj["status"] = "needs_review"
+            flow_obj["synthesis_warnings"] = [count_warning]
+        # Keep requested-but-not-attached files explicit. The workflow may
+        # still use other verified live sources, but it must never pretend a
+        # corridor/parcel GeoJSON was loaded when the user has not supplied it.
+        if any(term in p_low for term in ("geojson", "shapefile", "gpkg", "corridor file", "parcel file")) and not local_info.get("paths"):
+            flow_obj["missing_inputs"] = [{
+                "type": "geospatial_file",
+                "accepted": [".geojson", ".gpkg", ".shp", ".zip"],
+                "reason": "A requested vector input was named but no attached file or local path was provided.",
+            }]
         with open(os.path.join(proj_dir, "flow.json"), "w", encoding="utf-8") as f:
             json.dump(flow_obj, f, indent=2)
         _emit("build_graph", "Building workflow nodes & connections", "done", f"{len(nodes)} nodes")
 
         if want_dashboard:
             _emit("synthesize_dashboard", "Synthesizing live dashboard UI", "in_progress")
-            synthesize_project_dashboard(project_id=project_id, title=title, prompt=prompt, use_llm=True, flow=flow_obj)
+            # Do not ask the dashboard model to invent a UI before the graph
+            # has produced any verified output. The OutputDashboardNode will
+            # synthesize the real AI dashboard after it receives live sample
+            # data; this keeps creation fast and prevents imagined metrics.
+            synthesize_project_dashboard(project_id=project_id, title=title, prompt=prompt, use_llm=False, flow=flow_obj)
             _emit("synthesize_dashboard", "Synthesizing live dashboard UI", "done", f"/{project_id}/dashboard")
         return flow_obj
 
@@ -1017,7 +1276,7 @@ class DynamicCompilerEngine:
             # only" clause. A keep-list later in the same sentence must not
             # accidentally become another removal target.
             only_match = re.search(
-                r"(?:remove|delete|hatao|हटाओ)\s+only\s+(.+?)(?:\s+node\b|\s+edges?\b|\s+and\s+its\b|[.;]|$)",
+                r"(?:remove|delete|drop|hatao|हटाओ)\s+(?:only\s+)?(.+?)(?:\s+and\s+(?:reconnect|replace|connect|wire|keep)|\s+node\b|\s+edges?\b|[.;]|$)",
                 inst_low,
                 flags=re.IGNORECASE,
             )
@@ -1033,6 +1292,16 @@ class DynamicCompilerEngine:
             if keep_match:
                 keep_terms_text = keep_match.group(1)
             target_terms = []
+            if any(word in target_text for word in ("ai / llm", "ai/llm", "llm prompt", "ai prompt", "ai_prompt")):
+                target_terms.extend(("ai / llm", "llm prompt", "ai prompt", "ai_prompt"))
+            if "alert" in target_text:
+                target_terms.append("alert")
+            if any(word in target_text for word in ("condition", "router", "condition_if")):
+                target_terms.extend(("condition", "router", "condition_if"))
+            if any(word in target_text for word in ("local data", "local_files", "local file")):
+                target_terms.extend(("local data", "local_files"))
+            if "supabase" in target_text:
+                target_terms.append("supabase")
             if any(word in target_text for word in ("usgs", "earthquake", "seismic")):
                 target_terms.extend(("usgs", "earthquake", "seismic"))
             if any(word in target_text for word in ("openstreetmap", "overpass", "osm")):
@@ -1073,27 +1342,42 @@ class DynamicCompilerEngine:
                     candidates.append(node)
             if candidates:
                 removed_ids = {str(node.get("id")) for node in candidates}
-                incoming = [edge for edge in edges if str(edge.get("target")) in removed_ids]
-                outgoing = [edge for edge in edges if str(edge.get("source")) in removed_ids]
+                incoming = [edge for edge in edges if str(edge.get("target")) in removed_ids and str(edge.get("source")) not in removed_ids]
+                removed_outgoing: Dict[str, List[Dict[str, Any]]] = {}
+                for edge in edges:
+                    if str(edge.get("source")) in removed_ids:
+                        removed_outgoing.setdefault(str(edge.get("source")), []).append(edge)
                 nodes = [node for node in nodes if str(node.get("id")) not in removed_ids]
                 edges = [
                     edge for edge in edges
                     if str(edge.get("source")) not in removed_ids and str(edge.get("target")) not in removed_ids
                 ]
-                existing_pairs = {(str(edge.get("source")), str(edge.get("target"))) for edge in edges}
+                existing_pairs = {(str(edge.get("source")), str(edge.get("target")), edge.get("sourceHandle") or "data", edge.get("targetHandle") or "data") for edge in edges}
+                existing_edge_ids = {str(edge.get("id")) for edge in edges if edge.get("id")}
                 for upstream in incoming:
-                    for downstream in outgoing:
-                        pair = (str(upstream.get("source")), str(downstream.get("target")))
-                        if pair[0] == pair[1] or pair in existing_pairs:
+                    pending = [str(upstream.get("target"))]
+                    visited = set()
+                    while pending:
+                        removed_id = pending.pop()
+                        if removed_id in visited:
                             continue
-                        edges.append({
-                            "id": f"edge_{pair[0]}_{pair[1]}",
-                            "source": pair[0],
-                            "target": pair[1],
-                            "sourceHandle": "data",
-                            "targetHandle": "data",
-                        })
-                        existing_pairs.add(pair)
+                        visited.add(removed_id)
+                        for downstream in removed_outgoing.get(removed_id, []):
+                            target = str(downstream.get("target"))
+                            if target in removed_ids:
+                                pending.append(target)
+                                continue
+                            pair = (str(upstream.get("source")), target, upstream.get("sourceHandle") or "data", downstream.get("targetHandle") or "data")
+                            if pair[0] == pair[1] or pair in existing_pairs:
+                                continue
+                            edge_id = f"edge_{pair[0]}_{pair[1]}"
+                            if edge_id in existing_edge_ids:
+                                edge_id = f"{edge_id}_{len(existing_edge_ids)}"
+                                while edge_id in existing_edge_ids:
+                                    edge_id += "_1"
+                            edges.append({"id": edge_id, "source": pair[0], "target": pair[1], "sourceHandle": pair[2], "targetHandle": pair[3]})
+                            existing_pairs.add(pair)
+                            existing_edge_ids.add(edge_id)
                 changes.append("removed " + ", ".join(_node_label(node) for node in candidates))
             else:
                 changes.append("no matching node found to remove")
@@ -1109,7 +1393,9 @@ class DynamicCompilerEngine:
                 return word in inst_low
             return bool(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", inst_low))
 
-        if edit_target and any(_has_position_word(word) for word in position_words):
+        move_verbs = ("move", "put", "place", "bring", "shift", "me lao", "mein lao", "par lao")
+        spatial_words = ("side", "left", "right", "top", "bottom", "daaye", "baaye", "neeche")
+        if edit_target and any(_has_position_word(v) for v in move_verbs) and any(_has_position_word(w) for w in spatial_words):
             direction = "right" if any(_has_position_word(word) for word in ("right", "दाएं", "daaye")) else (
                 "left" if any(_has_position_word(word) for word in ("left", "बाएं", "baaye")) else (
                     "bottom" if any(_has_position_word(word) for word in ("bottom", "neeche")) else "top"
@@ -1159,7 +1445,7 @@ class DynamicCompilerEngine:
                         "collection": sel["collection"],
                         "limit": 5,
                         "download_assets": sel["source"] in ("planetary_computer", "aws_earth_search"),
-                        "asset_key": "preview",
+                        "asset_key": "data" if s_item.get("collection") == "cop-dem-glo-30" else "visual",
                     },
                 },
             })
@@ -1170,12 +1456,46 @@ class DynamicCompilerEngine:
                 edges.append({"id": f"edge_{nid}_{py_target['id']}", "source": nid, "target": py_target["id"], "sourceHandle": "data", "targetHandle": "data"})
             changes.append(f"added {sel['source']} feed")
 
+        # Insert an explicitly requested AI step on the named existing path.
+        # Do not guess which node to modify when the named predecessor is absent.
+        if (not removal_requested and re.search(r"\b(add|insert)\b", inst_low)
+                and re.search(r"\b(?:ai\s*/\s*llm|llm|ai)\s+prompt\b", inst_low)
+                and re.search(r"\bafter\b", inst_low)):
+            after_text = re.split(r"\bafter\b", inst_low, maxsplit=1)[1]
+            after_text = re.split(r"\s+to\s+(?:summari[sz]e|analyse|analyze|generate|describe)\b|[.;]", after_text, maxsplit=1)[0].strip()
+            after_text = re.sub(r"^(?:the\s+)", "", after_text)
+            matching = [n for n in nodes if after_text in {_node_label(n), str(n.get("id") or "").lower(), _node_label(n) + " node"}]
+            predecessor = matching[0] if len(matching) == 1 else None
+            outgoing = [edge for edge in edges if predecessor and str(edge.get("source")) == str(predecessor.get("id"))]
+            source_ports = {edge.get("sourceHandle") or "result" for edge in outgoing}
+            if predecessor is None or len(source_ports) > 1:
+                changes.append("AI prompt not added: could not identify an unambiguous predecessor and output")
+            else:
+                nid = _next_node_id()
+                prompt_match = re.search(r"\bto\s+(summari[sz]e\b.+)$", instruction, flags=re.IGNORECASE)
+                prompt_text = prompt_match.group(1).strip(" .") if prompt_match else "Summarize the supplied input"
+                nodes.append({
+                    "id": nid, "type": "ai_prompt", "position": {"x": max_x + 220, "y": 180},
+                    "data": {"title": "AI / LLM Prompt", "node_type": "ai_prompt", "category": "process",
+                             "worker_tag": "default", "icon": "sparkles",
+                             "config": {"output_mode": "text", "user_prompt": f"{prompt_text}\n{{{{input}}}}"}},
+                })
+                source_id = str(predecessor["id"])
+                source_port = next(iter(source_ports), "result")
+                for edge in outgoing:
+                    edge["source"] = nid
+                    edge["sourceHandle"] = "result"
+                edges.append({"id": f"edge_{source_id}_{nid}", "source": source_id, "target": nid,
+                              "sourceHandle": source_port, "targetHandle": "data"})
+                changes.append("added AI / LLM Prompt after " + _node_label(predecessor))
+
         # 3. Add Alert node if requested and missing
         dash_node_pre = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"), None)
         existing_pid = dash_node_pre.get("data", {}).get("config", {}).get("project_id") if dash_node_pre else None
         has_alert = any((n.get("type") or n.get("data", {}).get("node_type")) == "alert" for n in nodes)
-        if any(k in inst_low for k in ("alert", "gmail", "telegram", "webhook", "notify")) and not has_alert and last_proc:
+        if not removal_requested and any(k in inst_low for k in ("alert", "gmail", "telegram", "webhook", "notify")) and not has_alert and last_proc:
             nid = _next_node_id()
+            alert_config = self._parse_alert_threshold(instruction) or {"condition": "always", "metric_key": "feature_count", "threshold": 0.0}
             nodes.append({
                 "id": nid,
                 "type": "alert",
@@ -1186,7 +1506,7 @@ class DynamicCompilerEngine:
                     "category": "output",
                     "worker_tag": "default",
                     "icon": "bell-ring",
-                    "config": {"project_id": existing_pid or "001", "condition": "always", "metric_key": "feature_count", "threshold": 0, "message": instruction[:100]},
+                    "config": {"project_id": existing_pid or "001", **alert_config, "message": instruction[:100]},
                 },
             })
             src_port = "result" if (last_proc.get("type") or last_proc.get("data", {}).get("node_type")) == "python_process" else "data"
@@ -1198,8 +1518,23 @@ class DynamicCompilerEngine:
         dash_node = next((n for n in nodes if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"), None)
         project_id = dash_node.get("data", {}).get("config", {}).get("project_id") if dash_node else None
         requested_theme = infer_dashboard_theme(instruction)
-        if requested_theme and dash_node:
-            dash_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
+        if dash_node:
+            dcfg = dash_node.setdefault("data", {}).setdefault("config", {})
+            if requested_theme:
+                dcfg["theme"] = requested_theme
+            for lay in ("split_map_table", "sidebar_map_chart", "full_map_overlay", "cards_grid"):
+                if lay in inst_low:
+                    dcfg["layout"] = lay
+                    break
+            else:
+                if "summary table" in inst_low or "table" in inst_low:
+                    dcfg["layout"] = "split_map_table"
+            if "pie" in inst_low or "doughnut" in inst_low:
+                dcfg["chart_type"] = "doughnut"
+            elif "line chart" in inst_low or "chart type to line" in inst_low:
+                dcfg["chart_type"] = "line"
+            elif "bar chart" in inst_low or "chart type to bar" in inst_low:
+                dcfg["chart_type"] = "bar"
         dashboard_instruction = any(k in inst_low for k in (
             "chart", "line", "bar", "pie", "doughnut", "radar", "theme", "dark", "light",
             "navy", "amber", "emerald", "ui", "panel", "widget", "color", "layout",
@@ -1215,7 +1550,7 @@ class DynamicCompilerEngine:
                 changes.append(f"updated dashboard /{project_id}/dashboard")
                 _emit("update_dashboard", "Updating dashboard UI & theme", "done", f"/{project_id}/dashboard")
             elif last_proc:
-                project_id = next_project_id()
+                project_id = next_project_id(preferred=instruction[:32])
                 nid = _next_node_id()
                 nodes.append({
                     "id": nid,
@@ -1302,35 +1637,10 @@ class DynamicCompilerEngine:
         else:
             _emit("inspect_graph", "Inspecting existing workflow graph", "done")
 
-        if not changes and last_proc and not removal_requested:
-            nid = _next_node_id()
-            from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
-            nodes.append({
-                "id": nid,
-                "type": "python_process",
-                "position": {"x": max_x + 220, "y": 180},
-                "data": {
-                    "title": self._generate_title(instruction),
-                    "node_type": "python_process",
-                    "category": "process",
-                    "worker_tag": "default",
-                    "icon": "code-2",
-                    "config": {"code": DEFAULT_PYTHON_CODE},
-                },
-            })
-            src_port = "result" if (last_proc.get("type") or last_proc.get("data", {}).get("node_type")) == "python_process" else "data"
-            edges.append({"id": f"edge_{last_proc['id']}_{nid}", "source": last_proc["id"], "target": nid, "sourceHandle": src_port, "targetHandle": "data"})
-            # Keep the new step in the live path. A previous implementation
-            # appended a node but left the dashboard wired to the old step,
-            # making the canvas look updated while runtime output stayed old.
-            for edge in edges:
-                if edge.get("source") == last_proc["id"] and edge.get("target") in {
-                    n.get("id") for n in nodes
-                    if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
-                }:
-                    edge["source"] = nid
-                    edge["sourceHandle"] = "result"
-            changes.append(f"added processing step '{self._generate_title(instruction)}'")
+        if not changes and not removal_requested:
+            # An unrelated stock Python node does not implement an unknown
+            # request. Preserve the workflow and report the unsupported edit.
+            changes.append("could not apply the requested edit; workflow unchanged")
 
         existing_title = ""
         for n in nodes:

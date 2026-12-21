@@ -797,6 +797,7 @@ class MappingAgent(GeoAgent):
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"
             os.makedirs(self.output_dir, exist_ok=True)
+            from core.windows_process import hidden_process_kwargs
             result = subprocess.run(
                 [runner, temp_path],
                 capture_output=True,
@@ -805,7 +806,8 @@ class MappingAgent(GeoAgent):
                 errors="replace",
                 env=env,
                 cwd=self.output_dir,
-                timeout=60 # Prevent infinite loops
+                timeout=60, # Prevent infinite loops
+                **hidden_process_kwargs(),
             )
             success = (result.returncode == 0)
             return success, result.stdout, result.stderr

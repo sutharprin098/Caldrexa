@@ -28,6 +28,189 @@ class _RetryProbeNode(BaseNode):
 
 
 class TestN8nWorkflowCompatibility(unittest.TestCase):
+    def test_invalid_explicit_bbox_is_rejected_instead_of_defaulted(self):
+        with self.assertRaisesRegex(ValueError, "Invalid bounding box"):
+            DynamicCompilerEngine()._select_data_source_and_bbox("Fetch weather with bbox 999,999,999,999")
+
+    def test_invalid_bbox_is_reported_as_client_error_over_http(self):
+        from fastapi.testclient import TestClient
+        from backend.server import app
+
+        response = TestClient(app).post("/api/synthesize/flow", json={"prompt": "Fetch weather with bbox 999,999,999,999"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Invalid bounding box", response.json()["detail"])
+
+    def test_incomplete_explicit_node_count_blocks_chat_auto_execution(self):
+        from fastapi.testclient import TestClient
+        from backend.server import app
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), \
+             patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages, \
+             patch("backend.server.agent_orchestrator.prebuild_node_sandbox_pages"):
+            response = TestClient(app).post("/api/chat/message", json={
+                "message": "Build a 25-node weather workflow in Delhi", "mode": "action",
+            })
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertFalse(body["auto_execute"])
+        self.assertFalse(body["flow"]["execution_plan"]["canExecute"])
+        self.assertIn("Requested 25 nodes", body["reply"])
+        install_packages.assert_not_called()
+
+    def test_incomplete_node_count_remains_blocked_after_followup_edit(self):
+        from fastapi.testclient import TestClient
+        from backend.server import app
+        from core.project_store import save_project_flow, load_project_flow
+
+        nodes = [{"id": "python", "type": "python_process", "position": {"x": 100, "y": 100}, "data": {"title": "Python", "config": {}}}]
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            save_project_flow("qa_count", {"flow_title": "QA", "prompt": "Build a 25-node workflow", "nodes": nodes, "edges": []})
+            response = TestClient(app).post("/api/chat/message", json={
+                "message": "Move the Python node to the right side", "mode": "action", "project_id": "qa_count",
+                "current_nodes": nodes, "current_edges": [],
+            })
+            persisted = load_project_flow("qa_count")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertFalse(body["auto_execute"])
+        self.assertFalse(body["flow"]["execution_plan"]["canExecute"])
+        self.assertEqual(persisted["prompt"], "Build a 25-node workflow")
+
+    def test_relative_local_path_is_preserved_including_when_missing(self):
+        result = DynamicCompilerEngine._extract_local_files_and_bbox("Load data/storage/does_not_exist_999.geojson")
+        self.assertEqual(result["paths"], ["data/storage/does_not_exist_999.geojson"])
+
+    def test_local_filename_does_not_create_osm_feed_and_path_reaches_node(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            flow = DynamicCompilerEngine().synthesize_flow("Load local building data/storage/openstreetmap_latest.geojson and show a dashboard")
+        local = [node for node in flow["nodes"] if node["type"] == "local_data"]
+        self.assertEqual(len(local), 1)
+        self.assertEqual(local[0]["data"]["config"]["file_path"], "data/storage/openstreetmap_latest.geojson")
+        self.assertFalse(any(node.get("data", {}).get("config", {}).get("source") == "openstreetmap" for node in flow["nodes"]))
+        self.assertTrue(any(edge["source"] == local[0]["id"] for edge in flow["edges"]))
+
+    def test_alert_threshold_is_preserved_for_creation_and_modification(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            compiler = DynamicCompilerEngine()
+            flow = compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
+            alert = next(node for node in flow["nodes"] if node["type"] == "alert")
+            self.assertEqual({k: alert["data"]["config"][k] for k in ("condition", "metric_key", "threshold")},
+                             {"condition": "lt", "metric_key": "mean_ndvi", "threshold": 0.25})
+            nodes = [{"id": "p", "type": "python_process", "data": {"title": "NDVI", "config": {}}}]
+            edited = compiler.modify_flow(nodes, [], "Add an alert when mean NDVI is at least 0.25")
+            alert = next(node for node in edited["nodes"] if node["type"] == "alert")
+            self.assertEqual({k: alert["data"]["config"][k] for k in ("condition", "metric_key", "threshold")},
+                             {"condition": "gte", "metric_key": "mean_ndvi", "threshold": 0.25})
+
+    def test_alert_comparisons_respect_inclusive_boundaries(self):
+        from core.nodes.pipeline_nodes import AlertNode
+        ctx = ExecutionContext("job", "run", "node", os.getcwd())
+        for condition, expected in (("gt", False), ("gte", True), ("lt", False), ("lte", True)):
+            with self.subTest(condition=condition):
+                result = AlertNode().run({"result": {"metrics": {"mean_ndvi": 0.25}}},
+                                         {"condition": condition, "metric_key": "mean_ndvi", "threshold": 0.25}, ctx)
+                self.assertEqual(result.outputs["alert"]["triggered"], expected)
+        with self.assertRaisesRegex(ValueError, "Alert metric 'mean_ndvi' is missing"):
+            AlertNode().run({"result": {"metrics": {}}},
+                            {"condition": "gt", "metric_key": "mean_ndvi", "threshold": 0.25}, ctx)
+
+    def test_alert_uses_its_own_threshold_not_an_earlier_filter(self):
+        parsed = DynamicCompilerEngine._parse_alert_threshold("Fetch earthquakes with magnitude >= 4.5 and alert when mean NDVI < 0.25")
+        self.assertEqual(parsed, {"condition": "lt", "metric_key": "mean_ndvi", "threshold": 0.25})
+        with self.assertRaisesRegex(ValueError, "Cannot identify the metric"):
+            DynamicCompilerEngine._parse_alert_threshold("Alert when unknown index exceeds 3")
+
+    def test_synthesized_condition_preserves_direction_and_missing_metric_fails(self):
+        from core.nodes.pipeline_nodes import ConditionBranchNode
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            flow = DynamicCompilerEngine().synthesize_flow("Monitor earthquakes in Delhi and if magnitude <= 4.5 then alert")
+        config = next(node for node in flow["nodes"] if node["type"] == "condition_if")["data"]["config"]
+        ctx = ExecutionContext("job", "run", "node", os.getcwd())
+        node = ConditionBranchNode()
+        self.assertIn("true_out", node.run({"data": {"metrics": {"max_magnitude": 4.5}}}, config, ctx).outputs)
+        self.assertIn("false_out", node.run({"data": {"metrics": {"max_magnitude": 5}}}, config, ctx).outputs)
+        with self.assertRaises(KeyError):
+            node.run({"data": {"metrics": {}}}, config, ctx)
+
+    def test_condition_and_alert_branch_runs_through_queue_at_threshold(self):
+        from core.nodes.base import NodeRegistry
+
+        code = "def run(inputs, config, ctx):\n    return {'metrics': {'mean_ndvi': 0.25}}\n"
+        nodes = [
+            {"id": "p", "type": "python_process", "data": {"config": {"code": code}}},
+            {"id": "if", "type": "condition_if", "data": {"config": {"preset": "Custom expression", "expression": "float(metrics['mean_ndvi']) >= 0.25"}}},
+            {"id": "alert", "type": "alert", "data": {"config": {"condition": "gte", "metric_key": "mean_ndvi", "threshold": 0.25}}},
+            {"id": "other", "type": "python_process", "data": {"config": {"code": code}}},
+        ]
+        edges = [
+            {"source": "p", "target": "if", "sourceHandle": "result", "targetHandle": "data"},
+            {"source": "if", "target": "alert", "sourceHandle": "true_out", "targetHandle": "result"},
+            {"source": "if", "target": "other", "sourceHandle": "false_out", "targetHandle": "data"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            NodeRegistry.load_builtins()
+            store = JobStore(os.path.join(tmp, "jobs.db"))
+            run_id = store.enqueue_pipeline(nodes, edges)
+            worker = CaldrexaWorker(store=store, work_dir=tmp)
+            while worker.run_once():
+                pass
+            run = store.get_run_status(run_id)
+        self.assertEqual(run["status"], "completed")
+        jobs = {job["node_id"]: job for job in run["jobs"]}
+        self.assertTrue(jobs["alert"]["result"]["outputs"]["alert"]["triggered"])
+        self.assertEqual(jobs["other"]["result"]["status"], "skipped")
+
+    def test_synthesized_local_file_executes_through_queue(self):
+        import json
+        from core.nodes.base import NodeRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "buildings.geojson")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [77.1, 28.6]}, "properties": {"name": "observed"}}]}, handle)
+            with patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": os.path.join(tmp, "projects")}), \
+                 patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
+                 patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+                 patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+                flow = DynamicCompilerEngine().synthesize_flow(f"Load local building footprints from {path} in Delhi")
+                NodeRegistry.load_builtins()
+                store = JobStore(os.path.join(tmp, "jobs.db"))
+                run_id = store.enqueue_pipeline(flow["nodes"], flow["edges"])
+                worker = CaldrexaWorker(store=store, work_dir=tmp)
+                while worker.run_once():
+                    pass
+                run = store.get_run_status(run_id)
+            self.assertEqual(run["status"], "completed")
+            local_job = next(job for job in run["jobs"] if job["node_type"] == "local_data")
+            self.assertEqual(local_job["status"], "completed")
+            self.assertEqual(local_job["result"]["outputs"]["data"]["geojson"]["features"][0]["properties"]["name"], "observed")
+
+    def test_queue_database_can_be_isolated_per_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            isolated = os.path.join(tmp, "isolated.db")
+            explicit = os.path.join(tmp, "explicit.db")
+            with patch.dict(os.environ, {"CALDREXA_JOB_DB_PATH": isolated}):
+                self.assertEqual(JobStore().db_path, isolated)
+                self.assertEqual(JobStore(explicit).db_path, explicit)
+
     def test_ai_compiler_never_synthesizes_human_approval_gate(self):
         flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
         node_types = [node["type"] for node in flow["nodes"]]
@@ -79,6 +262,128 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertIn("dashboard", ids)
         self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in edited["edges"]))
 
+    def test_removing_alert_does_not_create_a_replacement(self):
+        nodes = [
+            {"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}},
+            {"id": "alert", "type": "alert", "data": {"title": "Alert", "config": {}}},
+        ]
+        edited = DynamicCompilerEngine().modify_flow(nodes, [], "Delete the Alert node")
+        self.assertEqual([node["id"] for node in edited["nodes"]], ["python"])
+
+    def test_removing_missing_ai_prompt_preserves_dashboard_and_edges(self):
+        nodes = [
+            {"id": "python", "type": "python_process", "data": {"title": "Geospatial & AI Python", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
+        ]
+        edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
+        edited = DynamicCompilerEngine().modify_flow(
+            nodes, edges, "Delete the AI / LLM Prompt node and reconnect Geospatial & AI Python directly to Output Dashboard."
+        )
+        self.assertEqual(edited["nodes"], nodes)
+        self.assertEqual(edited["edges"], edges)
+        self.assertIn("no matching node", edited["summary"])
+
+    def test_missing_node_edit_does_not_auto_execute_workflow_over_http(self):
+        from fastapi.testclient import TestClient
+        from backend.server import app
+
+        nodes = [
+            {"id": "python", "type": "python_process", "data": {"title": "Geospatial & AI Python", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
+        ]
+        edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
+        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            response = TestClient(app).post("/api/chat/message", json={
+                "message": "Delete the AI / LLM Prompt node and reconnect Geospatial & AI Python directly to Output Dashboard.",
+                "mode": "action", "project_id": "qa_noop", "current_nodes": nodes, "current_edges": edges,
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["action"], "no_op")
+        self.assertFalse(response.json()["auto_execute"])
+        self.assertIn("no matching node", response.json()["reply"])
+
+    def test_removing_intermediate_node_preserves_external_port_handles(self):
+        nodes = [
+            {"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}},
+            {"id": "prompt", "type": "ai_prompt", "data": {"title": "AI / LLM Prompt", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
+        ]
+        edges = [
+            {"source": "python", "target": "prompt", "sourceHandle": "result", "targetHandle": "data"},
+            {"source": "prompt", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
+        ]
+        edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Delete the AI / LLM Prompt node")
+        self.assertEqual(len(edited["edges"]), 1)
+        edge = edited["edges"][0]
+        self.assertEqual((edge["source"], edge["sourceHandle"], edge["target"], edge["targetHandle"]),
+                         ("python", "result", "dashboard", "result"))
+
+    def test_removing_multiple_nodes_does_not_cross_connect_unrelated_branches(self):
+        nodes = [
+            {"id": name, "type": "alert" if name.startswith("alert") else "python_process",
+             "data": {"title": name, "config": {}}}
+            for name in ("source_a", "source_b", "alert_a", "alert_b", "sink_a", "sink_b")
+        ]
+        edges = [
+            {"source": "source_a", "target": "alert_a", "sourceHandle": "result", "targetHandle": "data"},
+            {"source": "alert_a", "target": "sink_a", "sourceHandle": "result", "targetHandle": "data"},
+            {"source": "source_b", "target": "alert_b", "sourceHandle": "result", "targetHandle": "data"},
+            {"source": "alert_b", "target": "sink_b", "sourceHandle": "result", "targetHandle": "data"},
+        ]
+        edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Delete alert nodes")
+        self.assertEqual({(edge["source"], edge["target"]) for edge in edited["edges"]},
+                         {("source_a", "sink_a"), ("source_b", "sink_b")})
+
+    def test_add_ai_prompt_after_named_node_inserts_it_into_live_path(self):
+        nodes = [
+            {"id": "python", "type": "python_process", "position": {"x": 100, "y": 100}, "data": {"title": "Geospatial & AI Python", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
+        ]
+        edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
+        edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.")
+        ai_node = next(node for node in edited["nodes"] if node["type"] == "ai_prompt")
+        self.assertIn("top 3 at-risk hospitals", ai_node["data"]["config"]["user_prompt"])
+        self.assertEqual({(edge["source"], edge["target"]) for edge in edited["edges"]},
+                         {("python", ai_node["id"]), (ai_node["id"], "dashboard")})
+        self.assertEqual(next(node for node in edited["nodes"] if node["id"] == "python")["position"], {"x": 100, "y": 100})
+
+    def test_add_ai_prompt_after_missing_node_does_not_guess(self):
+        nodes = [{"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}}]
+        edited = DynamicCompilerEngine().modify_flow(nodes, [], "Add an AI / LLM Prompt node after Missing Analysis to summarize the input")
+        self.assertEqual(edited["nodes"], nodes)
+        self.assertIn("not added", edited["summary"])
+
+    def test_chat_action_inserts_ai_prompt_on_requested_path(self):
+        from fastapi.testclient import TestClient
+        from backend.server import app
+
+        nodes = [
+            {"id": "python", "type": "python_process", "data": {"title": "Geospatial & AI Python", "config": {}}},
+            {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
+        ]
+        edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
+             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+            response = TestClient(app).post("/api/chat/message", json={
+                "message": "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.",
+                "mode": "action", "project_id": "qa_add_prompt", "current_nodes": nodes, "current_edges": edges,
+            })
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["action"], "synthesize_flow")
+        ai_node = next(node for node in data["flow"]["nodes"] if node["type"] == "ai_prompt")
+        self.assertEqual({(edge["source"], edge["target"]) for edge in data["flow"]["edges"]},
+                         {("python", ai_node["id"]), (ai_node["id"], "dashboard")})
+
+    def test_unrecognized_edit_does_not_insert_unrelated_processing(self):
+        nodes = [{"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}}]
+        with patch.object(DynamicCompilerEngine, "_ai_modify_graph", return_value=None):
+            edited = DynamicCompilerEngine().modify_flow(nodes, [], "Apply an unsupported arbitrary transformation")
+        self.assertEqual(edited["nodes"], nodes)
+        self.assertEqual(edited["edges"], [])
+        self.assertIn("could not apply", edited["summary"])
+
     def test_multi_source_prompt_creates_real_fan_in_and_source_specific_bboxes(self):
         from unittest.mock import patch
         import core.dashboard_synthesizer as dashboard_synthesizer
@@ -123,6 +428,20 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertEqual(metrics["open_meteo_feature_count"], 1)
         self.assertEqual(metrics["usgs_feeds_feature_count"], 1)
 
+    def test_custom_python_is_not_bypassed_by_builtin_analysis(self):
+        from core.nodes.pipeline_nodes import PythonProcessNode
+
+        ctx = ExecutionContext("job", "run", "node", os.getcwd())
+        for analysis in ("multi_source", "ndvi"):
+            for code in (
+                'def run (inputs, config, ctx):\n    return {"marker": "custom run"}',
+                'def main():\n    return {"marker": "custom main"}',
+                'result = {"marker": "custom script"}',
+            ):
+                with self.subTest(analysis=analysis, code=code):
+                    result = PythonProcessNode().run({}, {"analysis": analysis, "code": code}, ctx)
+                    self.assertTrue(result.outputs["result"]["marker"].startswith("custom "))
+
     def test_aircraft_prompt_uses_authenticated_sam3_node_not_generic_get(self):
         import core.dashboard_synthesizer as dashboard_synthesizer
 
@@ -141,6 +460,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         source = next(node for node in flow["nodes"] if node["type"] == "data_source")
         source_config = source["data"]["config"]
         self.assertEqual(source_config["asset_key"], "visual")
+        self.assertEqual(source_config["max_downloads"], "all")
         self.assertTrue(source_config["clip_to_bbox"])
         ids = {node["id"] for node in flow["nodes"]}
         self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in flow["edges"]))

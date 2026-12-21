@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from typing import Any, Dict, List, Optional
+from core.windows_process import hidden_process_kwargs
 
 from core.project_store import get_projects_root
 
@@ -76,6 +77,7 @@ def _prepare_dashboard_html(html: str) -> str:
     required_head_tags = []
     if "leaflet.css" not in normalized.lower():
         required_head_tags.append('<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />')
+    normalized = re.sub(r"Number\(([^)]+)\)\.toFixed\(\d+\)", r"(window.formatNumber ? window.formatNumber(\1) : String(\1 ?? '--'))", normalized)
     if "leaflet.js" not in normalized.lower():
         required_head_tags.append('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>')
     if "chart.umd" not in normalized.lower() and "chart.js" not in normalized.lower():
@@ -93,7 +95,6 @@ def _prepare_dashboard_html(html: str) -> str:
             '<style id="caldrexa-layout-guard">'
             '.left-panel,.right-panel,.telemetry-panel,.detail-panel,aside,nav{position:relative;z-index:20;}'
             '.app-shell>#map{position:relative!important;flex:1 1 auto!important;inset:auto!important;min-width:0;min-height:0;z-index:1;}'
-            '#run-btn{background-color:#1E4E5F;color:#FFFFFF;}'
             '</style>'
         )
         if "</head>" in normalized.lower():
@@ -157,20 +158,29 @@ def _load_gis_dashboard_skill() -> str:
 
 
 def next_project_id(preferred: Optional[str] = None) -> str:
-    projects_root = get_projects_root()
+    # Keep this module-level root as the source for dashboard/project ID
+    # allocation. It is also intentionally patchable for isolated compile
+    # tests and temporary workspaces.
+    projects_root = PROJECTS_ROOT
     os.makedirs(projects_root, exist_ok=True)
+    base = "project"
+    if not preferred:
+        index = 1
+        while os.path.exists(os.path.join(projects_root, f"{index:03d}")):
+            index += 1
+        return f"{index:03d}"
     if preferred:
-        clean = re.sub(r"[^a-zA-Z0-9_-]", "_", preferred.strip().lower()).strip("_")
-        if clean:
-            return clean[:32]
-    existing = [d for d in os.listdir(projects_root) if os.path.isdir(os.path.join(projects_root, d))]
-    nums = []
-    for d in existing:
-        m = re.match(r"^(?:pro)?(\d+)$", d)
-        if m:
-            nums.append(int(m.group(1)))
-    nxt = (max(nums) + 1) if nums else 1
-    return f"{nxt:03d}"
+        clean = re.sub(r"[^a-zA-Z0-9_-]", "_", preferred.strip().lower())
+        clean = re.sub(r"_+", "_", clean).strip("_-")
+        if clean and not clean.isdigit():
+            base = clean[:32]
+    candidate = base
+    idx = 2
+    while os.path.exists(os.path.join(projects_root, candidate)):
+        suffix = f"_{idx}"
+        candidate = f"{base[:max(1, 32 - len(suffix))]}{suffix}"
+        idx += 1
+    return candidate
 
 
 def get_project_dir(project_id: str) -> str:
@@ -266,7 +276,10 @@ def _validate_dashboard_runtime(html: str) -> None:
     """Reject HTML whose inline JavaScript cannot parse in a real browser."""
     if dashboard_contains_unverified_data(html):
         raise ValueError("dashboard contains unverified/mock result literals; it must render live pipeline data")
-    required_ids = ("map", "kpi-grid", "alerts-list", "run-btn")
+    low_html = html.lower()
+    if re.search(r'id\s*=\s*["\']run-btn["\']|>\s*(?:run|sync)\s+(?:pipeline|data)\s*<', low_html):
+        raise ValueError("dashboard must be read-only and cannot expose run or sync controls")
+    required_ids = ("map", "kpi-grid", "alerts-list")
     missing_ids = [element_id for element_id in required_ids if not re.search(rf'id=["\']{re.escape(element_id)}["\']', html or "")]
     if missing_ids:
         raise ValueError(f"dashboard is missing required live controls: {', '.join(missing_ids)}")
@@ -286,7 +299,13 @@ def _validate_dashboard_runtime(html: str) -> None:
             tmp.write(script)
             temp_name = tmp.name
         try:
-            checked = subprocess.run([node_bin, "--check", temp_name], capture_output=True, text=True, timeout=8)
+            checked = subprocess.run(
+                [node_bin, "--check", temp_name],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                **hidden_process_kwargs(),
+            )
             if checked.returncode:
                 detail = (checked.stderr or checked.stdout or "syntax error").strip().splitlines()[-1]
                 raise ValueError(f"inline script {index + 1}: {detail}")
@@ -373,8 +392,13 @@ def _llm_write_dashboard_html(
     if isinstance(sample_data, dict) and sample_data:
         m_keys = list((sample_data.get("metrics") or {}).keys())[:8]
         c_obj = sample_data.get("chart") or {}
-        f_cnt = len(((sample_data.get("geojson") or {}).get("features")) or [])
-        sample_hint = f"\nObserved sample keys -> metrics: {m_keys}, chart: {list(c_obj.keys())[:6]}, geojson_features: {f_cnt}."
+        features = ((sample_data.get("geojson") or {}).get("features")) or []
+        f_cnt = len(features)
+        source_names = sorted({str((f.get("properties") or {}).get("source")) for f in features if isinstance(f, dict) and (f.get("properties") or {}).get("source")})[:8]
+        property_keys = sorted({str(k) for f in features[:12] if isinstance(f, dict) for k in (f.get("properties") or {}).keys()})[:20]
+        table_keys = list((sample_data.get("table") or [{}])[0].keys())[:12] if isinstance(sample_data.get("table"), list) and sample_data.get("table") and isinstance(sample_data.get("table")[0], dict) else []
+        provenance = [p for p in (sample_data.get("provenance") or []) if isinstance(p, dict)][:8]
+        sample_hint = f"\nObserved live sample (use only these fields; do not invent domain metrics) -> metrics: {m_keys}, chart: {list(c_obj.keys())[:6]}, geojson_features: {f_cnt}, sources: {source_names}, provenance: {provenance}, feature_properties: {property_keys}, table_columns: {table_keys}, analysis_summary: {str(sample_data.get('analysis_summary') or '')[:300]}, analysis_method: {sample_data.get('analysis_method') or ''}."
 
     sys_prompt = (
         "You are an elite GIS frontend engineer. Write a complete, polished, self-contained HTML5 GIS Operations Dashboard (<!DOCTYPE html>...</html>).\n"
@@ -383,7 +407,7 @@ def _llm_write_dashboard_html(
         "- Root CSS: `html,body{width:100%;height:100%;margin:0;overflow:hidden}`. App shell is `display:flex;width:100%;height:100dvh;min-width:0;overflow:hidden`; use `min-width:0;min-height:0;overflow:hidden` on flex/grid children around the map.\n"
         "- Desktop composition: compact left nav rail + docked left telemetry panel (about 280-320px, relative z-20) + center map wrapper (`<div class=\"flex-1 min-w-0 min-h-0 relative overflow-hidden\"><div id=\"map\" class=\"absolute inset-0 w-full h-full\"></div></div>`) + optional right detail panel (about 300-360px, relative z-20). NEVER place `#map` as a direct child of `.app-shell` with `position:absolute`. Both side panels fill viewport height. Only their inner content areas may use `overflow-y:auto`; never let the document or map page scroll.\n"
         "- The central Leaflet map (`#map`) fills the entire center pane (`position:absolute;inset:0;width:100%;height:100%`). It must be the dominant surface; do not place a page header above it or a full-width chart strip below it. Put project title, live state, filters, basemap switcher, legend, and compact charts in floating map overlays or scrollable side panels.\n"
-        "- Left panel: project title + LIVE status + `<button id=\"run-btn\">Run Pipeline</button>` + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`). Right panel is optional and holds layer/detail controls and compact analytics. Use `min-height:0` so only panel interiors scroll.\n"
+        "- Left panel: project title + data freshness timestamp + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`). Right panel is optional and holds layer/detail controls and compact analytics. Use `min-height:0` so only panel interiors scroll.\n"
         "- At widths below 1000px, collapse side panels behind accessible toggle buttons or overlay them on the map; do not stack the dashboard into a vertically scrolling page.\n"
         "- Provide Street (Esri World Street `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use `openstreetmap.org`, cartocdn.com, fake tiles, or placeholder imagery. Include a compact severity legend and map-resize handling when panels open/close.\n"
         "EXACT LIVE DATA CONTRACT (`GET /api/apps/" + project_id + "/live`):\n"
@@ -392,10 +416,13 @@ def _llm_write_dashboard_html(
         "1. Dynamically render `Object.entries(d.metrics || {})` into `#kpi-grid` cards (format numbers nicely, replace `_` with spaces) so every metric displays.\n"
         "2. Chart.js reads `d.chart.labels` and `d.chart.values` (and `d.chart.label`), updating with `chart.update('none')`.\n"
         "3. Leaflet GeoJSON MUST use `pointToLayer: (feature, latlng) => L.circleMarker(latlng, ...)` (2 args: feature, latlng!), call `geojsonLayer.clearLayers()` before `addData(d.geojson)`, bind popups from `feature.properties`, and fitBounds ONLY on the first non-empty load.\n"
-        "4. `#run-btn` MUST POST to `/api/apps/" + project_id + "/run`, show loading state, then refresh live data. You MUST ALSO invoke the `/api/apps/" + project_id + "/live` fetch immediately on initial page load AND poll every 3000ms (never wait for `#run-btn` click to load initial data).\n"
-        "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the user's requested theme; otherwise use the supplied clean cartographic light theme (paper #F6F5F1, white panels, ink #151920, deep teal #1E4E5F) with restrained hairline borders and no fake KPI values.\n"
-        "6. Render a visible AI Checkpoints/Audit panel from `payload.audit`; show every node status, last log message, error, retry state, and running/failed/completed color. Never hide pipeline failures.\n"
+        "4. The dashboard is read-only: NEVER render a Run Pipeline button, running/queued/pending pipeline status, audit log, node execution history, or internal workflow checkpoints. It must only present the latest available outputs, alerts, records, layer controls, and a quiet last-updated/freshness indicator. Fetch `/api/apps/" + project_id + "/live` immediately on initial page load and poll every 3000ms.\n"
+        "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the user's requested theme; otherwise use a polished dark operations theme (deep navy #07111F, elevated blue panels #10243A, cyan/teal #35D0C4, amber #F3B562, readable #E6EEF8 text) with subtle hairline borders and no fake KPI values.\n"
+        "6. Keep workflow internals private: do not render `payload.audit`, `payload.running`, node statuses, errors, retries, or execution logs in the user dashboard.\n"
         "7. Do not add Caldrexa branding bars, Studio/Designer navigation links, project-ID LIVE badges, or 'Edit in Designer' controls; build only the user's dashboard UI.\n"
+        "8. DESIGN QUALITY BAR: first establish a clear visual hierarchy (title/live state -> primary KPIs -> map -> alerts/records), then implement it consistently. Use an 8px spacing rhythm, one typography scale, 10-16px corner radii, strong contrast, restrained shadows, and no generic oversized hero sections. Every panel must have a clear heading and empty/loading/error state. Make the map visibly dominant and keep controls discoverable. Keep analysis reasoning internal to Caldrexa; do not render an Analysis/Method/Summary explanation panel in the published dashboard.\n"
+        "9. Before returning HTML, perform a visual QA pass: verify every referenced element ID exists, all buttons work with keyboard focus, responsive panels do not cover the map permanently, charts resize, and the dashboard still looks intentional when metrics, alerts, or records are empty. Do not ship a plain scaffold or placeholder copy.\n"
+        "10. DATA HONESTY: derive the initial map center and zoom from the supplied BBox/place, never use a remembered Delhi/India/default coordinate for another region. Do not invent domain labels such as Planetary Computer, Dataset, Building, or Methane unless they exist in live payload properties or the project flow. Use actual source/collection names and show a small source/last-updated note.\n"
         "Keep code concise (no verbose comments or dummy data) so the full document finishes cleanly. Output ONLY valid HTML starting with <!DOCTYPE html> and ending with </html>."
         + (f"\nGIS Design Notes:\n{skill_ctx[:500]}" if skill_ctx else "")
     )
@@ -405,11 +432,11 @@ def _llm_write_dashboard_html(
     )
 
     last_err = "Empty response"
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             raw = client.chat_completion(
                 [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
-                max_tokens=6000,
+                max_tokens=8000,
                 temperature=0.2 if attempt == 0 else 0.1,
             )
             valid = _extract_valid_html(raw)
@@ -500,6 +527,13 @@ def synthesize_project_dashboard(
             break
     if use_llm:
         cfg = _ai_infer_dashboard_spec(clean_prompt, cfg)
+    cfg.setdefault("layout", "fullscreen_map_overlay")
+    if not cfg.get("bbox"):
+        for node in (flow or {}).get("nodes", []) or []:
+            node_cfg = node.get("data", {}).get("config", {}) or {}
+            if node_cfg.get("bbox"):
+                cfg["bbox"] = node_cfg["bbox"]
+                break
     if any(k in clean_prompt.lower() for k in ("aircraft", "airplane", "helicopter", "airport", "sam3", "sam 3")):
         cfg.setdefault("basemap", "satellite")
         if cfg.get("basemap") == "dark_gray":
@@ -579,9 +613,10 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
                 requested_theme = infer_dashboard_theme(instruction)
                 sys_prompt = (
                     "You are an expert GIS frontend engineer (like Lovable). Modify the provided HTML5 dashboard according to the user's instruction.\n"
-                    f"Keep `/api/apps/{project_id}/live` polling (AND invoke it immediately on initial page load), `#map`, `#kpi-grid`, `#alerts-list`, and `#run-btn` working. Note: `d.chart` has `labels` and `values` (not `data`).\n"
+                    f"Keep `/api/apps/{project_id}/live` polling (AND invoke it immediately on initial page load), `#map`, `#kpi-grid`, and `#alerts-list` working. This is a read-only presentation: remove Run Pipeline, live/queued/pending execution status, audit log, node history, and workflow internals. Note: `d.chart` has `labels` and `values` (not `data`).\n"
                     "NEVER use openstreetmap.org tiles (use Esri World Street/Imagery/Dark Gray) and NEVER add integrity= attributes.\n"
                     + (f"Apply the `{requested_theme}` visual theme clearly across background, panels, cards, text, and charts.\n" if requested_theme else "")
+                    + "Preserve the live data contract, but raise the visual quality: clear title/live/KPI/map/alerts hierarchy, 8px spacing rhythm, consistent typography, subtle depth, strong contrast, useful loading/empty/error states, keyboard focus, and responsive panels that keep the map visible. Finish with a visual QA pass; never return a plain scaffold or placeholder metrics.\n"
                     + "Output ONLY complete valid HTML starting with <!DOCTYPE html> and ending with </html>."
                 )
                 raw = client.chat_completion(
@@ -589,7 +624,7 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": f"Instruction: {instruction}\n\nCurrent HTML:\n{current_html[:11000]}"},
                     ],
-                    max_tokens=6000,
+                    max_tokens=8000,
                     temperature=0.2,
                 )
                 valid = _extract_valid_html(raw)

@@ -21,6 +21,9 @@ from core.nodes.pipeline_nodes import (
 )
 from core.queue.job_store import JobStore
 from core.queue.worker import CaldrexaWorker
+from core.pipeline_engine import CaldrexaPipelineExecutor
+from core.ai_workflow_planner import build_execution_plan
+from core.geospatial_catalog import search_catalog
 
 
 class TestCoreNodeArchitecture(unittest.TestCase):
@@ -77,6 +80,32 @@ class TestCoreNodeArchitecture(unittest.TestCase):
                 [{"id": "a", "type": "trigger"}, {"id": "b", "type": "trigger"}],
                 [{"source": "a", "target": "b"}, {"source": "b", "target": "a"}],
             )
+
+    def test_agent_mode_rejects_unregistered_nodes_instead_of_inventing_code(self):
+        executor = CaldrexaPipelineExecutor()
+        result = executor.execute_graph(
+            [{"id": "mystery", "type": "made_up_node", "data": {"title": "Mystery"}}],
+            [],
+            {"mode": "agent", "max_retries": 0},
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Unregistered node type", result["logs"][0]["error"])
+
+    def test_agent_plan_blocks_before_queue_for_unregistered_nodes(self):
+        plan = build_execution_plan(
+            [{"id": "bad", "type": "made_up_node", "data": {"title": "Bad"}}],
+            [], prompt="build a workflow", mode="agent",
+        )
+        self.assertEqual(plan["status"], "blocked")
+        self.assertFalse(plan["canExecute"])
+        self.assertTrue(plan["warnings"])
+
+    def test_geospatial_catalog_resolves_intent_to_real_source_contract(self):
+        rows = search_catalog("elevation")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["collection"], "cop-dem-glo-30")
+        self.assertIn("data", rows[0]["asset_keys"])
+        self.assertEqual(search_catalog("not-a-real-dataset"), [])
 
     def test_local_raster_runs_through_downstream_python_and_dashboard(self):
         import numpy as np

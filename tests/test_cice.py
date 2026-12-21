@@ -1,4 +1,5 @@
 import tempfile
+import os
 import shutil
 import sqlite3
 from unittest.mock import patch
@@ -121,6 +122,27 @@ def test_stale_claimed_job_is_failed_on_next_worker_claim():
         status = store.get_run_status(run_id)
         assert status["status"] == "failed"
         assert status["jobs"][0]["status"] == "failed"
+
+
+def test_long_running_job_remains_active_while_owning_worker_has_heartbeat():
+    from core.queue.job_store import JobStore
+    with tempfile.TemporaryDirectory() as tmp:
+        store = JobStore(f"{tmp}/jobs.db")
+        run_id = store.enqueue_pipeline([{"id": "n", "data": {"config": {}}}], [], {})
+        store.register_worker("active-worker", "*")
+        store.heartbeat_worker("active-worker", "running")
+        claimed = store.claim_next_job(["*"], worker_id="active-worker")
+        with store._connect() as conn:
+            conn.execute("UPDATE jobs SET started_at = 0 WHERE job_id = ?", (claimed["job_id"],))
+        with patch.dict(os.environ, {"CALDREXA_JOB_STALE_SECONDS": "60"}):
+            assert store.claim_next_job(["*"]) is None
+            assert store.get_run_status(run_id)["status"] == "running"
+            with store._connect() as conn:
+                conn.execute("UPDATE workers SET last_seen = 0 WHERE worker_id = ?", ("active-worker",))
+            assert store.claim_next_job(["*"]) is None
+        status = store.get_run_status(run_id)
+        assert status["status"] == "failed"
+        assert "heartbeat expired" in status["jobs"][0]["error"]
 
 
 def test_worker_health_tracks_registration_and_removal():

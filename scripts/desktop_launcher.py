@@ -12,6 +12,16 @@ import urllib.request
 import webbrowser
 
 
+def _hidden_process_kwargs():
+    """Hide browser fallback and any Windows console inherited by the EXE."""
+    if os.name != "nt":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    return {"creationflags": subprocess.CREATE_NO_WINDOW, "startupinfo": startupinfo}
+
+
 def get_base_dir():
     if getattr(sys, "frozen", False):
         return sys._MEIPASS
@@ -122,7 +132,7 @@ def main():
                         "--no-default-browser-check",
                         "--window-size=1440,920",
                     ]
-                    proc = subprocess.Popen(cmd)
+                    proc = subprocess.Popen(cmd, **_hidden_process_kwargs())
                     app_launched = True
                     proc.wait()
                     break

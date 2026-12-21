@@ -1,4 +1,5 @@
 import importlib
+import importlib.util
 import ipaddress
 import os
 import re
@@ -11,8 +12,9 @@ import time
 import uuid
 import requests
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
+from core.windows_process import hidden_process_kwargs
 
 
 _PACKAGE_SPEC_RE = re.compile(
@@ -140,6 +142,7 @@ def _compatible_python_command():
                 text=True,
                 timeout=10,
                 check=True,
+                **hidden_process_kwargs(),
             )
         except (OSError, subprocess.SubprocessError):
             continue
@@ -164,7 +167,7 @@ def _install_command(package: str, project_id: Optional[str] = None):
     venv_dir = env_root / "python-venv"
     if not venv_dir.exists():
         try:
-            subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120)
+            subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True, timeout=120, **hidden_process_kwargs())
         except TypeError:
             # Test doubles may replace Popen (used internally by run) with a
             # minimal process object. Leave creation to the real installer;
@@ -222,7 +225,6 @@ def _run_install(job_id: str, package: str, manager: str = "python", project_id:
         _append_log(job_id, f"$ {shlex.join(command)}")
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         process = subprocess.Popen(
             command,
             stdout=subprocess.PIPE,
@@ -232,7 +234,7 @@ def _run_install(job_id: str, package: str, manager: str = "python", project_id:
             errors="replace",
             bufsize=1,
             env=env,
-            creationflags=creationflags,
+            **hidden_process_kwargs(),
         )
 
         def terminate_on_timeout():
@@ -353,6 +355,135 @@ def get_package_install(install_id: str) -> Optional[Dict[str, Any]]:
             "manager": job["manager"],
             "project_id": job.get("project_id", "default"),
             "status": job["status"],
-            "logs": list(job["logs"]),
-            "exit_code": job["exit_code"],
+            "logs": list(job.get("logs") or []),
+            "exit_code": job.get("exit_code"),
+            "error": job.get("error"),
         }
+
+
+_IMPORT_TO_PYPI = {
+    "PIL": "Pillow",
+    "cv2": "opencv-python",
+    "sklearn": "scikit-learn",
+    "yaml": "PyYAML",
+    "bs4": "beautifulsoup4",
+}
+
+_AUTO_INSTALL_ALLOWLIST = {
+    "rasterio",
+    "geopandas",
+    "shapely",
+    "pyproj",
+    "pyogrio",
+    "numpy",
+    "pandas",
+    "scipy",
+    "Pillow",
+    "requests",
+    "matplotlib",
+    "networkx",
+}
+
+
+def load_project_packages(project_id: Optional[str]) -> None:
+    """Ensure Caldrexa's project-scoped or user-scoped Python packages are importable."""
+    load_user_packages()
+    if not getattr(sys, "frozen", False) and project_id:
+        venv_dir = project_environment_root(project_id) / "python-venv"
+        site_dir = venv_dir / (
+            "Lib/site-packages"
+            if os.name == "nt"
+            else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+        )
+        if site_dir.is_dir():
+            site_str = str(site_dir)
+            if site_str not in sys.path:
+                sys.path.append(site_str)
+            if os.name == "nt" and hasattr(os, "add_dll_directory"):
+                for dll_dir in site_dir.glob("*.libs"):
+                    dll_path = str(dll_dir)
+                    if dll_path not in _registered_dll_dirs:
+                        _dll_directory_handles.append(os.add_dll_directory(dll_path))
+                        _registered_dll_dirs.add(dll_path)
+    importlib.invalidate_caches()
+
+
+def module_to_pypi_package(module_name: str) -> str:
+    top_level = str(module_name or "").strip().split(".", 1)[0]
+    return _IMPORT_TO_PYPI.get(top_level, top_level)
+
+
+def ensure_package_installed(
+    package: str,
+    project_id: Optional[str] = None,
+    timeout_seconds: int = 180,
+) -> Dict[str, Any]:
+    """Install a missing Python package into Caldrexa's isolated environment and load it."""
+    load_project_packages(project_id)
+    validated = validate_package_spec(package)
+    pkg_name = re.split(r"[=<>!~\[]", validated, maxsplit=1)[0].strip()
+    import_name = next((k for k, v in _IMPORT_TO_PYPI.items() if v.lower() == pkg_name.lower()), pkg_name)
+    if importlib.util.find_spec(import_name) is not None:
+        return {"ok": True, "package": validated, "status": "already_installed", "message": f"{validated} is already installed."}
+
+    started = start_package_install(validated, manager="python", project_id=project_id)
+    install_id = started["install_id"]
+    deadline = time.time() + max(10, int(timeout_seconds))
+    last_status = started.get("status", "queued")
+    while time.time() < deadline:
+        job = get_package_install(install_id)
+        if not job:
+            return {"ok": False, "package": validated, "status": "failed", "message": "Install job disappeared."}
+        last_status = job.get("status", "queued")
+        if last_status == "succeeded":
+            load_project_packages(project_id)
+            return {"ok": True, "package": validated, "status": "succeeded", "message": f"Installed {validated}."}
+        if last_status == "failed":
+            tail = " | ".join((job.get("logs") or [])[-3:])
+            return {"ok": False, "package": validated, "status": "failed", "message": tail or f"Failed to install {validated}."}
+        time.sleep(0.5)
+    return {"ok": False, "package": validated, "status": last_status, "message": f"Timed out installing {validated}."}
+
+
+def ensure_workflow_packages(nodes: List[Dict[str, Any]], project_id: Optional[str] = None) -> List[str]:
+    """Check synthesized workflow nodes for required Python packages and install any missing ones."""
+    load_project_packages(project_id)
+    required_pkgs: List[str] = []
+    seen = set()
+
+    def _add(pkg: str) -> None:
+        if pkg and pkg not in seen:
+            seen.add(pkg)
+            required_pkgs.append(pkg)
+
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else node
+        ntype = str(node.get("type") or data.get("node_type") or "").lower()
+        cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
+        if ntype == "replicate_sam3":
+            _add("rasterio")
+        elif ntype == "data_source":
+            src = str(cfg.get("source") or "").lower()
+            if src in ("esri_world_imagery", "planetary_computer", "sentinel", "dem", "copernicus_dem"):
+                _add("rasterio")
+        elif ntype == "python_process":
+            code = str(cfg.get("code") or data.get("generated_code") or "")
+            for mod in re.findall(r"^\s*(?:import|from)\s+([A-Za-z_][A-Za-z0-9_]*)", code, flags=re.MULTILINE):
+                pkg = module_to_pypi_package(mod)
+                if pkg in _AUTO_INSTALL_ALLOWLIST:
+                    _add(pkg)
+
+    installed: List[str] = []
+    for pkg in required_pkgs:
+        import_name = next((k for k, v in _IMPORT_TO_PYPI.items() if v.lower() == pkg.lower()), pkg)
+        if importlib.util.find_spec(import_name) is not None:
+            continue
+        try:
+            res = ensure_package_installed(pkg, project_id=project_id, timeout_seconds=180)
+            if res.get("ok"):
+                installed.append(pkg)
+        except Exception:
+            pass
+    return installed

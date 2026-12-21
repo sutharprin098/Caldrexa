@@ -77,14 +77,28 @@ class TestDashboardNavigation(unittest.TestCase):
         self.assertNotIn("Designer</a>", response.text)
         self.assertNotIn("LIVE &bull; legacy-nav-test", response.text)
 
-    def test_pipeline_dashboard_keeps_run_control_without_platform_chrome(self):
+    def test_saved_empty_project_gets_dashboard_shell_before_first_run(self):
+        project_id = "empty-project-shell-test"
+        with patch("core.dashboard_synthesizer.get_project_dir", return_value=self.temp_dir.name), \
+             patch("core.project_store.load_project_flow", return_value={
+                 "flow_title": "Empty Workspace", "nodes": [], "edges": []
+             }):
+            response = self.client.get(f"/{project_id}/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Empty Workspace", response.text)
+        self.assertIn("Live data", response.text)
+
+    def test_pipeline_dashboard_is_read_only_without_platform_chrome(self):
         dashboard_html = _build_instant_manual_dashboard(
             "pipeline-nav-test",
             "Pipeline Results",
         )
 
         self.assertIn("Pipeline Results", dashboard_html)
-        self.assertIn('id="run-btn"', dashboard_html)
+        self.assertNotIn('id="run-btn"', dashboard_html)
+        self.assertNotIn("Sync Data", dashboard_html)
+        self.assertNotIn("Run Pipeline", dashboard_html)
         self.assertNotIn("Caldrexa", dashboard_html)
         self.assertNotIn("LIVE", dashboard_html)
         self.assertNotIn("Edit in Designer", dashboard_html)

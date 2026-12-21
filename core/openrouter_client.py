@@ -93,13 +93,18 @@ class OpenRouterClient:
         if ":" in m:
             p_cand, m_cand = m.split(":", 1)
             p_cand = p_cand.lower().strip()
-            if p_cand in {"openai", "anthropic", "gemini"}:
+            if p_cand in {"freellmapi", "openai", "anthropic", "gemini"}:
                 return p_cand, m_cand.strip() or None
         active = (get_secret("ACTIVE_AI_PROVIDER") or "").lower().strip()
+        if active == "freellmapi" or (not active and self.freellmapi.is_configured()):
+            if self.freellmapi.is_configured():
+                return "freellmapi", (None if m in ("", "auto") else m)
         if active in {"openai", "anthropic", "gemini"}:
             cfg = PROVIDERS[active]
             if get_secret(cfg["key"]) or os.environ.get(cfg["key"], ""):
                 return active, (None if m in ("", "auto") else m)
+        if self.freellmapi.is_configured():
+            return "freellmapi", (None if m in ("", "auto") else m)
         for p_name in ("anthropic", "openai", "gemini"):
             cfg = PROVIDERS[p_name]
             if get_secret(cfg["key"]) or os.environ.get(cfg["key"], ""):

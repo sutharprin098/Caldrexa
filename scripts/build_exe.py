@@ -10,7 +10,9 @@ from pathlib import Path
 
 def build():
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    launcher = os.path.join(base_dir, "desktop_launcher.py")
+    # The launcher lives with the build scripts; the old root-level path made
+    # the release build fail before PyInstaller could package anything.
+    launcher = os.path.join(base_dir, "scripts", "desktop_launcher.py")
     ui_dir = os.path.join(base_dir, "ui")
     assets_dir = os.path.join(base_dir, "assets")
     skills_dir = os.path.join(base_dir, "skills")

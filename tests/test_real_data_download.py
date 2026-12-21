@@ -113,6 +113,68 @@ class TestRealSatelliteAssetDownload(unittest.TestCase):
         self.assertEqual(download.call_args.args[0], "demo")
         self.assertIn("scene.png", download.call_args.args[1])
 
+    def test_dem_boundary_downloads_all_tiles_and_exposes_mosaic(self):
+        stac_response = {
+            "features": [
+                {
+                    "id": "dem-tile-a",
+                    "geometry": None,
+                    "bbox": [77.0, 28.0, 77.1, 28.1],
+                    "properties": {},
+                    "assets": {"data": {"href": "https://example.test/a.tif", "type": "image/tiff"}},
+                },
+                {
+                    "id": "dem-tile-b",
+                    "geometry": None,
+                    "bbox": [77.1, 28.0, 77.2, 28.1],
+                    "properties": {},
+                    "assets": {"data": {"href": "https://example.test/b.tif", "type": "image/tiff"}},
+                },
+            ]
+        }
+        manifests = [
+            {"asset_id": "tile-a", "path": "D:/tmp/tile-a.tif", "filename": "tile-a.tif", "size_bytes": 10, "status": "verified"},
+            {"asset_id": "tile-b", "path": "D:/tmp/tile-b.tif", "filename": "tile-b.tif", "size_bytes": 20, "status": "verified"},
+        ]
+        mosaic = {"asset_id": "boundary-mosaic", "path": "D:/tmp/boundary-mosaic.tif", "filename": "boundary-mosaic.tif", "size_bytes": 30, "status": "verified"}
+        ctx = ExecutionContext("job-2", "run-2", "data-2", ".", metadata={"project_id": "demo"})
+
+        with patch.object(DataSourceNode, "_http_json", return_value=stac_response), \
+             patch("core.data_lake.list_manifests", return_value=[]), \
+             patch("core.data_lake.download_asset", side_effect=manifests) as download, \
+             patch("core.data_lake.mosaic_raster_assets", return_value=mosaic) as make_mosaic, \
+             patch.object(DataSourceNode, "_raster_layer_from_download", side_effect=[{"filename": "a.tif"}, {"filename": "b.tif"}, {"filename": "boundary-mosaic.tif"}]):
+            result = DataSourceNode().run({}, {
+                "source": "planetary_computer",
+                "collection": "cop-dem-glo-30",
+                "bbox": "77.0,28.0,77.2,28.1",
+                "limit": 1,
+                "max_downloads": "1",
+                "download_assets": True,
+                "asset_key": "preview",
+                "project_id": "demo",
+            }, ctx)
+
+        self.assertEqual(result.status, "success")
+        self.assertEqual(download.call_count, 2)
+        self.assertEqual(make_mosaic.call_count, 1)
+        self.assertEqual(make_mosaic.call_args.args[1], manifests)
+        self.assertEqual(result.outputs["data"]["mosaic_layer"]["filename"], "boundary-mosaic.tif")
+        self.assertEqual(result.outputs["raster_layer"]["filename"], "boundary-mosaic.tif")
+        self.assertEqual(result.metrics["assets_downloaded"], 3)
+
+    def test_dem_refuses_incomplete_coverage_before_downloading(self):
+        response = {"features": [{"id": str(i), "properties": {}} for i in range(5)]}
+        ctx = ExecutionContext("job", "run", "data", ".", metadata={"project_id": "demo"})
+        with patch.object(DataSourceNode, "_http_json", return_value=response), \
+             patch("core.data_lake.download_asset") as download:
+            with self.assertRaisesRegex(ValueError, "exceeding the download limit"):
+                DataSourceNode().run({}, {
+                    "source": "planetary_computer", "collection": "cop-dem-glo-30",
+                    "bbox": "77,28,79,30", "download_assets": True, "project_id": "demo",
+                }, ctx)
+            download.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

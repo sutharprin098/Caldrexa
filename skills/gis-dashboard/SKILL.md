@@ -13,9 +13,10 @@ Design every dashboard as a **full-viewport (`100dvh`) GIS Operations Command Ce
 - **Panel scrolling only:** long records, alerts, and controls may scroll inside their own `min-height:0; overflow-y:auto` panel. The document and map must never scroll vertically or horizontally.
 - **Responsive behavior:** below tablet width, collapse or overlay the side panels with clear toggle buttons; keep the map visible and the viewport locked rather than stacking the dashboard into a long page.
 - **Telemetry panel:** concise KPI tiles, domain-appropriate risk summary, filters, and clickable records/alerts. Clicking a spatial record flies to it and opens its popup.
-- **Map controls:** place the project title, live state, and `Run Pipeline` action in a compact floating map overlay. Keep basemap/layer controls at the top-right and a small severity legend at the bottom-left. Use accessible labels and clear active states.
+- **Map controls:** place the project title and quiet data-freshness indicator in a compact floating map overlay. Keep basemap/layer controls at the top-right and a small severity legend at the bottom-left. Dashboards are read-only: never show Run Pipeline, queued/running/pending execution state, audit logs, node history, retries, or workflow internals.
 - **Analytics:** keep compact charts inside a scrollable docked panel or collapsible overlay; never reserve a full-width bottom strip that shrinks the map.
-- **Visual language:** use a restrained cartographic palette, crisp hairline borders, squared or lightly rounded panels, readable typography, and consistent spacing. Avoid oversized empty cards, decorative gradients, excessive pills, and placeholder numbers.
+- **Visual language:** use a restrained cartographic palette, crisp hairline borders, lightly rounded panels, readable typography, and an 8px spacing rhythm. Establish a clear hierarchy from title/live state to KPIs, map, alerts, and records. Use subtle depth only where it improves scanning; avoid oversized empty cards, decorative gradients, excessive pills, and placeholder numbers.
+- **Quality bar:** every generated dashboard must include intentional loading, empty, and error states; keyboard-focusable controls; consistent headings; strong contrast; and a final visual QA pass for desktop and narrow screens. It should feel like a finished operations product, not a generic HTML scaffold.
 - **Popups:** show only values from actual feature properties, with a clear title, status, and coordinates where available.
 
 ## 2. Domain-Specific Themes & Palettes
@@ -26,4 +27,4 @@ Design every dashboard as a **full-viewport (`100dvh`) GIS Operations Command Ce
 ## 3. Mandatory Live API & Auto-Reload Contract
 - Poll `GET /api/apps/{project_id}/live` every `3000ms` with `cache: 'no-store'`.
 - Auto-reload if `payload.dashboard_build !== BUILD`.
-- Wire `Run Pipeline` to `POST /api/apps/{project_id}/run`.
+- Poll `GET /api/apps/{project_id}/live` immediately on load and every `3000ms`; present only the latest outputs and user-facing alerts/records. Keep pipeline execution controls and internal run evidence outside the published dashboard.

@@ -176,6 +176,48 @@ class TestPythonPackages(unittest.TestCase):
 
         self.assertIn("before failure", context.logs)
 
+    def test_parallel_python_nodes_keep_stdout_and_stderr_separate(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        contexts = [_ExecutionContext(), _ExecutionContext()]
+        code = (
+            "import sys, time\n"
+            "def run(inputs, config, ctx):\n"
+            "    for number in range(30):\n"
+            "        print(config['marker'], number)\n"
+            "        print(config['marker'] + '-err', number, file=sys.stderr)\n"
+            "        time.sleep(0.002)\n"
+            "    return {'done': True}\n"
+        )
+        def run(index):
+            return PythonProcessNode().run({}, {"code": code, "marker": f"worker{index}"}, contexts[index])
+
+        with patch("core.secrets_vault.get_all_secrets_map", return_value={}), ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(run, range(2)))
+        self.assertTrue(all(result.status == "success" for result in results))
+        for index, context in enumerate(contexts):
+            self.assertEqual(len(context.logs), 60)
+            self.assertTrue(all(line.startswith(f"worker{index}") for line in context.logs))
+
+    def test_nested_capture_restores_streams_after_exception(self):
+        import io
+        import sys
+        from core.output_capture import capture_thread_output
+
+        original_stdout, original_stderr = sys.stdout, sys.stderr
+        outer, inner = io.StringIO(), io.StringIO()
+        with capture_thread_output(outer, outer):
+            print("outer before")
+            with self.assertRaisesRegex(RuntimeError, "failure"):
+                with capture_thread_output(inner, inner):
+                    print("inner", file=sys.stderr)
+                    raise RuntimeError("failure")
+            print("outer after")
+        self.assertEqual(outer.getvalue(), "outer before\nouter after\n")
+        self.assertEqual(inner.getvalue(), "inner\n")
+        self.assertIs(sys.stdout, original_stdout)
+        self.assertIs(sys.stderr, original_stderr)
+
     def test_test_step_returns_all_python_node_logs_on_failure(self):
         node = {
             "id": "test-python",

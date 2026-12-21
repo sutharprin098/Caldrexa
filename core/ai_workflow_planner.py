@@ -45,9 +45,11 @@ def build_execution_plan(
     plan_hash = hashlib.sha256(
         (prompt + repr([(n["id"], n["type"], n.get("typeVersion", 1)) for n in normalized_nodes]) + repr(normalized_edges)).encode("utf-8")
     ).hexdigest()[:16]
+    agent_mode = str(mode or "manual").lower() in {"ai", "agent", "autonomous"}
+    plan_status = "blocked" if agent_mode and warnings else ("ready" if not warnings else "ready_with_warnings")
     return {
         "planId": f"plan_{plan_hash}",
-        "status": "ready" if not warnings else "ready_with_warnings",
+        "status": plan_status,
         "mode": mode,
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "prompt": prompt,
@@ -55,6 +57,7 @@ def build_execution_plan(
         "edgeCount": len(normalized_edges),
         "steps": steps,
         "warnings": warnings,
+        "canExecute": not (agent_mode and warnings),
         "execution": {
             "queue": "caldrexa-worker",
             "persistNodeResults": True,

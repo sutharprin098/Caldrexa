@@ -24,9 +24,11 @@ DEFAULT_DB_PATH = os.path.join(
 class JobStore:
     """SQLite (WAL) backed job queue and DAG state store."""
 
-    def __init__(self, db_path: str = DEFAULT_DB_PATH):
-        self.db_path = db_path
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+    def __init__(self, db_path: Optional[str] = None):
+        # Separate server instances must be able to use isolated queues; a
+        # shared implicit database lets one instance claim another's jobs.
+        self.db_path = db_path or os.environ.get("CALDREXA_JOB_DB_PATH") or DEFAULT_DB_PATH
+        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
         self._lock = threading.Lock()
         self._init_db()
 
@@ -127,6 +129,7 @@ class JobStore:
                     "resume_at": "REAL",
                     "resume_requested": "INTEGER NOT NULL DEFAULT 0",
                     "priority": "INTEGER NOT NULL DEFAULT 0",
+                    "owner_worker_id": "TEXT",
                 },
             }
             for table, columns in migrations.items():
@@ -281,7 +284,7 @@ class JobStore:
         if visited != len(node_ids):
             raise ValueError("Pipeline contains a cycle; connect nodes as a directed acyclic graph")
 
-    def claim_next_job(self, worker_tags: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    def claim_next_job(self, worker_tags: Optional[List[str]] = None, worker_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         tags = worker_tags or ["default"]
         now = time.time()
 
@@ -293,14 +296,16 @@ class JobStore:
             # non-idempotent external API call.
             stale_after = min(max(float(os.environ.get("CALDREXA_JOB_STALE_SECONDS", "900")), 60.0), 86400.0)
             stale_before = now - stale_after
-            stale_rows = conn.execute(
-                "SELECT DISTINCT run_id FROM jobs WHERE status = 'running' AND started_at IS NOT NULL AND started_at < ?",
-                (stale_before,),
-            ).fetchall()
+            stale_predicate = """status = 'running' AND started_at IS NOT NULL AND started_at < ?
+                AND (owner_worker_id IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM workers WHERE workers.worker_id = jobs.owner_worker_id
+                    AND workers.status = 'running' AND workers.last_seen >= ?
+                ))"""
+            stale_rows = conn.execute(f"SELECT DISTINCT run_id FROM jobs WHERE {stale_predicate}", (stale_before, stale_before)).fetchall()
             if stale_rows:
                 conn.execute(
-                    "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running' AND started_at IS NOT NULL AND started_at < ?",
-                    (f"Worker heartbeat expired after {int(stale_after)} seconds", now, stale_before),
+                    f"UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE {stale_predicate}",
+                    (f"Worker heartbeat expired after {int(stale_after)} seconds", now, stale_before, stale_before),
                 )
                 conn.executemany(
                     "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE run_id = ? AND status = 'running'",
@@ -353,8 +358,8 @@ class JobStore:
                 return None
 
             conn.execute(
-                "UPDATE jobs SET status = 'running', started_at = ?, attempt = COALESCE(attempt, 0) + 1 WHERE job_id = ?",
-                (now, row["job_id"]),
+                "UPDATE jobs SET status = 'running', started_at = ?, owner_worker_id = ?, attempt = COALESCE(attempt, 0) + 1 WHERE job_id = ?",
+                (now, worker_id, row["job_id"]),
             )
             conn.commit()
             job = dict(row)

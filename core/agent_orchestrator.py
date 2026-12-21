@@ -134,12 +134,14 @@ class ProjectWorkspaceManager:
                 "output": ""
             }
         start = time.time()
+        from core.windows_process import hidden_process_kwargs
         proc = subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-s", tests_dir, "-p", "test_*.py", "-v"],
             cwd=target,
             capture_output=True,
             text=True,
-            timeout=60
+            timeout=60,
+            **hidden_process_kwargs(),
         )
         duration_ms = round((time.time() - start) * 1000, 1)
         combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")

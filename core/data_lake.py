@@ -102,7 +102,7 @@ def download_asset(
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
     partial = raw_path + ".part"
     download_url = url
-    is_planetary_computer_asset = "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url
+    is_planetary_computer_asset = any(host in url for host in ("sentinel2l2a01.blob.core.windows.net", "sentinel2l1c01.blob.core.windows.net", "elevationeuwest.blob.core.windows.net"))
 
     def _signed_asset_url() -> str:
         if not is_planetary_computer_asset:
@@ -203,7 +203,8 @@ def download_asset_window(
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
     partial = raw_path + ".part"
     download_url = url
-    if "sentinel2l2a01.blob.core.windows.net" in url or "sentinel2l1c01.blob.core.windows.net" in url:
+    is_planetary_computer_asset = any(host in url for host in ("sentinel2l2a01.blob.core.windows.net", "sentinel2l1c01.blob.core.windows.net", "elevationeuwest.blob.core.windows.net"))
+    if is_planetary_computer_asset:
         sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
         with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
             signed = json.loads(signed_response.read().decode("utf-8"))
@@ -310,4 +311,51 @@ def download_asset_window(
     }
     manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
     manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(raw_path, safe='')}"
+    return save_manifest(project_id, manifest)
+
+
+def mosaic_raster_assets(
+    project_id: str,
+    manifests: List[Dict[str, Any]],
+    filename: str = "boundary_mosaic.tif",
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Merge verified GeoTIFF tiles into one project-scoped GeoTIFF."""
+    paths = [str(item.get("path") or "") for item in manifests]
+    paths = [path for path in paths if os.path.isfile(path) and path.lower().endswith((".tif", ".tiff"))]
+    if not paths:
+        raise ValueError("At least one verified GeoTIFF is required for a mosaic.")
+    import rasterio
+    from rasterio.merge import merge
+
+    root = lake_root(project_id)
+    asset_id = uuid.uuid4().hex
+    safe_name = os.path.basename(filename) or f"{asset_id}.tif"
+    output_path = os.path.join(root, "processed", f"{asset_id}_{safe_name}")
+    sources = [rasterio.open(path) for path in paths]
+    try:
+        mosaic, transform = merge(sources)
+        profile = sources[0].profile.copy()
+        profile.update(driver="GTiff", height=mosaic.shape[1], width=mosaic.shape[2], transform=transform, compress="deflate", tiled=False)
+        with rasterio.open(output_path, "w", **profile) as target:
+            target.write(mosaic)
+            target.update_tags(CALDREXA_MOSAIC_SOURCES=json.dumps(paths))
+    finally:
+        for source in sources:
+            source.close()
+    digest = hashlib.sha256()
+    size = 0
+    with open(output_path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    manifest = {
+        "asset_id": asset_id, "filename": safe_name, "path": output_path,
+        "source_url": "caldrexa://mosaic", "size_bytes": size,
+        "sha256": digest.hexdigest(), "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "status": "verified", "download_mode": "mosaic", "source_asset_ids": [m.get("asset_id") for m in manifests],
+        **(metadata or {}),
+    }
+    manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
+    manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(output_path, safe='')}"
     return save_manifest(project_id, manifest)

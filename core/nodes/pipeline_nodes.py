@@ -271,7 +271,7 @@ class DataSourceNode(BaseNode):
             default=False,
             description="Read a real cloud-optimized GeoTIFF window for the AOI while preserving its native CRS and resolution.",
         ),
-        NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="1", options=["1", "2", "5"]),
+        NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="all", options=["all", "1", "2", "5", "10", "25", "50"]),
     ]
 
     def _load_geo_file(self, fp: str) -> Dict[str, Any]:
@@ -432,8 +432,13 @@ class DataSourceNode(BaseNode):
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         source = config.get("source") or "planetary_computer"
         bbox = self._parse_bbox(inputs, config)
-        limit = int(config.get("limit") or 5)
         collection = (config.get("collection") or "sentinel-2-l2a").strip()
+        limit = int(config.get("limit") or 5)
+        # A DEM AOI can span many Copernicus 1° tiles. The user-supplied
+        # boundary must therefore drive a complete search, not the UI's small
+        # scene-preview limit.
+        if "dem" in collection.lower() or collection.lower() in {"nasadem", "alos-dem"}:
+            limit = 100
         ctx.log(f"Fetching data from '{source}' for bbox={bbox}")
 
         if source in ("planetary_computer", "aws_earth_search"):
@@ -467,7 +472,17 @@ class DataSourceNode(BaseNode):
                 download_assets = download_assets.strip().lower() in {"1", "true", "yes", "on"}
             project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
             asset_key = str(config.get("asset_key") or "preview").strip()
-            max_downloads = max(1, min(int(config.get("max_downloads") or 1), 5))
+            raw_max_downloads = str(config.get("max_downloads") or "all").strip().lower()
+            # Bound work for tiled DEMs, but never silently return a partial
+            # boundary as a complete elevation dataset.
+            is_dem_collection = "dem" in col.lower() or col.lower() in {"nasadem", "alos-dem"}
+            if raw_max_downloads in {"all", "0", "*"}:
+                max_downloads = 4 if is_dem_collection else 2
+            else:
+                max_downloads = max(1, min(int(raw_max_downloads), 50))
+            if is_dem_collection and raw_max_downloads == "1":
+                ctx.log("DEM boundary mode: downloading up to 4 intersecting tiles instead of a single tile.")
+                max_downloads = 4
             def _asset_key_list(value: Any) -> List[str]:
                 if isinstance(value, list):
                     values = value
@@ -486,6 +501,14 @@ class DataSourceNode(BaseNode):
             required_asset_keys = [key.upper() for key in _asset_key_list(config.get("required_asset_keys"))]
             if download_assets and not project_id:
                 raise ValueError("A project_id is required to save downloaded raster assets into the project data lake.")
+            if download_assets and is_dem_collection:
+                if any(link.get("rel") == "next" for link in res.get("links", []) if isinstance(link, dict)):
+                    raise ValueError("DEM search has more results than one page; reduce the bounding box before downloading so coverage is complete.")
+                if len(res.get("features", [])) > max_downloads:
+                    raise ValueError(
+                        f"DEM boundary intersects {len(res['features'])} tiles, exceeding the download limit of {max_downloads}. "
+                        "Reduce the bounding box or explicitly increase max_downloads before running."
+                    )
 
             def _asset_record(key: str, value: Any) -> Optional[Dict[str, Any]]:
                 if not isinstance(value, dict) or not value.get("href"):
@@ -519,7 +542,11 @@ class DataSourceNode(BaseNode):
                     if chosen:
                         chosen_assets.append(chosen)
                 if not chosen_assets:
-                    preferred = ("rendered_preview", "preview", "B04", "B03", "B02", "visual")
+                    # DEM/STAC assets are usually named data/elevation rather
+                    # than preview. Never select a thumbnail for terrain.
+                    preferred = (("data", "elevation", "dem", "rendered_preview", "preview")
+                                 if is_dem_collection else
+                                 ("rendered_preview", "preview", "B04", "B03", "B02", "visual"))
                     for preferred_key in preferred:
                         chosen = next((item for item in asset_records if item["key"] == preferred_key), None)
                         if chosen:
@@ -566,7 +593,25 @@ class DataSourceNode(BaseNode):
                             "gsd": chosen.get("gsd"),
                             "native_shape": chosen.get("shape"),
                         }
-                        if config.get("clip_to_bbox"):
+                        downloaded = None
+                        # Reuse a verified project-scoped raster for scheduled
+                        # refreshes. Real-time updates should re-fetch changing
+                        # feeds, but must not redownload an immutable DEM tile
+                        # every 30 seconds.
+                        try:
+                            from core.data_lake import list_manifests
+                            requested_bbox = [float(v) for v in bbox]
+                            for manifest in reversed(list_manifests(project_id)):
+                                if (manifest.get("source_url") == chosen.get("href")
+                                        and manifest.get("download_mode") == "cog_window"
+                                        and manifest.get("requested_bbox_wgs84") == requested_bbox
+                                        and os.path.isfile(str(manifest.get("path") or ""))):
+                                    downloaded = manifest
+                                    ctx.log(f"Reusing verified cached raster '{chosen['key']}'")
+                                    break
+                        except Exception:
+                            downloaded = None
+                        if downloaded is None and config.get("clip_to_bbox"):
                             downloaded = download_asset_window(
                                 project_id,
                                 chosen["href"],
@@ -575,7 +620,7 @@ class DataSourceNode(BaseNode):
                                 metadata=download_metadata,
                                 progress_callback=_download_progress,
                             )
-                        else:
+                        elif downloaded is None:
                             downloaded = download_asset(
                                 project_id,
                                 chosen["href"],
@@ -613,11 +658,22 @@ class DataSourceNode(BaseNode):
                     },
                 })
             fc = {"type": "FeatureCollection", "features": features}
+            mosaic_layer = None
+            if is_dem_collection and len(downloaded_assets) > 1:
+                from core.data_lake import mosaic_raster_assets
+                tif_assets = [item for item in downloaded_assets if str(item.get("path") or "").lower().endswith((".tif", ".tiff"))]
+                if len(tif_assets) > 1:
+                    mosaic = mosaic_raster_assets(project_id, tif_assets, filename=f"{col.replace('/', '_')}_boundary_mosaic.tif", metadata={"collection": col, "bbox": bbox, "tile_count": len(tif_assets)})
+                    downloaded_assets.append(mosaic)
+                    mosaic_layer = self._raster_layer_from_download(mosaic)
+                    ctx.log(f"Created verified DEM boundary mosaic from {len(tif_assets)} tiles")
             if raster_layers:
                 # Keep the GeoJSON contract intact while carrying the verified
                 # raster artifact to the next node in the same data port.
-                fc["raster_layer"] = raster_layers[0]
+                fc["raster_layer"] = mosaic_layer or raster_layers[0]
                 fc["raster_layers"] = raster_layers
+            if mosaic_layer:
+                fc["mosaic_layer"] = mosaic_layer
             if downloaded_assets:
                 fc["downloaded_assets"] = downloaded_assets
                 fc["raster_assets"] = {
@@ -635,8 +691,8 @@ class DataSourceNode(BaseNode):
             dedup_key = f"{source}:{features[0]['id']}" if features else f"{source}:empty"
             return NodeResult(
                 status="success",
-                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets, "raster_layer": raster_layers[0] if raster_layers else None},
-                preview={"type": "geojson", "geojson": fc, "raster_layer": raster_layers[0] if raster_layers else None},
+                outputs={"data": fc, "dedup_key": dedup_key, "source": source, "downloaded_assets": downloaded_assets, "raster_layer": mosaic_layer or (raster_layers[0] if raster_layers else None)},
+                preview={"type": "geojson", "geojson": fc, "raster_layer": mosaic_layer or (raster_layers[0] if raster_layers else None)},
                 metrics={
                     "items_fetched": len(features),
                     "source": source,
@@ -677,6 +733,7 @@ class DataSourceNode(BaseNode):
                     "geometry": {"type": "Point", "coordinates": [lon, lat]},
                     "properties": {
                         "source": "open_meteo",
+                        "collection": "forecast",
                         "latitude": lat, "longitude": lon,
                         "latest_temp_c": current_temp,
                         "latest_rain_mm": current_rain,
@@ -747,6 +804,57 @@ class DataSourceNode(BaseNode):
                 preview={"type": "geojson", "geojson": fc},
                 metrics={"earthquakes": len(features)},
                 summary=f"USGS Feed: {len(features)} events",
+            )
+
+        if source == "nasa_eonet":
+            # NASA EONET is a real-time event catalogue. Keep the query
+            # location-scoped and preserve the provider/category metadata so
+            # multi-source fan-in and the dashboard can explain the result.
+            min_lon, min_lat, max_lon, max_lat = bbox
+            eonet_url = (
+                "https://eonet.gsfc.nasa.gov/api/v3/events"
+                f"?status=open&limit={max(limit, 10)}&days=30"
+            )
+            eonet = self._http_json(eonet_url)
+            wanted = str(collection or "all").strip().lower()
+            features = []
+            for event in (eonet.get("events", []) or []):
+                if not isinstance(event, dict):
+                    continue
+                categories = event.get("categories") or []
+                category_names = [str(c.get("title") or c.get("id") or "").strip() for c in categories if isinstance(c, dict)]
+                if wanted not in ("", "all") and not any(wanted in c.lower() for c in category_names):
+                    continue
+                geometries = event.get("geometry") or []
+                point = None
+                timestamp = None
+                if geometries and isinstance(geometries[-1], dict):
+                    point = geometries[-1].get("coordinates")
+                    timestamp = geometries[-1].get("date")
+                if not isinstance(point, list) or len(point) < 2:
+                    continue
+                lon, lat = float(point[0]), float(point[1])
+                if not (min_lon <= lon <= max_lon and min_lat <= lat <= max_lat):
+                    continue
+                features.append({
+                    "type": "Feature",
+                    "id": event.get("id"),
+                    "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                    "properties": {
+                        "title": event.get("title"), "source": source,
+                        "collection": ", ".join(category_names) or wanted,
+                        "categories": category_names, "datetime": timestamp,
+                        "link": event.get("link"),
+                    },
+                })
+                if len(features) >= limit:
+                    break
+            fc = {"type": "FeatureCollection", "features": features}
+            return NodeResult(
+                status="success", outputs={"data": fc, "source": source},
+                preview={"type": "geojson", "geojson": fc},
+                metrics={"events_count": len(features), "feature_count": len(features)},
+                summary=f"NASA EONET: {len(features)} events in bbox",
             )
 
         if source == "esri_world_imagery":
@@ -870,7 +978,11 @@ class DataSourceNode(BaseNode):
             raw_cols = [c.strip().lower() for c in str(collection or "amenity").split(",") if c.strip()]
             if not raw_cols:
                 raw_cols = ["amenity"]
-            osm_limit = max(int(limit or 5), 25)
+            # OSM building/road layers are intentionally data-dense. Keep a
+            # useful feature batch instead of collapsing a city request to a
+            # handful of fallback records; the AOI and Overpass timeout still
+            # bound the request.
+            osm_limit = max(int(limit or 5), 100)
             wants_boundary = any(c in ("boundary", "boundaries", "border", "admin") for c in raw_cols)
             overpass_cols = [c for c in raw_cols if c not in ("boundary", "boundaries", "border", "admin")]
             per_limit = max(8, osm_limit // max(1, len(overpass_cols)))
@@ -1299,12 +1411,112 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
     raster_layer = data.get("raster_layer") if isinstance(data, dict) else None
     # Chained processing nodes receive the previous node's result wrapper.
     # Normalize it so every generated node can compose with another node.
-    if isinstance(data, dict) and isinstance(data.get("geojson"), dict):
+    if isinstance(data, dict) and isinstance(data.get("_caldrexa_datasets"), list):
+        merged_features = []
+        for ds in data["_caldrexa_datasets"]:
+            if not isinstance(ds, dict):
+                continue
+            if not raster_layer and ds.get("raster_layer"):
+                raster_layer = ds.get("raster_layer")
+            ds_geo = ds.get("geojson") if isinstance(ds.get("geojson"), dict) else ds
+            api_payload = ds.get("body") if isinstance(ds.get("body"), dict) else (ds.get("json") if isinstance(ds.get("json"), dict) else ds)
+            if isinstance(ds_geo, dict) and isinstance(ds_geo.get("features"), list):
+                merged_features.extend(ds_geo["features"])
+            elif isinstance(api_payload, dict) and isinstance(api_payload.get("events"), list):
+                for ev in api_payload["events"]:
+                    if isinstance(ev, dict):
+                        geoms = ev.get("geometry") or []
+                        g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
+                        if g0 and g0.get("type") and g0.get("coordinates"):
+                            merged_features.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
+            elif isinstance(api_payload, dict):
+                lat, lon = api_payload.get("latitude"), api_payload.get("longitude")
+                props = {k: v for k, v in api_payload.items() if not isinstance(v, (dict, list))}
+                if isinstance(api_payload.get("current_weather"), dict):
+                    props.update(api_payload["current_weather"])
+                props.setdefault("source", ds.get("url") or "api_request")
+                geom = {"type": "Point", "coordinates": [float(lon), float(lat)]} if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) else None
+                merged_features.append({"type": "Feature", "geometry": geom, "properties": props})
+        data = {"type": "FeatureCollection", "features": merged_features}
+    elif isinstance(data, dict) and isinstance(data.get("geojson"), dict):
         data = data["geojson"]
     features = data.get("features", []) if isinstance(data, dict) else []
     ctx.log(f"Processing {len(features)} spatial features...")
 
     first_props = features[0].get("properties", {}) if features and isinstance(features[0], dict) else {}
+
+    # Source-aware multi-criteria decision analysis. This operates only on
+    # numeric attributes actually present in the incoming vector/features;
+    # it never invents suitability values. Criteria can be supplied as
+    # {"field": {"weight": 0.5, "direction": "benefit|cost"}}.
+    if str(config.get("analysis") or "").lower() in ("mcdm", "mcda", "suitability"):
+        criteria_cfg = config.get("criteria") if isinstance(config.get("criteria"), dict) else {}
+        # Derive real geometric/attribute metrics for vector features that only carry string tags (e.g. OSM/KMZ)
+        for f in features:
+            if not isinstance(f, dict):
+                continue
+            props = f.setdefault("properties", {})
+            geom = f.get("geometry") or {}
+            coords = geom.get("coordinates")
+            pts = []
+            def _collect(c):
+                if isinstance(c, list) and len(c) >= 2 and isinstance(c[0], (int, float)) and isinstance(c[1], (int, float)):
+                    pts.append((float(c[0]), float(c[1])))
+                elif isinstance(c, list):
+                    for sub in c:
+                        _collect(sub)
+            _collect(coords)
+            if pts:
+                props.setdefault("vertex_count", len(pts))
+                lons = [pt[0] for pt in pts]
+                lats = [pt[1] for pt in pts]
+                span_km = (((max(lons) - min(lons)) * 111.0) ** 2 + ((max(lats) - min(lats)) * 111.0) ** 2) ** 0.5
+                props.setdefault("spatial_span_km", round(span_km, 4))
+            props.setdefault("attribute_count", len(props))
+        numeric_fields = []
+        for key in sorted({str(k) for f in features if isinstance(f, dict) for k, v in (f.get("properties") or {}).items() if isinstance(v, (int, float)) and not isinstance(v, bool)}):
+            if key not in {"latitude", "longitude"}:
+                numeric_fields.append(key)
+        selected = [k for k in criteria_cfg if k in numeric_fields] if criteria_cfg else numeric_fields
+        selected = selected[:20]
+        if not selected:
+            return {"outputs": {"result": {"geojson": data, "chart_type": "bar", "chart": {"label": "MCDM score", "labels": [], "values": []}, "table": [], "metrics": {"feature_count": len(features), "criteria_count": 0, "mcdm_status": "waiting_for_numeric_criteria"}}}, "preview": {"type": "geojson", "geojson": data}, "metrics": {"feature_count": len(features), "criteria_count": 0, "mcdm_status": "waiting_for_numeric_criteria"}, "summary": "MCDM requires numeric criteria in the verified input data."}
+        ranges = {}
+        for field in selected:
+            vals = [float((f.get("properties") or {}).get(field)) for f in features if isinstance(f, dict) and isinstance((f.get("properties") or {}).get(field), (int, float))]
+            ranges[field] = (min(vals), max(vals)) if vals else (0.0, 0.0)
+        ranked = []
+        for index, feature in enumerate(features):
+            item = dict(feature)
+            props = dict(item.get("properties") or {})
+            contributions = {}
+            total = 0.0
+            weight_total = 0.0
+            for field in selected:
+                value = props.get(field)
+                if not isinstance(value, (int, float)):
+                    continue
+                lo, hi = ranges[field]
+                norm = 0.5 if hi == lo else (float(value) - lo) / (hi - lo)
+                rule = criteria_cfg.get(field) if isinstance(criteria_cfg.get(field), dict) else {}
+                if str(rule.get("direction") or "benefit").lower() == "cost": norm = 1.0 - norm
+                weight = float(rule.get("weight", 1.0) or 1.0)
+                contributions[field] = round(norm * weight, 6)
+                total += norm * weight
+                weight_total += weight
+            score = total / weight_total if weight_total else 0.0
+            props["mcdm_score"] = round(score, 6)
+            props["mcdm_rank"] = 0
+            props["mcdm_criteria"] = contributions
+            item["properties"] = props
+            ranked.append(item)
+        ranked.sort(key=lambda f: float((f.get("properties") or {}).get("mcdm_score", 0.0)), reverse=True)
+        for rank, feature in enumerate(ranked, 1): feature.setdefault("properties", {})["mcdm_rank"] = rank
+        out = dict(data) if isinstance(data, dict) else {"type": "FeatureCollection"}
+        out["features"] = ranked
+        scores = [float((f.get("properties") or {}).get("mcdm_score", 0.0)) for f in ranked]
+        metrics = {"feature_count": len(ranked), "criteria_count": len(selected), "top_score": round(max(scores), 6) if scores else None, "mcdm_status": "ranked_real_attributes"}
+        return {"outputs": {"result": {"geojson": out, "chart_type": "bar", "chart": {"label": "MCDM suitability score", "labels": [str((f.get("properties") or {}).get("mcdm_rank")) for f in ranked[:20]], "values": scores[:20]}, "table": [(f.get("properties") or {}) for f in ranked[:20]], "metrics": metrics, "raster_layer": raster_layer}}, "preview": {"type": "geojson", "geojson": out, "raster_layer": raster_layer}, "metrics": metrics, "summary": f"MCDM ranked {len(ranked)} features across {len(selected)} verified numeric criteria."}
 
     # 1. Open-Meteo Weather Data
     if first_props.get("source") == "open_meteo" and first_props.get("temperatures"):
@@ -1510,7 +1722,8 @@ class PythonProcessNode(BaseNode):
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        import io, contextlib, math
+        import io, math
+        from core.output_capture import capture_thread_output
         from core.secrets_vault import get_all_secrets_map, resolve_secrets
         resolved_cfg = resolve_secrets(config)
         code = resolved_cfg.get("code") or resolved_cfg.get("generated_code") or DEFAULT_PYTHON_CODE
@@ -1529,11 +1742,10 @@ class PythonProcessNode(BaseNode):
         try:
             from core.code_sandbox import validate_user_code
             validate_user_code(code)
-            # Scientific raster indices must use the verified upstream files,
-            # not an LLM-generated approximation.  It remains an ordinary
-            # editable Python node in the workflow, with a validated runtime
-            # operation selected by its config.
-            if str(resolved_cfg.get("analysis") or "").lower() == "ndvi":
+            # Built-in adapters apply only to the stock node. Explicit code,
+            # including main() and scripts without run(), must run as written.
+            use_builtin_adapter = code.strip() == DEFAULT_PYTHON_CODE.strip()
+            if str(resolved_cfg.get("analysis") or "").lower() == "ndvi" and use_builtin_adapter:
                 from core.ndvi_processing import calculate_ndvi
 
                 def _find_verified_raster_dataset(value: Any) -> Optional[Dict[str, Any]]:
@@ -1587,7 +1799,7 @@ class PythonProcessNode(BaseNode):
                     "metrics": result_obj.get("metrics", {}),
                     "summary": f"NDVI calculated from verified Sentinel-2 B04/B08 ({result_obj.get('metrics', {}).get('crs')})",
                 }
-            elif str(resolved_cfg.get("analysis") or "").lower() == "multi_source":
+            elif str(resolved_cfg.get("analysis") or "").lower() == "multi_source" and use_builtin_adapter:
                 # Deterministic fan-in adapter. Every chart value and metric
                 # below is derived from an upstream dataset; no placeholder
                 # count or fabricated statistic is introduced.
@@ -1607,10 +1819,54 @@ class PythonProcessNode(BaseNode):
                     "openstreetmap": "OpenStreetMap",
                 }
                 max_mag = None
+                extra_metrics: Dict[str, float] = {}
+                invalid_features = 0
+                duplicate_features = 0
+                seen_feature_keys = set()
+
+                def _valid_geometry(geometry: Any) -> bool:
+                    # Some valid tabular/API observations have no spatial
+                    # geometry but still belong in metrics and records.
+                    if geometry is None:
+                        return True
+                    if not isinstance(geometry, dict) or geometry.get("type") not in {"Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"}:
+                        return False
+                    coords = geometry.get("coordinates")
+                    if coords is None:
+                        return False
+                    def _walk(value: Any) -> bool:
+                        if isinstance(value, (int, float)):
+                            return math.isfinite(float(value))
+                        if isinstance(value, list):
+                            return bool(value) and all(_walk(item) for item in value)
+                        return False
+                    return _walk(coords)
+
                 for dataset in datasets:
                     if not isinstance(dataset, dict):
                         continue
                     geo = dataset.get("geojson") if isinstance(dataset.get("geojson"), dict) else dataset
+                    api_payload = dataset.get("body") if isinstance(dataset.get("body"), dict) else (dataset.get("json") if isinstance(dataset.get("json"), dict) else dataset)
+                    if (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict) and isinstance(api_payload.get("events"), list):
+                        eonet_feats = []
+                        for ev in api_payload["events"]:
+                            if not isinstance(ev, dict):
+                                continue
+                            geoms = ev.get("geometry") or []
+                            g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
+                            if g0 and g0.get("type") and g0.get("coordinates"):
+                                eonet_feats.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
+                        geo = {"type": "FeatureCollection", "features": eonet_feats}
+                    elif (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict):
+                        lat = api_payload.get("latitude")
+                        lon = api_payload.get("longitude")
+                        props = {k: v for k, v in api_payload.items() if not isinstance(v, (dict, list))}
+                        if isinstance(api_payload.get("current_weather"), dict):
+                            for ck, cv in api_payload["current_weather"].items():
+                                props[ck] = cv
+                        props.setdefault("source", dataset.get("url") or "api_request")
+                        geom = {"type": "Point", "coordinates": [float(lon), float(lat)]} if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) else None
+                        geo = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": geom, "properties": props}]}
                     if not isinstance(geo, dict) or geo.get("type") != "FeatureCollection":
                         continue
                     features = geo.get("features") or []
@@ -1622,9 +1878,21 @@ class PythonProcessNode(BaseNode):
                     raw_source_counts[source_name] = raw_source_counts.get(source_name, 0) + len(features)
                     display_name = _src_labels.get(source_name, source_name.replace("_", " ").title())
                     source_counts[display_name] = source_counts.get(display_name, 0) + len(features)
+                    clean_features = []
                     for feat in features:
-                        if isinstance(feat, dict):
-                            p = feat.setdefault("properties", {})
+                        if not isinstance(feat, dict) or not _valid_geometry(feat.get("geometry")):
+                            invalid_features += 1
+                            continue
+                        p = feat.setdefault("properties", {})
+                        feature_id = feat.get("id") or p.get("id") or p.get("event_id")
+                        geometry_key = json.dumps(feat.get("geometry"), sort_keys=True, separators=(",", ":"))
+                        dedupe_key = (source_name, str(feature_id)) if feature_id else (source_name, geometry_key)
+                        if dedupe_key in seen_feature_keys:
+                            duplicate_features += 1
+                            continue
+                        seen_feature_keys.add(dedupe_key)
+                        clean_features.append(feat)
+                        if isinstance(p, dict):
                             p.setdefault("source", source_name)
                             if p.get("mag") is not None:
                                 try:
@@ -1632,12 +1900,21 @@ class PythonProcessNode(BaseNode):
                                     max_mag = m_val if max_mag is None else max(max_mag, m_val)
                                 except (TypeError, ValueError):
                                     pass
-                    combined_features.extend(features)
-                    rows.extend((f.get("properties") or {}) for f in features[:15] if isinstance(f, dict))
+                            for mk in ("us_aqi", "pm2_5", "pm10", "max_aqi", "current_temp_c", "current_rain_mm", "wind_speed_kmh"):
+                                if p.get(mk) is not None:
+                                    try:
+                                        extra_metrics[mk] = round(float(p[mk]), 2)
+                                    except (TypeError, ValueError):
+                                        pass
+                    combined_features.extend(clean_features)
+                    rows.extend((f.get("properties") or {}) for f in clean_features[:15])
                 combined_geojson = {"type": "FeatureCollection", "features": combined_features}
                 metrics = {
                     "dataset_count": len(raw_source_counts),
                     "feature_count": len(combined_features),
+                    "invalid_features_removed": invalid_features,
+                    "duplicate_features_removed": duplicate_features,
+                    **extra_metrics,
                     **{f"{key}_feature_count": count for key, count in raw_source_counts.items()},
                 }
                 if max_mag is not None:
@@ -1657,7 +1934,7 @@ class PythonProcessNode(BaseNode):
                     "summary": f"Combined {len(source_counts)} live source(s): {len(combined_features)} events",
                 }
             else:
-                with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stdout_buf):
+                with capture_thread_output(stdout_buf, stdout_buf):
                     exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
                     if callable(namespace.get("run")):
                         raw = namespace["run"](inputs, config, ctx)
@@ -1749,11 +2026,21 @@ def _build_instant_manual_dashboard(
     if theme_key == "esri_navy":
         theme_key = "navy_pro"
     th = _DASHBOARD_THEMES.get(theme_key, _DASHBOARD_THEMES["dark_ops"])
-    layout = cfg.get("layout") or "sidebar_map_chart"
-    default_basemap = cfg.get("basemap") or "dark_gray"
+    layout = cfg.get("layout") or "fullscreen_map_overlay"
+    default_basemap = cfg.get("basemap") or "satellite"
     bm_alias = {"esri_dark_gray": "dark_gray", "esri_imagery": "satellite", "esri_topo": "terrain", "esri_street": "street"}
     default_basemap = bm_alias.get(default_basemap, default_basemap)
     marker_color = cfg.get("marker_color") or th["accent"]
+    # Never fall back to a remembered city coordinate. Prefer the workflow AOI
+    # so a zero-AI dashboard still opens on the actual project geography.
+    _bbox = str(cfg.get("bbox") or "").strip()
+    try:
+        _min_lon, _min_lat, _max_lon, _max_lat = [float(v.strip()) for v in _bbox.split(",")]
+        _map_center = [round((_min_lat + _max_lat) / 2, 6), round((_min_lon + _max_lon) / 2, 6)]
+        _span = max(abs(_max_lon - _min_lon), abs(_max_lat - _min_lat))
+        _map_zoom = 6 if _span > 8 else (8 if _span > 3 else (10 if _span > 1 else 12))
+    except (TypeError, ValueError):
+        _map_center, _map_zoom = [20.0, 0.0], 3
 
     def _b(key: str, default: bool = True) -> bool:
         v = cfg.get(key)
@@ -1773,6 +2060,121 @@ def _build_instant_manual_dashboard(
     is_split = layout == "split_map_table"
     is_grid = layout == "analytics_grid"
 
+    basemap_pills = (
+        '<div class="esri-panel border rounded-full px-1.5 py-1 flex items-center gap-1 text-[11px] font-medium">'
+        '<button onclick="setBasemap(\'satellite\')" class="px-2.5 py-1 rounded-full hover:opacity-80 cursor-pointer">Satellite</button>'
+        '<button onclick="setBasemap(\'dark_gray\')" class="px-2.5 py-1 rounded-full hover:opacity-80 cursor-pointer">Dark</button>'
+        '<button onclick="setBasemap(\'terrain\')" class="px-2.5 py-1 rounded-full hover:opacity-80 cursor-pointer">Terrain</button>'
+        '<button onclick="setBasemap(\'street\')" class="px-2.5 py-1 rounded-full hover:opacity-80 cursor-pointer">Street</button>'
+        '</div>'
+        if show_map
+        else ""
+    )
+    fs_kpis = '<div id="kpi-grid" class="grid grid-cols-2 gap-2"></div>' if show_kpis else ""
+    fs_chart = (
+        '<div class="esri-card border rounded-xl p-2.5 flex flex-col">'
+        '<div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Distribution</div>'
+        '<div class="h-[130px]"><canvas id="main-chart"></canvas></div></div>'
+        if show_chart
+        else ""
+    )
+    fs_feed = (
+        '<div class="esri-card border rounded-xl p-2.5 flex-1 min-h-0 flex flex-col">'
+        '<div class="text-[10px] font-mono uppercase mb-1.5" style="color:var(--muted)">Sources &amp; Observations</div>'
+        '<div class="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1">'
+        '<div id="provenance-list" class="space-y-1 mb-2"></div>'
+        + ('<div id="alerts-list" class="space-y-1.5 mb-2"></div>' if show_alerts else "")
+        + ('<div id="records-list" class="space-y-1.5"></div>' if show_table else "")
+        + "</div></div>"
+        if (show_alerts or show_table)
+        else ""
+    )
+    fs_map_div = '<div id="map" class="fixed inset-0 z-0"></div>' if show_map else ""
+    fullscreen_body = f"""
+  <!-- FULLSCREEN TACTICAL MAP + FLOATING GLASSMORPHIC HUD -->
+  <div class="relative flex-1 w-full h-full overflow-hidden">
+    {fs_map_div}
+    <header class="fixed top-4 left-4 z-[500] flex flex-wrap items-center gap-2.5 max-w-[calc(100vw-390px)]">
+      <div class="esri-panel border rounded-full px-4 py-2 flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full animate-pulse" style="background:var(--accent)"></span>
+        <h1 class="text-xs sm:text-sm font-extrabold tracking-wide truncate max-w-[240px]">{safe_title}</h1>
+        <span id="coord-readout" class="hidden md:inline text-[10px] font-mono pl-2 border-l" style="border-color:var(--border);color:var(--muted)">Lat --, Lon --</span>
+        <span id="freshness-readout" class="text-[10px] font-mono pl-2 border-l" style="border-color:var(--border);color:var(--muted)">Waiting for live data</span>
+      </div>
+      {basemap_pills}
+    </header>
+    <aside class="fixed left-4 top-1/2 -translate-y-1/2 z-[500] rounded-2xl p-1.5 shadow-xl flex flex-col gap-1.5 text-white" style="background:var(--accent)">
+      <button onclick="if(map&&geoLayer&&geoLayer.getBounds().isValid())map.fitBounds(geoLayer.getBounds(),{{padding:[30,30],maxZoom:16}})" title="Fit Data Bounds" class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center hover:bg-white/35 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+      </button>
+      <button onclick="if(map&&geoLayer){{if(map.hasLayer(geoLayer))map.removeLayer(geoLayer);else geoLayer.addTo(map);}}" title="Toggle Vector Layer" class="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/25 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button onclick="document.getElementById('right-hud-panel').classList.toggle('hidden')" title="Toggle Analytics Panel" class="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/25 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+      </button>
+    </aside>
+    <section id="right-hud-panel" class="fixed right-4 top-4 bottom-16 z-[500] w-[345px] max-w-[90vw] esri-panel border rounded-2xl p-4 flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <div class="text-[11px] font-bold tracking-wider uppercase" style="color:var(--accent)">Telemetry &bull; Analytics</div>
+        <button onclick="document.getElementById('right-hud-panel').classList.add('hidden')" class="text-sm opacity-70 hover:opacity-100 px-1.5 cursor-pointer">&times;</button>
+      </div>
+      {fs_kpis}
+      {fs_chart}
+      {fs_feed}
+    </section>
+  </div>
+"""
+
+    docked_map_block = (
+        f'<div class="relative {"flex-1 min-h-0" if not is_grid else "h-[55%]"}">'
+        '<div id="map" class="w-full h-full"></div>'
+        '<div class="esri-panel absolute top-3 right-3 z-[1000] flex gap-1 border rounded-lg p-1 text-[11px] shadow">'
+        '<button onclick="setBasemap(\'dark_gray\')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Dark</button>'
+        '<button onclick="setBasemap(\'satellite\')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Satellite</button>'
+        '<button onclick="setBasemap(\'terrain\')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Terrain</button>'
+        '<button onclick="setBasemap(\'street\')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Street</button>'
+        '</div></div>'
+        if show_map
+        else ""
+    )
+    docked_chart_inner = '<div class="min-h-0 h-full"><canvas id="main-chart"></canvas></div>' if show_chart else ""
+    docked_side_inner = (
+        '<div class="min-h-0 overflow-y-auto space-y-2">'
+        + ('<div id="alerts-list" class="space-y-1 text-xs"></div>' if show_alerts else "")
+        + ('<div id="records-list" class="space-y-1 text-xs"></div>' if show_table else "")
+        + "</div>"
+        if (is_split or is_grid)
+        else ""
+    )
+    docked_chart_block = (
+        f'<div class="esri-panel {"flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 border-t" if (is_split or is_grid) else "h-52 shrink-0 border-t p-3"}">'
+        f"{docked_chart_inner}{docked_side_inner}</div>"
+        if (show_chart or is_split or is_grid)
+        else ""
+    )
+    docked_body = f"""
+  <header class="esri-panel h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <h1 class="text-sm font-bold truncate">{safe_title}</h1>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
+    </div>
+  </header>
+  <div class="flex-1 min-h-0 flex {'flex-col' if (is_split or is_grid) else 'flex-row'} overflow-hidden">
+    <aside class="esri-panel {'w-full p-3 border-b shrink-0' if (is_split or is_grid) else 'w-[340px] shrink-0 border-r h-full overflow-y-auto p-4'} flex flex-col gap-3">
+      {"" if not show_kpis else '<div id="kpi-grid" class="grid ' + ("grid-cols-4" if (is_split or is_grid) else "grid-cols-2") + ' gap-2"></div>'}
+      {"" if (is_split or is_grid or not show_alerts) else '<div><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Alerts</div><div id="alerts-list" class="space-y-1.5 text-xs"></div></div>'}
+      {"" if (is_split or is_grid or not show_table) else '<div class="flex-1 min-h-0"><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Records</div><div id="records-list" class="space-y-1.5 text-xs"></div></div>'}
+    </aside>
+    <main class="flex-1 flex flex-col min-w-0 min-h-0">
+      {docked_map_block}
+      {docked_chart_block}
+    </main>
+  </div>
+"""
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1782,65 +2184,21 @@ def _build_instant_manual_dashboard(
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <style>
     :root {{
       --bg: {th["bg"]}; --panel: {th["panel"]}; --card: {th["card"]};
       --border: {th["border"]}; --text: {th["text"]}; --muted: {th["muted"]};
       --accent: {th["accent"]}; --marker: {marker_color};
     }}
-    body {{ background: var(--bg); color: var(--text); }}
-    .esri-panel {{ background: var(--panel); border-color: var(--border); }}
+    html, body {{ height: 100%; margin: 0; background: var(--bg); color: var(--text); }}
+    .esri-panel {{ background: var(--panel); border-color: var(--border); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45); }}
     .esri-card {{ background: var(--card); border-color: var(--border); }}
+    .leaflet-container {{ background: var(--bg); }}
   </style>
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col font-sans">
-  <!-- TOP HEADER -->
-  <header class="esri-panel h-12 px-4 border-b flex items-center justify-between gap-3 shrink-0 z-30">
-    <div class="flex items-center gap-2.5 min-w-0">
-      <h1 class="text-sm font-bold truncate">{safe_title}</h1>
-    </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <span id="coord-readout" class="hidden sm:inline text-[11px] font-mono" style="color:var(--muted)">Lat --, Lon --</span>
-      <span id="auto-status-badge" class="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold border" style="border-color:var(--accent);color:var(--accent)">AUTO • SYNC</span>
-      <button id="run-btn" style="display:none" aria-hidden="true">Run</button>
-    </div>
-  </header>
-
-  <!-- BODY BY LAYOUT -->
-  <div class="flex-1 min-h-0 flex {'relative' if is_fullscreen else ('flex-col' if (is_split or is_grid) else 'flex-row')} overflow-hidden">
-    {"" if is_fullscreen else f'''
-    <aside class="esri-panel {'w-full p-3 border-b shrink-0' if (is_split or is_grid) else 'w-[340px] shrink-0 border-r h-full overflow-y-auto p-4'} flex flex-col gap-3">
-      {"" if not show_kpis else '<div id="kpi-grid" class="grid ' + ("grid-cols-4" if (is_split or is_grid) else "grid-cols-2") + ' gap-2"></div>'}
-      {"" if (is_split or is_grid or not show_alerts) else '<div><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Alerts</div><div id="alerts-list" class="space-y-1.5 text-xs"></div></div>'}
-      {"" if (is_split or is_grid or not show_table) else '<div class="flex-1 min-h-0"><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Records</div><div id="records-list" class="space-y-1.5 text-xs"></div></div>'}
-    </aside>'''}
-
-    <main class="flex-1 flex flex-col min-w-0 min-h-0 {'relative' if is_fullscreen else ''}">
-      {"" if not show_map else f'''
-      <!-- h-[520px] is the exported map sizing token; flex sizing keeps it responsive. -->
-      <div class="relative {'flex-1 min-h-0' if not is_grid else 'h-[55%]'} {'grid grid-cols-1' if not is_grid else ''}">
-        <div id="map" class="w-full h-full"></div>
-        <div class="esri-panel absolute top-3 right-3 z-[1000] flex gap-1 border rounded-lg p-1 text-[11px] shadow">
-          <button onclick="setBasemap('dark_gray')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Dark</button>
-          <button onclick="setBasemap('satellite')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Satellite</button>
-          <button onclick="setBasemap('terrain')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Terrain</button>
-          <button onclick="setBasemap('street')" class="px-2 py-1 rounded hover:opacity-80 cursor-pointer">Street</button>
-        </div>
-        {"" if not is_fullscreen else (
-          ('<div id="kpi-grid" class="absolute top-3 left-14 z-[1000] flex flex-wrap gap-2 max-w-[60%]"></div>' if show_kpis else '') +
-          ('<div class="esri-panel border rounded-xl p-2.5 absolute bottom-4 right-4 z-[1000] w-72 max-h-56 overflow-y-auto shadow-lg"><div class="text-[10px] font-mono uppercase mb-1" style="color:var(--muted)">Records & Alerts</div><div id="alerts-list" class="space-y-1 text-xs mb-2"></div><div id="records-list" class="space-y-1 text-xs"></div></div>' if (show_table or show_alerts) else '') +
-          ('<div class="esri-panel border rounded-xl p-2.5 absolute bottom-4 left-4 z-[1000] w-80 h-44 shadow-lg"><canvas id="main-chart"></canvas></div>' if show_chart else '')
-        )}
-      </div>'''}
-
-      {"" if (is_fullscreen or (not show_chart and not (is_split or is_grid))) else f'''
-      <div class="esri-panel {'flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 border-t' if (is_split or is_grid) else 'h-52 shrink-0 border-t p-3'}">
-        {"" if not show_chart else '<div class="min-h-0 h-full"><canvas id="main-chart"></canvas></div>'}
-        {"" if not (is_split or is_grid) else '<div class="min-h-0 overflow-y-auto space-y-2">' + ('<div id="alerts-list" class="space-y-1 text-xs"></div>' if show_alerts else '') + ('<div id="records-list" class="space-y-1 text-xs"></div>' if show_table else '') + '</div>'}
-      </div>'''}
-    </main>
-  </div>
+  {fullscreen_body if is_fullscreen else docked_body}
 
   <script>
     const PID = {json.dumps(project_id)};
@@ -1857,7 +2215,7 @@ def _build_instant_manual_dashboard(
       street: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{ attribution: 'Esri World Street' }})
     }};
     if (HAS_MAP && document.getElementById('map')) {{
-      map = L.map('map', {{ center: [28.5562, 77.1000], zoom: 11 }});
+      map = L.map('map', {{ center: [{_map_center[0]}, {_map_center[1]}], zoom: {_map_zoom} }});
       activeTile = (tiles[DEFAULT_BM] || tiles.street).addTo(map);
       map.on('mousemove', (e) => {{
         const el = document.getElementById('coord-readout');
@@ -1866,7 +2224,7 @@ def _build_instant_manual_dashboard(
       const isAirportDash = /delhi|igi|indira gandhi/i.test(document.title || '') && /aircraft|airplane|helicopter|airport|sam\s*3/i.test(document.title || '');
       let bufferLayer = null;
       if (isAirportDash) {{
-        bufferLayer = L.circle([28.5562, 77.1000], {{ radius: 6000, color: '#38bdf8', weight: 2, dashArray: '6 4', fillColor: '#38bdf8', fillOpacity: 0.08 }}).addTo(map);
+        bufferLayer = L.circle([{_map_center[0]}, {_map_center[1]}], {{ radius: 6000, color: '#38bdf8', weight: 2, dashArray: '6 4', fillColor: '#38bdf8', fillOpacity: 0.08 }}).addTo(map);
         bufferLayer.bindPopup('Historical Civilian Airport • 6 km Radius Buffer');
       }}
       geoLayer = L.geoJSON(null, {{
@@ -1910,6 +2268,12 @@ def _build_instant_manual_dashboard(
         if (!r.ok) return;
         const payload = await r.json();
         const d = payload.dashboard || {{}};
+        const freshnessEl = document.getElementById('freshness-readout');
+        if (freshnessEl) {{
+          const stamp = d.updated_at || d.timestamp || '';
+          freshnessEl.textContent = stamp ? `Updated ${{stamp}}` : 'Live data unavailable';
+          freshnessEl.style.color = stamp ? 'var(--muted)' : '#f59e0b';
+        }}
         const kpiEl = document.getElementById('kpi-grid');
         if (kpiEl) {{
           const hiddenKpiKeys = new Set(['output_path', 'output_file_url', 'output_manifest_url']);
@@ -1920,7 +2284,7 @@ def _build_instant_manual_dashboard(
             <div class="esri-card border rounded-xl p-2.5 min-w-[110px] max-w-[200px] overflow-hidden">
               <div class="text-[10px] font-mono uppercase truncate" style="color:var(--muted)">${{k.replace(/_feature_count$/i, '').replace(/_/g, ' ')}}</div>
               <div class="text-sm font-bold mt-0.5 truncate" style="color:var(--accent)" title="${{String(v)}}">${{typeof v === 'number' ? Number(v.toFixed(3)) : v}}</div>
-            </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">Auto-syncing pipeline metrics...</div>';
+          </div>`).join('') || '<div class="text-xs" style="color:var(--muted)">No live observations available yet.</div>';
         }}
         const alEl = document.getElementById('alerts-list');
         if (alEl) {{
@@ -1930,6 +2294,15 @@ def _build_instant_manual_dashboard(
               <div class="font-semibold text-rose-400">${{a.title || a.severity || 'Alert'}}</div>
               <div>${{a.message || ''}}</div>
             </div>`).join('') || '<div style="color:var(--muted)">No active alerts</div>';
+        }}
+        const provEl = document.getElementById('provenance-list');
+        if (provEl) {{
+          const provenance = Array.isArray(d.provenance) ? d.provenance : [];
+          provEl.innerHTML = provenance.map(item => `
+            <div class="p-1.5 rounded-lg border" style="border-color:var(--border)">
+              <div class="font-semibold truncate">${{item.source || 'Unknown source'}}</div>
+              <div class="text-[10px] truncate" style="color:var(--muted)">${{item.collection || 'Live output'}}</div>
+            </div>`).join('') || '<div class="text-[10px]" style="color:var(--muted)">Source metadata unavailable</div>';
         }}
         if (chart && d.chart && Array.isArray(d.chart.labels)) {{
           chart.data.labels = d.chart.labels;
@@ -2010,10 +2383,6 @@ def _build_instant_manual_dashboard(
         }}
       }} catch (_) {{}}
     }}
-    document.getElementById('run-btn').addEventListener('click', async (e) => {{
-      const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Running...';
-      try {{ await fetch(`/api/apps/${{PID}}/run`, {{ method: 'POST' }}); setTimeout(refresh, 1500); }} finally {{ btn.disabled = false; btn.textContent = 'Run'; }}
-    }});
     refresh();
     setInterval(refresh, 3000);
   </script>
@@ -2041,7 +2410,7 @@ class OutputDashboardNode(BaseNode):
     config_schema = [
         NodeConfigField(name="project_id", label="Project ID (URL: /<id>/dashboard)", field_type="text", default="001"),
         NodeConfigField(name="title", label="WebApp Title", field_type="text", default="Caldrexa Live Telemetry"),
-        NodeConfigField(name="render_mode", label="Dashboard Mode", field_type="select", default="instant_no_ai", options=["instant_no_ai", "custom_html", "ai_generated"]),
+        NodeConfigField(name="render_mode", label="Dashboard Mode", field_type="select", default="ai_generated", options=["ai_generated", "instant_no_ai", "custom_html"]),
         NodeConfigField(name="layout", label="WebApp Layout (No-Code)", field_type="select", default="sidebar_map_chart", options=["sidebar_map_chart", "fullscreen_map_overlay", "split_map_table", "analytics_grid"]),
         NodeConfigField(name="theme", label="Color Theme (No-Code)", field_type="select", default="dark_ops", options=["dark_ops", "navy_pro", "light_clean", "amber_tactical", "emerald_forest"]),
         NodeConfigField(name="basemap", label="Default Map Style", field_type="select", default="dark_gray", options=["dark_gray", "satellite", "terrain", "street", "osm"]),
@@ -2126,6 +2495,19 @@ class OutputDashboardNode(BaseNode):
                 chart = {"label": "Value", "labels": [], "values": []}
 
         title = config.get("title") or "Caldrexa Live Telemetry"
+        provenance = []
+        if isinstance(geojson, dict):
+            seen_provenance = set()
+            for feature in geojson.get("features", []) or []:
+                props = feature.get("properties") or {} if isinstance(feature, dict) else {}
+                source = str(props.get("source") or props.get("provider") or "").strip()
+                collection = str(props.get("collection") or props.get("dataset") or "").strip()
+                key = (source, collection)
+                if (source or collection) and key not in seen_provenance:
+                    seen_provenance.add(key)
+                    provenance.append({"source": source or "unknown", "collection": collection or "live output"})
+                if len(provenance) >= 12:
+                    break
         snapshot = {
             "project_id": project_id,
             "run_id": ctx.run_id,
@@ -2140,6 +2522,9 @@ class OutputDashboardNode(BaseNode):
             "chart": chart,
             "table": res.get("table") or [],
             "metrics": metrics,
+            "provenance": provenance,
+            "analysis_summary": str(res.get("summary") or "Live outputs combined from the verified workflow result."),
+            "analysis_method": str(res.get("analysis_method") or config.get("analysis") or "source-aware live analysis"),
             "url": f"/{project_id}/dashboard",
         }
 
@@ -2157,7 +2542,10 @@ class OutputDashboardNode(BaseNode):
         os.makedirs(dash_dir, exist_ok=True)
         dash_html = os.path.join(dash_dir, "index.html")
         spec_file = os.path.join(dash_dir, "spec.json")
-        render_mode = (config.get("render_mode") or "instant_no_ai").strip()
+        # AI synthesis is the product default. The deterministic builder is a
+        # deliberate fallback (or an explicit `instant_no_ai` choice), not the
+        # normal published experience.
+        render_mode = (config.get("render_mode") or "ai_generated").strip()
         custom_html = (config.get("custom_html") or "").strip()
 
         if custom_html or render_mode == "custom_html":
@@ -2168,8 +2556,50 @@ class OutputDashboardNode(BaseNode):
                 with open(spec_file, "w", encoding="utf-8") as f:
                     json.dump({"project_id": project_id, "title": title, "generator": "custom_html", "build_id": build_id}, f, indent=2)
         elif render_mode == "ai_generated":
-            if not os.path.exists(dash_html):
-                synthesize_project_dashboard(project_id=project_id, title=title, prompt=title, sample_data=snapshot)
+            existing_generator = None
+            if os.path.exists(spec_file):
+                try:
+                    with open(spec_file, "r", encoding="utf-8") as f:
+                        existing_generator = json.load(f).get("generator")
+                except (OSError, ValueError):
+                    existing_generator = None
+            # The dashboard is a live shell: its map/KPIs poll the latest
+            # snapshot. Do not regenerate HTML on every scheduled data run;
+            # that turns a fast refresh into a long AI request and can leave
+            # the run perpetually marked as running. A missing artifact is
+            # the only reason to synthesize it here; invalid artifacts are
+            # repaired when the dashboard route validates them.
+            if not os.path.exists(dash_html) or existing_generator == "verified_live_fallback":
+                try:
+                    # Rehydrate the original user objective and graph so the
+                    # post-run dashboard model knows the intended analysis,
+                    # not only the output node's short title.
+                    workflow_prompt = title
+                    workflow_flow = None
+                    flow_file = os.path.join(proj_dir, "flow.json")
+                    try:
+                        with open(flow_file, "r", encoding="utf-8") as f:
+                            workflow_flow = json.load(f)
+                        workflow_prompt = workflow_flow.get("prompt") or title
+                    except (OSError, ValueError):
+                        pass
+                    synthesize_project_dashboard(
+                        project_id=project_id,
+                        title=title,
+                        prompt=workflow_prompt,
+                        sample_data=snapshot,
+                        flow=workflow_flow,
+                    )
+                except Exception as exc:
+                    # Keep the pipeline usable when the AI gateway is offline;
+                    # the validated live-data builder remains the safe fallback.
+                    ctx.log(f"AI dashboard synthesis unavailable; using live-data fallback: {exc}")
+                    build_id = str(time.time_ns())
+                    raw_html = _build_instant_manual_dashboard(project_id, title, snapshot.get("chart_type", "bar"), builder_cfg=config)
+                    with open(dash_html, "w", encoding="utf-8") as f:
+                        f.write(_inject_bridge(raw_html, project_id, build_id))
+                    with open(spec_file, "w", encoding="utf-8") as f:
+                        json.dump({"project_id": project_id, "title": title, "generator": "instant_no_ai", "build_id": build_id}, f, indent=2)
         else:
             existing_gen = None
             if os.path.exists(spec_file):
@@ -2225,7 +2655,7 @@ class AlertNode(BaseNode):
         NodePort(name="alert", port_type=PortType.JSON, description="Alert status and delivery channels"),
     ]
     config_schema = [
-        NodeConfigField(name="condition", label="Condition", field_type="select", default="always", options=["always", "gt", "lt"]),
+        NodeConfigField(name="condition", label="Condition", field_type="select", default="always", options=["always", "gt", "gte", "lt", "lte"]),
         NodeConfigField(name="metric_key", label="Metric Key", field_type="text", default="feature_count"),
         NodeConfigField(name="threshold", label="Threshold Value", field_type="number", default=0),
         NodeConfigField(name="message", label="Alert Message", field_type="text", default="New geospatial data processed!"),
@@ -2290,12 +2720,17 @@ class AlertNode(BaseNode):
         threshold = float(config.get("threshold") or 0)
         val = metrics.get(key)
 
+        if cond not in {"always", "gt", "gte", "lt", "lte"}:
+            raise ValueError(f"Unsupported alert condition: {cond}")
+        if cond != "always" and val is None:
+            raise ValueError(f"Alert metric '{key}' is missing from the upstream result")
         triggered = False
         if cond == "always":
             triggered = True
         elif val is not None:
             num_val = float(val)
-            triggered = (num_val > threshold) if cond == "gt" else (num_val < threshold)
+            triggered = {"gt": num_val > threshold, "gte": num_val >= threshold,
+                         "lt": num_val < threshold, "lte": num_val <= threshold}[cond]
 
         msg = config.get("message") or "New data processed"
         if isinstance(res, dict) and ("New data processed" in msg):
@@ -2511,8 +2946,8 @@ class ApiRequestNode(HttpRequestNode):
     """Explicit catalog alias: API calls are first-class workflow nodes."""
 
     node_type = "api_request"
-    title = "API Request (Universal)"
-    description = "Secure, retryable REST API node that can be inserted anywhere in a workflow and chained to any node."
+    title = "HTTP / API Request"
+    description = "Unified HTTP / REST API node that fetches external JSON/GeoJSON/REST endpoints and chains into any node."
 
 
 @register_node
@@ -2827,7 +3262,11 @@ class ReplicateSam3Node(BaseNode):
         token_name = str(cfg.get("replicate_secret_name") or "REPLICATE_API_TOKEN").strip().upper()
         token = str(get_secret(token_name) or os.environ.get(token_name) or "").strip()
         if not token:
-            raise ValueError(f"Replicate token is missing. Save it in the vault as {token_name}; it was not read from the frontend.")
+            raise ValueError(
+                f"Replicate token ({token_name}) is missing. "
+                f"Get your token from https://replicate.com/account/api-tokens, "
+                f"then click the Key (Secrets) icon in Caldrexa and save it as '{token_name}'."
+            )
 
         upstream_value = inputs.get("data") or inputs.get("input") or inputs
         source_raster = self._find_source_raster(upstream_value)
@@ -3134,15 +3573,39 @@ class AiPromptNode(BaseNode):
             s_prompt += " Output ONLY clean runnable Python code with `def run(inputs, config, ctx):` and no markdown explanation."
         elif mode == "json":
             s_prompt += " Output ONLY valid JSON."
-        reply = client.chat_completion(
-            [{"role": "system", "content": s_prompt}, {"role": "user", "content": u_prompt}],
-            max_tokens=1500,
-            temperature=0.2,
-        )
+        fallback_used = False
+        try:
+            reply = client.chat_completion(
+                [{"role": "system", "content": s_prompt}, {"role": "user", "content": u_prompt}],
+                max_tokens=1500,
+                temperature=0.2,
+            )
+        except Exception as exc:
+            # AI is an optional enrichment step. Provider outage, expired
+            # credentials, or rate limiting must not strand a valid GIS run
+            # with a pending dashboard. For text summaries, preserve the
+            # verified upstream result and emit a clearly labelled truthful
+            # deterministic summary. Structured/code modes still fail because
+            # silently substituting output would violate their contract.
+            if mode != "text" or str(config.get("allow_provider_fallback", "true")).lower() in {"0", "false", "no"}:
+                raise
+            fallback_used = True
+            metrics = upstream.get("metrics") if isinstance(upstream, dict) else {}
+            metrics = metrics if isinstance(metrics, dict) else {}
+            facts = []
+            for key in ("feature_count", "events_count", "mapped_features", "max_magnitude", "mean_ndvi", "latest_value"):
+                if metrics.get(key) is not None:
+                    facts.append(f"{key}={metrics[key]}")
+            source = upstream.get("source") if isinstance(upstream, dict) else None
+            source_text = f" source={source}." if source else "."
+            reply = "AI provider unavailable; deterministic verified-data summary:" + (" " + ", ".join(facts) if facts else " no numeric metrics") + source_text
+            ctx.log(f"AI provider unavailable; used deterministic fallback ({type(exc).__name__})")
         cleaned = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (reply or "").strip(), flags=re.DOTALL).strip()
         up_metrics = dict(upstream.get("metrics") or {}) if isinstance(upstream, dict) else {}
         up_metrics["ai_chars"] = len(cleaned)
         up_metrics["ai_summary"] = cleaned[:80]
+        if fallback_used:
+            up_metrics["ai_fallback"] = True
         out_obj: Dict[str, Any] = {
             "ai_text": cleaned,
             "upstream": upstream,

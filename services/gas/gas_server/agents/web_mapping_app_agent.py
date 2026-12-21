@@ -707,6 +707,7 @@ Implementation requirements:
         env = os.environ.copy()
         env["OUTPUT_HTML"] = output_path
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
+        from core.windows_process import hidden_process_kwargs
         process = subprocess.run(
             [self._resolve_python_runner(), str(script_path)],
             capture_output=True,
@@ -714,6 +715,7 @@ Implementation requirements:
             timeout=self.timeout_seconds,
             env=env,
             cwd=self.output_dir,
+            **hidden_process_kwargs(),
         )
         stdout = process.stdout or ""
         stderr = process.stderr or ""

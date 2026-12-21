@@ -196,9 +196,11 @@ class CICE:
         nvidia = shutil.which("nvidia-smi")
         if nvidia:
             try:
+                from core.windows_process import hidden_process_kwargs
                 completed = subprocess.run(
                     [nvidia, "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
                     capture_output=True, text=True, timeout=3, check=True,
+                    **hidden_process_kwargs(),
                 )
                 rows = []
                 for line in completed.stdout.splitlines():

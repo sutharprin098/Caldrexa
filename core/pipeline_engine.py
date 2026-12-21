@@ -109,6 +109,16 @@ class CaldrexaPipelineExecutor:
                     else:
                         raise RuntimeError(exec_res.get("error", "Code execution failed"))
                 else:
+                    # Agent-generated production graphs must never silently turn
+                    # an unknown node into an invented implementation.  Manual
+                    # legacy graphs retain the old fallback for compatibility,
+                    # while AI/agent runs fail loudly and can be repaired from
+                    # the real worker result.
+                    if str(context.get("mode", "manual")).lower() in {"ai", "agent", "autonomous"}:
+                        raise RuntimeError(
+                            f"Unregistered node type '{node.get('type')}' cannot execute in agent mode; "
+                            "select a catalog node or provide an explicit Python processing node."
+                        )
                     synth = self.compiler.synthesize_autonomous_node(node_title)
                     exec_res = self.compiler.execute_custom_code(synth["generated_code"], runtime_inputs=input_data)
                     node_result = exec_res.get("result", {})

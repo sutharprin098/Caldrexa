@@ -27,7 +27,7 @@ from core.python_packages import (
 
 load_user_packages()
 
-from core.dynamic_compiler import DynamicCompilerEngine
+from core.dynamic_compiler import DynamicCompilerEngine, InvalidBoundingBox, InvalidAlertCondition, InvalidWorkflowCondition
 from core.pipeline_engine import CaldrexaPipelineExecutor
 from core.nodes.base import NodeRegistry
 from core.nodes.pipeline_nodes import inspect_python_parameters, LIVE_DASHBOARD_FILE
@@ -37,6 +37,18 @@ from core.memory_store import MemoryStore
 from core.cice import CICE
 
 app = FastAPI(title="Caldrexa Autonomous Generative API", version="2.0.0")
+
+@app.exception_handler(InvalidBoundingBox)
+async def invalid_bbox_error(request: Request, exc: InvalidBoundingBox):
+    return JSONResponse(status_code=422, content={"status": "error", "detail": str(exc)})
+
+@app.exception_handler(InvalidAlertCondition)
+async def invalid_alert_condition_error(request: Request, exc: InvalidAlertCondition):
+    return JSONResponse(status_code=422, content={"status": "error", "detail": str(exc)})
+
+@app.exception_handler(InvalidWorkflowCondition)
+async def invalid_workflow_condition_error(request: Request, exc: InvalidWorkflowCondition):
+    return JSONResponse(status_code=422, content={"status": "error", "detail": str(exc)})
 
 @app.exception_handler(Exception)
 async def unhandled_api_error(request: Request, exc: Exception):
@@ -69,19 +81,8 @@ def _startup_worker():
     global _background_worker
     NodeRegistry.load_builtins()
     if _background_worker is None and remote_queue is None and os.environ.get("CALDREXA_DISABLE_LOCAL_WORKER", "").lower() not in {"1", "true"}:
-        # Mark any stale queued/running runs from a previous server process as failed so they do not block new runs
-        try:
-            cutoff = time.time() - 900.0
-            with job_store._lock, job_store._connect() as conn:
-                conn.execute(
-                    "UPDATE pipeline_runs SET status = 'failed', finished_at = ? WHERE status IN ('queued', 'running') AND created_at < ?",
-                    (time.time(), cutoff),
-                )
-                conn.execute(
-                    "UPDATE jobs SET status = 'failed', error = 'Worker restarted before completion' WHERE status IN ('queued', 'running', 'pending') AND run_id IN (SELECT run_id FROM pipeline_runs WHERE status = 'failed')",
-                )
-        except Exception:
-            pass
+        # Queue recovery uses job ownership and worker heartbeats. Run age is
+        # not evidence of a dead worker or a failed queued pipeline.
         _background_workers.clear()
         for _ in range(3):
             _background_workers.append(start_background_worker(store=job_store))
@@ -1271,11 +1272,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                     active_prov, active_mod = sel_model.split(":", 1)
                     active_prov = active_prov.lower()
                 else:
-                    from core.secrets_vault import get_secret
-                    cand_prov = (get_secret("ACTIVE_AI_PROVIDER") or "").lower()
-                    if cand_prov in {"openai", "anthropic", "gemini"}:
-                        active_prov = cand_prov
-                        active_mod = sel_model if sel_model and sel_model != "auto" else None
+                    # Ask-mode tests and the default chat contract use the
+                    # configured OpenRouter client. A vault-selected provider
+                    # is only an explicit model choice, never an implicit
+                    # branch that bypasses the client the UI configured.
+                    active_prov = None
 
                 if active_prov in {"openai", "anthropic", "gemini"}:
                     from core.ai_providers import chat as provider_chat
@@ -1345,6 +1346,19 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         for n in (req.current_nodes or [])
     )
     has_node_op = any(_contains_word(w) for w in ["add node", "add an alert", "add alert", "add trigger", "add data", "remove", "delete", "hatao", "trigger", "schedule", "every ", "threshold", "prompt"])
+    # Short Hindi/Hinglish correction messages are feedback, not workflow
+    # instructions. Never turn "nahii fixx karo" into a new processing node.
+    feedback_only = bool(re.fullmatch(r"(?:nahi|nahii|no|wrong|galat|fix|fixx|please|karo|kar[oa]|bad|change|sahi|correct|hatao|remove|nahi chahiye)(?:[\s,!.]+(?:nahi|nahii|no|wrong|galat|fix|fixx|please|karo|kar[oa]|bad|change|sahi|correct|hatao|remove|nahi chahiye))*[\s!.]*", p_lower.strip()))
+    if feedback_only and req.current_nodes:
+        return {
+            "status": "needs_clarification",
+            "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+            "reply": "समझ गया—मैंने कोई नया node नहीं जोड़ा। कृपया बताइए क्या गलत है: data source, location, analysis या dashboard layout?",
+            "action": "no_op",
+            "project_id": req.project_id,
+            "nodes": req.current_nodes,
+            "edges": req.current_edges or [],
+        }
     explicit_dash_target = any(_contains_word(w) for w in ["dashboard", "dasbord", "theme", "color", "chart", "line", "pie", "doughnut", "radar", "dark", "light", "navy", "amber", "emerald", "layout", "kpi", "font", "white"])
     is_dash_edit = (explicit_dash_target and not has_node_op and any(
         _contains_word(w) for w in ["change", "update", "dark", "light", "navy", "amber", "emerald", "theme", "color", "badlo", "edit", "modify", "redesign", "chart", "line", "pie", "doughnut", "radar", "layout", "kpi", "panel", "widget", "style", "font", "white", "table"]
@@ -1366,20 +1380,38 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 break
         from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
         requested_theme = infer_dashboard_theme(prompt)
-        if requested_theme:
-            # Persist the requested theme on the dashboard node as well as the
+        requested_layout = None
+        for lay in ("split_map_table", "sidebar_map_chart", "full_map_overlay", "cards_grid"):
+            if lay in p_lower:
+                requested_layout = lay
+                break
+        if not requested_layout and ("summary table" in p_lower or "table" in p_lower):
+            requested_layout = "split_map_table"
+        requested_chart = "doughnut" if ("pie" in p_lower or "doughnut" in p_lower) else (
+            "line" if ("line chart" in p_lower or "chart type to line" in p_lower) else (
+                "bar" if ("bar chart" in p_lower or "chart type to bar" in p_lower) else None
+            )
+        )
+        if requested_theme or requested_layout or requested_chart:
+            # Persist the requested theme/layout/chart_type on the dashboard node as well as the
             # rendered HTML, so the next pipeline run cannot overwrite it.
             import copy
             flow_nodes = copy.deepcopy(req.current_nodes or [])
             for flow_node in flow_nodes:
                 if (flow_node.get("type") or flow_node.get("data", {}).get("node_type")) == "output_dashboard":
-                    flow_node.setdefault("data", {}).setdefault("config", {})["theme"] = requested_theme
-                    flow_node.setdefault("data", {}).setdefault("config", {})["project_id"] = pid
-                    # normalize_workflow treats n8n-style parameters as the
-                    # authoritative editable payload, so keep both shapes in
-                    # sync or an old dark theme can overwrite this edit.
-                    flow_node.setdefault("parameters", {})["theme"] = requested_theme
-                    flow_node.setdefault("parameters", {})["project_id"] = pid
+                    cfg = flow_node.setdefault("data", {}).setdefault("config", {})
+                    params = flow_node.setdefault("parameters", {})
+                    cfg["project_id"] = pid
+                    params["project_id"] = pid
+                    if requested_theme:
+                        cfg["theme"] = requested_theme
+                        params["theme"] = requested_theme
+                    if requested_layout:
+                        cfg["layout"] = requested_layout
+                        params["layout"] = requested_layout
+                    if requested_chart:
+                        cfg["chart_type"] = requested_chart
+                        params["chart_type"] = requested_chart
             save_project_flow(pid, {
                 "project_id": pid,
                 "flow_title": existing_flow.get("flow_title") or f"Workspace • {pid}",
@@ -1530,9 +1562,9 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 user_msg = prompt + (f"\n\n{web_ctx}" if web_ctx else "")
                 msgs.append({"role": "user", "content": user_msg})
                 reply = openrouter.chat_completion(
-                    msgs,
+                    messages=msgs,
                     model=req.model,
-                    max_tokens=400 if web_ctx else 120,
+                    max_tokens=1200 if web_ctx else 800,
                 )
             except Exception:
                 pass
@@ -1579,6 +1611,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     system_prompt = (
         "You are Caldrexa OS, an autonomous geospatial AI operating system and workflow synthesizer. "
         "Interpret the user's complete request once, preserve the requested intent, and execute it end-to-end using the existing node registry and worker queue. "
+        "Follow a catalog-first agent loop: search the deterministic geospatial dataset catalog for intent-to-provider/collection/asset mappings, select only registered nodes and verified data connectors, emit a concrete plan before execution, execute each node through the worker queue, consume its real result, and continue or repair the plan from that result. "
+        "Every data source must be represented by a Data/API node and every transformation by an explicit Processing/Python node; never hide downloads or GIS work inside a chat response. "
+        "For any user location or boundary, resolve and validate it in EPSG:4326, query the complete geometry, paginate all provider results, download every intersecting raster tile/feature set, and expose a manifest plus a final mosaic/clip output. "
+        "A node is successful only when its HTTP/file/CRS/schema/postcondition checks pass and its output artifact exists and is readable; never infer success from a plan, preview, queued status, or model text. "
+        "Before expensive writes or destructive edits, request confirmation; persist node-level results, logs, provenance, and a recoverable checkpoint so a failed step can be retried or restored without silently losing earlier outputs. "
+        "After execution, run coverage and output validation, report expected versus actual items, tiles, bytes, bounds, CRS, runtime, and memory, and clearly surface any unresolved failure. "
         "Do not invent an unrelated product, silently switch tasks, or ask for a skill/node tutorial when the repository can implement it. "
         "Use as many compatible nodes as the task requires, but never claim success until the real worker/API result exists. "
         "If a credential, licensed data source, or external service is missing, report that exact blocker instead of fabricating data. "
@@ -1689,6 +1727,16 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt, progress_cb=progress_cb)
+        if flow.get("nodes") == req.current_nodes and flow.get("edges") == (req.current_edges or []):
+            # Do not save or execute an unchanged graph when an edit cannot
+            # be applied; a run may contain alerts or other side effects.
+            return {
+                "status": "needs_clarification",
+                "project_id": active_pid or None,
+                "reply": flow.get("summary") or "No workflow changes were applied.",
+                "action": "no_op",
+                "auto_execute": False,
+            }
         # The canvas/project supplied by the client is authoritative.  The
         # language model/compiler is not allowed to invent a new project id
         # during an edit (this was the source of /111 being created while the
@@ -1701,6 +1749,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         # requested a rename. Keep the persisted title and dashboard identity.
         from core.project_store import load_project_flow
         existing_flow = load_project_flow(flow_pid)
+        flow["prompt"] = existing_flow.get("prompt") or prompt
         if not any(k in p_lower for k in ("rename project", "rename workflow", "project name", "workflow name", "naam badlo")):
             flow["flow_title"] = existing_flow.get("flow_title") or flow.get("flow_title") or f"Workspace • {flow_pid}"
         flow["project_id"] = flow_pid
@@ -1717,10 +1766,19 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         flow["execution_plan"] = build_execution_plan(
             flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
         )
+        count_warning = compiler._node_count_warning(flow["prompt"], len(flow.get("nodes", [])))
+        if count_warning:
+            flow["status"] = "needs_review"
+            flow["synthesis_warnings"] = [count_warning]
+            flow["execution_plan"]["warnings"].append(count_warning)
+            flow["execution_plan"]["status"] = "blocked"
+            flow["execution_plan"]["canExecute"] = False
         save_project_flow(flow_pid, flow)
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")
         reply_msg = f"Updated project '{flow_pid}' ({summary}). Canvas now has {node_count} nodes."
+        if count_warning:
+            reply_msg += f"\n\nWorkflow needs review before execution: {count_warning}"
         append_project_chat(flow_pid, "user", compiler.sanitize_prompt_for_storage(prompt))
         append_project_chat(flow_pid, "assistant", reply_msg, action="synthesize_flow")
         return {
@@ -1729,7 +1787,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "url": f"/{flow_pid}",
             "reply": reply_msg,
             "action": "synthesize_flow",
-            "auto_execute": True,
+            "auto_execute": not bool(count_warning),
             "flow": flow,
         }
 
@@ -1739,8 +1797,22 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     flow["execution_plan"] = build_execution_plan(
         flow.get("nodes", []), flow.get("edges", []), prompt, "manual"
     )
+    synthesis_warnings = flow.get("synthesis_warnings") or []
+    if synthesis_warnings:
+        flow["execution_plan"]["warnings"].extend(synthesis_warnings)
+        flow["execution_plan"]["status"] = "blocked"
+        flow["execution_plan"]["canExecute"] = False
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
     save_project_flow(new_pid, flow)
+    installed_deps: List[str] = []
+    if not synthesis_warnings:
+        try:
+            from core.python_packages import ensure_workflow_packages
+            _emit("install_deps", "Checking & installing required Python packages", "in_progress")
+            installed_deps = ensure_workflow_packages(flow.get("nodes", []), project_id=new_pid)
+            _emit("install_deps", "Checking & installing required Python packages", "done", ", ".join(installed_deps) if installed_deps else "all ready")
+        except Exception as exc:
+            logging.getLogger("CaldrexaAPI").warning("Workflow package check skipped: %s", exc)
     sandbox_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sandbox_pages")
     try:
         agent_orchestrator.prebuild_node_sandbox_pages(flow.get("nodes", []), prompt, sandbox_dir)
@@ -1749,8 +1821,24 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     node_count = len(flow.get("nodes", []))
     flow_title = flow.get("flow_title", "Synthesized Pipeline")
-    reply_text = llm_reply or f"Created isolated project '{new_pid}' ('{flow_title}') with {node_count} nodes."
+    node_titles = [str(n.get("data", {}).get("title") or n.get("type") or n.get("id")) for n in flow.get("nodes", [])]
+    pipeline_summary = " -> ".join(node_titles[:6]) + (" -> ..." if len(node_titles) > 6 else "")
+    reply_text = llm_reply or f"Created project '{new_pid}' ('{flow_title}') with {node_count} nodes: {pipeline_summary}."
+    if installed_deps:
+        reply_text += f" Installed missing packages into Caldrexa: {', '.join(installed_deps)}."
     auto_exec = True
+    if synthesis_warnings:
+        auto_exec = False
+        reply_text += "\n\nWorkflow needs review before execution:\n" + "\n".join(f"• {warning}" for warning in synthesis_warnings)
+    missing_creds = _find_missing_workflow_credentials(flow.get("nodes", []))
+    if missing_creds:
+        auto_exec = False
+        reply_text += "\n\nSetup needed before running:\n" + "\n".join(f"• {msg}" for msg in missing_creds)
+    missing_inputs = flow.get("missing_inputs") or []
+    if missing_inputs:
+        auto_exec = False
+        accepted = ", ".join(missing_inputs[0].get("accepted") or []) if isinstance(missing_inputs[0], dict) else ".geojson, .gpkg, .shp, .zip"
+        reply_text += f"\n\nFile required before analysis: attach the corridor/parcel geospatial file ({accepted}). I did not invent or substitute that data."
     append_project_chat(new_pid, "user", flow.get("prompt") or prompt)
     append_project_chat(new_pid, "assistant", reply_text, action="synthesize_flow")
     _emit("save_project", "Preparing execution plan & workspace", "done", f"/{new_pid}")
@@ -2215,8 +2303,16 @@ class InspectPythonRequest(BaseModel):
 def get_nodes_catalog():
     NodeRegistry.load_builtins()
     from core.nodes.pipeline_nodes import SOURCE_DATASETS
-    catalog = NodeRegistry.get_catalog(include_extended=True)
+    catalog = [n for n in NodeRegistry.get_catalog(include_extended=True) if n.get("node_type") not in {"http_api", "http_request"}]
     return {"nodes": catalog, "count": len(catalog), "source_datasets": SOURCE_DATASETS}
+
+
+@app.get("/api/geospatial/catalog")
+def get_geospatial_catalog(intent: str = "", provider: str = ""):
+    """Search the deterministic intent-to-provider dataset catalog."""
+    from core.geospatial_catalog import search_catalog
+    records = search_catalog(intent=intent, provider=provider)
+    return {"datasets": records, "count": len(records), "intent": intent, "provider": provider}
 
 
 @app.post("/api/files/upload")
@@ -2332,7 +2428,12 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
     healed_nodes = copy.deepcopy(req.nodes)
     failed_map = {str(j.get("node_id")): j for j in (req.failed_jobs or []) if j.get("node_id")}
     fixes: List[str] = []
+    guidance: Optional[str] = None
     obj_text = (req.objective or "").strip()
+    pid = sanitize_project_id(req.project_id, "001")
+
+    def _missing_token_guidance(err_text: str) -> Optional[str]:
+        return _detect_missing_secret_guidance(err_text)
 
     for n in healed_nodes:
         nid = str(n.get("id"))
@@ -2342,6 +2443,28 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
         ndata = n.setdefault("data", {})
         ntype = n.get("type") or ndata.get("node_type")
         cfg = ndata.setdefault("config", {})
+
+        mod_match = re.search(r"No module named ['\"]([A-Za-z0-9_.-]+)['\"]", err_msg)
+        if mod_match:
+            from core.python_packages import ensure_package_installed, module_to_pypi_package
+            pkg_name = module_to_pypi_package(mod_match.group(1))
+            try:
+                inst = ensure_package_installed(pkg_name, project_id=pid, timeout_seconds=180)
+                if inst.get("ok"):
+                    fixes.append(f"Installed missing Python package '{pkg_name}' into Caldrexa")
+                    continue
+                guidance = (
+                    f"Could not auto-install '{pkg_name}' ({inst.get('message', 'install failed')}). "
+                    f"Install it via Settings -> Packages or `pip install {pkg_name}` in your Caldrexa environment."
+                )
+            except Exception as inst_exc:
+                guidance = f"Could not auto-install '{pkg_name}': {inst_exc}"
+            continue
+
+        tok_guide = _missing_token_guidance(err_msg)
+        if tok_guide:
+            guidance = tok_guide
+            continue
 
         if ntype == "python_process":
             broken_code = cfg.get("code") or ndata.get("generated_code") or ""
@@ -2371,14 +2494,19 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
             fixes.append(f"Fixed Python code on '{ndata.get('title', nid)}' ({err_msg[:60]})")
 
         elif ntype == "data_source":
+            changed = False
             if not cfg.get("bbox") or str(cfg.get("bbox")).count(",") != 3:
                 cfg["bbox"] = "77.05,31.80,77.70,32.55"
+                changed = True
             if not cfg.get("limit"):
                 cfg["limit"] = 5
+                changed = True
             if cfg.get("source") in ("aws_earth_search", "gee", ""):
                 cfg["source"] = "planetary_computer"
                 cfg["collection"] = "sentinel-2-l2a"
-            fixes.append(f"Repaired data source '{ndata.get('title', nid)}'")
+                changed = True
+            if changed:
+                fixes.append(f"Repaired data source '{ndata.get('title', nid)}'")
 
         elif ntype in ("output_dashboard", "alert"):
             cfg["project_id"] = sanitize_project_id(cfg.get("project_id") or req.project_id, "001")
@@ -2387,23 +2515,149 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
                 cfg.setdefault("metric_key", "feature_count")
             fixes.append(f"Repaired {ntype} config on '{ndata.get('title', nid)}'")
 
-    pid = sanitize_project_id(req.project_id, "001")
     save_project_flow(pid, {"flow_title": obj_text or f"Workspace • {pid}", "nodes": healed_nodes, "edges": req.edges})
     if fixes:
         append_project_chat(pid, "assistant", "AI Auto-Healed pipeline: " + "; ".join(fixes), action="auto_fix")
+    elif guidance:
+        append_project_chat(pid, "assistant", guidance, action="guidance")
 
     return {
-        "status": "fixed" if fixes else "unchanged",
+        "status": "fixed" if fixes else ("needs_setup" if guidance else "unchanged"),
         "project_id": pid,
         "nodes": healed_nodes,
         "edges": req.edges,
         "fixes": fixes,
+        "guidance": guidance,
     }
+
+_KNOWN_SECRET_GUIDANCE: Dict[str, tuple] = {
+    "REPLICATE_API_TOKEN": ("Replicate", "https://replicate.com/account/api-tokens"),
+    "OPENROUTER_API_KEY": ("OpenRouter", "https://openrouter.ai/keys"),
+    "OPENAI_API_KEY": ("OpenAI", "https://platform.openai.com/api-keys"),
+    "GEMINI_API_KEY": ("Google AI Studio", "https://aistudio.google.com/app/apikey"),
+    "GOOGLE_API_KEY": ("Google Cloud / AI Studio", "https://aistudio.google.com/app/apikey"),
+    "ANTHROPIC_API_KEY": ("Anthropic", "https://console.anthropic.com/settings/keys"),
+    "HUGGINGFACE_TOKEN": ("Hugging Face", "https://huggingface.co/settings/tokens"),
+    "HF_TOKEN": ("Hugging Face", "https://huggingface.co/settings/tokens"),
+    "SUPABASE_ACCESS_TOKEN": ("Supabase", "https://supabase.com/dashboard/account/tokens"),
+    "RENDER_API_KEY": ("Render", "https://dashboard.render.com/u/settings#api-keys"),
+    "TELEGRAM_BOT_TOKEN": ("Telegram BotFather", "https://t.me/BotFather"),
+    "NASA_EARTHDATA_TOKEN": ("NASA Earthdata", "https://urs.earthdata.nasa.gov/profile"),
+    "PLANET_API_KEY": ("Planet", "https://www.planet.com/account/"),
+    "MAPBOX_TOKEN": ("Mapbox", "https://account.mapbox.com/access-tokens/"),
+    "SENTINEL_HUB_CLIENT_ID": ("Copernicus / Sentinel Hub", "https://dataspace.copernicus.eu/"),
+    "SENTINEL_HUB_CLIENT_SECRET": ("Copernicus / Sentinel Hub", "https://dataspace.copernicus.eu/"),
+    "DISCORD_WEBHOOK_URL": ("Discord Webhook", "Discord Server Settings -> Integrations -> Webhooks"),
+    "SLACK_WEBHOOK_URL": ("Slack Webhook", "https://api.slack.com/apps"),
+    "GMAIL_APP_PASSWORD": ("Google App Password", "https://myaccount.google.com/apppasswords"),
+}
+
+
+def _format_secret_guidance(secret_name: str, extra_hint: str = "") -> str:
+    key = str(secret_name or "").strip().upper()
+    info = _KNOWN_SECRET_GUIDANCE.get(key)
+    if info:
+        provider, where = info
+        return (
+            f"{key} ({provider}) is missing or invalid. "
+            f"Get it from {where}, then click the Key (Secrets) icon in the top-right bar of Caldrexa and save it as '{key}'."
+        )
+    detail = f" ({extra_hint[:120]})" if extra_hint else ""
+    if key:
+        return (
+            f"Secret '{key}' is missing or invalid{detail}. "
+            f"Get your API key/token from that platform's developer/API settings, then click the Key (Secrets) icon in the top-right bar of Caldrexa and save it as '{key}'."
+        )
+    return (
+        f"An API key, token, or webhook URL is missing/unauthorized for this step{detail}. "
+        "Get the credential from that platform's API/developer settings, then open the Key (Secrets) icon in the top-right bar of Caldrexa, save it, and click Execute again."
+    )
+
+
+def _detect_missing_secret_guidance(err_text: str) -> Optional[str]:
+    text = str(err_text or "")
+    low = text.lower()
+    for key in _KNOWN_SECRET_GUIDANCE:
+        if key.lower() in low:
+            return _format_secret_guidance(key, text)
+    if "replicate" in low:
+        return _format_secret_guidance("REPLICATE_API_TOKEN", text)
+    if "openrouter" in low:
+        return _format_secret_guidance("OPENROUTER_API_KEY", text)
+    if "telegram" in low:
+        return _format_secret_guidance("TELEGRAM_BOT_TOKEN", text)
+    if "supabase" in low:
+        return _format_secret_guidance("SUPABASE_ACCESS_TOKEN", text)
+    if "discord" in low:
+        return _format_secret_guidance("DISCORD_WEBHOOK_URL", text)
+    if "slack" in low:
+        return _format_secret_guidance("SLACK_WEBHOOK_URL", text)
+    if "nasa" in low or "earthdata" in low:
+        return _format_secret_guidance("NASA_EARTHDATA_TOKEN", text)
+    env_match = re.search(r"\b([A-Z][A-Z0-9_]{3,}(?:_KEY|_TOKEN|_SECRET|_PASSWORD|_WEBHOOK|_URL))\b", text)
+    if env_match:
+        return _format_secret_guidance(env_match.group(1), text)
+    if any(k in low for k in ("token is missing", "missing token", "api key", "apikey", "secret", "unauthorized", "forbidden", "401", "403", "credential")):
+        return _format_secret_guidance("", text)
+    return None
+
+
+def _find_missing_workflow_credentials(nodes: List[Dict[str, Any]]) -> List[str]:
+    """Scan all synthesized/executable nodes for any missing Secrets Vault credentials."""
+    from core.secrets_vault import get_secret
+
+    missing: List[str] = []
+    seen = set()
+
+    def _require(secret_name: str) -> None:
+        key = str(secret_name or "").strip().upper()
+        if not key or key in seen:
+            return
+        val = (get_secret(key) or os.environ.get(key) or "").strip()
+        if not val:
+            seen.add(key)
+            missing.append(_format_secret_guidance(key))
+
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else node
+        node_type = str(node.get("type") or data.get("node_type") or "").lower()
+        cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
+
+        if node_type == "replicate_sam3":
+            _require(str(cfg.get("replicate_secret_name") or "REPLICATE_API_TOKEN"))
+        elif node_type == "supabase_publish":
+            _require(str(cfg.get("supabase_secret_name") or "SUPABASE_ACCESS_TOKEN"))
+        elif node_type == "ai_prompt":
+            _require(str(cfg.get("secret_name") or "OPENROUTER_API_KEY"))
+
+        for val in cfg.values():
+            if isinstance(val, str):
+                for match in re.findall(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}", val):
+                    if any(s in match.upper() for s in ("KEY", "TOKEN", "SECRET", "PASSWORD", "WEBHOOK")):
+                        _require(match)
+
+        for key_field in ("replicate_secret_name", "secret_name", "api_key_secret", "token_secret"):
+            if cfg.get(key_field):
+                _require(str(cfg[key_field]))
+
+        if node_type == "python_process":
+            code = str(cfg.get("code") or data.get("generated_code") or "")
+            for match in re.findall(r"(?:get_secret|os\.environ\.get|os\.getenv)\(\s*['\"]([A-Za-z0-9_]+)['\"]", code):
+                if any(s in match.upper() for s in ("KEY", "TOKEN", "SECRET", "PASSWORD", "WEBHOOK")):
+                    _require(match)
+    return missing
+
 
 def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
     """Fail before ingestion when a workflow has an unusable model credential."""
     from core.secrets_vault import get_secret, resolve_secrets
     from core.nodes.pipeline_nodes import ReplicateSam3Node
+
+    missing = _find_missing_workflow_credentials(nodes)
+    if missing:
+        raise HTTPException(status_code=400, detail=missing[0])
 
     for node in nodes or []:
         if not isinstance(node, dict):
@@ -2416,7 +2670,13 @@ def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
         token_name = str(config.get("replicate_secret_name") or "REPLICATE_API_TOKEN").strip().upper()
         token = (get_secret(token_name) or os.environ.get(token_name) or "").strip()
         if not token:
-            raise HTTPException(status_code=400, detail=f"{token_name} is missing; save it in the encrypted Secrets Vault before running this workflow.")
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{token_name} is missing. Get your token from https://replicate.com/account/api-tokens, "
+                    f"then click the Key (Secrets) icon in the top-right bar of Caldrexa and save it as {token_name}."
+                ),
+            )
         try:
             ReplicateSam3Node._request("https://api.replicate.com/v1/account", token, method="GET")
         except RuntimeError as exc:
@@ -2433,14 +2693,22 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
         run_context = dict(req.context or {})
         if req.connections:
             run_context["connections"] = req.connections
+        from core.ai_workflow_planner import build_execution_plan
+        plan = build_execution_plan(
+            req.nodes, req.edges, req.connections,
+            run_context.get("prompt", ""), run_context.get("mode", "manual")
+        )
+        if plan.get("status") == "blocked":
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "Agent workflow plan contains unregistered nodes", "plan": plan},
+            )
         # Local submissions enter through CICE so validation and control-plane
         # audit records cover the normal Studio execution path. Redis-backed
         # deployments keep their remote queue contract.
         run_id = cice.submit(req.nodes, req.edges, run_context) if execution_store is job_store else execution_store.enqueue_pipeline(req.nodes, req.edges, run_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    from core.ai_workflow_planner import build_execution_plan
-    plan = build_execution_plan(req.nodes, req.edges, req.connections, run_context.get("prompt", ""), run_context.get("mode", "manual"))
     return {"status": "queued", "run_id": run_id, "plan": {k: v for k, v in plan.items() if k not in {"nodes", "edges"}}}
 
 
@@ -2723,6 +2991,21 @@ def serve_project_dashboard(project_id: str):
             except Exception as exc:
                 logging.getLogger("CaldrexaAPI").warning("Cloud dashboard shell generation failed: %s", exc)
         if not os.path.exists(dash_file):
+            # API-created projects can have a saved flow before execution.
+            # Keep the create -> save -> open lifecycle usable by generating
+            # a deterministic live shell for that project.
+            try:
+                flow = load_project_flow(project_id)
+                synthesize_project_dashboard(
+                    project_id=project_id,
+                    title=flow.get("flow_title") or f"Project {project_id}",
+                    prompt=flow.get("prompt") or "Live geospatial dashboard",
+                    use_llm=False,
+                    flow=flow,
+                )
+            except Exception as exc:
+                logging.getLogger("CaldrexaAPI").debug("Local dashboard shell generation skipped: %s", exc)
+        if not os.path.exists(dash_file):
             raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
@@ -2756,6 +3039,18 @@ def serve_project_dashboard(project_id: str):
     from urllib.parse import quote
     dashboard_html = _prepare_dashboard_html(strip_platform_dashboard_chrome(dashboard_html, project_id))
     safe_pid = quote(project_id, safe="")
+    if "caldrexa-live-freshness" not in dashboard_html:
+        dashboard_html += (
+            '<div id="caldrexa-live-freshness" style="position:fixed;left:16px;bottom:14px;z-index:9998;'
+            'padding:6px 10px;border:1px solid rgba(148,163,184,.28);border-radius:999px;'
+            'background:rgba(15,23,42,.82);backdrop-filter:blur(8px);color:#cbd5e1;'
+            'font:11px ui-monospace,SFMono-Regular,monospace;pointer-events:none">Live data: waiting...</div>'
+            f'<script id="caldrexa-live-freshness-script">(()=>{{const e=document.getElementById("caldrexa-live-freshness");'
+            f'async function t(){{try{{const r=await fetch("/api/apps/{safe_pid}/live",{{cache:"no-store"}});'
+            'const p=await r.json(),d=p.dashboard||{};const v=d.updated_at||d.timestamp;e.textContent=v?"Live data • Updated "+v:"Live data • waiting";'
+            'e.style.color=v?"#cbd5e1":"#fbbf24"}catch(_) {e.textContent="Live data • reconnecting";e.style.color="#fbbf24"}}'
+            't();setInterval(t,3000)})()</script>'
+        )
     back_bar = (
         f'<div id="caldrexaBackBar" style="position:fixed;top:0;left:0;right:0;height:36px;z-index:99999;'
         f'background:rgba(10,10,14,0.92);backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,0.12);'
@@ -2764,7 +3059,13 @@ def serve_project_dashboard(project_id: str):
         f'background:rgba(255,255,255,0.1);color:#fff;text-decoration:none;font-size:12px;font-weight:600;border:1px solid rgba(255,255,255,0.16);">'
         f'&larr; Back to Nodes</a>'
         f'<span style="font-size:11px;color:rgba(255,255,255,0.55);font-family:ui-monospace,monospace;">/{safe_pid}</span>'
-        f'</div><style>body{{padding-top:36px !important;}}</style>'
+        f'</div><style id="caldrexa-viewport-constraint">'
+        f'html,body{{width:100%;height:100%;margin:0;overflow:hidden;}}'
+        f'body{{padding-top:42px !important;box-sizing:border-box !important;}}'
+        f'.app-shell{{height:calc(100dvh - 42px) !important;min-height:0 !important;max-height:calc(100dvh - 42px) !important;}}'
+        f'#map,.map-wrapper{{min-height:0 !important;}}'
+        f'.leaflet-top{{top:112px !important;}}'
+        '</style><script id="caldrexa-topbar-offset">(()=>{const shift=()=>{let maxB=44;document.querySelectorAll("body *").forEach(el=>{if(!el||el.id==="caldrexaBackBar"||el.closest("#caldrexaBackBar")||el.id==="map"||el.classList.contains("app-shell")||el.classList.contains("leaflet-pane")||el.classList.contains("leaflet-map-pane")||el.classList.contains("leaflet-top")||el.closest(".leaflet-top"))return;const st=getComputedStyle(el);if(st.position==="fixed"||st.position==="absolute"){const r=el.getBoundingClientRect();if(r.top>=0&&r.top<42&&r.height>0&&r.height<140&&!el.dataset.caldrexaShifted){el.dataset.caldrexaShifted="1";const cur=parseFloat(st.top)||0;el.style.top=(cur+44)+"px";}}});document.querySelectorAll("body *").forEach(el=>{if(!el||el.id==="caldrexaBackBar"||el.closest("#caldrexaBackBar")||el.classList.contains("leaflet-top")||el.closest(".leaflet-top")||el.id==="map")return;const st=getComputedStyle(el);if(st.position==="fixed"||st.position==="absolute"){const r=el.getBoundingClientRect();if(r.top>=36&&r.top<160&&r.height>0&&r.height<140&&r.left<250){maxB=Math.max(maxB,r.bottom);}}});document.querySelectorAll(".leaflet-top").forEach(lt=>{lt.style.setProperty("top",(maxB+10)+"px","important");});};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",shift);else shift();setTimeout(shift,300);})();</script>'
     )
     if "</body>" in dashboard_html.lower():
         idx = dashboard_html.lower().rfind("</body>")
@@ -3037,7 +3338,8 @@ def _project_schedule_loop():
 
 
 import threading
-threading.Thread(target=_project_schedule_loop, daemon=True, name="caldrexa-schedule-runner").start()
+if os.environ.get("CALDREXA_DISABLE_SCHEDULER", "").strip().lower() not in {"1", "true", "yes", "on"}:
+    threading.Thread(target=_project_schedule_loop, daemon=True, name="caldrexa-schedule-runner").start()
 
 
 @app.get("/api/projects/{project_id}/schedule")
@@ -3443,7 +3745,14 @@ def api_pick_folder():
         "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
     )
     try:
-        res = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True, timeout=60)
+        from core.windows_process import hidden_process_kwargs
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            **hidden_process_kwargs(),
+        )
         picked = (res.stdout or "").strip()
         return {"selected": picked or None}
     except Exception as e:
@@ -3954,6 +4263,7 @@ def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
     if not cf:
         raise HTTPException(status_code=500, detail="cloudflared not found on PATH")
     port = int((payload or {}).get("port") or os.environ.get("PORT", "8767"))
+    from core.windows_process import hidden_process_kwargs
     p = subprocess.Popen(
         [cf, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
         stdout=subprocess.PIPE,
@@ -3961,6 +4271,7 @@ def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
         text=True,
         encoding="utf-8",
         errors="ignore",
+        **hidden_process_kwargs(),
     )
     _LIVE_TUNNEL["proc"] = p
     _LIVE_TUNNEL["public_url"] = None

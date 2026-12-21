@@ -11,15 +11,14 @@ import sys
 import threading
 import time
 import traceback
-from contextlib import redirect_stderr, redirect_stdout
 from typing import Any, Dict, List, Optional
 
 from core.nodes.base import ExecutionContext, NodeRegistry, merge_input_values
 from core.queue.job_store import JobStore
 from core.workflow_model import as_items, enrich_result_with_items, resolve_expression
+from core.output_capture import capture_thread_output
 
 logger = logging.getLogger("CaldrexaWorker")
-_OUTPUT_REDIRECT_LOCK = threading.RLock()
 
 
 def _resource_snapshot() -> Dict[str, Any]:
@@ -91,7 +90,7 @@ class CaldrexaWorker:
     def run_once(self) -> bool:
         """Claim and execute a single job. Returns True if a job was processed."""
         self.store.heartbeat_worker(self.worker_id, "idle")
-        job = self.store.claim_next_job(self.worker_tags)
+        job = self.store.claim_next_job(self.worker_tags, worker_id=self.worker_id)
         if not job:
             return False
         self.store.heartbeat_worker(self.worker_id, "running")
@@ -112,6 +111,17 @@ class CaldrexaWorker:
         )
         node_started_at = time.time()
         resource_start = _resource_snapshot()
+        heartbeat_stop = threading.Event()
+
+        def _keep_worker_alive() -> None:
+            while not heartbeat_stop.wait(10):
+                try:
+                    self.store.heartbeat_worker(self.worker_id, "running")
+                except Exception:
+                    logger.exception("Could not update worker heartbeat for %s", self.worker_id)
+
+        heartbeat_thread = threading.Thread(target=_keep_worker_alive, daemon=True, name=f"heartbeat-{self.worker_id}")
+        heartbeat_thread.start()
 
         try:
             if self.store.is_run_cancelled(run_id):
@@ -137,8 +147,8 @@ class CaldrexaWorker:
                 src_out = upstream.get(src_node, {})
                 if src_port in src_out:
                     value = src_out[src_port]
-                elif src_out:
-                    # Fallback to first available output if edge didn't specify exact handle
+                elif src_out and src_port not in {"true_out", "false_out"}:
+                    # Fallback to first available output if edge didn't specify an explicit branch port
                     value = next(iter(src_out.values()))
                 else:
                     continue
@@ -198,12 +208,12 @@ class CaldrexaWorker:
 
             if node_instance is not None:
                 # Merge legacy node_data fields (like generated_code) into config if absent.
-                # Run outside _OUTPUT_REDIRECT_LOCK so multiple worker threads execute concurrently.
+                # Registered nodes can run concurrently across workers.
                 merged_config = resolve_secrets({**node_data, **config})
                 result = node_instance.run(resolved_inputs, merged_config, ctx)
                 result_dict = result.model_dump()
             else:
-                with _OUTPUT_REDIRECT_LOCK, redirect_stdout(stdout_stream), redirect_stderr(stderr_stream):
+                with capture_thread_output(stdout_stream, stderr_stream):
                     # Fallback to DynamicCompilerEngine for legacy/autonomous nodes
                     from core.dynamic_compiler import DynamicCompilerEngine
 
@@ -316,7 +326,10 @@ class CaldrexaWorker:
             else:
                 self._wait_before_retry(job, ctx)
 
-        self.store.heartbeat_worker(self.worker_id, "idle")
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2)
+            self.store.heartbeat_worker(self.worker_id, "idle")
         return True
 
     @staticmethod

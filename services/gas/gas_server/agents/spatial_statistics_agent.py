@@ -407,6 +407,7 @@ The service response itself is JSON, so do not create a separate JSON results ar
         env["HTML_REPORT"] = html_report_path
         env["REPORT_ASSET_DIR"] = str(Path(html_report_path).parent)
         Path(self.output_dir).mkdir(parents=True, exist_ok=True)
+        from core.windows_process import hidden_process_kwargs
         process = subprocess.run(
             [self._resolve_python_runner(), str(script_path)],
             capture_output=True,
@@ -414,6 +415,7 @@ The service response itself is JSON, so do not create a separate JSON results ar
             timeout=self.timeout_seconds,
             env=env,
             cwd=self.output_dir,
+            **hidden_process_kwargs(),
         )
         stdout = process.stdout or ""
         stderr = process.stderr or ""
