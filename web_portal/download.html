@@ -80,8 +80,14 @@
       <div class="mono text-[11px] uppercase tracking-[0.2em] text-amber-400">SIGN IN REQUIRED</div>
       <h2 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to download Caldrexa</h2>
       <p class="text-xs md:text-sm text-white/70">Downloads are restricted to signed-in users. Sign in once with your Google account to unlock the official installers.</p>
+      <label class="max-w-md mx-auto flex items-start gap-2.5 p-3 bg-black border border-white/20 text-left text-[11px] text-white/80 cursor-pointer">
+        <input id="dlPolicyCheck" type="checkbox" class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="const b=document.getElementById('dlGoogleBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
+        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-white">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-white">Refund Policy</a>.</span>
+      </label>
       <div class="pt-1">
-        <a href="/api/auth/google/login?next=/download" class="inline-block px-6 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 transition">Sign In with Google to Download &rarr;</a>
+        <a id="dlGoogleBtn" href="/api/auth/google/login?next=/download" aria-disabled="true"
+           onclick="if(!document.getElementById('dlPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
+           class="inline-block px-6 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 transition opacity-40 pointer-events-none">Sign In with Google to Download &rarr;</a>
       </div>
     </section>
 

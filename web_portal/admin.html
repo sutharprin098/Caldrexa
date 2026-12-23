@@ -96,6 +96,7 @@
         <button onclick="switchTab('contacts')" id="tabBtn-contacts" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Contacts</button>
         <button onclick="switchTab('chats')" id="tabBtn-chats" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Chat Logs</button>
         <button onclick="switchTab('preregs')" id="tabBtn-preregs" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Pre-Registrations</button>
+        <button onclick="switchTab('consents')" id="tabBtn-consents" class="px-4 py-2 border border-white/25 text-white/80 hover:border-white cursor-pointer">Consents</button>
         <button onclick="switchTab('telemetry')" id="tabBtn-telemetry" class="px-4 py-2 border border-white/25 text-emerald-400 hover:border-emerald-400 cursor-pointer">Active &amp; Bugs</button>
       </div>
 
@@ -147,6 +148,7 @@
                 <th class="p-3">Status</th>
                 <th class="p-3">Plan</th>
                 <th class="p-3">Role</th>
+                <th class="p-3">Policy Accepted</th>
                 <th class="p-3">Last Login</th>
                 <th class="p-3 text-right">Actions</th>
               </tr>
@@ -234,6 +236,28 @@
         </div>
       </section>
 
+      <!-- Consents Audit Panel -->
+      <section id="tab-consents" class="hidden space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-display text-lg font-bold uppercase">Policy &amp; Terms Acceptance Audit Log</h2>
+          <span class="mono text-[11px] text-white/55">One-time recorded per user</span>
+        </div>
+        <div class="overflow-x-auto border border-white/20">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#111] mono uppercase text-white/60 border-b border-white/20">
+              <tr>
+                <th class="p-3">User Email</th>
+                <th class="p-3">Consent Type</th>
+                <th class="p-3">Policy Version</th>
+                <th class="p-3">Accepted At</th>
+                <th class="p-3">User Agent</th>
+              </tr>
+            </thead>
+            <tbody id="consentsTbody" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Live Activity & Bug Reports Panel -->
       <section id="tab-telemetry" class="hidden space-y-6">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -304,7 +328,7 @@
     }
 
     function switchTab(name) {
-      for (const t of ['users', 'downloads', 'contacts', 'chats', 'preregs', 'telemetry']) {
+      for (const t of ['users', 'downloads', 'contacts', 'chats', 'preregs', 'consents', 'telemetry']) {
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== name);
         const btn = document.getElementById(`tabBtn-${t}`);
         btn.className = t === name
@@ -361,6 +385,7 @@
       renderContacts();
       renderChats();
       renderPreregs();
+      renderConsents();
       renderTelemetry();
     }
 
@@ -371,7 +396,7 @@
       );
       const tbody = document.getElementById('usersTbody');
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="p-6 text-center mono text-white/50">No users found in Supabase caldrexa_users.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="p-6 text-center mono text-white/50">No users found in Supabase caldrexa_users.</td></tr>';
         return;
       }
       const myEmail = (ADMIN_DATA?.admin_email || '').toLowerCase();
@@ -406,6 +431,7 @@
               <option value="vip" ${role==='vip'?'selected':''}>vip</option>
             </select>
           </td>
+          <td class="p-3 mono text-white/70">${u.terms_accepted_at ? `<span class="px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">ACCEPTED</span><div class="text-[10px] text-white/55 mt-0.5">${fmtDate(u.terms_accepted_at)}</div>` : '<span class="text-white/40 text-[10px]">PENDING</span>'}</td>
           <td class="p-3 mono text-white/60">${fmtDate(u.last_login_at)}</td>
           <td class="p-3 text-right space-x-1.5 whitespace-nowrap">
             ${isSelf ? '<span class="mono text-[10px] text-white/40">OWNER</span>' : `
@@ -550,6 +576,18 @@
           <td class="p-3 mono text-white/60">${fmtDate(p.registered_at)}</td>
         </tr>`;
       }).join('') : '<tr><td colspan="4" class="p-6 text-center mono text-white/50">No pre-registrations yet.</td></tr>';
+    }
+
+    function renderConsents() {
+      const rows = ADMIN_DATA?.consent_logs || [];
+      const tbody = document.getElementById('consentsTbody');
+      tbody.innerHTML = rows.length ? rows.map(c => `<tr class="hover:bg-white/5">
+        <td class="p-3 mono text-emerald-400">${esc(c.email || 'anonymous')}</td>
+        <td class="p-3 mono">${esc(c.consent_type || 'account_signup')}</td>
+        <td class="p-3 mono">${esc(c.policy_version || '2026-01')}</td>
+        <td class="p-3 mono text-white/75">${fmtDate(c.accepted_at)}</td>
+        <td class="p-3 mono text-white/50 max-w-xs truncate" title="${esc(c.user_agent || '')}">${esc(c.user_agent || '—')}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="p-6 text-center mono text-white/50">No consent audit logs recorded yet.</td></tr>';
     }
 
     function fmtDuration(sec) {

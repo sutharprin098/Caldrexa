@@ -38,12 +38,12 @@
         </p>
       </div>
       <label class="flex items-start gap-2.5 p-3 bg-black border border-white/20 text-[11px] text-white/80 cursor-pointer">
-        <input id="signupPolicyCheck" type="checkbox" checked class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="document.getElementById('googleSignupBtn').classList.toggle('opacity-40', !this.checked); document.getElementById('googleSignupBtn').classList.toggle('pointer-events-none', !this.checked);" />
-        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a> and <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a> (recorded once at account creation).</span>
+        <input id="signupPolicyCheck" type="checkbox" class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="const b=document.getElementById('googleSignupBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
+        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-white">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-white">Refund Policy</a>.</span>
       </label>
-      <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth"
+      <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth" aria-disabled="true"
          onclick="if(!document.getElementById('signupPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
-         class="w-full py-3.5 bg-white text-black mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-white/85 transition">
+         class="w-full py-3.5 bg-white text-black mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-white/85 transition opacity-40 pointer-events-none">
         <span>Continue with Google</span>
         <span>&rarr;</span>
       </a>

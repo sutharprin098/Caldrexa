@@ -160,7 +160,7 @@ def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool = False):
+def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool = False, user_agent: str = ""):
     email = (user_obj.get("email") or "").strip().lower()
     if not email:
         return
@@ -168,6 +168,7 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
     existing = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=email,plan,terms_accepted_at,cookie_consent&limit=1")
     is_new = not (isinstance(existing, list) and len(existing) > 0)
     prev = existing[0] if (isinstance(existing, list) and existing) else {}
+    first_terms = bool(terms_accepted and (is_new or not prev.get("terms_accepted_at")))
     row = {
         "email": email,
         "name": user_obj.get("name") or email.split("@")[0],
@@ -179,7 +180,7 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
     if cookie_consent and (is_new or not prev.get("cookie_consent")):
         row["cookie_consent"] = cookie_consent
         row["cookie_consent_at"] = now
-    if terms_accepted and (is_new or not prev.get("terms_accepted_at")):
+    if first_terms:
         row["terms_accepted_at"] = now
     _sb_request(
         "POST",
@@ -187,7 +188,7 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
         payload=[row],
         extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
     )
-    if is_new and terms_accepted:
+    if first_terms:
         _sb_request(
             "POST",
             "caldrexa_consent_logs",
@@ -196,7 +197,7 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
                 "consent_type": cookie_consent or "account_signup",
                 "policy_version": "2026-01",
                 "accepted_at": now,
-                "user_agent": "account-creation",
+                "user_agent": (user_agent or "account-creation")[:240],
             }],
         )
 
@@ -521,6 +522,12 @@ def terms_of_service():
     return _serve_html("terms.html")
 
 
+@app.get("/refund", response_class=HTMLResponse)
+@app.get("/refunds", response_class=HTMLResponse)
+def refund_policy():
+    return _serve_html("refund.html")
+
+
 _ADMIN_EMAILS = {
     e.strip().lower()
     for e in (_get_cfg("ADMIN_EMAILS") or "sutharprince098@gmail.com,official.princesuthar@gmail.com").split(",")
@@ -552,7 +559,7 @@ def admin_overview(request: Request):
         "downloads": "caldrexa_downloads?select=*&order=downloaded_at.desc&limit=500",
         "contacts": "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200",
         "preregs": "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=1000",
-        "consents": "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100",
+        "consents": "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=500",
         "chat_logs": "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300",
         "telemetry": "caldrexa_user_telemetry?select=*&order=last_seen_at.desc&limit=500",
         "bugs": "caldrexa_bug_reports?select=*&order=created_at.desc&limit=300",
@@ -1324,7 +1331,7 @@ async def supabase_auth_session(request: Request):
         "exp": int(time.time()) + 86400 * 30,
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
-    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
     cookie_val = _encode_session_cookie(user_obj)
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
         return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': cookie_val})}"}
@@ -1373,7 +1380,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         "exp": int(time.time()) + 86400 * 30,
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
-    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
 
     cookie_val = _encode_session_cookie(user_obj)
 
