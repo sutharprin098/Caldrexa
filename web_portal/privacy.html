@@ -68,16 +68,22 @@
         <p>Caldrexa AI (&ldquo;we&rdquo;, &ldquo;our&rdquo;, &ldquo;us&rdquo;), operated by <strong>Prince</strong> (India), runs the Caldrexa web portal (<code class="mono text-white">https://caldrexa.vercel.app</code>) and Caldrexa AI Studio desktop software. For privacy inquiries, contact <a href="mailto:official.princesuthar@gmail.com" class="underline text-white font-medium">official.princesuthar@gmail.com</a>.</p>
       </section>
       <section class="space-y-2">
-        <h2 class="font-display font-bold text-lg uppercase text-white">2. Information We Collect</h2>
+        <h2 class="font-display font-bold text-lg uppercase text-white">2. Information We Collect &amp; Store</h2>
+        <p class="text-white/75">Depending on how you use Caldrexa, we collect and store only the following operational data:</p>
         <ul class="list-disc pl-5 space-y-1.5 text-white/75">
-          <li><strong>Google Account Identity (OAuth 2.0):</strong> When you choose <em>Continue with Google</em>, we request only <code class="mono">openid</code>, <code class="mono">email</code>, and <code class="mono">profile</code> scopes to retrieve your name, email address, and profile avatar.</li>
-          <li><strong>Account &amp; Plan Metadata:</strong> Your display name, active plan tier (<code class="mono">free</code>), and login timestamps stored in our database.</li>
-          <li><strong>Consent &amp; Legal Audit Records:</strong> When you accept our Cookie Policy or Terms of Service, we record the consent type, policy version (<code class="mono">2026-01</code>), UTC timestamp, and browser user-agent string.</li>
+          <li><strong>Google Account Identity (OAuth 2.0):</strong> When you sign in with Google, we request <code class="mono">openid</code>, <code class="mono">email</code>, and <code class="mono">profile</code> scopes to store your email address, display name, and profile avatar.</li>
+          <li><strong>Account, Plan &amp; Session Data:</strong> Your plan tier (<code class="mono">free</code>, <code class="mono">pro</code>, <code class="mono">team</code>, or <code class="mono">enterprise</code>), account role, suspension status (if applicable), login timestamps, and a signed <code class="mono">HttpOnly</code> session cookie (<code class="mono">caldrexa_user</code>, up to 30 days).</li>
+          <li><strong>Desktop Activation Codes:</strong> One-time activation codes generated to link your web account to the Caldrexa AI Studio desktop app.</li>
+          <li><strong>Consent &amp; Legal Audit Records:</strong> When you accept our policies or cookies, we store your email, consent type, policy version (<code class="mono">2026-01</code>), UTC timestamp, and browser user-agent string.</li>
+          <li><strong>Download Analytics:</strong> When you download an installer, we record the asset name, operating system platform, app version, referrer source, user email, and timestamp.</li>
+          <li><strong>Desktop Telemetry &amp; Bug Reports:</strong> Active session heartbeats (session ID, email, app version, OS name, active duration, last-seen time) and error/crash reports (error message, component, stack trace, app version) to maintain stability.</li>
+          <li><strong>Contact Forms, Pre-Registrations &amp; Chat Logs:</strong> Information you submit through Contact Us (name, email, organization, topic, message), Pre-Registration (name, email, OS preference), or the website assistant chat widget.</li>
+          <li><strong>Image Analysis Inputs:</strong> Image URLs and detection parameters submitted to the Aircraft Segmentation tool.</li>
         </ul>
       </section>
       <section class="space-y-2">
-        <h2 class="font-display font-bold text-lg uppercase text-white">3. Enterprise Execution &amp; Secrets Protection</h2>
-        <p>Workflows, Python scripts, datasets, and AI/ML models executed in Caldrexa AI Studio deploy on your machine. API keys saved in the on-prem Encrypted Secrets Vault remain encrypted on your device.</p>
+        <h2 class="font-display font-bold text-lg uppercase text-white">3. Local Execution, Storage &amp; Third-Party Processors</h2>
+        <p>Workflows, Python scripts, datasets, and local AI/ML models executed in Caldrexa AI Studio run on your own machine, and API keys saved in the Encrypted Secrets Vault remain encrypted locally. Account, consent, download, contact, and telemetry records are stored using <strong>Supabase</strong>, hosted on <strong>Vercel</strong> (with Vercel Web Analytics), authenticated via <strong>Google OAuth 2.0</strong>, and installers are delivered via <strong>GitHub Releases</strong>. We never sell or rent your personal data.</p>
       </section>
       <section class="space-y-2">
         <h2 class="font-display font-bold text-lg uppercase text-white">4. Legal Basis &amp; How We Use Data</h2>
