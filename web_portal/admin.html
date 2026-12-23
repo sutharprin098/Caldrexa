@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Owner Admin — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
@@ -311,24 +314,24 @@
     }
 
     async function loadAdmin() {
-      const accRes = await fetch('/api/account');
-      const acc = await accRes.json();
+      const res = await fetch('/api/admin/overview');
       document.getElementById('adminLoading').classList.add('hidden');
-      if (!acc.signed_in) {
+      if (res.status === 401) {
         document.getElementById('adminSignedOut').classList.remove('hidden');
         return;
       }
-      if (!acc.is_admin) {
-        document.getElementById('forbiddenEmail').textContent = acc.user?.email || '';
+      if (res.status === 403) {
+        try {
+          const st = await (await fetch('/api/auth/google/status')).json();
+          document.getElementById('forbiddenEmail').textContent = st.user?.email || '';
+        } catch {}
         document.getElementById('adminForbidden').classList.remove('hidden');
         return;
       }
+      if (!res.ok) return;
 
       document.getElementById('btnAdminRefresh').classList.remove('hidden');
       document.getElementById('adminDashboard').classList.remove('hidden');
-
-      const res = await fetch('/api/admin/overview');
-      if (!res.ok) return;
       ADMIN_DATA = await res.json();
 
       const sys = ADMIN_DATA.system || {};

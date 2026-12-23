@@ -12,10 +12,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 try:
@@ -25,6 +27,7 @@ except ImportError:
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 class AircraftAnalysisRequest(BaseModel):
     image_url: str
@@ -120,7 +123,7 @@ def _supabase_cfg():
 _SB_LAST_ERROR = ""
 
 
-def _sb_request(method: str, path: str, payload=None, extra_headers=None):
+def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeout: int = 5):
     global _SB_LAST_ERROR
     url, key = _supabase_cfg()
     if not url or not key:
@@ -137,7 +140,7 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
             _SB_LAST_ERROR = ""
             return json.loads(raw) if raw else []
@@ -246,11 +249,32 @@ def _sign(raw_b64: str, secret: str) -> str:
     return hmac.new(secret.encode("utf-8"), raw_b64.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
 
 
+_HTML_CACHE: dict[str, tuple[float, str]] = {}
+
+
 def _serve_html(filename: str) -> HTMLResponse:
     p = BASE_DIR / filename
-    if p.exists():
-        return HTMLResponse(content=p.read_text(encoding="utf-8"))
-    return HTMLResponse(content=(BASE_DIR / "index.html").read_text(encoding="utf-8"))
+    if not p.exists():
+        p = BASE_DIR / "index.html"
+    key = str(p)
+    try:
+        mtime = p.stat().st_mtime
+        cached = _HTML_CACHE.get(key)
+        if cached and cached[0] == mtime:
+            content = cached[1]
+        else:
+            content = p.read_text(encoding="utf-8")
+            _HTML_CACHE[key] = (mtime, content)
+    except Exception:
+        content = p.read_text(encoding="utf-8")
+    return HTMLResponse(content=content, headers={"Cache-Control": "no-cache"})
+
+
+def _serve_static_asset(path: Path, media_type: str | None = None):
+    headers = {"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"}
+    if media_type:
+        return FileResponse(path, media_type=media_type, headers=headers)
+    return FileResponse(path, headers=headers)
 
 
 @app.get("/api/health")
@@ -261,37 +285,37 @@ def health():
 
 @app.get("/logo.png")
 def logo_png():
-    return FileResponse(BASE_DIR / "logo.png")
+    return _serve_static_asset(BASE_DIR / "logo.png")
 
 
 @app.get("/hero_bg.jpg")
 def hero_bg():
-    return FileResponse(BASE_DIR / "hero_bg.jpg")
+    return _serve_static_asset(BASE_DIR / "hero_bg.jpg")
 
 
 @app.get("/hero_loop.mp4")
 def hero_loop():
-    return FileResponse(BASE_DIR / "hero_loop.mp4", media_type="video/mp4")
+    return _serve_static_asset(BASE_DIR / "hero_loop.mp4", media_type="video/mp4")
 
 
 @app.get("/hero_loop.webm")
 def hero_loop_webm():
-    return FileResponse(BASE_DIR / "hero_loop.webm", media_type="video/webm")
+    return _serve_static_asset(BASE_DIR / "hero_loop.webm", media_type="video/webm")
 
 
 @app.get("/bento_sky.jpg")
 def bento_sky():
-    return FileResponse(BASE_DIR / "bento_sky.jpg")
+    return _serve_static_asset(BASE_DIR / "bento_sky.jpg")
 
 
 @app.get("/footer_bg.jpg")
 def footer_bg():
-    return FileResponse(BASE_DIR / "footer_bg.jpg")
+    return _serve_static_asset(BASE_DIR / "footer_bg.jpg")
 
 
 @app.get("/favicon.ico")
 def favicon():
-    return FileResponse(BASE_DIR / "favicon.ico")
+    return _serve_static_asset(BASE_DIR / "favicon.ico")
 
 
 @app.get("/media/{filename}")
@@ -299,7 +323,7 @@ def serve_media(filename: str):
     safe = os.path.basename(filename)
     p = BASE_DIR / "media" / safe
     if p.exists() and p.is_file():
-        return FileResponse(p)
+        return _serve_static_asset(p)
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
@@ -426,6 +450,7 @@ def download_asset(asset_key: str, request: Request):
             "user_email": (user.get("email") or "").strip().lower() or None,
             "downloaded_at": _now_iso(),
         }],
+        timeout=2,
     )
     return RedirectResponse(url=target_url, status_code=302)
 
@@ -522,14 +547,32 @@ def admin_overview(request: Request):
     if not _is_admin(request):
         return JSONResponse({"detail": "Forbidden: owner access only"}, status_code=403)
 
-    users = _sb_request("GET", "caldrexa_users?select=*&order=last_login_at.desc&limit=1000")
-    sb_downloads = _sb_request("GET", "caldrexa_downloads?select=*&order=downloaded_at.desc&limit=500")
-    contacts = _sb_request("GET", "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200")
-    preregs = _sb_request("GET", "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=1000")
-    consents = _sb_request("GET", "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100")
-    chat_logs = _sb_request("GET", "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300")
-    sb_telemetry = _sb_request("GET", "caldrexa_user_telemetry?select=*&order=last_seen_at.desc&limit=500")
-    sb_bugs = _sb_request("GET", "caldrexa_bug_reports?select=*&order=created_at.desc&limit=300")
+    queries = {
+        "users": "caldrexa_users?select=*&order=last_login_at.desc&limit=1000",
+        "downloads": "caldrexa_downloads?select=*&order=downloaded_at.desc&limit=500",
+        "contacts": "caldrexa_contacts?select=*&order=submitted_at.desc&limit=200",
+        "preregs": "caldrexa_preregistrations?select=*&order=registered_at.desc&limit=1000",
+        "consents": "caldrexa_consent_logs?select=*&order=accepted_at.desc&limit=100",
+        "chat_logs": "caldrexa_chat_logs?select=*&order=created_at.desc&limit=300",
+        "telemetry": "caldrexa_user_telemetry?select=*&order=last_seen_at.desc&limit=500",
+        "bugs": "caldrexa_bug_reports?select=*&order=created_at.desc&limit=300",
+    }
+    results = {}
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+        futs = {k: pool.submit(_sb_request, "GET", path, None, None, 5) for k, path in queries.items()}
+        for k, fut in futs.items():
+            try:
+                results[k] = fut.result()
+            except Exception:
+                results[k] = None
+    users = results["users"]
+    sb_downloads = results["downloads"]
+    contacts = results["contacts"]
+    preregs = results["preregs"]
+    consents = results["consents"]
+    chat_logs = results["chat_logs"]
+    sb_telemetry = results["telemetry"]
+    sb_bugs = results["bugs"]
 
     local_telemetry = []
     tel_path = BASE_DIR.parent / "data" / "telemetry_sessions.json"
@@ -979,8 +1022,12 @@ def get_account(request: Request):
     if not user:
         return {"signed_in": False, "is_admin": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
     email = (user.get("email") or "").strip().lower()
-    profile_rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=*") or []
-    logs = _sb_request("GET", f"caldrexa_consent_logs?email=eq.{urllib.parse.quote(email)}&order=accepted_at.desc&limit=10") or []
+    q_email = urllib.parse.quote(email)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_prof = pool.submit(_sb_request, "GET", f"caldrexa_users?email=eq.{q_email}&select=*")
+        f_logs = pool.submit(_sb_request, "GET", f"caldrexa_consent_logs?email=eq.{q_email}&order=accepted_at.desc&limit=10")
+        profile_rows = f_prof.result() or []
+        logs = f_logs.result() or []
     profile = profile_rows[0] if isinstance(profile_rows, list) and profile_rows else {
         "email": email,
         "name": user.get("name"),
@@ -1158,7 +1205,13 @@ def google_status(request: Request):
 
 
 @app.get("/api/auth/google/login")
-def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
+def google_login(request: Request, desktop_redirect: str = "", next: str = "", switch: str = ""):
+    if not desktop_redirect and not switch:
+        existing_user = _current_user(request)
+        if existing_user and existing_user.get("email"):
+            target_next = next if next in ("/auth", "/account", "/admin", "/download") else "/account"
+            return RedirectResponse(url=target_next, status_code=302)
+
     cid, csec = _google_cfg()
     sb_url, _ = _supabase_cfg()
     origin = str(request.base_url).rstrip("/")
@@ -1189,8 +1242,9 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = ""):
         "response_type": "code",
         "scope": "openid email profile",
         "access_type": "offline",
-        "prompt": "select_account",
     }
+    if switch:
+        params["prompt"] = "select_account"
     if state_val:
         params["state"] = state_val
     resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
@@ -1267,7 +1321,7 @@ async def supabase_auth_session(request: Request):
         "email": email,
         "name": meta.get("full_name") or meta.get("name") or email.split("@")[0],
         "picture": meta.get("avatar_url") or meta.get("picture") or "",
-        "exp": int(time.time()) + 86400 * 7,
+        "exp": int(time.time()) + 86400 * 30,
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
@@ -1278,8 +1332,8 @@ async def supabase_auth_session(request: Request):
     if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
     resp = JSONResponse({"redirect": next_url})
-    resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.delete_cookie("caldrexa_next", path="/")
+    resp.set_cookie("caldrexa_user", cookie_val, path="/", httponly=True, samesite="lax", max_age=86400 * 30)
     return resp
 
 
@@ -1316,7 +1370,7 @@ def google_callback(request: Request, code: str = "", state: str = ""):
         "email": uinfo.get("email"),
         "name": uinfo.get("name"),
         "picture": uinfo.get("picture"),
-        "exp": int(time.time()) + 86400 * 7,
+        "exp": int(time.time()) + 86400 * 30,
     }
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True)
@@ -1338,8 +1392,8 @@ def google_callback(request: Request, code: str = "", state: str = ""):
     if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
     resp = RedirectResponse(url=next_url)
-    resp.delete_cookie("caldrexa_next")
-    resp.set_cookie("caldrexa_user", cookie_val, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.delete_cookie("caldrexa_next", path="/")
+    resp.set_cookie("caldrexa_user", cookie_val, path="/", httponly=True, samesite="lax", max_age=86400 * 30)
     return resp
 
 
