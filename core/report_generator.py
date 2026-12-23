@@ -14,7 +14,9 @@ class ScientificReportGenerator:
 
     def generate_dossier(self, metrics: dict, flow_title="Forest Fire Burn Severity Analysis") -> dict:
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC")
-        bbox = metrics.get("bounding_box", [77.10, 31.80, 77.35, 32.05])
+        bbox = metrics.get("bounding_box")
+        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+            raise ValueError("A verified bounding_box is required to generate a spatial report.")
         crs = metrics.get("crs", "EPSG:4326")
         total_ha = metrics.get("total_burned_area_hectares", 0.0)
         indices = metrics.get("indices_statistics", {})

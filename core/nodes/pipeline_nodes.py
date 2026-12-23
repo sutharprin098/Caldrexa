@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import logging
 from typing import Any, Dict, List, Optional
 
 from core.nodes.base import (
@@ -30,6 +31,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 STORAGE_DIR = os.path.join(PROJECT_ROOT, "data", "storage")
 LIVE_DASHBOARD_FILE = os.path.join(PROJECT_ROOT, "data", "live_dashboard.json")
 _API_CIRCUITS: Dict[str, Any] = {}
+logger = logging.getLogger(__name__)
 
 
 def _api_circuit_for(url: str):
@@ -152,61 +154,123 @@ class TriggerNode(BaseNode):
         )
 
 
+@register_node
+class WaitNode(BaseNode):
+    """Durable timed or human-controlled pause backed by the job queue."""
+    node_type = "wait"
+    title = "Wait / Approval"
+    category = "control"
+    description = "Pause a run until a duration elapses or an authorized resume action is received."
+    icon = "pause-circle"
+    inputs = [NodePort(name="data", port_type=PortType.ANY, required=False, description="Payload preserved while waiting")]
+    outputs = [NodePort(name="result", port_type=PortType.JSON, description="Resumed payload")]
+    config_schema = [
+        NodeConfigField(name="mode", label="Wait mode", field_type="select", default="approval", options=["approval", "timed"]),
+        NodeConfigField(name="resume_after_seconds", label="Timed delay (seconds)", field_type="number", default=0),
+        NodeConfigField(name="message", label="Approval message", field_type="text", default="Approval is required to continue."),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        if inputs.get("_resume_requested"):
+            return NodeResult(status="success", outputs={"result": {"resumed": True, "data": inputs.get("data"), "run_id": ctx.run_id}}, summary="Wait resumed")
+        mode = str(config.get("mode") or "approval").lower()
+        delay = max(0.0, min(float(config.get("resume_after_seconds") or 0), 86400.0))
+        wait_payload = {"mode": "timed" if mode == "timed" else "approval", "message": str(config.get("message") or "Approval is required to continue.")}
+        if delay > 0 and mode == "timed":
+            wait_payload["resume_after_seconds"] = delay
+        return NodeResult(status="waiting", outputs={"wait": wait_payload, "data": inputs.get("data")}, summary="Workflow is waiting for resume")
+
+
+@register_node
+class HumanApprovalNode(WaitNode):
+    node_type = "human_approval"
+    title = "Human Approval"
+    description = "Pause execution until an authorized operator resumes the run."
+
+
+@register_node
+class LoopNode(BaseNode):
+    """Bounded collection iterator for fan-out workflows.
+
+    The graph remains acyclic while the node exposes each input item on a
+    named output. This gives the planner a safe loop/iteration capability
+    without allowing unbounded graph cycles.
+    """
+    node_type = "loop"
+    title = "Loop / Iterate"
+    category = "control"
+    description = "Iterate over an input collection with a bounded item limit."
+    icon = "repeat-2"
+    capabilities = ["iteration", "fan_out", "bounded_execution"]
+    inputs = [NodePort(name="items", port_type=PortType.ANY, required=False, description="Collection or single value to iterate")]
+    outputs = [
+        NodePort(name="item", port_type=PortType.ANY, required=False, description="Each input item"),
+        NodePort(name="done", port_type=PortType.JSON, required=True, description="Iteration summary"),
+    ]
+    config_schema = [
+        NodeConfigField(name="max_iterations", label="Maximum Iterations", field_type="number", default=1000),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        value = inputs.get("items")
+        values = value if isinstance(value, list) else ([] if value is None else [value])
+        limit = max(0, min(int(config.get("max_iterations") or 1000), 100000))
+        selected = values[:limit]
+        ctx.log(f"Loop emitted {len(selected)} of {len(values)} item(s)")
+        return NodeResult(
+            status="success",
+            outputs={"item": selected, "done": {"count": len(selected), "truncated": len(values) > len(selected)}},
+            items=selected if all(isinstance(item, dict) for item in selected) else [],
+            items_by_output={"item": selected if all(isinstance(item, dict) for item in selected) else []},
+            summary=f"Iterated over {len(selected)} item(s)",
+        )
+
+
+@register_node
+class SubworkflowNode(BaseNode):
+    """Invoke a saved workflow as a bounded, validated child run."""
+    node_type = "subworkflow"
+    title = "Reusable Sub-workflow"
+    category = "control"
+    description = "Execute a saved project workflow with inherited input and bounded nesting depth."
+    icon = "workflow"
+    capabilities = ["reusable_workflow", "composition", "nested_execution"]
+    inputs = [NodePort(name="data", port_type=PortType.ANY, required=False, description="Input passed to the child workflow")]
+    outputs = [NodePort(name="result", port_type=PortType.JSON, description="Child workflow result")]
+    config_schema = [
+        NodeConfigField(name="workflow_id", label="Saved Workflow ID", field_type="text", default=""),
+        NodeConfigField(name="max_depth", label="Maximum Nesting Depth", field_type="number", default=3),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        workflow_id = str(config.get("workflow_id") or "").strip()
+        if not workflow_id:
+            return NodeResult(status="failed", error="workflow_id is required for a sub-workflow")
+        depth = int(ctx.metadata.get("subworkflow_depth", 0) or 0)
+        maximum = max(0, min(int(config.get("max_depth") or 3), 8))
+        if depth >= maximum:
+            return NodeResult(status="failed", error=f"Sub-workflow nesting limit {maximum} reached")
+        from core.project_store import load_project_flow
+        flow = load_project_flow(workflow_id)
+        child_nodes, child_edges = flow.get("nodes") or [], flow.get("edges") or []
+        if not child_nodes:
+            return NodeResult(status="failed", error=f"Saved workflow '{workflow_id}' is empty")
+        from core.pipeline_engine import CaldrexaPipelineExecutor
+        result = CaldrexaPipelineExecutor().execute_graph(child_nodes, child_edges, {**ctx.metadata, "run_id": f"{ctx.run_id}:sub:{workflow_id}", "subworkflow_depth": depth + 1, "inputs": inputs})
+        if result.get("status") != "success":
+            return NodeResult(status="failed", error=f"Sub-workflow '{workflow_id}' failed: {result.get('logs', [])}")
+        return NodeResult(status="success", outputs={"result": result}, summary=f"Executed reusable workflow '{workflow_id}'")
+
+
 # ============================================================
 # 2. DATA SOURCE NODE (7 Built-in Geospatial & Live Feeds)
 # ============================================================
-SOURCE_DATASETS: Dict[str, List[str]] = {
-    "planetary_computer": [
-        "sentinel-2-l2a", "landsat-c2-l2", "sentinel-1-rtc", "cop-dem-glo-30",
-        "cop-dem-glo-90", "nasadem", "alos-dem", "modis-13Q1-061",
-        "modis-14A1-061", "naip", "esa-worldcover", "io-lulc-annual-v02",
-    ],
-    "aws_earth_search": [
-        "sentinel-2-l2a", "sentinel-2-l1c", "sentinel-2-c1-l2a",
-        "sentinel-1-grd", "landsat-c2-l2", "cop-dem-glo-30", "cop-dem-glo-90", "naip",
-    ],
-    "usgs_feeds": [
-        "bbox_query", "all_day", "m1.0_day", "m2.5_day", "m4.5_day",
-        "significant_day", "all_week", "m2.5_week", "m4.5_week", "all_month",
-    ],
-    "open_meteo": [
-        "temperature_rain", "wind_gusts", "humidity_pressure",
-        "soil_moisture", "solar_radiation", "hourly_all",
-    ],
-    "open_meteo_aqi": ["us_aqi", "pm2_5", "pm10", "air_quality"],
-    "esri_world_imagery": ["world_imagery_z17", "world_imagery_z18"],
-    "open_meteo_flood": [
-        "river_discharge", "river_discharge_mean", "river_discharge_median",
-        "river_discharge_max", "river_discharge_min",
-    ],
-    "open_meteo_air_quality": [
-        "pm2_5_aqi", "pm10_co_no2", "ozone_so2", "dust_uv_index", "european_aqi",
-    ],
-    "nasa_eonet": [
-        "all", "wildfires", "floods", "severeStorms", "volcanoes",
-        "landslides", "seaLakeIce", "drought", "dustHaze", "snow",
-    ],
-    "openstreetmap": [
-        "amenity", "natural=water", "waterway=river", "landuse=forest",
-        "natural=glacier", "highway", "building", "railway", "tourism", "healthcare",
-    ],
-    "wikipedia_geo": ["radius_5km", "radius_10km", "radius_25km"],
-    "local_files": ["auto", "geojson", "shapefile_shp", "kmz_kml", "csv_json"],
-    "gee": [
-        "COPERNICUS/S2_SR_HARMONIZED", "COPERNICUS/S1_GRD",
-        "LANDSAT/LC08/C02/T1_L2", "LANDSAT/LC09/C02/T1_L2",
-        "USGS/SRTMGL1_003", "NASA/NASADEM_HGT/001",
-        "MODIS/061/MOD13Q1", "ECMWF/ERA5_LAND/HOURLY", "ESA/WorldCover/v200",
-    ],
-}
-
-
 @register_node
 class DataSourceNode(BaseNode):
     node_type = "data_source"
     title = "Data"
     category = "input"
-    description = "Live Satellite STAC, Weather, Flood, Air Quality, USGS, NASA EONET, OSM, Wiki Geo & GeoJSON/SHP/KMZ Files."
+    description = "Runtime-discovered external, catalog, local-file, and geospatial data source adapter."
     icon = "database"
     worker_tag = "gis"
     inputs = [
@@ -219,18 +283,18 @@ class DataSourceNode(BaseNode):
         NodeConfigField(
             name="source",
             label="Data Source (Select Feed)",
-            field_type="select",
-            default="planetary_computer",
-            options=list(SOURCE_DATASETS.keys()),
+            field_type="text",
+            default="",
+            description="Registered adapter or user-discovered source identifier.",
         ),
         NodeConfigField(
             name="collection",
             label="Dataset / Layer / Type",
-            field_type="select",
-            default="sentinel-2-l2a",
-            options=SOURCE_DATASETS["planetary_computer"],
+            field_type="text",
+            default="",
+            description="Collection/layer discovered from the selected source.",
         ),
-        NodeConfigField(name="bbox", label="Coordinates BBox [minLon,minLat,maxLon,maxLat]", field_type="text", default="77.10,28.50,77.35,28.75"),
+        NodeConfigField(name="bbox", label="Coordinates BBox [minLon,minLat,maxLon,maxLat]", field_type="text", default=""),
         NodeConfigField(name="file_path", label="GeoJSON / SHP / KMZ / KML File", field_type="file", default=""),
         NodeConfigField(name="limit", label="Max Items", field_type="select", default="10", options=["5", "10", "20", "50"]),
         NodeConfigField(
@@ -244,9 +308,8 @@ class DataSourceNode(BaseNode):
             name="asset_key",
             label="Satellite asset to download",
             field_type="select",
-            default="preview",
-            options=["rendered_preview", "visual", "preview", "B02", "B03", "B04", "B08", "SCL", "B11", "B12", "auto"],
-            description="preview/rendered_preview are real provider rasters; visual/B02/etc. download native-resolution assets.",
+            default="",
+            description="Asset key discovered from the selected source (optional).",
         ),
         NodeConfigField(
             name="asset_keys",
@@ -268,7 +331,7 @@ class DataSourceNode(BaseNode):
             name="clip_to_bbox",
             label="Download only AOI raster window",
             field_type="boolean",
-            default=False,
+            default=True,
             description="Read a real cloud-optimized GeoTIFF window for the AOI while preserving its native CRS and resolution.",
         ),
         NodeConfigField(name="max_downloads", label="Max raster downloads", field_type="select", default="all", options=["all", "1", "2", "5", "10", "25", "50"]),
@@ -358,12 +421,12 @@ class DataSourceNode(BaseNode):
                 bb = self._bbox_from_geojson(self._load_geo_file(fp))
                 if bb:
                     return bb
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Unable to derive bbox from local file %s: %s", fp, exc)
         bbox = config.get("bbox")
-        if config.get("require_explicit_bbox") and not str(bbox or "").strip():
-            raise ValueError("Set a bounding box before running this workflow.")
-        raw = bbox or "77.10,28.50,77.35,28.75"
+        if not str(bbox or "").strip():
+            raise ValueError("No verified bounding box was provided by the workflow input, file, or configuration.")
+        raw = bbox
         if isinstance(raw, list) and len(raw) == 4:
             return [float(x) for x in raw]
         return [float(x.strip()) for x in str(raw).split(",")]
@@ -430,10 +493,21 @@ class DataSourceNode(BaseNode):
         raise RuntimeError(f"Remote data source unavailable after 3 attempts: {last_error}") from last_error
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        source = config.get("source") or "planetary_computer"
-        bbox = self._parse_bbox(inputs, config)
-        collection = (config.get("collection") or "sentinel-2-l2a").strip()
-        limit = int(config.get("limit") or 5)
+        source = str(config.get("source") or "").strip()
+        if not source:
+            return NodeResult(status="failed", error="Data source is required; discover or configure a source before execution.")
+        collection = str(config.get("collection") or "").strip()
+        # A boundary request is geometry-first: Nominatim resolves the named
+        # place and returns its polygon, so a caller-supplied bbox is not a
+        # substitute for the requested boundary. Other source modes still
+        # require a verified bbox through the normal parser.
+        if source == "openstreetmap" and collection.lower() in {"boundary", "boundaries", "admin", "border"} and not (config.get("bbox") or inputs.get("bbox")):
+            bbox = [0.0, 0.0, 0.0, 0.0]
+        else:
+            bbox = self._parse_bbox(inputs, config)
+        if source in ("planetary_computer", "aws_earth_search") and not collection:
+            return NodeResult(status="failed", error="A collection is required for the selected catalog source.")
+        limit = int(config.get("limit") or 20)
         # A DEM AOI can span many Copernicus 1° tiles. The user-supplied
         # boundary must therefore drive a complete search, not the UI's small
         # scene-preview limit.
@@ -447,7 +521,7 @@ class DataSourceNode(BaseNode):
                 if source == "planetary_computer"
                 else "https://earth-search.aws.element84.com/v1/search"
             )
-            col = collection or "sentinel-2-l2a"
+            col = collection
             try:
                 res = self._http_json(stac_url, {"collections": [col], "bbox": bbox, "limit": limit})
             except RuntimeError as primary_error:
@@ -472,17 +546,6 @@ class DataSourceNode(BaseNode):
                 download_assets = download_assets.strip().lower() in {"1", "true", "yes", "on"}
             project_id = str(ctx.metadata.get("project_id") or config.get("project_id") or "").strip()
             asset_key = str(config.get("asset_key") or "preview").strip()
-            raw_max_downloads = str(config.get("max_downloads") or "all").strip().lower()
-            # Bound work for tiled DEMs, but never silently return a partial
-            # boundary as a complete elevation dataset.
-            is_dem_collection = "dem" in col.lower() or col.lower() in {"nasadem", "alos-dem"}
-            if raw_max_downloads in {"all", "0", "*"}:
-                max_downloads = 4 if is_dem_collection else 2
-            else:
-                max_downloads = max(1, min(int(raw_max_downloads), 50))
-            if is_dem_collection and raw_max_downloads == "1":
-                ctx.log("DEM boundary mode: downloading up to 4 intersecting tiles instead of a single tile.")
-                max_downloads = 4
             def _asset_key_list(value: Any) -> List[str]:
                 if isinstance(value, list):
                     values = value
@@ -499,6 +562,17 @@ class DataSourceNode(BaseNode):
 
             requested_asset_keys = _asset_key_list(config.get("asset_keys")) or ([asset_key] if asset_key and asset_key != "auto" else [])
             required_asset_keys = [key.upper() for key in _asset_key_list(config.get("required_asset_keys"))]
+            raw_max_downloads = str(config.get("max_downloads") or "all").strip().lower()
+            # Bound work for tiled DEMs, but never silently return a partial
+            # boundary as a complete elevation dataset.
+            is_dem_collection = "dem" in col.lower() or col.lower() in {"nasadem", "alos-dem"}
+            if raw_max_downloads in {"all", "0", "*"}:
+                max_downloads = 8 if is_dem_collection else max(6, 4 * max(1, len(requested_asset_keys)))
+            else:
+                max_downloads = max(1, min(int(raw_max_downloads), 50))
+            if is_dem_collection and raw_max_downloads == "1":
+                ctx.log("DEM boundary mode: downloading up to 4 intersecting tiles instead of a single tile.")
+                max_downloads = 4
             if download_assets and not project_id:
                 raise ValueError("A project_id is required to save downloaded raster assets into the project data lake.")
             if download_assets and is_dem_collection:
@@ -598,7 +672,9 @@ class DataSourceNode(BaseNode):
                         # refreshes. Real-time updates should re-fetch changing
                         # feeds, but must not redownload an immutable DEM tile
                         # every 30 seconds.
-                        try:
+                        asset_path = urllib.parse.urlsplit(chosen["href"]).path.lower()
+                        clip_raster = config.get("clip_to_bbox") and ("tif" in media_type or asset_path.endswith((".tif", ".tiff")))
+                        if clip_raster:
                             from core.data_lake import list_manifests
                             requested_bbox = [float(v) for v in bbox]
                             for manifest in reversed(list_manifests(project_id)):
@@ -609,9 +685,7 @@ class DataSourceNode(BaseNode):
                                     downloaded = manifest
                                     ctx.log(f"Reusing verified cached raster '{chosen['key']}'")
                                     break
-                        except Exception:
-                            downloaded = None
-                        if downloaded is None and config.get("clip_to_bbox"):
+                        if downloaded is None and clip_raster:
                             downloaded = download_asset_window(
                                 project_id,
                                 chosen["href"],
@@ -659,14 +733,60 @@ class DataSourceNode(BaseNode):
                 })
             fc = {"type": "FeatureCollection", "features": features}
             mosaic_layer = None
-            if is_dem_collection and len(downloaded_assets) > 1:
-                from core.data_lake import mosaic_raster_assets
-                tif_assets = [item for item in downloaded_assets if str(item.get("path") or "").lower().endswith((".tif", ".tiff"))]
-                if len(tif_assets) > 1:
-                    mosaic = mosaic_raster_assets(project_id, tif_assets, filename=f"{col.replace('/', '_')}_boundary_mosaic.tif", metadata={"collection": col, "bbox": bbox, "tile_count": len(tif_assets)})
-                    downloaded_assets.append(mosaic)
-                    mosaic_layer = self._raster_layer_from_download(mosaic)
-                    ctx.log(f"Created verified DEM boundary mosaic from {len(tif_assets)} tiles")
+            from core.data_lake import mosaic_raster_assets, clip_raster_to_boundary
+            # Detect optional upstream boundary polygon for strict boundary clipping
+            boundary_fc = None
+            upstream_data = inputs.get("data") or inputs.get("event") or inputs.get("input")
+            if isinstance(upstream_data, dict):
+                b_feats = [
+                    bf for bf in (upstream_data.get("features") or [])
+                    if isinstance(bf, dict)
+                    and (bf.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon")
+                    and (bf.get("properties") or {}).get("layer_type") == "boundary"
+                ]
+                if b_feats:
+                    boundary_fc = {"type": "FeatureCollection", "features": b_feats}
+
+            # Mosaic multi-tile GeoTIFFs per discovered asset key.
+            if len(downloaded_assets) > 1:
+                by_key: Dict[str, List[Dict[str, Any]]] = {}
+                for item in downloaded_assets:
+                    if str(item.get("path") or "").lower().endswith((".tif", ".tiff")):
+                        k = str(item.get("asset_key") or "raster").upper()
+                        by_key.setdefault(k, []).append(item)
+                mosaicked_assets: List[Dict[str, Any]] = []
+                for k, group in by_key.items():
+                    if len(group) > 1:
+                        try:
+                            m = mosaic_raster_assets(
+                                project_id,
+                                group,
+                                filename=f"{col.replace('/', '_')}_{k}_mosaic.tif",
+                                metadata={"collection": col, "asset_key": k, "bbox": bbox, "tile_count": len(group)},
+                            )
+                            if boundary_fc:
+                                m = clip_raster_to_boundary(project_id, m, boundary_fc, filename=f"{col.replace('/', '_')}_{k}_clipped.tif")
+                            mosaicked_assets.append(m)
+                            ctx.log(f"Created verified {k} mosaic from {len(group)} tiles")
+                        except Exception as m_exc:
+                            ctx.log(f"Mosaic warning for {k}: {m_exc}")
+                if mosaicked_assets:
+                    downloaded_assets.extend(mosaicked_assets)
+                    mosaic_layer = self._raster_layer_from_download(mosaicked_assets[0])
+                    raster_layers = [self._raster_layer_from_download(m) for m in mosaicked_assets if self._raster_layer_from_download(m)]
+            elif boundary_fc and len(downloaded_assets) == 1:
+                single = downloaded_assets[0]
+                if str(single.get("path") or "").lower().endswith((".tif", ".tiff")):
+                    try:
+                        clipped = clip_raster_to_boundary(project_id, single, boundary_fc)
+                        downloaded_assets[0] = clipped
+                        cl = self._raster_layer_from_download(clipped)
+                        if cl:
+                            raster_layers = [cl]
+                            mosaic_layer = cl
+                        ctx.log("Clipped raster strictly to upstream boundary polygon")
+                    except Exception as c_exc:
+                        ctx.log(f"Boundary clip warning: {c_exc}")
             if raster_layers:
                 # Keep the GeoJSON contract intact while carrying the verified
                 # raster artifact to the next node in the same data port.
@@ -1035,23 +1155,70 @@ class DataSourceNode(BaseNode):
                     except Exception:
                         continue
 
-            osm = None
+            osm_elements = []
             if query_parts:
-                q = "[out:json][timeout:20];" + "".join(query_parts)
-                for mirror in (
-                    "https://overpass-api.de/api/interpreter?data=",
-                    "https://overpass.kumi.systems/api/interpreter?data=",
-                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
-                ):
+                # Split large areas into smaller grid tiles so Overpass doesn't
+                # time out or return only a tiny subset of features.
+                lon_span = max(0.001, max_lon - min_lon)
+                lat_span = max(0.001, max_lat - min_lat)
+                grid_n = 3 if (lon_span * lat_span) > 0.2 else (2 if (lon_span * lat_span) > 0.04 else 1)
+                seen_osm_ids = set()
+                tile_limit = max(120, per_limit)
+                for gx in range(grid_n):
+                    for gy in range(grid_n):
+                        t_min_lon = min_lon + (lon_span * gx) / grid_n
+                        t_max_lon = min_lon + (lon_span * (gx + 1)) / grid_n
+                        t_min_lat = min_lat + (lat_span * gy) / grid_n
+                        t_max_lat = min_lat + (lat_span * (gy + 1)) / grid_n
+                        tile_queries = []
+                        for col_tag in overpass_cols:
+                            osm_elem = "nwr"
+                            if "=" in col_tag:
+                                k, v = col_tag.split("=", 1)
+                                tag_filter = f'["{k}"="{v}"]'
+                            elif col_tag in ("water", "waterway"):
+                                tag_filter = '["natural"="water"]'
+                            elif col_tag in ("park", "parks", "green"):
+                                tag_filter = '["leisure"="park"]'
+                                osm_elem = "way"
+                            elif col_tag in ("building", "buildings"):
+                                tag_filter = '["building"]'
+                                osm_elem = "way"
+                            elif col_tag in ("road", "roads", "highway", "street", "streets"):
+                                tag_filter = '["highway"]'
+                                osm_elem = "way"
+                            else:
+                                tag_filter = f'["{col_tag}"]'
+                            tile_queries.append(f"{osm_elem}{tag_filter}({t_min_lat:.5f},{t_min_lon:.5f},{t_max_lat:.5f},{t_max_lon:.5f});out geom {tile_limit};")
+                        q = "[out:json][timeout:18];" + "".join(tile_queries)
+                        for mirror in (
+                            "https://overpass-api.de/api/interpreter?data=",
+                            "https://overpass.kumi.systems/api/interpreter?data=",
+                            "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
+                        ):
+                            try:
+                                tile_osm = self._http_json(mirror + urllib.parse.quote(q), timeout=18)
+                                if tile_osm and tile_osm.get("elements"):
+                                    for el in tile_osm["elements"]:
+                                        ek = (el.get("type"), el.get("id"))
+                                        if ek not in seen_osm_ids:
+                                            seen_osm_ids.add(ek)
+                                            osm_elements.append(el)
+                                    break
+                            except Exception:
+                                continue
+            if osm_elements:
+                boundary_shape = None
+                boundary_feats = [f for f in features if (f.get("properties") or {}).get("layer_type") == "boundary"]
+                if boundary_feats:
                     try:
-                        osm = self._http_json(mirror + urllib.parse.quote(q), timeout=18)
-                        if osm and osm.get("elements"):
-                            break
+                        from shapely.geometry import shape as _shp_shape
+                        from shapely.ops import unary_union as _shp_union
+                        boundary_shape = _shp_union([_shp_shape(bf["geometry"]) for bf in boundary_feats if bf.get("geometry")])
                     except Exception:
-                        continue
-            if osm and osm.get("elements"):
+                        boundary_shape = None
                 polygon_tags = {"building", "landuse", "natural", "leisure", "amenity", "boundary"}
-                for el in osm.get("elements", []):
+                for el in osm_elements:
                     tags = dict(el.get("tags", {}) or {})
                     geom_obj = None
                     if el.get("type") == "node" and "lon" in el and "lat" in el:
@@ -1071,6 +1238,13 @@ class DataSourceNode(BaseNode):
                         c = el["center"]
                         geom_obj = {"type": "Point", "coordinates": [c["lon"], c["lat"]]}
                     if geom_obj:
+                        if boundary_shape is not None:
+                            try:
+                                from shapely.geometry import shape as _shp_shape
+                                if not _shp_shape(geom_obj).intersects(boundary_shape):
+                                    continue
+                            except Exception:
+                                pass
                         features.append({
                             "type": "Feature",
                             "id": str(el.get("id")),
@@ -1429,6 +1603,27 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
                         g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
                         if g0 and g0.get("type") and g0.get("coordinates"):
                             merged_features.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
+            elif isinstance(api_payload, dict) and isinstance(api_payload.get("states"), list):
+                for st in api_payload["states"]:
+                    if isinstance(st, (list, tuple)) and len(st) >= 7:
+                        lon, lat = st[5], st[6]
+                        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                            callsign = str(st[1] or st[0] or "flight").strip()
+                            merged_features.append({
+                                "type": "Feature",
+                                "id": str(st[0] or callsign),
+                                "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+                                "properties": {
+                                    "icao24": st[0],
+                                    "callsign": callsign,
+                                    "origin_country": st[2] if len(st) > 2 else "",
+                                    "altitude_m": st[7] if len(st) > 7 else None,
+                                    "on_ground": st[8] if len(st) > 8 else None,
+                                    "velocity_ms": st[9] if len(st) > 9 else None,
+                                    "heading_deg": st[10] if len(st) > 10 else None,
+                                    "source": "opensky_network",
+                                },
+                            })
             elif isinstance(api_payload, dict):
                 lat, lon = api_payload.get("latitude"), api_payload.get("longitude")
                 props = {k: v for k, v in api_payload.items() if not isinstance(v, (dict, list))}
@@ -1440,6 +1635,29 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
         data = {"type": "FeatureCollection", "features": merged_features}
     elif isinstance(data, dict) and isinstance(data.get("geojson"), dict):
         data = data["geojson"]
+    elif isinstance(data, dict) and isinstance(data.get("states"), list):
+        opensky_feats = []
+        for st in data["states"]:
+            if isinstance(st, (list, tuple)) and len(st) >= 7:
+                lon, lat = st[5], st[6]
+                if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                    callsign = str(st[1] or st[0] or "flight").strip()
+                    opensky_feats.append({
+                        "type": "Feature",
+                        "id": str(st[0] or callsign),
+                        "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+                        "properties": {
+                            "icao24": st[0],
+                            "callsign": callsign,
+                            "origin_country": st[2] if len(st) > 2 else "",
+                            "altitude_m": st[7] if len(st) > 7 else None,
+                            "on_ground": st[8] if len(st) > 8 else None,
+                            "velocity_ms": st[9] if len(st) > 9 else None,
+                            "heading_deg": st[10] if len(st) > 10 else None,
+                            "source": "opensky_network",
+                        },
+                    })
+        data = {"type": "FeatureCollection", "features": opensky_feats}
     features = data.get("features", []) if isinstance(data, dict) else []
     ctx.log(f"Processing {len(features)} spatial features...")
 
@@ -1663,6 +1881,36 @@ DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
                 "summary": f"API Metrics: {len(flat_metrics)} fields",
             }
 
+    # 2b. OpenSky Live Flights
+    if first_props.get("source") == "opensky_network" and features:
+        rows = [f.get("properties", {}) for f in features[:50] if isinstance(f, dict)]
+        alts = [float(r["altitude_m"]) for r in rows if isinstance(r.get("altitude_m"), (int, float))]
+        vels = [float(r["velocity_ms"]) for r in rows if isinstance(r.get("velocity_ms"), (int, float))]
+        airborne = sum(1 for f in features if isinstance(f, dict) and not (f.get("properties") or {}).get("on_ground"))
+        chart_pairs = [(str(r.get("callsign") or "flight")[:10], float(r["altitude_m"])) for r in rows[:20] if isinstance(r.get("altitude_m"), (int, float))]
+        metrics = {
+            "total_flights": len(features),
+            "airborne_flights": airborne,
+            "avg_altitude_m": round(sum(alts) / len(alts), 1) if alts else None,
+            "max_altitude_m": round(max(alts), 1) if alts else None,
+            "avg_velocity_ms": round(sum(vels) / len(vels), 1) if vels else None,
+            "feature_count": len(features),
+        }
+        return {
+            "outputs": {
+                "result": {
+                    "geojson": data,
+                    "chart_type": "bar",
+                    "chart": {"label": "Flight Altitude (m)", "labels": [p[0] for p in chart_pairs], "values": [p[1] for p in chart_pairs]},
+                    "table": rows,
+                    "metrics": metrics,
+                }
+            },
+            "preview": {"type": "geojson", "geojson": data},
+            "metrics": metrics,
+            "summary": f"Tracked {len(features)} live flights ({airborne} airborne)",
+        }
+
     # 3. Satellite STAC / OSM / General GeoJSON
     cloud_items = []
     for index, feature in enumerate(features):
@@ -1719,6 +1967,9 @@ class PythonProcessNode(BaseNode):
     ]
     config_schema = [
         NodeConfigField(name="code", label="Python Code", field_type="code", default=DEFAULT_PYTHON_CODE),
+        NodeConfigField(name="allowed_imports", label="Approved Python Imports", field_type="text", default="", description="Comma-separated dependencies already installed in the controlled environment."),
+        NodeConfigField(name="package_paths", label="Approved Package Paths", field_type="text", default="", description="Managed package directories; paths are not writable by the node."),
+        NodeConfigField(name="timeout_seconds", label="Execution Timeout (seconds)", field_type="number", default=20),
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
@@ -1857,6 +2108,30 @@ class PythonProcessNode(BaseNode):
                             if g0 and g0.get("type") and g0.get("coordinates"):
                                 eonet_feats.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
                         geo = {"type": "FeatureCollection", "features": eonet_feats}
+                    elif (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict) and isinstance(api_payload.get("states"), list):
+                        opensky_feats = []
+                        for st in api_payload["states"]:
+                            if not isinstance(st, (list, tuple)) or len(st) < 7:
+                                continue
+                            lon, lat = st[5], st[6]
+                            if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                                callsign = str(st[1] or st[0] or "flight").strip()
+                                opensky_feats.append({
+                                    "type": "Feature",
+                                    "id": str(st[0] or callsign),
+                                    "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+                                    "properties": {
+                                        "icao24": st[0],
+                                        "callsign": callsign,
+                                        "origin_country": st[2] if len(st) > 2 else "",
+                                        "altitude_m": st[7] if len(st) > 7 else None,
+                                        "on_ground": st[8] if len(st) > 8 else None,
+                                        "velocity_ms": st[9] if len(st) > 9 else None,
+                                        "heading_deg": st[10] if len(st) > 10 else None,
+                                        "source": "opensky_network",
+                                    },
+                                })
+                        geo = {"type": "FeatureCollection", "features": opensky_feats}
                     elif (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict):
                         lat = api_payload.get("latitude")
                         lon = api_payload.get("longitude")
@@ -1934,16 +2209,22 @@ class PythonProcessNode(BaseNode):
                     "summary": f"Combined {len(source_counts)} live source(s): {len(combined_features)} events",
                 }
             else:
-                with capture_thread_output(stdout_buf, stdout_buf):
-                    exec(compile(code, f"<node:{ctx.node_id}>", "exec"), namespace)
-                    if callable(namespace.get("run")):
-                        raw = namespace["run"](inputs, config, ctx)
-                    elif callable(namespace.get("main")):
-                        params = inspect_python_parameters(code)
-                        kwargs = {p["name"]: config.get(p["name"], inputs.get(p["name"], inputs.get("data"))) for p in params}
-                        raw = namespace["main"](**kwargs)
-                    else:
-                        raw = namespace.get("result") or namespace.get("output") or {"stdout": stdout_buf.getvalue().strip()}
+                # User/LLM code runs in a short-lived child process. The
+                # worker/container remains the OS boundary; this prevents a
+                # node failure or infinite loop from taking down the worker.
+                from core.code_sandbox import execute_isolated_python
+                isolated = execute_isolated_python(
+                    code,
+                    inputs=inputs,
+                    config=resolved_cfg,
+                    timeout_seconds=resolved_cfg.get("timeout_seconds", 20),
+                    work_dir=ctx.work_dir,
+                    allowed_imports=[item.strip() for item in str(resolved_cfg.get("allowed_imports") or "").split(",") if item.strip()],
+                    package_paths=[item.strip() for item in str(resolved_cfg.get("package_paths") or "").split(",") if item.strip()],
+                )
+                for entry in isolated.get("logs", []):
+                    ctx.log(entry.get("message", ""), entry.get("level", "info"))
+                raw = isolated.get("result")
         finally:
             printed = stdout_buf.getvalue().strip()
             if printed:
@@ -2019,9 +2300,9 @@ def _build_instant_manual_dashboard(
     cfg = builder_cfg or {}
     safe_title = _html.escape(title or f"Project {project_id}")
     safe_pid = _html.escape(project_id)
-    ctype = str(chart_type or cfg.get("chart_type") or "bar").lower()
+    ctype = str(chart_type or cfg.get("chart_type") or "none").lower()
     if ctype not in ("bar", "line", "doughnut"):
-        ctype = "bar"
+        ctype = "none"
     theme_key = cfg.get("theme") or "dark_ops"
     if theme_key == "esri_navy":
         theme_key = "navy_pro"
@@ -2051,8 +2332,8 @@ def _build_instant_manual_dashboard(
         return str(v).lower() not in ("false", "0", "no")
 
     show_kpis = _b("show_kpis", True)
-    show_map = _b("show_map", True)
-    show_chart = _b("show_chart", True)
+    show_map = _b("show_map", bool(_bbox)) and bool(_bbox)
+    show_chart = _b("show_chart", ctype != "none") and ctype != "none"
     show_table = _b("show_table", True)
     show_alerts = _b("show_alerts", True)
 
@@ -2408,14 +2689,14 @@ class OutputDashboardNode(BaseNode):
         NodePort(name="dashboard", port_type=PortType.JSON, description="Live dashboard snapshot"),
     ]
     config_schema = [
-        NodeConfigField(name="project_id", label="Project ID (URL: /<id>/dashboard)", field_type="text", default="001"),
+        NodeConfigField(name="project_id", label="Project ID (URL: /<id>/dashboard)", field_type="text", default=""),
         NodeConfigField(name="title", label="WebApp Title", field_type="text", default="Caldrexa Live Telemetry"),
         NodeConfigField(name="render_mode", label="Dashboard Mode", field_type="select", default="ai_generated", options=["ai_generated", "instant_no_ai", "custom_html"]),
-        NodeConfigField(name="layout", label="WebApp Layout (No-Code)", field_type="select", default="sidebar_map_chart", options=["sidebar_map_chart", "fullscreen_map_overlay", "split_map_table", "analytics_grid"]),
-        NodeConfigField(name="theme", label="Color Theme (No-Code)", field_type="select", default="dark_ops", options=["dark_ops", "navy_pro", "light_clean", "amber_tactical", "emerald_forest"]),
-        NodeConfigField(name="basemap", label="Default Map Style", field_type="select", default="dark_gray", options=["dark_gray", "satellite", "terrain", "street", "osm"]),
-        NodeConfigField(name="chart_type", label="Chart Type", field_type="select", default="bar", options=["bar", "line", "doughnut"]),
-        NodeConfigField(name="marker_color", label="Map Marker Color", field_type="select", default="#10B981", options=["#10B981", "#0EA5E9", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6"]),
+        NodeConfigField(name="layout", label="Dashboard Layout (auto or registered component)", field_type="text", default="auto"),
+        NodeConfigField(name="theme", label="Dashboard Theme (auto or registered theme)", field_type="text", default="auto"),
+        NodeConfigField(name="basemap", label="Map Style (auto or registered basemap)", field_type="text", default="auto"),
+        NodeConfigField(name="chart_type", label="Visualization (auto or registered component)", field_type="text", default="auto"),
+        NodeConfigField(name="marker_color", label="Map Marker Color", field_type="text", default=""),
         NodeConfigField(name="show_kpis", label="Show KPI Cards", field_type="boolean", default=True),
         NodeConfigField(name="show_map", label="Show Interactive Map", field_type="boolean", default=True),
         NodeConfigField(name="show_chart", label="Show Chart Panel", field_type="boolean", default=True),
@@ -2455,7 +2736,9 @@ class OutputDashboardNode(BaseNode):
         if not raster_layers:
             raster_layers = [layer for layer in (source_raster_layer, raster_layer) if isinstance(layer, dict)]
 
-        project_id = (config.get("project_id") or "001").strip()
+        project_id = str(config.get("project_id") or "").strip()
+        if not project_id:
+            return NodeResult(status="failed", error="Dashboard project_id must be assigned by the workflow infrastructure.")
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
         metrics = dict(res.get("metrics") or {})
         chart = res.get("chart") if isinstance(res.get("chart"), dict) else None
@@ -2494,6 +2777,9 @@ class OutputDashboardNode(BaseNode):
             else:
                 chart = {"label": "Value", "labels": [], "values": []}
 
+        from core.visualization_registry import VisualizationRegistry
+        visual_choice = VisualizationRegistry.choose({"geojson": geojson, "chart": chart, "metrics": metrics, "table": res.get("table") or []}, str(config.get("chart_type") or ""))
+
         title = config.get("title") or "Caldrexa Live Telemetry"
         provenance = []
         if isinstance(geojson, dict):
@@ -2513,7 +2799,8 @@ class OutputDashboardNode(BaseNode):
             "run_id": ctx.run_id,
             "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "title": title,
-            "chart_type": res.get("chart_type") or config.get("chart_type") or "bar",
+            "chart_type": visual_choice.get("chart_type") or res.get("chart_type") or "none",
+            "visualization_components": visual_choice.get("components", []),
             "geojson": geojson,
             "raster_layer": raster_layer,
             "source_raster_layer": source_raster_layer,
@@ -2583,13 +2870,20 @@ class OutputDashboardNode(BaseNode):
                         workflow_prompt = workflow_flow.get("prompt") or title
                     except (OSError, ValueError):
                         pass
-                    synthesize_project_dashboard(
+                    import concurrent.futures
+                    _dash_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                    _fut = _dash_pool.submit(
+                        synthesize_project_dashboard,
                         project_id=project_id,
                         title=title,
                         prompt=workflow_prompt,
                         sample_data=snapshot,
                         flow=workflow_flow,
                     )
+                    try:
+                        _fut.result(timeout=25)
+                    finally:
+                        _dash_pool.shutdown(wait=False, cancel_futures=True)
                 except Exception as exc:
                     # Keep the pipeline usable when the AI gateway is offline;
                     # the validated live-data builder remains the safe fallback.
@@ -2656,7 +2950,7 @@ class AlertNode(BaseNode):
     ]
     config_schema = [
         NodeConfigField(name="condition", label="Condition", field_type="select", default="always", options=["always", "gt", "gte", "lt", "lte"]),
-        NodeConfigField(name="metric_key", label="Metric Key", field_type="text", default="feature_count"),
+        NodeConfigField(name="metric_key", label="Metric Key", field_type="text", default=""),
         NodeConfigField(name="threshold", label="Threshold Value", field_type="number", default=0),
         NodeConfigField(name="message", label="Alert Message", field_type="text", default="New geospatial data processed!"),
         NodeConfigField(name="gmail_user", label="Gmail Sender (Free SMTP)", field_type="text", default=""),
@@ -2716,9 +3010,11 @@ class AlertNode(BaseNode):
         res = inputs.get("result") or inputs.get("data") or inputs.get("input") or {}
         metrics = res.get("metrics", {}) if isinstance(res, dict) else {}
         cond = config.get("condition") or "always"
-        key = config.get("metric_key") or "feature_count"
+        key = str(config.get("metric_key") or "").strip()
         threshold = float(config.get("threshold") or 0)
-        val = metrics.get(key)
+        if cond != "always" and not key:
+            raise ValueError("Alert metric_key is required for a conditional alert")
+        val = metrics.get(key) if key else None
 
         if cond not in {"always", "gt", "gte", "lt", "lte"}:
             raise ValueError(f"Unsupported alert condition: {cond}")
@@ -2738,15 +3034,10 @@ class AlertNode(BaseNode):
                 prefix = msg.split(":")[0].strip() if ":" in msg else "Alert"
                 msg = f"{prefix}: {res['summary']}"
             elif isinstance(metrics, dict) and metrics:
-                ev_cnt = metrics.get("total_events") or metrics.get("feature_count") or metrics.get("features")
-                max_m = metrics.get("max_magnitude")
-                parts = []
-                if ev_cnt is not None:
-                    parts.append(f"{ev_cnt} live events")
-                if max_m is not None:
-                    parts.append(f"Max M {max_m}")
-                if parts:
-                    msg = f"Hazard Alert: {', '.join(parts)}"
+                numeric = [(str(name), value) for name, value in metrics.items() if isinstance(value, (int, float)) and not isinstance(value, bool)]
+                if numeric:
+                    name, value = numeric[0]
+                    msg = f"Alert: {name}={value}"
         channels_sent: List[str] = []
 
         if triggered:
@@ -2812,21 +3103,119 @@ class AlertNode(BaseNode):
 # ============================================================
 # 7. UNIVERSAL HTTP / REST API / WEBHOOK NODE
 # ============================================================
-HTTP_PRESETS: Dict[str, str] = {
-    "Open-Meteo Weather (Delhi)": "https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true",
-    "USGS All-Day Earthquakes": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
-    "NASA EONET Live Disasters": "https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=10",
-    "Open-Meteo Air Quality (Delhi)": "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=28.61&longitude=77.20&hourly=pm2_5,us_aqi&forecast_days=1",
-    "ISS Live Position": "https://api.wheretheiss.at/v1/satellites/25544",
-}
-
-
 @register_node
 class HttpRequestNode(BaseNode):
     node_type = "http_request"
     title = "HTTP / REST API"
     category = "data"
-    description = "Call any REST API or Webhook (GET/POST/PUT/DELETE) or pick a ready-made public API preset."
+    description = "Call a user-supplied or verified REST API/Webhook with bounded retries, pagination, and rate limiting."
+
+    @staticmethod
+    def _extract_generic_geojson(payload: Any, source_label: str = "api_request") -> Optional[Dict[str, Any]]:
+        """Auto-extract real GeoJSON Point/Geometry features from common REST JSON shapes."""
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("type") == "FeatureCollection" and isinstance(payload.get("features"), list):
+            return payload
+
+        # 1. OpenSky Network states array
+        if isinstance(payload.get("states"), list):
+            feats = []
+            for st in payload["states"][:1000]:
+                if isinstance(st, (list, tuple)) and len(st) >= 7:
+                    lon, lat = st[5], st[6]
+                    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+                        callsign = str(st[1] or st[0] or "flight").strip()
+                        feats.append({
+                            "type": "Feature",
+                            "id": str(st[0] or callsign),
+                            "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+                            "properties": {
+                                "icao24": st[0],
+                                "callsign": callsign,
+                                "origin_country": st[2] if len(st) > 2 else "",
+                                "altitude_m": st[7] if len(st) > 7 else None,
+                                "on_ground": st[8] if len(st) > 8 else None,
+                                "velocity_ms": st[9] if len(st) > 9 else None,
+                                "heading_deg": st[10] if len(st) > 10 else None,
+                                "source": "opensky_network",
+                            },
+                        })
+            return {"type": "FeatureCollection", "features": feats} if feats else None
+
+        # 2. NASA EONET events
+        if isinstance(payload.get("events"), list):
+            feats = []
+            for ev in payload["events"][:1000]:
+                if isinstance(ev, dict):
+                    geoms = ev.get("geometry") or []
+                    g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
+                    if g0 and g0.get("type") and g0.get("coordinates"):
+                        feats.append({
+                            "type": "Feature",
+                            "id": ev.get("id"),
+                            "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]},
+                            "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"},
+                        })
+            return {"type": "FeatureCollection", "features": feats} if feats else None
+
+        def _extract_lat_lon(rec: Dict[str, Any]) -> Optional[tuple]:
+            lat_keys = ("latitude", "lat", "lat_deg")
+            lon_keys = ("longitude", "lon", "lng", "long", "lon_deg")
+            lat_v = next((rec.get(k) for k in lat_keys if isinstance(rec.get(k), (int, float)) and not isinstance(rec.get(k), bool)), None)
+            lon_v = next((rec.get(k) for k in lon_keys if isinstance(rec.get(k), (int, float)) and not isinstance(rec.get(k), bool)), None)
+            if lat_v is not None and lon_v is not None and -90 <= float(lat_v) <= 90 and -180 <= float(lon_v) <= 180:
+                return float(lat_v), float(lon_v)
+            for nest_key in ("location", "coord", "coordinates", "position", "geo"):
+                nested = rec.get(nest_key)
+                if isinstance(nested, dict):
+                    res = _extract_lat_lon(nested)
+                    if res is not None:
+                        return res
+                elif isinstance(nested, (list, tuple)) and len(nested) >= 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in nested[:2]):
+                    lon_c, lat_c = float(nested[0]), float(nested[1])
+                    if -90 <= lat_c <= 90 and -180 <= lon_c <= 180:
+                        return lat_c, lon_c
+            return None
+
+        # 3. Generic list of records (items/results/records/data/stations/etc.)
+        candidate_lists: List[List[Any]] = []
+        for val in payload.values():
+            if isinstance(val, list) and val and isinstance(val[0], dict):
+                candidate_lists.append(val)
+            elif isinstance(val, dict):
+                for sub_val in val.values():
+                    if isinstance(sub_val, list) and sub_val and isinstance(sub_val[0], dict):
+                        candidate_lists.append(sub_val)
+
+        feats = []
+        for lst in candidate_lists:
+            for item in lst[:1000]:
+                if not isinstance(item, dict):
+                    continue
+                geom = item.get("geometry") if isinstance(item.get("geometry"), dict) and item["geometry"].get("type") and item["geometry"].get("coordinates") else None
+                if geom is None:
+                    coords = _extract_lat_lon(item)
+                    if coords is not None:
+                        geom = {"type": "Point", "coordinates": [coords[1], coords[0]]}
+                if geom is None:
+                    continue
+                props = {k: v for k, v in item.items() if isinstance(v, (str, int, float, bool))}
+                props.setdefault("source", source_label)
+                feats.append({"type": "Feature", "geometry": geom, "properties": props})
+            if feats:
+                return {"type": "FeatureCollection", "features": feats}
+
+        # 4. Single-point top-level object (e.g. Open-Meteo or single sensor)
+        top_coords = _extract_lat_lon(payload)
+        if top_coords is not None:
+            props = {k: v for k, v in payload.items() if isinstance(v, (str, int, float, bool))}
+            props.setdefault("source", source_label)
+            return {
+                "type": "FeatureCollection",
+                "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [top_coords[1], top_coords[0]]}, "properties": props}],
+            }
+        return None
     icon = "globe"
     worker_tag = "default"
     inputs = [
@@ -2840,11 +3229,11 @@ class HttpRequestNode(BaseNode):
             name="api_preset",
             label="Quick API Preset (No Typing)",
             field_type="select",
-            default="Open-Meteo Weather (Delhi)",
-            options=["Custom URL (use Endpoint URL)"] + list(HTTP_PRESETS.keys()),
+            default="Custom URL (use Endpoint URL)",
+            options=["Custom URL (use Endpoint URL)"],
         ),
         NodeConfigField(name="method", label="HTTP Method", field_type="select", default="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
-        NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default="https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true"),
+        NodeConfigField(name="url", label="Custom Endpoint URL", field_type="text", default=""),
         NodeConfigField(name="headers_json", label="Headers (JSON)", field_type="code", default="{}"),
         NodeConfigField(name="body_json", label="Body (JSON for POST/PUT)", field_type="code", default=""),
         NodeConfigField(name="query_params_json", label="Query Parameters (JSON)", field_type="code", default="{}", description="Merged into the endpoint URL at runtime."),
@@ -2852,6 +3241,9 @@ class HttpRequestNode(BaseNode):
         NodeConfigField(name="secret_auth", label="Saved Secret Auth", field_type="select", default="none", options=["none", "bearer", "api_key"]),
         NodeConfigField(name="secret_header", label="API-Key Header", field_type="text", default="X-API-Key"),
         NodeConfigField(name="response_path", label="Response Data Path (optional)", field_type="text", default="", placeholder="e.g. hourly.temperature_2m", description="Safe dotted path; no code execution."),
+        NodeConfigField(name="next_url_path", label="Next-page URL Path (optional)", field_type="text", default="", placeholder="e.g. links.next or pagination.next"),
+        NodeConfigField(name="max_pages", label="Maximum Pages", field_type="number", default=1, description="Follow a discovered next URL; bounded to protect the workflow."),
+        NodeConfigField(name="rate_limit_delay_ms", label="Delay Between Pages (ms)", field_type="number", default=0),
         NodeConfigField(name="timeout_seconds", label="Timeout (seconds)", field_type="number", default=25),
         NodeConfigField(name="max_response_bytes", label="Maximum Response Bytes", field_type="number", default=10485760),
         NodeConfigField(name="retries", label="Retries", field_type="number", default=2),
@@ -2862,7 +3254,7 @@ class HttpRequestNode(BaseNode):
         from core.api_client import ApiRequestError, extract_path, request_json
         cfg = resolve_secrets(config)
         preset = cfg.get("api_preset")
-        url = HTTP_PRESETS.get(preset) or (cfg.get("url") or "").strip()
+        url = (cfg.get("url") or "").strip()
         if not url:
             return NodeResult(status="failed", error="HTTP Request URL is required")
         method = (cfg.get("method") or "GET").upper()
@@ -2911,26 +3303,57 @@ class HttpRequestNode(BaseNode):
             elif inputs:
                 body = inputs.get("data") or inputs.get("result") or inputs
 
-        try:
-            response = request_json(
-                url,
-                method=method,
-                headers=headers,
-                body=body,
-                timeout=cfg.get("timeout_seconds") or 25,
-                max_response_bytes=cfg.get("max_response_bytes") or 10 * 1024 * 1024,
-                retries=cfg.get("retries") if cfg.get("retries") is not None else 2,
-                cancel_check=ctx.is_cancelled,
-                circuit_breaker=_api_circuit_for(url),
-            )
-        except ApiRequestError as exc:
-            ctx.log(str(exc), "error")
-            return NodeResult(status="failed", error=str(exc), summary=f"{method} API request failed")
+        responses = []
+        current_url = url
+        max_pages = max(1, min(int(cfg.get("max_pages") or 1), 100))
+        for page in range(max_pages):
+            try:
+                response = request_json(
+                    current_url,
+                    method=method,
+                    headers=headers,
+                    body=body,
+                    timeout=cfg.get("timeout_seconds") or 25,
+                    max_response_bytes=cfg.get("max_response_bytes") or 10 * 1024 * 1024,
+                    retries=cfg.get("retries") if cfg.get("retries") is not None else 2,
+                    cancel_check=ctx.is_cancelled,
+                    circuit_breaker=_api_circuit_for(current_url),
+                )
+            except ApiRequestError as exc:
+                ctx.log(str(exc), "error")
+                return NodeResult(status="failed", error=str(exc), summary=f"{method} API request failed on page {page + 1}")
+            responses.append(response)
+            if page + 1 >= max_pages or not cfg.get("next_url_path"):
+                break
+            next_url = extract_path(response.get("data"), str(cfg.get("next_url_path") or ""))
+            if isinstance(next_url, dict):
+                next_url = next_url.get("href") or next_url.get("url")
+            if not isinstance(next_url, str) or not next_url.startswith(("http://", "https://")) or next_url == current_url:
+                break
+            current_url = next_url
+            delay = max(0.0, min(float(cfg.get("rate_limit_delay_ms") or 0) / 1000.0, 60.0))
+            if delay:
+                time.sleep(delay)
 
+        response = responses[0]
         parsed = response.get("data")
+        if len(responses) > 1:
+            page_values = [item.get("data") for item in responses]
+            if all(isinstance(item, list) for item in page_values):
+                parsed = [entry for item in page_values for entry in item]
+            elif all(isinstance(item, dict) for item in page_values):
+                parsed = dict(page_values[0])
+                for key in set().union(*(item.keys() for item in page_values)):
+                    lists = [item.get(key) for item in page_values if isinstance(item.get(key), list)]
+                    if lists:
+                        parsed[key] = [entry for values in lists for entry in values]
         selected = extract_path(parsed, str(cfg.get("response_path") or "")) if cfg.get("response_path") else parsed
-        ctx.log(f"{method} {url} -> {response['status_code']} ({response['bytes']} bytes)")
+        ctx.log(f"{method} {url} -> {response['status_code']} ({response['bytes']} bytes, pages={len(responses)})")
         out = selected if isinstance(selected, dict) else {"items": selected, "count": len(selected) if isinstance(selected, list) else 1}
+        if isinstance(out, dict) and "geojson" not in out:
+            extracted_geo = self._extract_generic_geojson(out, source_label=url or "api_request")
+            if extracted_geo is not None:
+                out["geojson"] = extracted_geo
         if "metrics" not in out:
             out["metrics"] = {"http_status": response["status_code"], "response_bytes": response["bytes"]}
         return NodeResult(
@@ -3563,8 +3986,8 @@ class AiPromptNode(BaseNode):
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         import re
-        from core.openrouter_client import OpenRouterClient
-        client = OpenRouterClient()
+        from core.ai_router import AIRouterClient
+        client = AIRouterClient()
         upstream = inputs.get("data") or inputs.get("result") or {}
         mode = (config.get("output_mode") or "text").strip()
         u_prompt = (config.get("user_prompt") or "Summarize {{input}}").replace("{{input}}", json.dumps(upstream)[:3000])

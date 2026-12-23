@@ -35,7 +35,7 @@ class NodeConfigField(BaseModel):
 
 
 class NodeResult(BaseModel):
-    status: str = "success"  # "success" | "failed"
+    status: str = "success"  # "success" | "failed" | "waiting" | "skipped"
     outputs: Dict[str, Any] = Field(default_factory=dict)
     preview: Optional[Dict[str, Any]] = None
     metrics: Dict[str, Any] = Field(default_factory=dict)
@@ -122,6 +122,11 @@ class BaseNode(ABC):
     icon: str = "box"
     worker_tag: str = "default"
     type_version: int = 1
+    # Optional metadata consumed by the autonomous planner. Concrete nodes can
+    # extend these lists without changing planner code.
+    capabilities: List[str] = []
+    dependencies: List[str] = []
+    execution_requirements: Dict[str, Any] = {}
     inputs: List[NodePort] = []
     outputs: List[NodePort] = []
     config_schema: List[NodeConfigField] = []
@@ -146,6 +151,9 @@ class BaseNode(ABC):
             "icon": cls.icon,
             "worker_tag": cls.worker_tag,
             "typeVersion": cls.type_version,
+            "capabilities": list(cls.capabilities) or [cls.category, cls.node_type],
+            "dependencies": list(cls.dependencies),
+            "execution_requirements": dict(cls.execution_requirements) or {"worker_tag": cls.worker_tag, "retryable": True},
             "retryOnFail": True,
             "maxTries": 1,
             "continueOnFail": False,
@@ -203,6 +211,14 @@ class NodeRegistry:
     def load_builtins(cls) -> None:
         """Import built-in architecture so @register_node decorators execute."""
         import core.nodes.pipeline_nodes  # noqa: F401
+        # Third-party nodes can be installed without changing the planner.
+        # Imports are opt-in and failures are surfaced to the caller instead
+        # of silently advertising a capability that was not loaded.
+        import importlib
+        import os
+        modules = [m.strip() for m in os.environ.get("CALDREXA_NODE_MODULES", "").split(",") if m.strip()]
+        for module in modules:
+            importlib.import_module(module)
 
 
 def register_node(node_cls: Type[BaseNode]) -> Type[BaseNode]:

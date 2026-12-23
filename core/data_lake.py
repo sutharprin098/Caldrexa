@@ -88,6 +88,26 @@ def get_manifest(project_id: str, asset_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+_PC_BLOB_HOSTS = (
+    "sentinel2l2a01.blob.core.windows.net",
+    "sentinel2l1c01.blob.core.windows.net",
+    "elevationeuwest.blob.core.windows.net",
+)
+
+
+def _is_planetary_computer_url(url: str) -> bool:
+    return urllib.parse.urlsplit(url).hostname in _PC_BLOB_HOSTS
+
+
+def _sign_planetary_computer_url(url: str) -> str:
+    if not _is_planetary_computer_url(url):
+        return url
+    sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
+    with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
+        signed = json.loads(signed_response.read().decode("utf-8"))
+    return signed.get("href") or url
+
+
 def download_asset(
     project_id: str,
     url: str,
@@ -101,27 +121,24 @@ def download_asset(
     safe_name = os.path.basename(filename or url.split("?", 1)[0].rstrip("/").split("/")[-1] or asset_id)
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
     partial = raw_path + ".part"
-    download_url = url
-    is_planetary_computer_asset = any(host in url for host in ("sentinel2l2a01.blob.core.windows.net", "sentinel2l1c01.blob.core.windows.net", "elevationeuwest.blob.core.windows.net"))
-
-    def _signed_asset_url() -> str:
-        if not is_planetary_computer_asset:
-            return url
-        sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
-        with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
-            signed = json.loads(signed_response.read().decode("utf-8"))
-        return signed.get("href") or url
-
-    if is_planetary_computer_asset:
-        download_url = _signed_asset_url()
-    request = urllib.request.Request(download_url, headers={"User-Agent": "Caldrexa/2.0 real-data-downloader"})
+    is_planetary_computer_asset = _is_planetary_computer_url(url)
+    for attempt in range(3):
+        download_url = _sign_planetary_computer_url(url)
+        request = urllib.request.Request(download_url, headers={"User-Agent": "Caldrexa/2.0 real-data-downloader"})
+        try:
+            response = urllib.request.urlopen(request, timeout=60)
+            break
+        except urllib.error.HTTPError as exc:
+            if not is_planetary_computer_asset or exc.code not in (401, 403) or attempt == 2:
+                raise
+            exc.close()
     started = time.time()
     digest = hashlib.sha256()
     size = 0
     last_report_at = 0.0
     total_bytes = 0
     try:
-        with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as output:
+        with response, open(partial, "wb") as output:
             try:
                 total_bytes = int(response.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
@@ -144,6 +161,8 @@ def download_asset(
                         "percent": round((size / total_bytes) * 100, 2) if total_bytes else None,
                     })
                     last_report_at = now
+        if total_bytes and size != total_bytes:
+            raise IOError(f"Incomplete asset: expected {total_bytes} bytes, received {size}.")
         if size == 0:
             raise RuntimeError("Downloaded asset is empty.")
         if progress_callback:
@@ -202,13 +221,8 @@ def download_asset_window(
     safe_name = os.path.basename(filename or url.split("?", 1)[0].rstrip("/").split("/")[-1] or asset_id)
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
     partial = raw_path + ".part"
-    download_url = url
-    is_planetary_computer_asset = any(host in url for host in ("sentinel2l2a01.blob.core.windows.net", "sentinel2l1c01.blob.core.windows.net", "elevationeuwest.blob.core.windows.net"))
-    if is_planetary_computer_asset:
-        sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=" + urllib.parse.quote(url, safe="")
-        with urllib.request.urlopen(urllib.request.Request(sign_url, headers={"User-Agent": "Caldrexa/2.0"}), timeout=30) as signed_response:
-            signed = json.loads(signed_response.read().decode("utf-8"))
-        download_url = signed.get("href") or url
+    is_planetary_computer_asset = _is_planetary_computer_url(url)
+    download_url = _sign_planetary_computer_url(url)
 
     import rasterio
     from rasterio.warp import transform_bounds
@@ -219,25 +233,28 @@ def download_asset_window(
         progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": 0, "percent": None})
     try:
         def _read_window(active_url: str):
+            vsi_url = active_url if active_url.startswith("/vsicurl/") else f"/vsicurl/{active_url}"
             # Avoid stale GDAL range-cache entries.  Planetary Computer signs
             # each retry separately because a failed Azure range response can
             # otherwise be reused for the same COG tile.
             with rasterio.Env(
                 CPL_VSIL_CURL_NON_CACHED="YES",
                 GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff",
                 GDAL_HTTP_MAX_RETRY="3",
                 GDAL_HTTP_RETRY_DELAY="1",
             ):
-                with rasterio.open(active_url) as source:
+                with rasterio.open(vsi_url) as source:
                     if not source.crs:
                         raise ValueError("Remote raster has no CRS; refusing to create an unreferenced output.")
                     native_bbox = transform_bounds("EPSG:4326", source.crs, *[float(v) for v in bbox], densify_pts=21)
                     requested = from_bounds(*native_bbox, transform=source.transform)
                     try:
                         window = intersection(requested, Window(0, 0, source.width, source.height))
-                    except Exception as exc:
+                    except rasterio.errors.WindowError as exc:
                         raise ValueError("The requested AOI does not intersect the remote raster.") from exc
-                    window = window.round_offsets().round_lengths()
+                    rows, cols = window.toslices()
+                    window = Window.from_slices(rows, cols)
                     if window.width < 1 or window.height < 1:
                         raise ValueError("The requested AOI produced an empty remote raster window.")
                     array = source.read(window=window)
@@ -253,20 +270,16 @@ def download_asset_window(
                     )
                     return array, profile, list(source.descriptions), source.crs, source.res, window
 
-        last_error = None
         for attempt in range(1, 4):
             try:
                 array, profile, descriptions, source_crs, source_resolution, window = _read_window(download_url)
                 break
-            except rasterio.errors.RasterioIOError as exc:
-                last_error = exc
+            except rasterio.errors.RasterioIOError:
                 if attempt >= 3 or not is_planetary_computer_asset:
                     raise
-                download_url = _signed_asset_url()
+                download_url = _sign_planetary_computer_url(url)
                 if progress_callback:
                     progress_callback({"status": "retrying", "downloaded_bytes": 0, "total_bytes": 0, "percent": None, "attempt": attempt + 1})
-        else:
-            raise last_error or RuntimeError("Remote raster window read failed.")
 
         with rasterio.open(partial, "w", **profile) as target:
             target.write(array)
@@ -281,14 +294,14 @@ def download_asset_window(
             )
         if not os.path.exists(partial) or os.path.getsize(partial) == 0:
             raise RuntimeError("Remote raster window produced an empty file.")
-        os.replace(partial, raw_path)
-        size = os.path.getsize(raw_path)
+        size = os.path.getsize(partial)
         digest = hashlib.sha256()
-        with open(raw_path, "rb") as handle:
+        with open(partial, "rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         if progress_callback:
             progress_callback({"status": "verified", "downloaded_bytes": size, "total_bytes": size, "percent": 100.0})
+        os.replace(partial, raw_path)
     except Exception:
         if os.path.exists(partial):
             os.unlink(partial)
@@ -320,29 +333,43 @@ def mosaic_raster_assets(
     filename: str = "boundary_mosaic.tif",
     metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Merge verified GeoTIFF tiles into one project-scoped GeoTIFF."""
+    """Merge verified GeoTIFF tiles into one project-scoped GeoTIFF (reprojecting mismatched CRS if needed)."""
     paths = [str(item.get("path") or "") for item in manifests]
     paths = [path for path in paths if os.path.isfile(path) and path.lower().endswith((".tif", ".tiff"))]
     if not paths:
         raise ValueError("At least one verified GeoTIFF is required for a mosaic.")
     import rasterio
     from rasterio.merge import merge
+    from rasterio.vrt import WarpedVRT
 
     root = lake_root(project_id)
     asset_id = uuid.uuid4().hex
     safe_name = os.path.basename(filename) or f"{asset_id}.tif"
     output_path = os.path.join(root, "processed", f"{asset_id}_{safe_name}")
-    sources = [rasterio.open(path) for path in paths]
+    raw_sources = [rasterio.open(path) for path in paths]
+    target_crs = raw_sources[0].crs
+    sources = [
+        (src if src.crs == target_crs else WarpedVRT(src, crs=target_crs))
+        for src in raw_sources
+    ]
     try:
         mosaic, transform = merge(sources)
-        profile = sources[0].profile.copy()
-        profile.update(driver="GTiff", height=mosaic.shape[1], width=mosaic.shape[2], transform=transform, compress="deflate", tiled=False)
+        profile = raw_sources[0].profile.copy()
+        profile.update(driver="GTiff", crs=target_crs, height=mosaic.shape[1], width=mosaic.shape[2], transform=transform, compress="deflate", tiled=False)
         with rasterio.open(output_path, "w", **profile) as target:
             target.write(mosaic)
             target.update_tags(CALDREXA_MOSAIC_SOURCES=json.dumps(paths))
     finally:
-        for source in sources:
-            source.close()
+        for src in sources:
+            try:
+                src.close()
+            except Exception:
+                pass
+        for src in raw_sources:
+            try:
+                src.close()
+            except Exception:
+                pass
     digest = hashlib.sha256()
     size = 0
     with open(output_path, "rb") as handle:
@@ -355,6 +382,76 @@ def mosaic_raster_assets(
         "sha256": digest.hexdigest(), "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "status": "verified", "download_mode": "mosaic", "source_asset_ids": [m.get("asset_id") for m in manifests],
         **(metadata or {}),
+    }
+    manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
+    manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(output_path, safe='')}"
+    return save_manifest(project_id, manifest)
+
+
+def clip_raster_to_boundary(
+    project_id: str,
+    raster_manifest: Dict[str, Any],
+    boundary_geojson: Dict[str, Any],
+    filename: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Strictly clip a GeoTIFF to a GeoJSON boundary polygon (nodata outside)."""
+    src_path = str(raster_manifest.get("path") or "")
+    if not os.path.isfile(src_path):
+        raise ValueError("Source raster file missing for boundary clip.")
+    import rasterio
+    from rasterio.mask import mask as rio_mask
+    from rasterio.warp import transform_geom
+
+    geoms: List[Dict[str, Any]] = []
+    if boundary_geojson.get("type") == "FeatureCollection":
+        geoms = [f["geometry"] for f in (boundary_geojson.get("features") or []) if isinstance(f, dict) and f.get("geometry")]
+    elif boundary_geojson.get("type") == "Feature" and boundary_geojson.get("geometry"):
+        geoms = [boundary_geojson["geometry"]]
+    elif boundary_geojson.get("type") in ("Polygon", "MultiPolygon"):
+        geoms = [boundary_geojson]
+    if not geoms:
+        return raster_manifest
+
+    root = lake_root(project_id)
+    asset_id = uuid.uuid4().hex
+    base = filename or f"clipped_{os.path.basename(src_path)}"
+    safe_name = os.path.basename(base) or f"{asset_id}.tif"
+    output_path = os.path.join(root, "processed", f"{asset_id}_{safe_name}")
+
+    with rasterio.open(src_path) as src:
+        if not src.crs:
+            return raster_manifest
+        native_geoms = [transform_geom("EPSG:4326", src.crs, g) for g in geoms]
+        nodata_val = src.nodata if src.nodata is not None else 0
+        out_img, out_transform = rio_mask(src, native_geoms, crop=True, nodata=nodata_val)
+        profile = src.profile.copy()
+        profile.update(
+            driver="GTiff",
+            height=out_img.shape[1],
+            width=out_img.shape[2],
+            transform=out_transform,
+            nodata=nodata_val,
+            compress="deflate",
+            tiled=False,
+        )
+        with rasterio.open(output_path, "w", **profile) as dst:
+            dst.write(out_img)
+
+    digest = hashlib.sha256()
+    size = 0
+    with open(output_path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    manifest = {
+        **raster_manifest,
+        "asset_id": asset_id,
+        "filename": safe_name,
+        "path": output_path,
+        "size_bytes": size,
+        "sha256": digest.hexdigest(),
+        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "download_mode": "boundary_clipped",
     }
     manifest["file_url"] = f"/api/data/file/{project_id}/{asset_id}"
     manifest["preview_url"] = f"/api/raster/preview?path={urllib.parse.quote(output_path, safe='')}"

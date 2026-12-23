@@ -16,10 +16,13 @@ import shutil
 import subprocess
 import tempfile
 import time
+import logging
 from typing import Any, Dict, List, Optional
 from core.windows_process import hidden_process_kwargs
 
 from core.project_store import get_projects_root
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECTS_ROOT = get_projects_root()
@@ -153,7 +156,8 @@ def _load_gis_dashboard_skill() -> str:
             text = f.read()
         text = re.sub(r"^---.*?---\s*", "", text, flags=re.DOTALL).strip()
         return text[:3500]
-    except Exception:
+    except Exception as exc:
+        logger.warning("GIS dashboard skill could not be loaded: %s", exc)
         return ""
 
 
@@ -197,7 +201,8 @@ def get_dashboard_build(project_id: str) -> Optional[str]:
     try:
         with open(_spec_path(project_id), "r", encoding="utf-8") as f:
             return json.load(f).get("build_id")
-    except Exception:
+    except Exception as exc:
+        logger.debug("Dashboard build metadata unavailable for %s: %s", project_id, exc)
         return None
 
 
@@ -224,14 +229,76 @@ def _build_live_bridge_script(project_id: str, build_id: str) -> str:
   const CALDREXA_BUILD = {json.dumps(build_id)};
   const CALDREXA_LIVE_API = `/api/apps/${{CALDREXA_PROJECT_ID}}/live`;
   const CALDREXA_RUN_API = `/api/apps/${{CALDREXA_PROJECT_ID}}/run`;
-  setInterval(async () => {{
-    try {{
-      const r = await fetch(CALDREXA_LIVE_API, {{ cache: 'no-store' }});
-      if (!r.ok) return;
-      const p = await r.json();
-      if (p.dashboard_build && p.dashboard_build !== CALDREXA_BUILD) location.reload();
-    }} catch (_) {{}}
-  }}, 3500);
+  (function() {{
+    const _clxOverlays = new Map();
+    const _hookLeaflet = () => {{
+      if (!window.L || !L.Map || L.Map.prototype.__clxHooked) return;
+      L.Map.prototype.__clxHooked = true;
+      const origInit = L.Map.prototype.initialize;
+      L.Map.prototype.initialize = function() {{
+        window.__clxActiveMap = this;
+        return origInit.apply(this, arguments);
+      }};
+    }};
+    _hookLeaflet();
+    document.addEventListener('DOMContentLoaded', _hookLeaflet);
+
+    async function _syncRasterAndBuild() {{
+      _hookLeaflet();
+      try {{
+        const r = await fetch(CALDREXA_LIVE_API, {{ cache: 'no-store' }});
+        if (!r.ok) return;
+        const p = await r.json();
+        if (p.dashboard_build && p.dashboard_build !== CALDREXA_BUILD) {{
+          location.reload();
+          return;
+        }}
+        const map = window.__clxActiveMap;
+        const dash = p.dashboard || {{}};
+        const layers = Array.isArray(dash.raster_layers) && dash.raster_layers.length
+          ? dash.raster_layers
+          : (dash.raster_layer ? [dash.raster_layer] : []);
+        if (map && window.L && layers.length) {{
+          const activeUrls = new Set();
+          layers.forEach((rl) => {{
+            if (!rl || !rl.url) return;
+            const b = rl.bounds || (Array.isArray(rl.bounds_4326) && rl.bounds_4326.length === 4
+              ? [[rl.bounds_4326[0], rl.bounds_4326[1]], [rl.bounds_4326[2], rl.bounds_4326[3]]]
+              : null);
+            if (!b) return;
+            activeUrls.add(rl.url);
+            if (!_clxOverlays.has(rl.url)) {{
+              const leafletBounds = [[b[0][1], b[0][0]], [b[1][1], b[1][0]]];
+              const ov = L.imageOverlay(rl.url, leafletBounds, {{ opacity: 0.85, interactive: false }}).addTo(map);
+              if (ov.bringToFront) ov.bringToFront();
+              _clxOverlays.set(rl.url, ov);
+            }}
+          }});
+          for (const [u, ov] of _clxOverlays.entries()) {{
+            if (!activeUrls.has(u)) {{
+              try {{ map.removeLayer(ov); }} catch (_) {{}}
+              _clxOverlays.delete(u);
+            }}
+          }}
+        }}
+      }} catch (_) {{}}
+    }}
+    setTimeout(_syncRasterAndBuild, 500);
+    setInterval(_syncRasterAndBuild, 3500);
+    const _reportedErrs = new Set();
+    const _reportDashErr = (msg, src) => {{
+      const key = String(msg || '').slice(0, 120);
+      if (!key || _reportedErrs.has(key)) return;
+      _reportedErrs.add(key);
+      fetch(`/api/apps/${{CALDREXA_PROJECT_ID}}/report-error`, {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ error: key, source: String(src || 'dashboard'), build_id: CALDREXA_BUILD }})
+      }}).catch(() => {{}});
+    }};
+    window.addEventListener('error', (e) => _reportDashErr(e.message, `${{e.filename}}:${{e.lineno}}`));
+    window.addEventListener('unhandledrejection', (e) => _reportDashErr(e.reason?.message || String(e.reason), 'promise'));
+  }})();
 </script>
 """
 
@@ -373,8 +440,8 @@ def _llm_write_dashboard_html(
     sample_data: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Write a complete custom HTML5 dashboard from scratch using AI with auto-retry."""
-    from core.openrouter_client import OpenRouterClient
-    client = OpenRouterClient()
+    from core.ai_router import AIRouterClient
+    client = AIRouterClient()
     if not client.is_configured():
         raise RuntimeError("FreeLLMAPI is not configured. Set FREELLMAPI_API_KEY and start FreeLLMAPI.")
 
@@ -403,19 +470,18 @@ def _llm_write_dashboard_html(
     sys_prompt = (
         "You are an elite GIS frontend engineer. Write a complete, polished, self-contained HTML5 GIS Operations Dashboard (<!DOCTYPE html>...</html>).\n"
         "Libraries: TailwindCSS CDN, Leaflet 1.9.4 CSS+JS CDN (NO integrity= attributes), Chart.js 4.4.0 UMD CDN (https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js — NEVER chart.min.js). Always use standard Tailwind classes (e.g. bg-slate-900, bg-amber-600, bg-teal-700) or inline CSS colors, never invented class names like bg-navy.\n"
-        "STRICT LAYOUT (native GIS workbench, fit the viewport, NO page scroll):\n"
-        "- Root CSS: `html,body{width:100%;height:100%;margin:0;overflow:hidden}`. App shell is `display:flex;width:100%;height:100dvh;min-width:0;overflow:hidden`; use `min-width:0;min-height:0;overflow:hidden` on flex/grid children around the map.\n"
-        "- Desktop composition: compact left nav rail + docked left telemetry panel (about 280-320px, relative z-20) + center map wrapper (`<div class=\"flex-1 min-w-0 min-h-0 relative overflow-hidden\"><div id=\"map\" class=\"absolute inset-0 w-full h-full\"></div></div>`) + optional right detail panel (about 300-360px, relative z-20). NEVER place `#map` as a direct child of `.app-shell` with `position:absolute`. Both side panels fill viewport height. Only their inner content areas may use `overflow-y:auto`; never let the document or map page scroll.\n"
-        "- The central Leaflet map (`#map`) fills the entire center pane (`position:absolute;inset:0;width:100%;height:100%`). It must be the dominant surface; do not place a page header above it or a full-width chart strip below it. Put project title, live state, filters, basemap switcher, legend, and compact charts in floating map overlays or scrollable side panels.\n"
-        "- Left panel: project title + data freshness timestamp + 2-column `#kpi-grid` + Alerts feed (`#alerts-list`) + clickable Records list (`#records-list`). Right panel is optional and holds layer/detail controls and compact analytics. Use `min-height:0` so only panel interiors scroll.\n"
-        "- At widths below 1000px, collapse side panels behind accessible toggle buttons or overlay them on the map; do not stack the dashboard into a vertically scrolling page.\n"
-        "- Provide Street (Esri World Street `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use `openstreetmap.org`, cartocdn.com, fake tiles, or placeholder imagery. Include a compact severity legend and map-resize handling when panels open/close.\n"
+        "FLEXIBLE BESPOKE LAYOUT (fit the viewport cleanly, NO awkward boilerplate):\n"
+        "- Choose the layout structure that best fits the user's request and theme (for example: top KPI ribbon + split map & analytics/table, fullscreen map with floating glass/editorial cards, bento grid with map hero, or docked sidebar workbench). Do NOT force every dashboard into the same identical sidebar template.\n"
+        "- Ensure the Leaflet `#map` container always has explicit non-zero dimensions (`min-height: 360px` or `flex-1 min-w-0 min-h-0 relative` with `#map { position:absolute; inset:0; width:100%; height:100%; }`) and calls `map.invalidateSize()` on resize.\n"
+        "- Include `#kpi-grid`, an Alerts section (`#alerts-list`), a Records/Table section (`#records-list`), and a Chart.js canvas when chart data is present.\n"
+        "- Filter internal keys (`output_path`, `output_file_url`, `output_manifest_url`, `ai_chars`, `ai_summary`) out of `#kpi-grid` numeric cards; render `ai_summary` cleanly in a dedicated Insights card only if present.\n"
+        "- Provide Street (Esri World Street `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}`), Satellite (Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`), and Dark (Esri World Dark Gray `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`) basemaps; NEVER use `openstreetmap.org`, cartocdn.com, fake tiles, or placeholder imagery.\n"
         "EXACT LIVE DATA CONTRACT (`GET /api/apps/" + project_id + "/live`):\n"
         "Response JSON shape: `{ dashboard: { title, metrics: {key: val}, chart: {label, labels: [], values: []}, geojson: {type:'FeatureCollection', features:[]}, table: [] }, alerts: [{title, severity, message, timestamp}], running: boolean, audit: [{node_title, status, error, logs: [{level, message}]}] }`.\n"
         "MANDATORY JS RULES:\n"
         "1. Dynamically render `Object.entries(d.metrics || {})` into `#kpi-grid` cards (format numbers nicely, replace `_` with spaces) so every metric displays.\n"
         "2. Chart.js reads `d.chart.labels` and `d.chart.values` (and `d.chart.label`), updating with `chart.update('none')`.\n"
-        "3. Leaflet GeoJSON MUST use `pointToLayer: (feature, latlng) => L.circleMarker(latlng, ...)` (2 args: feature, latlng!), call `geojsonLayer.clearLayers()` before `addData(d.geojson)`, bind popups from `feature.properties`, and fitBounds ONLY on the first non-empty load.\n"
+        "3. Leaflet GeoJSON MUST use `pointToLayer: (feature, latlng) => L.circleMarker(latlng, ...)` (2 args: feature, latlng!), call `geojsonLayer.clearLayers()` before `addData(d.geojson)`, bind popups from `feature.properties`, and fitBounds ONLY on the first non-empty load. If `d.raster_layer` or `d.raster_layers` is present, render each raster using `L.imageOverlay(r.url, [[r.bounds[0][1], r.bounds[0][0]], [r.bounds[1][1], r.bounds[1][0]]], {opacity: 0.85}).addTo(map)`.\n"
         "4. The dashboard is read-only: NEVER render a Run Pipeline button, running/queued/pending pipeline status, audit log, node execution history, or internal workflow checkpoints. It must only present the latest available outputs, alerts, records, layer controls, and a quiet last-updated/freshness indicator. Fetch `/api/apps/" + project_id + "/live` immediately on initial page load and poll every 3000ms.\n"
         "5. NEVER call `window.alert()`, `confirm()`, or `prompt()`. Match the user's requested theme; otherwise use a polished dark operations theme (deep navy #07111F, elevated blue panels #10243A, cyan/teal #35D0C4, amber #F3B562, readable #E6EEF8 text) with subtle hairline borders and no fake KPI values.\n"
         "6. Keep workflow internals private: do not render `payload.audit`, `payload.running`, node statuses, errors, retries, or execution logs in the user dashboard.\n"
@@ -428,7 +494,7 @@ def _llm_write_dashboard_html(
     )
     user_msg = (
         f"Project {project_id}: {title}. BBox: {bbox or 'auto'}. Sources: {', '.join(sources) or 'auto'}.{sample_hint}\n"
-        f"User Request: {prompt[:800]}"
+        f"User Request: {prompt}"
     )
 
     last_err = "Empty response"
@@ -455,52 +521,53 @@ def _llm_write_dashboard_html(
     raise RuntimeError(f"AI dashboard generation failed after 2 attempts: {last_err}")
 
 
-def _ai_infer_dashboard_spec(instruction: str, existing_spec: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _ai_infer_dashboard_spec(instruction: str, existing_spec: Optional[Dict[str, Any]] = None, sample_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Use fast AI JSON inference (with deterministic fallback) to customize dashboard config."""
     spec = dict(existing_spec or {})
+    from core.visualization_registry import VisualizationRegistry
+    observed = VisualizationRegistry.choose(sample_data)
+    spec.setdefault("chart_type", observed.get("chart_type", "none"))
+    spec["visualization_components"] = observed.get("components", [])
     theme_hint = infer_dashboard_theme(instruction)
     if theme_hint:
         spec["theme"] = theme_hint
-    low = (instruction or "").lower()
-    for ct in ("line", "doughnut", "pie", "radar", "bar"):
-        if re.search(rf"\b{ct}\b", low):
-            spec["chart_type"] = ct
-            break
     try:
-        from core.openrouter_client import OpenRouterClient
-        client = OpenRouterClient()
+        from core.ai_router import AIRouterClient
+        client = AIRouterClient()
         if client.is_configured():
             sys_prompt = (
-                "Extract dashboard customization settings from the user's instruction. Output ONLY valid JSON:\n"
+                "Extract dashboard customization settings from the user's instruction and observed data. Output ONLY valid JSON:\n"
                 '{"theme": "light_clean|dark_ops|navy_pro|amber_tactical|emerald_forest", '
-                '"chart_type": "bar|line|doughnut|pie|radar", '
-                '"layout": "sidebar_map_chart|fullscreen_map_overlay|split_map_table|analytics_grid", '
-                '"basemap": "dark_gray|satellite|terrain|street", '
+                '"chart_type": "auto or a type supported by the observed chart schema", '
+                '"layout": "a structure suitable for the observed components", '
+                '"basemap": "only when observed geospatial data supports a map", '
                 '"title": "optional updated dashboard title or empty string"}'
             )
             raw = client.chat_completion(
                 [
                     {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": f"Current: {json.dumps(spec)}\nInstruction: {instruction}"},
+                    {"role": "user", "content": f"Current: {json.dumps(spec)}\nObserved data schema: {json.dumps(observed)}\nVisualization registry: {json.dumps(VisualizationRegistry.catalog())}\nInstruction: {instruction}"},
                 ],
-                max_tokens=180,
+                max_tokens=max(500, min(3000, 500 + len(instruction or "") // 2)),
                 temperature=0.1,
             )
-            m = re.search(r"\{.*\}", raw or "", flags=re.DOTALL)
-            if m:
-                parsed = json.loads(m.group(0))
+            from core.structured_ai import parse_json_document
+            parsed = parse_json_document(raw)
+            if isinstance(parsed, dict):
                 if parsed.get("theme") in ("light_clean", "dark_ops", "navy_pro", "amber_tactical", "emerald_forest"):
                     spec["theme"] = theme_hint or parsed["theme"]
-                if parsed.get("chart_type") in ("bar", "line", "doughnut", "pie", "radar"):
+                allowed_chart = {item.get("chart_type") for item in VisualizationRegistry.catalog() if item.get("chart_type")}
+                chart_candidate = str(parsed.get("chart_type") or "").strip().lower()
+                if chart_candidate == "auto" or chart_candidate in allowed_chart or (observed.get("chart_type") != "none" and chart_candidate):
                     spec["chart_type"] = parsed["chart_type"]
-                if parsed.get("layout") in ("sidebar_map_chart", "fullscreen_map_overlay", "split_map_table", "analytics_grid"):
+                if isinstance(parsed.get("layout"), str) and parsed.get("layout").strip():
                     spec["layout"] = parsed["layout"]
                 if parsed.get("basemap") in ("dark_gray", "satellite", "terrain", "street"):
                     spec["basemap"] = parsed["basemap"]
                 if str(parsed.get("title") or "").strip():
                     spec["title"] = str(parsed["title"]).strip()[:80]
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Dashboard specification inference failed: %s", exc)
     return spec
 
 
@@ -526,7 +593,7 @@ def synthesize_project_dashboard(
                 cfg["chart_type"] = ncfg["chart_type"]
             break
     if use_llm:
-        cfg = _ai_infer_dashboard_spec(clean_prompt, cfg)
+        cfg = _ai_infer_dashboard_spec(clean_prompt, cfg, sample_data=sample_data)
     cfg.setdefault("layout", "fullscreen_map_overlay")
     if not cfg.get("bbox"):
         for node in (flow or {}).get("nodes", []) or []:
@@ -538,7 +605,10 @@ def synthesize_project_dashboard(
         cfg.setdefault("basemap", "satellite")
         if cfg.get("basemap") == "dark_gray":
             cfg["basemap"] = "satellite"
-    chart_type = str(cfg.get("chart_type") or "bar")
+    from core.visualization_registry import VisualizationRegistry
+    visual_choice = VisualizationRegistry.choose(sample_data, str(cfg.get("chart_type") or ""))
+    chart_type = str(visual_choice.get("chart_type") or "none")
+    cfg["visualization_components"] = visual_choice.get("components", [])
     final_title = str(cfg.get("title") or title or f"Project {project_id}")
 
     ai_error = None
@@ -600,13 +670,14 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
         try:
             with open(spec_file, "r", encoding="utf-8") as f:
                 existing_spec = json.load(f)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Existing dashboard specification could not be read: %s", exc)
             existing_spec = {}
 
     if os.path.exists(dash_file):
         try:
-            from core.openrouter_client import OpenRouterClient
-            client = OpenRouterClient()
+            from core.ai_router import AIRouterClient
+            client = AIRouterClient()
             if client.is_configured():
                 with open(dash_file, "r", encoding="utf-8") as f:
                     current_html = f.read()
@@ -656,8 +727,8 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
                         "build_id": build_id,
                         "updated": True,
                     }
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Dashboard update AI renderer failed: %s", exc)
 
     updated_spec = _ai_infer_dashboard_spec(instruction, existing_spec)
     title = str(updated_spec.get("title") or existing_spec.get("title") or f"Project {project_id}")

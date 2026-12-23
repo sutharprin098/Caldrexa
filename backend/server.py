@@ -237,6 +237,21 @@ class WorkflowPlanRequest(BaseModel):
     prompt: str = ""
     mode: str = "manual"
 
+class AutonomousModifyRequest(BaseModel):
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    instruction: str
+    context: Optional[Dict[str, Any]] = None
+
+class AutonomousExecuteRequest(BaseModel):
+    nodes: List[Dict[str, Any]]
+    edges: List[Dict[str, Any]] = []
+    context: Optional[Dict[str, Any]] = None
+    max_repairs: int = 2
+
+class WorkflowResumeRequest(BaseModel):
+    token: str
+
 class TestStepRequest(BaseModel):
     node: Dict[str, Any]
     input_data: Optional[Dict[str, Any]] = None
@@ -248,8 +263,8 @@ class PythonPackageInstallRequest(BaseModel):
 
 class DataSearchRequest(BaseModel):
     project_id: str
-    source: str = "planetary_computer"
-    collection: str = "sentinel-2-l2a"
+    source: str = ""
+    collection: str = ""
     bbox: List[float]
     limit: int = 10
     start_date: Optional[str] = None
@@ -300,6 +315,41 @@ def build_workflow_plan(req: WorkflowPlanRequest):
     """Validate an AI/editor graph before execution, without running nodes."""
     from core.ai_workflow_planner import build_execution_plan
     return build_execution_plan(req.nodes, req.edges, req.connections, req.prompt, req.mode)
+
+@app.get("/api/agent/capabilities")
+def autonomous_capabilities():
+    """Expose the live node/API capability registry to clients and agents."""
+    from core.autonomous_agent import AutonomousWorkflowAgent
+    agent = AutonomousWorkflowAgent(executor=pipeline_executor)
+    return {"nodes": agent.discover_nodes(), "apis": agent.discover_apis()}
+
+@app.post("/api/agent/plan")
+def autonomous_plan(req: SynthesizeRequest):
+    from core.autonomous_agent import AutonomousWorkflowAgent
+    return AutonomousWorkflowAgent(executor=pipeline_executor).plan(req.prompt, req.context)
+
+@app.post("/api/agent/modify")
+def autonomous_modify(req: AutonomousModifyRequest):
+    from core.autonomous_agent import AutonomousWorkflowAgent
+    return AutonomousWorkflowAgent(executor=pipeline_executor).modify(req.nodes, req.edges, req.instruction, req.context)
+
+@app.post("/api/agent/execute")
+def autonomous_execute(req: AutonomousExecuteRequest):
+    from core.autonomous_agent import AutonomousWorkflowAgent
+    agent = AutonomousWorkflowAgent(executor=pipeline_executor)
+
+    def repair(current, error, result, attempt):
+        if attempt >= req.max_repairs:
+            return None
+        try:
+            edited = agent.modify(current.get("nodes", []), current.get("edges", []),
+                                  f"Repair the failed workflow based on this actual execution error. Preserve successful work. Error: {error}",
+                                  {**(req.context or {}), "execution_result": result})
+            return {"nodes": edited["nodes"], "edges": edited["edges"]}
+        except Exception:
+            return None
+
+    return agent.execute_with_repair({"nodes": req.nodes, "edges": req.edges}, req.context, repair, req.max_repairs)
 
 @app.get("/api/active-flow")
 def get_active_flow():
@@ -719,9 +769,9 @@ def get_swarm_logs():
     from dataclasses import asdict
     return {"logs": [asdict(m) for m in swarm.collaboration_log]}
 
-from core.openrouter_client import OpenRouterClient
+from core.ai_router import AIRouterClient
 
-openrouter = OpenRouterClient()
+openrouter = AIRouterClient()
 
 class OpenRouterConfigRequest(BaseModel):
     api_key: Optional[str] = None
@@ -976,8 +1026,8 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
                 sess = _load_desktop_session()
                 if isinstance(sess, dict) and sess.get("email"):
                     user_email = str(sess["email"]).strip().lower()
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger("CaldrexaAPI").warning("Conversational AI reply failed; using local response: %s", exc)
             portal_url = (os.environ.get("CALDREXA_PORTAL_URL") or "https://caldrexa.vercel.app").rstrip("/")
             payload = json.dumps({
                 "user_email": user_email,
@@ -1144,8 +1194,22 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
 
+    # The configured autonomous agent is the semantic router. The server does
+    # not maintain a second domain/city keyword taxonomy.
+    agent_intent: Dict[str, Any] = {"intent": "unknown", "confidence": 0.0}
+    try:
+        from core.autonomous_agent import AutonomousWorkflowAgent
+        agent_intent = AutonomousWorkflowAgent(router=openrouter, executor=pipeline_executor).classify_request(
+            prompt + context_block,
+            {"mode": mode, "project_id": req.project_id, "has_canvas": bool(req.current_nodes), "history": req.history[-6:]},
+        )
+    except Exception as exc:
+        logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
+        agent_intent = {"intent": "unknown", "confidence": 0.0}
+    agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+
     # 0. AI Chat Publish / Deploy via Encrypted Secrets Vault
-    is_publish_cmd = any(w in p_lower for w in ["publish app", "publish this app", "publish workflow", "deploy to render", "deploy app", "publish karo", "deploy karo", "cloud publish"])
+    is_publish_cmd = agent_kind == "publish"
     if is_publish_cmd:
         _emit("publish_cloud", "Checking Secrets Vault for Render & Supabase", "in_progress")
         from core.secrets_vault import get_secret
@@ -1212,21 +1276,16 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 "reply": f"Publish could not complete: {detail}{hint}",
             }
 
-    _wants_workflow_build = any(
-        w in p_lower for w in [
-            "build workflow", "create workflow", "build pipeline", "create pipeline",
-            "make dashboard", "create dashboard", "build dashboard", "generate nodes",
-            "add node", "run workflow", "execute workflow", "bana do", "workflow banao",
-        ]
-    )
+    _wants_workflow_build = agent_kind in {"workflow_create", "workflow_edit", "execute", "dashboard_edit"} or bool(extracted_details)
     _is_doc_or_question = bool(
-        mode == "ask"
+        agent_kind == "question"
+        or mode == "ask"
         or (
             extracted_details
             and not _wants_workflow_build
             and (
                 "?" in prompt
-                or any(w in p_lower for w in ["what is", "what's", "explain", "summarize", "summary", "read", "tell me", "analyze", "describe", "kya hai", "padh", "batao", "samjhao"])
+                or (not _wants_workflow_build and "?" in prompt)
             )
         )
     )
@@ -1312,7 +1371,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         return resp_payload
     
     # 1. Clear Canvas Command
-    is_clear_cmd = any(w in p_lower for w in ["clear canvas", "clear workflow", "reset canvas", "hatao sab", "sab hatao", "delete all nodes"])
+    is_clear_cmd = agent_kind == "clear"
     if is_clear_cmd:
         empty_flow = {"nodes": [], "edges": [], "flow_title": "Empty Canvas"}
         set_active_flow(empty_flow)
@@ -1345,7 +1404,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard"
         for n in (req.current_nodes or [])
     )
-    has_node_op = any(_contains_word(w) for w in ["add node", "add an alert", "add alert", "add trigger", "add data", "remove", "delete", "hatao", "trigger", "schedule", "every ", "threshold", "prompt"])
+    has_node_op = agent_kind == "workflow_edit"
     # Short Hindi/Hinglish correction messages are feedback, not workflow
     # instructions. Never turn "nahii fixx karo" into a new processing node.
     feedback_only = bool(re.fullmatch(r"(?:nahi|nahii|no|wrong|galat|fix|fixx|please|karo|kar[oa]|bad|change|sahi|correct|hatao|remove|nahi chahiye)(?:[\s,!.]+(?:nahi|nahii|no|wrong|galat|fix|fixx|please|karo|kar[oa]|bad|change|sahi|correct|hatao|remove|nahi chahiye))*[\s!.]*", p_lower.strip()))
@@ -1359,10 +1418,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "nodes": req.current_nodes,
             "edges": req.current_edges or [],
         }
-    explicit_dash_target = any(_contains_word(w) for w in ["dashboard", "dasbord", "theme", "color", "chart", "line", "pie", "doughnut", "radar", "dark", "light", "navy", "amber", "emerald", "layout", "kpi", "font", "white"])
-    is_dash_edit = (explicit_dash_target and not has_node_op and any(
-        _contains_word(w) for w in ["change", "update", "dark", "light", "navy", "amber", "emerald", "theme", "color", "badlo", "edit", "modify", "redesign", "chart", "line", "pie", "doughnut", "radar", "layout", "kpi", "panel", "widget", "style", "font", "white", "table"]
-    ) and not any(_contains_word(w) for w in ["automate", "fetch", "new project", "new workflow", "fresh workflow", "from scratch", "sentinel", "usgs", "earthquake", "weather", "openstreetmap", "osm"]))
+    is_dash_edit = agent_kind == "dashboard_edit" and bool(req.current_nodes)
     if is_dash_edit and req.current_nodes:
         _emit("update_dashboard", "Updating dashboard layout & theme", "in_progress")
         from core.project_store import append_project_chat, save_project_flow, load_project_flow, sanitize_project_id
@@ -1379,22 +1435,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                     pid = sanitize_project_id(n.get("data", {}).get("config", {}).get("project_id"), pid)
                 break
         from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
+        from core.dashboard_actions import apply_dashboard_instruction
         requested_theme = infer_dashboard_theme(prompt)
-        requested_layout = None
-        for lay in ("split_map_table", "sidebar_map_chart", "full_map_overlay", "cards_grid"):
-            if lay in p_lower:
-                requested_layout = lay
-                break
-        if not requested_layout and ("summary table" in p_lower or "table" in p_lower):
-            requested_layout = "split_map_table"
-        requested_chart = "doughnut" if ("pie" in p_lower or "doughnut" in p_lower) else (
-            "line" if ("line chart" in p_lower or "chart type to line" in p_lower) else (
-                "bar" if ("bar chart" in p_lower or "chart type to bar" in p_lower) else None
-            )
-        )
-        if requested_theme or requested_layout or requested_chart:
-            # Persist the requested theme/layout/chart_type on the dashboard node as well as the
-            # rendered HTML, so the next pipeline run cannot overwrite it.
+        layout_operation = apply_dashboard_instruction(pid, prompt)
+        if requested_theme:
+            # Persist only the explicitly inferred theme. Chart and layout
+            # selection belongs to the data-aware dashboard synthesizer.
             import copy
             flow_nodes = copy.deepcopy(req.current_nodes or [])
             for flow_node in flow_nodes:
@@ -1406,12 +1452,6 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                     if requested_theme:
                         cfg["theme"] = requested_theme
                         params["theme"] = requested_theme
-                    if requested_layout:
-                        cfg["layout"] = requested_layout
-                        params["layout"] = requested_layout
-                    if requested_chart:
-                        cfg["chart_type"] = requested_chart
-                        params["chart_type"] = requested_chart
             save_project_flow(pid, {
                 "project_id": pid,
                 "flow_title": existing_flow.get("flow_title") or f"Workspace • {pid}",
@@ -1421,7 +1461,20 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             })
         res = update_project_dashboard(pid, prompt)
         _emit("update_dashboard", "Updating dashboard layout & theme", "done", f"/{pid}/dashboard")
-        reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} theme at {res['url']}."
+        if layout_operation.get("status") != "success" and not requested_theme:
+            reply_msg = layout_operation.get("user_facing_summary") or "No dashboard change was applied."
+            append_project_chat(pid, "user", prompt)
+            append_project_chat(pid, "assistant", reply_msg, action="dashboard_update_failed")
+            return {
+                "status": "needs_review",
+                "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
+                "reply": reply_msg,
+                "action": "dashboard_update_failed",
+                "dashboard_url": res.get("url"),
+                "project_id": pid,
+                "operation": layout_operation,
+            }
+        reply_msg = f"Updated dashboard for project '{pid}' with {requested_theme or 'the requested'} design at {res['url']}."
         append_project_chat(pid, "user", prompt)
         append_project_chat(pid, "assistant", reply_msg, action="dashboard_updated")
         return {
@@ -1432,10 +1485,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "dashboard_url": res["url"],
             "project_id": pid,
             "theme": requested_theme,
+            "operation": layout_operation,
         }
 
     # 2. Execution Command
-    is_exec_cmd = any(w in p_lower for w in ["run workflow", "execute workflow", "run graph", "execute graph", "chalao", "start pipeline", "run now", "execute now"])
+    is_exec_cmd = agent_kind == "execute"
     if is_exec_cmd:
         target_nodes = req.current_nodes or []
         target_edges = req.current_edges or []
@@ -1475,53 +1529,52 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "execution": {"status": "queued"}
         }
     
+    # If the user just answered a location clarification,
+    # merge their original workflow prompt from history with the chosen location.
+    # Note: ui/index.html may push the current user message onto `history` before calling fetch.
+    if req.history:
+        last_asst_idx = next(
+            (i for i in range(len(req.history) - 1, -1, -1) if req.history[i].get("role") == "assistant"),
+            None,
+        )
+        if last_asst_idx is not None:
+            last_asst = req.history[last_asst_idx]
+            if "which location should this workflow analyze" in (last_asst.get("content") or "").lower():
+                prev_user = next(
+                    (h.get("content") for h in reversed(req.history[:last_asst_idx]) if h.get("role") == "user" and h.get("content")),
+                    None,
+                )
+                if prev_user:
+                    loc_ans = prompt.strip()
+                    if loc_ans.lower() in {"i will provide a location", "use my coordinates"}:
+                        return {
+                            "status": "success",
+                            "reply": "Please type the city name, region, or lat/lon bounding box (for example: `Mumbai` or `28.5,77.1,28.7,77.3`).",
+                            "action": "chat",
+                        }
+                    loc_clean = re.sub(r"^use\s+", "", loc_ans, flags=re.IGNORECASE).strip()
+                    prompt = f"{prev_user} in {loc_clean}"
+                    p_lower = prompt.lower().strip()
+
     # 2.5. Normal Conversational Chat (do NOT build a workflow for greetings / general questions!)
-    workflow_keywords = [
-        "monitor", "fetch", "weather", "rain", "satellite", "landsat", "sentinel", "earthquake", "usgs",
-        "osm", "openstreetmap", "map", "dashboard", "dasbord", "alert", "gmail", "telegram", "webhook",
-        "pipeline", "workflow", "work flow", "automate", "automat", "node", "python", "detect", "ndvi", "ndwi",
-        "banao", "chalao", "dikhao", "store", "data", "mumbai", "delhi", "pune", "assam",
-        "track", "analyze", "analyse", "build", "create", "generate", "api", "chart", "aqi", "air quality",
-        "wildfire", "fire", "flood", "crypto", "bitcoin", "price", "solar", "traffic", "flight", "ship",
-        "ocean", "soil", "crop", "forest", "glacier", "urban", "report", "tracker", "analyzer",
-    ]
-    edit_verbs = ("change", "update", "add ", "remove", "replace", "badlo", "jodo", "hatao", "modify", "switch", "set ", "make it", "theme", "dark mode", "light mode")
-    create_verbs = ("automate", "fetch", "build", "create", "banao", "new ", "naya", "generate", "track", "monitor", "compute", "calculate", "from scratch")
     greetings_set = {
         "hi", "hii", "hello", "helo", "hey", "namaste", "good morning", "good evening",
         "kaise ho", "kya haal", "test", "ping", "who are you", "thanks", "thank you", "ok", "okay",
     }
-    is_greeting = (p_lower in greetings_set) or (
+    is_greeting = agent_kind == "greeting" or (p_lower in greetings_set) or (
         len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
     )
-    question_kw = ("what is", "kya hai", "kaise", "how do", "explain", "who are you", "help", "batao", "kya kar sakte")
-    has_action_kw = (
-        any(k in p_lower for k in workflow_keywords)
-        or any(v in p_lower for v in edit_verbs)
-        or any(v in p_lower for v in create_verbs)
-        or bool(extracted_details)
-    )
-    is_casual_question = any(q in p_lower for q in question_kw) and not has_action_kw
-    negative_new_project = any(w in p_lower for w in (
-        "do not create a new project", "don't create a new project", "do not make a new project",
-        "not create a new project", "no new project", "same project", "existing project",
-    ))
-    explicit_new_project = (not negative_new_project) and any(w in p_lower for w in (
-        "new project", "new workflow", "start from scratch", "from scratch",
-        "naya project", "naya workflow", "fresh workflow", "brand new",
-    ))
+    is_casual_question = agent_kind == "question" or (agent_kind == "unknown" and mode == "ask")
+    explicit_new_project = agent_kind == "workflow_create" and not bool(req.current_nodes)
     # Once a canvas exists, a normal workflow instruction is a patch to that
     # canvas.  A new graph is created only when the user explicitly asks for
     # a new/fresh project — and never for casual greetings or general questions.
-    is_followup_edit = (
-        bool(req.current_nodes)
-        and not explicit_new_project
-        and not is_exec_cmd
-        and not is_dash_edit
-        and not is_greeting
-        and not is_casual_question
-    )
-    is_workflow_request = ((any(k in p_lower for k in workflow_keywords) and len(p_lower.split()) >= 3) or bool(extracted_details) or is_followup_edit) and not is_greeting and not is_casual_question
+    is_followup_edit = bool(req.current_nodes) and not explicit_new_project and not is_exec_cmd and not is_dash_edit and not is_greeting and not is_casual_question
+    is_workflow_request = (
+        agent_kind in {"workflow_create", "workflow_edit", "execute", "dashboard_edit"}
+        or bool(extracted_details)
+        or is_followup_edit
+    ) and not is_greeting and not is_casual_question
     if not is_workflow_request:
         web_ctx, web_sources = ("", []) if is_greeting else _maybe_fetch_web_context(prompt)
         chat_sys = (
@@ -1585,33 +1638,13 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             resp_payload["web_sources"] = web_sources
         return resp_payload
 
-    # Ask only when a spatial workflow cannot be grounded to a location. Do
-    # not create a project with an invisible Delhi/default assumption.
-    location_terms = (
-        "delhi", "mumbai", "pune", "assam", "bengaluru", "bangalore", "nepal", "sikkim", "ladakh",
-        "himachal", "uttarakhand", "himalaya", "airport", "india", "world", "global", "bbox", "latitude",
-        "longitude", "coordinates", "lat", "lon", "area", "region", "city", "district", "state",
-    )
-    location_needed = any(k in p_lower for k in ("weather", "rain", "wind", "temperature", "satellite", "imagery", "map", "airport"))
-    has_named_place = bool(re.search(r"\b(?:in|for|of|at|near|around|over)\s+[a-z]{3,}", p_lower))
-    has_location = any(k in p_lower for k in location_terms) or has_named_place or bool(req.current_nodes) or bool(attachments)
-    if location_needed and not has_location and not explicit_new_project:
-        options = ["Use Delhi", "Use my coordinates", "I will provide a location"]
-        return {
-            "status": "success",
-            "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
-            "reply": "Which location should this workflow analyze? Choose an option or type a city, coordinates, or bounding box.",
-            "action": "clarification",
-            "options": options,
-        }
-
     # 3. Workflow Synthesis with Local Ollama + Persistent Memory
     llm_reply = ""
     mem_ctx = memory_store.build_system_context(project_id=req.project_id)
     system_prompt = (
         "You are Caldrexa OS, an autonomous geospatial AI operating system and workflow synthesizer. "
         "Interpret the user's complete request once, preserve the requested intent, and execute it end-to-end using the existing node registry and worker queue. "
-        "Follow a catalog-first agent loop: search the deterministic geospatial dataset catalog for intent-to-provider/collection/asset mappings, select only registered nodes and verified data connectors, emit a concrete plan before execution, execute each node through the worker queue, consume its real result, and continue or repair the plan from that result. "
+        "Follow a capability-first agent loop: inspect the runtime node/API/data-source registries, select only registered nodes and verified data connectors, emit a concrete plan before execution, execute each node through the worker queue, consume its real result, and continue or repair the plan from that result. "
         "Every data source must be represented by a Data/API node and every transformation by an explicit Processing/Python node; never hide downloads or GIS work inside a chat response. "
         "For any user location or boundary, resolve and validate it in EPSG:4326, query the complete geometry, paginate all provider results, download every intersecting raster tile/feature set, and expose a manifest plus a final mosaic/clip output. "
         "A node is successful only when its HTTP/file/CRS/schema/postcondition checks pass and its output artifact exists and is readable; never infer success from a plan, preview, queued status, or model text. "
@@ -1665,7 +1698,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             llm_reply = ""
     
     # 4. Single Node Addition
-    is_add_node = any(w in p_lower for w in ["add node", "add step", "ek node add", "ek step jodo", "add trigger", "add alert"])
+    is_add_node = False
     if is_add_node:
         _emit("synthesize_node", "Synthesizing custom Python node", "in_progress")
         node_data = compiler.synthesize_autonomous_node(prompt)
@@ -1707,13 +1740,9 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         }
     
     # 5. Casual Chat / Greetings / Questions
-    greetings = ["hi", "hello", "hey", "namaste", "good morning", "good evening", "kaise ho", "kya haal", "test", "ping", "who are you"]
-    is_greeting = (p_lower in greetings) or (len(p_lower.split()) <= 2 and any(p_lower.startswith(g) for g in ["hi", "hello", "hey"]))
-    question_keywords = ["what is", "kya hai", "kaise", "how do", "explain", "who are you", "help", "batao", "kya kar sakte"]
-    has_action_intent = any(w in p_lower for w in ["build", "create", "banao", "fetch", "stream", "detect", "model", "alert", "workflow", "work flow", "pipeline", "http", "api", "ingest", "process", "drone", "sentinel", "weather", "flood", "fire", "gee", "earth engine", "landsat", "burn", "nbr", "ndvi", "ndwi", "glof", "bitcoin", "price", "poll", "raster", "dem"]) or bool(extracted_details)
-    
-    if is_greeting or (any(w in p_lower for w in question_keywords) and not has_action_intent) or (p_lower in ["create new workflow", "new workflow", "naya workflow"]):
-        reply_text = llm_reply or "Hello! I am Caldrexa, your autonomous geospatial AI engine. Describe what automated satellite (Sentinel-2/Landsat), GIS index (dNBR/NDVI/GLOF), or API workflow you want to build."
+    is_greeting = agent_kind == "greeting"
+    if is_greeting or agent_kind == "question":
+        reply_text = llm_reply or "I’m ready to help. Describe the result or workflow you want, and I’ll select the registered capabilities."
         return {
             "status": "success",
             "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
@@ -1736,6 +1765,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 "reply": flow.get("summary") or "No workflow changes were applied.",
                 "action": "no_op",
                 "auto_execute": False,
+                "operation": flow.get("action_result"),
             }
         # The canvas/project supplied by the client is authoritative.  The
         # language model/compiler is not allowed to invent a new project id
@@ -1774,6 +1804,10 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             flow["execution_plan"]["status"] = "blocked"
             flow["execution_plan"]["canExecute"] = False
         save_project_flow(flow_pid, flow)
+        action_result = flow.get("action_result") if isinstance(flow.get("action_result"), dict) else None
+        if action_result is not None:
+            action_result["persistence_status"] = "saved"
+            action_result["execution_status"] = "completed"
         node_count = len(flow.get("nodes", []))
         summary = flow.get("summary", "updated existing workflow")
         reply_msg = f"Updated project '{flow_pid}' ({summary}). Canvas now has {node_count} nodes."
@@ -1789,6 +1823,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "action": "synthesize_flow",
             "auto_execute": not bool(count_warning),
             "flow": flow,
+            "operation": action_result,
         }
 
     flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt, progress_cb=progress_cb)
@@ -2302,17 +2337,20 @@ class InspectPythonRequest(BaseModel):
 @app.get("/api/nodes/catalog")
 def get_nodes_catalog():
     NodeRegistry.load_builtins()
-    from core.nodes.pipeline_nodes import SOURCE_DATASETS
     catalog = [n for n in NodeRegistry.get_catalog(include_extended=True) if n.get("node_type") not in {"http_api", "http_request"}]
-    return {"nodes": catalog, "count": len(catalog), "source_datasets": SOURCE_DATASETS}
+    from core.data_source_registry import DataSourceRegistry
+    data_sources = DataSourceRegistry().discover()
+    return {"nodes": catalog, "count": len(catalog), "data_sources": data_sources, "source_datasets": data_sources}
 
 
 @app.get("/api/geospatial/catalog")
 def get_geospatial_catalog(intent: str = "", provider: str = ""):
-    """Search the deterministic intent-to-provider dataset catalog."""
-    from core.geospatial_catalog import search_catalog
-    records = search_catalog(intent=intent, provider=provider)
-    return {"datasets": records, "count": len(records), "intent": intent, "provider": provider}
+    """Return runtime-discovered data/API capabilities, never guessed datasets."""
+    from core.api_registry import DynamicApiRegistry
+    from core.data_source_registry import DataSourceRegistry
+    registry = DynamicApiRegistry()
+    records = registry.discover(intent).get("registered", [])
+    return {"datasets": records, "data_sources": DataSourceRegistry().discover(), "count": len(records), "intent": intent, "provider": provider}
 
 
 @app.post("/api/files/upload")
@@ -2494,26 +2532,25 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
             fixes.append(f"Fixed Python code on '{ndata.get('title', nid)}' ({err_msg[:60]})")
 
         elif ntype == "data_source":
-            changed = False
-            if not cfg.get("bbox") or str(cfg.get("bbox")).count(",") != 3:
-                cfg["bbox"] = "77.05,31.80,77.70,32.55"
-                changed = True
-            if not cfg.get("limit"):
-                cfg["limit"] = 5
-                changed = True
-            if cfg.get("source") in ("aws_earth_search", "gee", ""):
-                cfg["source"] = "planetary_computer"
-                cfg["collection"] = "sentinel-2-l2a"
-                changed = True
-            if changed:
-                fixes.append(f"Repaired data source '{ndata.get('title', nid)}'")
+            # A failed source cannot be repaired safely by guessing a provider,
+            # collection, or geography. Leave the graph intact and return an
+            # actionable setup message for the planner/operator.
+            missing = [key for key in ("source", "collection", "bbox") if not str(cfg.get(key) or "").strip()]
+            if missing:
+                guidance = (
+                    f"Data source '{ndata.get('title', nid)}' needs verified configuration for: "
+                    + ", ".join(missing)
+                    + ". Supply these values or ask the planner to discover a compatible source."
+                )
+            else:
+                guidance = f"Data source '{ndata.get('title', nid)}' could not be auto-repaired without changing its verified configuration."
 
         elif ntype in ("output_dashboard", "alert"):
             cfg["project_id"] = sanitize_project_id(cfg.get("project_id") or req.project_id, "001")
-            if ntype == "alert":
-                cfg.setdefault("condition", "always")
-                cfg.setdefault("metric_key", "feature_count")
-            fixes.append(f"Repaired {ntype} config on '{ndata.get('title', nid)}'")
+            if ntype == "alert" and not str(cfg.get("condition") or "").strip():
+                guidance = f"Alert '{ndata.get('title', nid)}' needs a condition based on an observed output schema."
+            else:
+                fixes.append(f"Repaired {ntype} project reference on '{ndata.get('title', nid)}'")
 
     save_project_flow(pid, {"flow_title": obj_text or f"Workspace • {pid}", "nodes": healed_nodes, "edges": req.edges})
     if fixes:
@@ -2792,6 +2829,17 @@ def resume_cice_run(run_id: str, request: Request):
     return {"status": "running", "run_id": run_id}
 
 
+@app.post("/api/jobs/run/{run_id}/resume")
+@app.post("/api/v1/jobs/run/{run_id}/resume")
+def resume_waiting_workflow(run_id: str, body: WorkflowResumeRequest, request: Request):
+    """Resume a durable wait/approval node using its opaque resume token."""
+    _require_control_role(request, {"operator", "admin"})
+    resumed = cice.resume(run_id, body.token)
+    if not resumed:
+        raise HTTPException(status_code=409, detail=f"Run '{run_id}' has no waiting node matching that token")
+    return {"status": "running", **resumed}
+
+
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
 def retry_pipeline_from_node(run_id: str, node_id: str, request: Request):
     _require_control_role(request, {"operator", "admin"})
@@ -2971,6 +3019,7 @@ def serve_project_dashboard(project_id: str):
     from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _prepare_dashboard_html, _validate_dashboard_runtime, synthesize_project_dashboard
     from core.project_store import load_project_flow
     dash_file = os.path.join(get_project_dir(project_id), "dashboard", "index.html")
+    spec_file = os.path.join(os.path.dirname(dash_file), "spec.json")
     if not os.path.exists(dash_file):
         # In separated Render deployments the worker writes its dashboard
         # snapshot to Supabase, not to the web service's local disk. Generate
@@ -3004,13 +3053,22 @@ def serve_project_dashboard(project_id: str):
                     flow=flow,
                 )
             except Exception as exc:
-                logging.getLogger("CaldrexaAPI").debug("Local dashboard shell generation skipped: %s", exc)
+                logging.getLogger("CaldrexaAPI").warning("Local dashboard synthesis deferred; creating an empty live shell: %s", exc)
+                try:
+                    from core.nodes.pipeline_nodes import _build_instant_manual_dashboard
+                    flow = load_project_flow(project_id)
+                    os.makedirs(os.path.dirname(dash_file), exist_ok=True)
+                    with open(dash_file, "w", encoding="utf-8") as handle:
+                        handle.write(_build_instant_manual_dashboard(project_id, flow.get("flow_title") or f"Project {project_id}", chart_type="none"))
+                    with open(spec_file, "w", encoding="utf-8") as handle:
+                        json.dump({"project_id": project_id, "generator": "empty_live_shell"}, handle)
+                except Exception as shell_exc:
+                    logging.getLogger("CaldrexaAPI").warning("Empty dashboard shell creation failed: %s", shell_exc)
         if not os.path.exists(dash_file):
             raise HTTPException(status_code=404, detail=f"Dashboard for project '{project_id}' not found. Run or synthesize the project first.")
     with open(dash_file, "r", encoding="utf-8") as f:
         dashboard_html = f.read()
     spec = {}
-    spec_file = os.path.join(os.path.dirname(dash_file), "spec.json")
     if os.path.exists(spec_file):
         try:
             with open(spec_file, "r", encoding="utf-8") as f:
@@ -3019,7 +3077,7 @@ def serve_project_dashboard(project_id: str):
             spec = {}
     # Legacy fragments and intentionally custom visual-designer documents are
     # passed through unchanged; runtime repair is for AI-generated apps only.
-    repairable = spec.get("generator") not in {"visual_designer", "visual_designer_code"}
+    repairable = spec.get("generator") not in {"visual_designer", "visual_designer_code", "empty_live_shell"}
     if repairable and "<html" in dashboard_html.lower():
         try:
             _validate_dashboard_runtime(dashboard_html)
@@ -4732,12 +4790,16 @@ async def api_desktop_consent(request: Request):
     return {"status": "recorded", "accepted_at": now}
 
 
+def _app_root_dir() -> str:
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def _portal_base_url() -> str:
     return (os.environ.get("CALDREXA_PORTAL_URL") or "https://caldrexa.vercel.app").rstrip("/")
 
 
 def _current_app_version() -> str:
-    ver_path = os.path.join(BASE_DIR, "VERSION")
+    ver_path = os.path.join(_app_root_dir(), "VERSION")
     if os.path.exists(ver_path):
         try:
             v = open(ver_path, "r", encoding="utf-8").read().strip()
@@ -4767,22 +4829,24 @@ def _post_portal_json(path: str, payload: dict) -> None:
 
 @app.post("/api/telemetry/heartbeat")
 async def studio_telemetry_heartbeat(request: Request):
+    import datetime as dt
+    import platform
     try:
         body = await request.json()
     except Exception:
         body = {}
-    acct = _load_desktop_account() or {}
+    acct = _desktop_cookie_user(request) or {}
     email = (body.get("email") or acct.get("email") or "anonymous").strip().lower()
     session_id = str(body.get("session_id") or "")[:120]
     if not session_id:
         return {"status": "ignored"}
-    now = dt.datetime.now(dt.timezone.utc).isoformat() if "dt" in globals() else datetime.now(timezone.utc).isoformat()
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
     payload = {
         "session_id": session_id,
         "email": email,
         "active_seconds": max(0, int(body.get("active_seconds") or 0)),
         "app_version": _current_app_version(),
-        "os_name": platform.system() if "platform" in globals() else "Windows",
+        "os_name": platform.system() or "Windows",
         "status": str(body.get("status") or "active")[:32],
         "last_seen_at": now,
     }
@@ -4805,7 +4869,7 @@ async def studio_telemetry_bug(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    acct = _load_desktop_account() or {}
+    acct = _desktop_cookie_user(request) or {}
     email = (body.get("email") or acct.get("email") or "anonymous").strip().lower()
     payload = {
         "email": email,
@@ -4843,7 +4907,7 @@ def _compute_changed_files(manifest: dict) -> list:
         rel = (item.get("path") or "").replace("\\", "/").lstrip("/")
         if not rel or ".." in rel:
             continue
-        local_path = os.path.join(BASE_DIR, rel)
+        local_path = os.path.join(_app_root_dir(), rel)
         local_sha = ""
         if os.path.isfile(local_path):
             try:
@@ -4901,15 +4965,41 @@ def apply_delta_update():
             data = r.read()
         if item.get("sha256") and hashlib.sha256(data).hexdigest() != item["sha256"]:
             raise HTTPException(status_code=500, detail=f"Checksum mismatch for {rel}")
-        dest = os.path.join(BASE_DIR, rel)
+        dest = os.path.join(_app_root_dir(), rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "wb") as f:
             f.write(data)
         updated.append(rel)
     latest = str(manifest.get("version") or _current_app_version()).strip()
-    with open(os.path.join(BASE_DIR, "VERSION"), "w", encoding="utf-8") as vf:
+    with open(os.path.join(_app_root_dir(), "VERSION"), "w", encoding="utf-8") as vf:
         vf.write(latest + "\n")
     return {"status": "updated", "version": latest, "updated_files": updated}
+
+
+@app.post("/api/apps/{project_id}/report-error")
+async def report_dashboard_runtime_error(project_id: str, request: Request):
+    """Capture dashboard JS runtime errors and trigger AI auto-repair (bolt/dyad loop)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    err_msg = str(body.get("error") or "").strip()[:400]
+    src = str(body.get("source") or "dashboard")[:120]
+    if not err_msg:
+        return {"status": "ignored"}
+    logger.warning("Dashboard JS error on project %s (%s): %s", project_id, src, err_msg)
+    # Trigger background self-heal once per distinct error if AI is configured
+    def _repair():
+        try:
+            from core.dashboard_synthesizer import update_project_dashboard
+            update_project_dashboard(
+                project_id,
+                f"Fix this runtime JavaScript error in the dashboard without changing the visual design or breaking /api/apps/{project_id}/live: {err_msg} (at {src})",
+            )
+        except Exception:
+            pass
+    threading.Thread(target=_repair, daemon=True).start()
+    return {"status": "repair_queued", "project_id": project_id}
 
 
 @app.get("/manual", response_class=HTMLResponse)

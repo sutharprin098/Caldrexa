@@ -6,10 +6,12 @@ contract so nodes and the assistant can share them.
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
 
+from core.freellmapi_client import FreeLLMAPIClient
 from core.secrets_vault import get_secret, set_secret, delete_secret
 
 PROVIDERS = {
@@ -177,3 +179,92 @@ def chat(provider: str, messages: List[Dict[str, str]], model: Optional[str] = N
     req = urllib.request.Request(base, data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {key}", "content-type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=90) as r:
         return json.loads(r.read()).get("choices", [{}])[0].get("message", {}).get("content", "")
+
+
+def openrouter_key() -> str:
+    return get_secret("OPENROUTER_API_KEY") or FreeLLMAPIClient._dotenv_value("OPENROUTER_API_KEY")
+
+
+def local_ollama_model() -> Optional[str]:
+    try:
+        req = urllib.request.Request("http://127.0.0.1:11434/api/tags", method="GET")
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            models = [m.get("name") for m in data.get("models", []) if m.get("name")]
+            if models:
+                for preferred in ("qwen2.5-coder:3b", "qwen2.5-coder:7b", "qwen2.5:3b"):
+                    if preferred in models:
+                        return preferred
+                return models[0]
+    except Exception:
+        return None
+    return None
+
+
+def ollama_chat_completion(messages: List[Dict[str, str]], max_tokens: int = 400, temperature: float = 0.2) -> str:
+    model_name = local_ollama_model() or "qwen2.5-coder:3b"
+    url = "http://127.0.0.1:11434/api/chat"
+    payload = {
+        "model": model_name,
+        "messages": messages,
+        "stream": False,
+        "keep_alive": "30m",
+        "options": {"num_predict": max_tokens, "temperature": temperature},
+    }
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        content = data.get("message", {}).get("content", "")
+        return re.sub(r"<think>.*?</think>", "", str(content or ""), flags=re.DOTALL).strip()
+
+
+def openrouter_chat_completion(messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
+    key = openrouter_key()
+    if not key:
+        raise RuntimeError("No OPENROUTER_API_KEY configured")
+    m_name = model or FreeLLMAPIClient._dotenv_value("OPENROUTER_MODEL") or "openrouter/auto"
+    payload = {
+        "model": m_name,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "reasoning": {"effort": "none"},
+    }
+    req = urllib.request.Request(
+        "https://openrouter.ai/api/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://caldrexa.ai",
+            "X-Title": "Caldrexa Studio",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        content = data["choices"][0]["message"]["content"]
+        return re.sub(r"<think>.*?</think>", "", str(content or ""), flags=re.DOTALL).strip()
+
+
+def openrouter_models() -> List[Dict[str, Any]]:
+    url = "https://openrouter.ai/api/v1/models"
+    headers = {"HTTP-Referer": "https://caldrexa.ai", "X-Title": "Caldrexa Studio"}
+    key = openrouter_key()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            models = []
+            for m in data.get("data", []):
+                m_id = m.get("id", "")
+                models.append({
+                    "id": m_id,
+                    "name": m.get("name", m_id),
+                    "is_free": ":free" in m_id
+                })
+            return models
+    except Exception:
+        return []

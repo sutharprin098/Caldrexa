@@ -10,12 +10,15 @@ from __future__ import annotations
 import html
 import os
 import re
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 
 from core.secrets_vault import get_secret
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT = 10
 _USER_AGENT = (
@@ -205,11 +208,13 @@ def search_web(query: str, max_results: int = 5, timeout: int = _DEFAULT_TIMEOUT
         tavily_results = _search_tavily(cleaned_query, max_results=max_results, timeout=timeout)
         if tavily_results:
             return tavily_results
-    except Exception:
+    except Exception as exc:
+        logger.warning("Tavily search unavailable: %s", exc)
         pass
     try:
         return _search_duckduckgo(cleaned_query, max_results=max_results, timeout=timeout)
-    except Exception:
+    except Exception as exc:
+        logger.warning("DuckDuckGo search unavailable: %s", exc)
         return []
 
 

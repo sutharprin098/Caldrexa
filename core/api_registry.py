@@ -6,8 +6,11 @@ import sys
 import re
 import json
 import time
+import logging
 import urllib.parse
 from typing import Dict, List, Any, Optional
+
+logger = logging.getLogger(__name__)
 
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY_FILE = os.path.join(base_dir, "data", "custom_apis.json")
@@ -90,14 +93,18 @@ class DynamicApiRegistry:
         self.file_path = REGISTRY_FILE
         os.makedirs(os.path.dirname(self.file_path), exist_ok=True)
         if not os.path.exists(self.file_path):
-            self._save_apis(DEFAULT_SEED_APIS)
+            # A fresh installation starts empty. APIs enter the registry only
+            # through explicit user input, a connector/plugin, or a verified
+            # discovery probe; no provider is silently selected.
+            self._save_apis([])
 
     def _load_apis(self) -> List[Dict[str, Any]]:
         if os.path.exists(self.file_path):
             try:
                 with open(self.file_path, "r", encoding="utf-8") as f:
                     return json.load(f)
-            except Exception:
+            except Exception as exc:
+                logger.warning("API registry could not be read: %s", exc)
                 return []
         return []
 
@@ -108,7 +115,11 @@ class DynamicApiRegistry:
     def get_all_apis(self) -> List[Dict[str, Any]]:
         # Never return credentials through a catalog endpoint. Older local
         # registries may still contain api_key from before the vault existed.
-        return [{k: v for k, v in api.items() if k != "api_key"} | {"api_key": None} for api in self._load_apis()]
+        return [
+            {k: v for k, v in api.items() if k != "api_key"}
+            | {"api_key": None, "verified": bool(api.get("verified_at"))}
+            for api in self._load_apis()
+        ]
 
     def probe_endpoint(
         self,
@@ -211,6 +222,8 @@ class DynamicApiRegistry:
             "domain": domain,
             "description": description or f"User registered dynamic endpoint for {title}",
             "status": probe_res["status"],
+            "verified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) if re.match(r"HTTP 2\d\d\b", probe_res["status"]) else None,
+            "verified": bool(re.match(r"HTTP 2\d\d\b", probe_res["status"])),
             "schema_keys": probe_res["schema_keys"],
             "created_at": time.strftime("%Y-%m-%d %H:%M:%S")
         }
@@ -229,16 +242,58 @@ class DynamicApiRegistry:
         return False
 
     def find_matching_apis(self, query: str) -> List[Dict[str, Any]]:
+        """Rank registered endpoints by data-driven token similarity."""
+        from difflib import SequenceMatcher
         apis = self._load_apis()
-        q_lower = query.lower()
-        matches = []
+        q_tokens = {token for token in re.findall(r"[a-z0-9][a-z0-9_-]{2,}", (query or "").lower())}
+        ranked = []
         for a in apis:
-            combined = f"{a['title']} {a['domain']} {a['description']} {a['url']}".lower()
-            stop_words = {"api", "rest", "http", "https", "workflow", "build", "create", "using", "from", "with", "data", "source", "dashboard", "research", "and", "the"}
-            tokens = [t.strip(".,:;()[]{}") for t in q_lower.split() if len(t.strip(".,:;()[]{}")) > 3 and t.strip(".,:;()[]{}").lower() not in stop_words]
-            if any(t in combined for t in tokens):
-                matches.append(a)
-        return matches
+            fields = " ".join(str(a.get(key) or "") for key in ("title", "domain", "description", "url")).lower()
+            api_tokens = set(re.findall(r"[a-z0-9][a-z0-9_-]{2,}", fields))
+            overlap = len(q_tokens & api_tokens) / max(1, len(q_tokens))
+            phrase_score = SequenceMatcher(None, " ".join(sorted(q_tokens)), fields).quick_ratio() if q_tokens else 0.0
+            score = overlap * 0.8 + phrase_score * 0.2
+            if score >= 0.12:
+                ranked.append((score, a))
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        return [api for _, api in ranked]
+
+    def discover(self, query: str = "", explicit_urls: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Discover only verifiable integrations and expose their observed schema.
+
+        This is deliberately conservative: semantic ranking selects registered
+        candidates, while every user-supplied URL is probed before it can be
+        offered to the planner. No endpoint is fabricated from a keyword.
+        """
+        explicit = []
+        for url in explicit_urls or []:
+            clean = str(url).strip().rstrip(".,;:)")
+            if clean.startswith(("http://", "https://")) and clean not in explicit:
+                explicit.append(clean)
+        probed = []
+        for url in explicit[:8]:
+            probe = self.probe_endpoint(url)
+            verified = bool(re.match(r"HTTP 2\d\d\b", str(probe.get("status", ""))))
+            probed.append({"url": url, "verified": verified, "probe": probe})
+        registered = [api for api in self.get_all_apis() if api.get("verified")]
+        ranked = [api for api in self.find_matching_apis(query) if api.get("verified_at")]
+        researched = []
+        if query and os.environ.get("CALDREXA_DISABLE_WEB_DISCOVERY", "").lower() not in {"1", "true", "yes"}:
+            try:
+                from core.web_search import search_web
+                for result in search_web(f"{query} public API dataset JSON endpoint", max_results=5, timeout=5):
+                    url = str(result.get("url") or "").strip().rstrip(".,;:)")
+                    if not url.startswith(("http://", "https://")) or any(item.get("url") == url for item in probed):
+                        continue
+                    probe = self.probe_endpoint(url)
+                    verified = bool(re.match(r"HTTP 2\d\d\b", str(probe.get("status", ""))))
+                    researched.append({"url": url, "title": result.get("title", ""), "verified": verified, "probe": probe})
+            except Exception as exc:
+                # Search is advisory; an unavailable search backend must not
+                # turn a valid user-provided API into a false success.
+                logger.warning("Dynamic API web discovery unavailable: %s", exc)
+                researched = []
+        return {"registered": ranked or registered, "explicit": probed, "researched": researched}
 
     def extract_and_register_from_prompt(self, prompt: str) -> List[Dict[str, Any]]:
         discovered = []

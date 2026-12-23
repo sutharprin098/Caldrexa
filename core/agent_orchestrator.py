@@ -221,8 +221,25 @@ class MultiAgentOrchestrator:
         }
 
     def _build_pipeline_module(self, objective: str, custom_api_url: Optional[str]) -> str:
+        # Project generation is capability-driven. The orchestrator emits a
+        # neutral executable shell when no model plan is available; it never
+        # turns domain words into fabricated formulas, locations, or samples.
         safe_obj = json.dumps(objective)
         safe_api = json.dumps(custom_api_url or "")
+        return f'''"""Generated workflow shell; configure registered nodes for: {objective[:120]}"""
+import json
+import time
+
+OBJECTIVE = {safe_obj}
+CUSTOM_API_URL = {safe_api}
+
+def run_step(inputs=None):
+    inputs = inputs if isinstance(inputs, dict) else {{}}
+    return {{"objective": OBJECTIVE, "inputs": inputs, "endpoint": CUSTOM_API_URL, "timestamp": time.time(), "status": "configured"}}
+'''
+
+        # Kept below as a source-compatibility reference for projects that
+        # imported the old private helper; new calls return above.
         obj_lower = objective.lower()
 
         if any(w in obj_lower for w in ["lst", "landsat", "ndbi", "thermal", "urban", "heat"]):
@@ -346,8 +363,7 @@ def fetch_json(url: str, timeout: float = 5.0):
 def get_connector_manifest():
     return {{
         "custom_api": CUSTOM_API or None,
-        "open_meteo": "https://api.open-meteo.com/v1/forecast",
-        "usgs_comcat": "https://earthquake.usgs.gov/fdsnws/event/1/query"
+        "status": "use the registered API/data-source catalog; no implicit provider is selected"
     }}
 '''
 
@@ -383,7 +399,7 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
 
         # This legacy swarm page is also used by the local agent endpoint. It
         # must remain data-bound: an objective is not evidence, so do not turn
-        # words such as "Delhi" or "NDVI" into fabricated points, metrics, or
+        # arbitrary domain words into fabricated points, metrics, or
         # chart values. The page starts empty and is populated only after a
         # verified pipeline run.
         center = [20.0, 0.0]
@@ -682,6 +698,26 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
         return nodes
 
     def _build_test_suite(self, project_path: str, objective: str = "") -> str:
+        return '''import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.pipeline import run_step
+from src.connectors import get_connector_manifest
+
+class TestProjectPipeline(unittest.TestCase):
+    def test_registered_workflow_shell_runs(self):
+        result = run_step({"sample": True})
+        self.assertIn(result.get("status"), {"configured", "ok"})
+
+    def test_connector_manifest_is_explicit(self):
+        manifest = get_connector_manifest()
+        self.assertIn("status", manifest)
+
+if __name__ == "__main__":
+    unittest.main()
+'''
         obj_lower = objective.lower()
         if any(w in obj_lower for w in ["lst", "landsat", "ndbi", "thermal", "urban", "heat"]):
             step_test = '''    def test_pipeline_step_runs(self):

@@ -1,0 +1,200 @@
+"""Provider-agnostic autonomous workflow agent.
+
+This module is deliberately a thin orchestration layer.  Capabilities come
+from the registered node classes and API registry; the model proposes intent
+and graph edits, while validation and execution remain deterministic.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from core.ai_agent_loop import get_compact_node_catalog, validate_workflow_against_catalog
+from core.ai_router import AIRouterClient
+from core.api_registry import DynamicApiRegistry
+from core.nodes.base import NodeRegistry
+from core.pipeline_engine import CaldrexaPipelineExecutor
+from core.workflow_model import normalize_workflow
+
+
+class AgentPlanningError(RuntimeError):
+    """Raised when a model response cannot be converted into a safe plan."""
+
+
+def _json_object(raw: str) -> Dict[str, Any]:
+    try:
+        from core.structured_ai import parse_json_document
+        value = parse_json_document(raw)
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise AgentPlanningError(f"AI returned invalid JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise AgentPlanningError("AI plan must be a JSON object")
+    return value
+
+
+class AutonomousWorkflowAgent:
+    """Plan, edit, validate and execute workflows without domain templates."""
+
+    def __init__(self, router: Optional[AIRouterClient] = None, executor: Optional[CaldrexaPipelineExecutor] = None):
+        self.router = router or AIRouterClient()
+        self.executor = executor or CaldrexaPipelineExecutor()
+        self.api_registry = DynamicApiRegistry()
+
+    def discover_nodes(self) -> List[Dict[str, Any]]:
+        NodeRegistry.load_builtins()
+        return get_compact_node_catalog()
+
+    def discover_apis(self, request: str = "") -> Dict[str, Any]:
+        """Return registered APIs and probe explicit URLs; never invent endpoints."""
+        explicit = []
+        for url in re.findall(r"https?://[^\s'\"<>()[\]]+", request or "", flags=re.I):
+            url = url.rstrip(".,;:)")
+            if url not in explicit:
+                explicit.append(url)
+        return self.api_registry.discover(request, explicit)
+
+    def classify_request(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Classify a request semantically; this is not a keyword router.
+
+        The result is advisory. Destructive operations still require their
+        explicit safety checks in the API layer, and an unavailable model is
+        represented as ``unknown`` rather than guessed from words.
+        """
+        def deterministic_action() -> Optional[Dict[str, Any]]:
+            text = str(prompt or "").lower()
+            if re.search(r"\b(dashboard|widget|panel|layout|theme|chart|graph|kpi|table|map)\b", text) and re.search(r"\b(add|create|insert|update|modify|change|delete|remove|move|resize|redesign|lagao|jodo|hatao|badlo|banao)\b", text):
+                return {"intent": "dashboard_edit", "confidence": 0.78, "action_type": "dashboard_edit", "reason": "explicit dashboard operation fallback"}
+            action_patterns = {
+                "execute": r"\b(run|execute|chalao|chalana)\b",
+                "clear": r"\b(clear|reset|delete all|sab hatao)\b",
+                "publish": r"\b(publish|deploy)\b",
+                "workflow_edit": r"\b(add|create|insert|update|modify|change|delete|remove|connect|duplicate|enable|disable|replace|lagao|jodo|hatao|badlo|banao)\b",
+            }
+            for intent, pattern in action_patterns.items():
+                if re.search(pattern, text, re.I):
+                    if intent == "workflow_edit" and not (context or {}).get("has_canvas"):
+                        intent = "workflow_create"
+                    return {"intent": intent, "confidence": 0.72, "action_type": intent, "reason": "explicit operation fallback"}
+            return None
+
+        fallback_intent = deterministic_action()
+        if not self.router.is_configured():
+            return fallback_intent or {"intent": "unknown", "confidence": 0.0, "reason": "no AI provider configured"}
+        system = (
+            "Classify the user's request for a workflow application. Return ONLY JSON: "
+            '{"intent":"workflow_create|workflow_edit|execute|dashboard_edit|question|greeting|clear|publish|unknown",'
+            '"confidence":0.0,"needs_clarification":false,"reason":"short"}. '
+            "Understand English, Hindi, Hinglish, and mixed language. Use unknown when the request is ambiguous."
+        )
+        try:
+            raw = self.router.chat_completion(
+                [{"role": "system", "content": system}, {"role": "user", "content": json.dumps({"prompt": prompt, "context": context or {}}, ensure_ascii=False)}],
+                max_tokens=900, temperature=0.0,
+            )
+            result = _json_object(raw)
+            allowed = {"workflow_create", "workflow_edit", "execute", "dashboard_edit", "question", "greeting", "clear", "publish", "unknown"}
+            if result.get("intent") not in allowed:
+                result["intent"] = "unknown"
+            result["confidence"] = max(0.0, min(1.0, float(result.get("confidence", 0.0) or 0.0)))
+            return result
+        except Exception as exc:
+            return fallback_intent or {"intent": "unknown", "confidence": 0.0, "reason": f"classification failed: {exc}"}
+
+    def _model_json(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        if not self.router.is_configured():
+            raise AgentPlanningError("No AI provider is configured; configure a provider before autonomous planning")
+        catalog = self.discover_nodes()
+        api_context = self.discover_apis(prompt)
+        api_context["registered"] = [api for api in api_context.get("registered", []) if api.get("verified")]
+        api_context["researched"] = [api for api in api_context.get("researched", []) if api.get("verified")]
+        system = (
+            "You are Caldrexa's autonomous workflow engineer. Understand the user's language and intent, "
+            "then return ONLY JSON with keys title, intent, assumptions, nodes, edges, explanation. "
+            "nodes must be React-Flow-compatible objects with id, type, data:{title,node_type,config}. "
+            "For python_process code, emit only a concise complete run(inputs, config, ctx) function (maximum about 1200 characters); use other registered nodes for I/O. "
+            "Use only node types in the supplied catalog. Never invent APIs, credentials, data, or success. "
+            "Use explicit URLs only when supplied or verified in the API context. Preserve user requirements. "
+            "Do not add a trigger for a one-time/manual task. Add trigger only when the request explicitly needs a schedule, webhook/event, file watch, or recurring polling. "
+            "Use wait or human_approval nodes when the request explicitly requires a pause, approval, or resume; those nodes must be connected in the graph. "
+            "edges use source,target,sourceHandle,targetHandle."
+        )
+        payload = {"request": prompt, "context": context or {}, "node_catalog": catalog, "api_context": api_context}
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        last_error = None
+        budget = max(2400, min(24000, 1800 + len(json.dumps(payload, ensure_ascii=False)) // 2 + len(catalog) * 180))
+        for attempt in range(2):
+            raw = self.router.chat_completion(messages, max_tokens=budget, temperature=0.1 if attempt == 0 else 0.0)
+            try:
+                return _json_object(raw)
+            except AgentPlanningError as exc:
+                last_error = exc
+                messages.extend([
+                    {"role": "assistant", "content": str(raw or "")[-6000:]},
+                    {"role": "user", "content": "The previous response was truncated or invalid. Return the complete JSON graph now. Keep node code concise and do not include explanations or markdown."},
+                ])
+        raise last_error or AgentPlanningError("AI did not return a JSON object")
+
+    @staticmethod
+    def validate(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Any]:
+        normalized_nodes, normalized_edges = normalize_workflow(nodes or [], edges or [])
+        result = validate_workflow_against_catalog(normalized_nodes, normalized_edges)
+        ids = [str(n.get("id")) for n in normalized_nodes]
+        if len(ids) != len(set(ids)):
+            result["errors"].append("Node ids must be unique.")
+        result["valid"] = not result["errors"]
+        result["nodes"], result["edges"] = normalized_nodes, normalized_edges
+        return result
+
+    def plan(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        proposal = self._model_json(prompt, context)
+        validation = self.validate(proposal.get("nodes") or [], proposal.get("edges") or [])
+        if not validation["valid"]:
+            raise AgentPlanningError("Generated workflow failed validation: " + "; ".join(validation["errors"]))
+        digest = hashlib.sha256(json.dumps({"prompt": prompt, "nodes": validation["nodes"], "edges": validation["edges"]}, sort_keys=True).encode()).hexdigest()[:16]
+        return {"status": "ready", "plan_id": f"agent_{digest}", "title": proposal.get("title", ""), "intent": proposal.get("intent", ""), "assumptions": proposal.get("assumptions", []), "explanation": proposal.get("explanation", ""), "nodes": validation["nodes"], "edges": validation["edges"], "validation": validation, "created_at": time.time()}
+
+    def modify(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], instruction: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        graph = {"nodes": copy.deepcopy(nodes or []), "edges": copy.deepcopy(edges or [])}
+        proposal = self._model_json(
+            "Modify this existing workflow with the smallest safe change. Preserve unrelated nodes and edges. "
+            "Return the complete resulting graph.\nInstruction: " + instruction,
+            {**(context or {}), "existing_graph": graph},
+        )
+        validation = self.validate(proposal.get("nodes") or [], proposal.get("edges") or [])
+        if not validation["valid"]:
+            raise AgentPlanningError("Modified workflow failed validation: " + "; ".join(validation["errors"]))
+        return {"status": "success", "nodes": validation["nodes"], "edges": validation["edges"], "validation": validation, "summary": proposal.get("explanation", "Workflow updated")}
+
+    def execute_with_repair(self, plan: Dict[str, Any], context: Optional[Dict[str, Any]] = None, repair: Optional[Callable[..., Optional[Dict[str, Any]]]] = None, max_repairs: int = 2) -> Dict[str, Any]:
+        """Execute, inspect real errors, and apply bounded targeted repairs."""
+        current = plan
+        history: List[Dict[str, Any]] = []
+        seen_errors = set()
+        for attempt in range(max(0, int(max_repairs)) + 1):
+            validation = self.validate(current.get("nodes", []), current.get("edges", []))
+            if not validation["valid"]:
+                return {"status": "failed", "phase": "validate", "errors": validation["errors"], "history": history}
+            result = self.executor.execute_graph(validation["nodes"], validation["edges"], {**(context or {}), "mode": "autonomous", "max_retries": 0})
+            history.append({"attempt": attempt, "result": result})
+            result_map = result.get("results") if isinstance(result.get("results"), dict) else {}
+            expected_ids = {str(node.get("id")) for node in validation["nodes"]}
+            verified = result.get("status") == "success" and expected_ids.issubset(result_map) and not any(
+                isinstance(value, dict) and value.get("error") for value in result_map.values()
+            )
+            if verified:
+                return {"status": "success", "verified": True, "result": result, "history": history}
+            error = " | ".join(str(log.get("error")) for log in result.get("logs", []) if log.get("status") == "failed") or "workflow execution failed"
+            signature = hashlib.sha256(error.encode()).hexdigest()
+            if signature in seen_errors or attempt >= max_repairs or not repair:
+                return {"status": "failed", "verified": False, "error": error, "result": result, "history": history}
+            seen_errors.add(signature)
+            repaired = repair(current, error, result, attempt)
+            if not repaired:
+                return {"status": "failed", "verified": False, "error": error, "result": result, "history": history}
+            current = repaired
+        return {"status": "failed", "verified": False, "error": "repair limit reached", "history": history}
