@@ -14,7 +14,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from core.ai_agent_loop import get_compact_node_catalog, validate_workflow_against_catalog
+from core.ai_agent_loop import SUPPORTED_DATA_SOURCES, get_compact_node_catalog, validate_workflow_against_catalog
 from core.ai_router import AIRouterClient
 from core.api_registry import DynamicApiRegistry
 from core.nodes.base import NodeRegistry
@@ -116,14 +116,16 @@ class AutonomousWorkflowAgent:
             "You are Caldrexa's autonomous workflow engineer. Understand the user's language and intent, "
             "then return ONLY JSON with keys title, intent, assumptions, nodes, edges, explanation. "
             "nodes must be React-Flow-compatible objects with id, type, data:{title,node_type,config}. "
-            "For python_process code, emit only a concise complete run(inputs, config, ctx) function (maximum about 1200 characters); use other registered nodes for I/O. "
-            "Use only node types in the supplied catalog. Never invent APIs, credentials, data, or success. "
+            "For python_process code, emit only a concise complete run(inputs, config, ctx) function (maximum about 1200 characters) using ONLY Python standard library (json, math, statistics, datetime, collections, re) — NEVER import shapely, geopandas, numpy, or pandas; use other registered nodes for I/O. "
+            "Use only node types in the supplied catalog. For data_source nodes, config.source MUST be one of the exact keys in data_sources_and_collections (e.g. planetary_computer for DEM/Sentinel-2/Landsat/Sentinel-1, openstreetmap for OSM, usgs_feeds for USGS earthquakes, open_meteo for weather, open_meteo_aqi for AQI, nasa_eonet for wildfires) and config.collection must be a valid collection for that source. "
+            "For planetary_computer / aws_earth_search, ALWAYS set clip_to_bbox: true (never download full tiles), asset_key: 'data' for DEMs (cop-dem-glo-30), asset_keys: 'B03,B08,SCL' for NDWI, asset_keys: 'B04,B08,SCL' for NDVI. "
+            "Never invent APIs, credentials, data, or success. "
             "Use explicit URLs only when supplied or verified in the API context. Preserve user requirements. "
             "Do not add a trigger for a one-time/manual task. Add trigger only when the request explicitly needs a schedule, webhook/event, file watch, or recurring polling. "
             "Use wait or human_approval nodes when the request explicitly requires a pause, approval, or resume; those nodes must be connected in the graph. "
             "edges use source,target,sourceHandle,targetHandle."
         )
-        payload = {"request": prompt, "context": context or {}, "node_catalog": catalog, "api_context": api_context}
+        payload = {"request": prompt, "context": context or {}, "node_catalog": catalog, "data_sources_and_collections": SUPPORTED_DATA_SOURCES, "api_context": api_context}
         messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
         last_error = None
         budget = max(2400, min(24000, 1800 + len(json.dumps(payload, ensure_ascii=False)) // 2 + len(catalog) * 180))
@@ -140,8 +142,50 @@ class AutonomousWorkflowAgent:
         raise last_error or AgentPlanningError("AI did not return a JSON object")
 
     @staticmethod
+    def _auto_layout_nodes(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> None:
+        """Assign clean left-to-right topological (x, y) positions when nodes lack distinct coordinates."""
+        if not nodes:
+            return
+        coords = {
+            (float((n.get("position") or {}).get("x", 0) or 0), float((n.get("position") or {}).get("y", 0) or 0))
+            for n in nodes
+        }
+        if len(coords) == len(nodes) and len(nodes) > 1:
+            return
+        if len(nodes) == 1 and coords != {(0.0, 0.0)}:
+            return
+        indegree: Dict[str, int] = {str(n["id"]): 0 for n in nodes}
+        children: Dict[str, List[str]] = {str(n["id"]): [] for n in nodes}
+        for e in edges or []:
+            src, tgt = str(e.get("source") or ""), str(e.get("target") or "")
+            if src in children and tgt in indegree:
+                children[src].append(tgt)
+                indegree[tgt] += 1
+        depth: Dict[str, int] = {}
+        queue = [nid for nid, deg in indegree.items() if deg == 0] or [str(nodes[0]["id"])]
+        for nid in queue:
+            depth[nid] = 0
+        idx = 0
+        while idx < len(queue):
+            curr = queue[idx]
+            idx += 1
+            for nxt in children.get(curr, []):
+                depth[nxt] = max(depth.get(nxt, 0), depth[curr] + 1)
+                indegree[nxt] -= 1
+                if indegree[nxt] <= 0 and nxt not in queue:
+                    queue.append(nxt)
+        by_layer: Dict[int, List[Dict[str, Any]]] = {}
+        for n in nodes:
+            layer = depth.get(str(n["id"]), 0)
+            by_layer.setdefault(layer, []).append(n)
+        for layer, layer_nodes in by_layer.items():
+            for row, n in enumerate(layer_nodes):
+                n["position"] = {"x": 80 + layer * 280, "y": 80 + row * 170}
+
+    @staticmethod
     def validate(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Any]:
         normalized_nodes, normalized_edges = normalize_workflow(nodes or [], edges or [])
+        AutonomousWorkflowAgent._auto_layout_nodes(normalized_nodes, normalized_edges)
         result = validate_workflow_against_catalog(normalized_nodes, normalized_edges)
         ids = [str(n.get("id")) for n in normalized_nodes]
         if len(ids) != len(set(ids)):
@@ -153,6 +197,14 @@ class AutonomousWorkflowAgent:
     def plan(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         proposal = self._model_json(prompt, context)
         validation = self.validate(proposal.get("nodes") or [], proposal.get("edges") or [])
+        if not validation["valid"]:
+            repair_prompt = (
+                f"{prompt}\n\nYour previous workflow failed validation with these errors:\n"
+                + "\n".join(f"- {err}" for err in validation["errors"])
+                + "\nFix ONLY those errors and return the complete valid JSON graph."
+            )
+            proposal = self._model_json(repair_prompt, context)
+            validation = self.validate(proposal.get("nodes") or [], proposal.get("edges") or [])
         if not validation["valid"]:
             raise AgentPlanningError("Generated workflow failed validation: " + "; ".join(validation["errors"]))
         digest = hashlib.sha256(json.dumps({"prompt": prompt, "nodes": validation["nodes"], "edges": validation["edges"]}, sort_keys=True).encode()).hexdigest()[:16]

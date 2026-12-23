@@ -731,6 +731,19 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
             logger.warning("Dashboard update AI renderer failed: %s", exc)
 
     updated_spec = _ai_infer_dashboard_spec(instruction, existing_spec)
+    if not updated_spec.get("bbox"):
+        flow_file = os.path.join(proj_dir, "flow.json")
+        if os.path.exists(flow_file):
+            try:
+                with open(flow_file, "r", encoding="utf-8") as f:
+                    flow_data = json.load(f)
+                for n in (flow_data.get("nodes") or []):
+                    nbbox = (n.get("data") or {}).get("config", {}).get("bbox")
+                    if nbbox:
+                        updated_spec["bbox"] = nbbox
+                        break
+            except Exception:
+                pass
     title = str(updated_spec.get("title") or existing_spec.get("title") or f"Project {project_id}")
     res = synthesize_project_dashboard(
         project_id=project_id,

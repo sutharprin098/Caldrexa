@@ -1197,8 +1197,9 @@
 
     function updateCanvasTransform() {
       const viewport = document.getElementById('canvasViewport');
-      viewport.style.transform = `translate(${panOffset.x}px, ${panOffset.y}px) scale(${currentZoom})`;
-      document.getElementById('zoomLevelDisplay').innerText = `${Math.round(currentZoom * 100)}%`;
+      if (viewport) viewport.style.transform = `translate(${panOffset.x}px, ${panOffset.y}px) scale(${currentZoom})`;
+      const zoomEl = document.getElementById('zoomLevelDisplay');
+      if (zoomEl) zoomEl.innerText = `${Math.round(currentZoom * 100)}%`;
     }
 
     function handleCanvasWheel(e) {
@@ -1766,6 +1767,7 @@
               };
             }
           });
+          saveProjectExecCache(currentProjectId);
         }
 
         if (finalStatus === 'failed' && failedJobs.length && autoFixAttempt < 2) {
@@ -1941,6 +1943,40 @@
       }
     }
 
+    function saveProjectExecCache(pid) {
+      if (!pid) return;
+      try {
+        const raw = JSON.stringify(nodeExecutionData || {});
+        if (raw.length < 2500000) localStorage.setItem(`clx_exec_${pid}`, raw);
+      } catch (_) {}
+    }
+
+    function restoreProjectExecCache(pid) {
+      if (!pid) return;
+      try {
+        const raw = localStorage.getItem(`clx_exec_${pid}`);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return;
+        nodeExecutionData = parsed;
+        Object.entries(nodeExecutionData).forEach(([nid, entry]) => {
+          const card = document.getElementById(`node_${nid}`);
+          const badge = document.getElementById(`badge_status_${nid}`);
+          const hasErr = entry?.output?.error;
+          if (card) {
+            card.classList.remove('node-running', 'node-success', 'node-error');
+            card.classList.add(hasErr ? 'node-error' : 'node-success');
+          }
+          if (badge) {
+            badge.innerText = hasErr ? 'Failed' : (entry?.duration ? `Done (${entry.duration})` : 'Done');
+          }
+          if (!hasErr && entry?.output) {
+            try { updateNodeCardPreview(nid, entry.output, entry.duration); } catch (_) {}
+          }
+        });
+      } catch (_) {}
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
       // Keep the AI copilot available on every new workspace. It can be hidden
       // with the Chat button, but must never be silently removed from the UI.
@@ -1970,6 +2006,7 @@
             const titleEl = document.getElementById('workflowTitleDisplay');
             if (titleEl) titleEl.innerText = workflowTitle;
             renderCanvasGraph();
+            restoreProjectExecCache(currentProjectId);
             if (nodes.some(n => (n.type || n.data?.node_type) === 'output_dashboard')) {
               showProjectDashboardButton(currentProjectId);
             }
@@ -3339,10 +3376,11 @@
           lucide.createIcons();
         } else if (data.action === 'clarification') {
           const opts = Array.isArray(data.options) ? data.options : [];
+          const escAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
           appendChatMessage('bot', `
             <div class="space-y-2">
               <p class="leading-relaxed text-slate-800 dark:text-slate-200">${data.reply || 'I need one detail before building this workflow.'}</p>
-              <div class="grid gap-1.5">${opts.map(option => `<button type="button" class="text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-pink-400 text-[11px]" onclick="useStarterPrompt(${JSON.stringify(option)})">${option}</button>`).join('')}</div>
+              <div class="grid gap-1.5">${opts.map(option => `<button type="button" data-option="${escAttr(option)}" class="text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-pink-400 text-[11px] cursor-pointer" onclick="useStarterPrompt(this.dataset.option)">${escAttr(option)}</button>`).join('')}</div>
             </div>
           `);
         } else if (data.action === 'execute') {

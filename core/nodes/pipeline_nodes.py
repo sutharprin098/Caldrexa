@@ -2332,7 +2332,7 @@ def _build_instant_manual_dashboard(
         return str(v).lower() not in ("false", "0", "no")
 
     show_kpis = _b("show_kpis", True)
-    show_map = _b("show_map", bool(_bbox)) and bool(_bbox)
+    show_map = _b("show_map", True)
     show_chart = _b("show_chart", ctype != "none") and ctype != "none"
     show_table = _b("show_table", True)
     show_alerts = _b("show_alerts", True)
@@ -3299,7 +3299,11 @@ class HttpRequestNode(BaseNode):
                 try:
                     body = json.loads(body_str)
                 except json.JSONDecodeError as exc:
-                    return NodeResult(status="failed", error=f"Invalid body JSON: {exc}")
+                    ctype_hdr = str((headers or {}).get("Content-Type") or (headers or {}).get("content-type") or "").lower()
+                    if "application/json" in ctype_hdr:
+                        return NodeResult(status="failed", error=f"Invalid body JSON: {exc}")
+                    # Allow raw/form text bodies such as OverpassQL (`[out:json];...`)
+                    body = body_str
             elif inputs:
                 body = inputs.get("data") or inputs.get("result") or inputs
 
@@ -3349,11 +3353,12 @@ class HttpRequestNode(BaseNode):
                         parsed[key] = [entry for values in lists for entry in values]
         selected = extract_path(parsed, str(cfg.get("response_path") or "")) if cfg.get("response_path") else parsed
         ctx.log(f"{method} {url} -> {response['status_code']} ({response['bytes']} bytes, pages={len(responses)})")
-        out = selected if isinstance(selected, dict) else {"items": selected, "count": len(selected) if isinstance(selected, list) else 1}
+        out = dict(selected) if isinstance(selected, dict) else {"items": selected, "count": len(selected) if isinstance(selected, list) else 1}
         if isinstance(out, dict) and "geojson" not in out:
             extracted_geo = self._extract_generic_geojson(out, source_label=url or "api_request")
             if extracted_geo is not None:
-                out["geojson"] = extracted_geo
+                import copy as _copy
+                out["geojson"] = _copy.deepcopy(extracted_geo) if extracted_geo is out else extracted_geo
         if "metrics" not in out:
             out["metrics"] = {"http_status": response["status_code"], "response_bytes": response["bytes"]}
         return NodeResult(

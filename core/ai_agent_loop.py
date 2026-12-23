@@ -57,6 +57,23 @@ def get_compact_node_catalog() -> List[Dict[str, Any]]:
     return compact
 
 
+SUPPORTED_DATA_SOURCES: Dict[str, List[str]] = {
+    "planetary_computer": ["sentinel-2-l2a", "landsat-c2-l2", "sentinel-1-rtc", "cop-dem-glo-30", "cop-dem-glo-90", "nasadem", "esa-worldcover"],
+    "aws_earth_search": ["sentinel-2-l2a", "sentinel-2-l1c", "sentinel-1-grd", "landsat-c2-l2", "cop-dem-glo-30"],
+    "open_meteo": ["forecast", "temperature_rain", "wind_gusts", "humidity_pressure", "soil_moisture", "solar_radiation", "hourly_all"],
+    "open_meteo_aqi": ["us_aqi", "pm2_5", "pm10", "air_quality"],
+    "open_meteo_flood": ["river_discharge", "river_discharge_mean", "river_discharge_max"],
+    "open_meteo_air_quality": ["pm2_5_aqi", "pm10_co_no2", "ozone_so2", "dust_uv_index", "european_aqi"],
+    "usgs_feeds": ["bbox_query", "all_day", "m2.5_day", "m4.5_day", "significant_day", "all_week", "all_month"],
+    "nasa_eonet": ["all", "wildfires", "floods", "severeStorms", "volcanoes", "landslides", "drought"],
+    "openstreetmap": ["amenity", "natural=water", "waterway=river", "landuse=forest", "highway", "building", "boundary", "park"],
+    "esri_world_imagery": ["world_imagery_z17", "world_imagery_z18"],
+    "wikipedia_geo": ["radius_5km", "radius_10km", "radius_25km"],
+    "gee": ["COPERNICUS/S2_SR_HARMONIZED", "COPERNICUS/S1_GRD", "USGS/SRTMGL1_003"],
+    "local_files": ["auto", "geojson", "shapefile_shp", "kmz_kml", "csv_json"],
+}
+
+
 def validate_workflow_against_catalog(
     nodes: List[Dict[str, Any]],
     edges: List[Dict[str, Any]],
@@ -82,6 +99,13 @@ def validate_workflow_against_catalog(
         if not isinstance(cfg, dict):
             errors.append(f"Node '{nid}' config must be an object.")
             continue
+        if ntype == "data_source":
+            src = str(cfg.get("source") or "").strip()
+            if src not in SUPPORTED_DATA_SOURCES:
+                errors.append(
+                    f"Node '{nid}' (data_source) uses unknown source '{src}'. "
+                    f"Valid sources: {', '.join(SUPPORTED_DATA_SOURCES.keys())}."
+                )
         for field in (schema.get("config_schema") or []):
             if field.get("required") and not cfg.get(field.get("name")) and field.get("default") is None:
                 errors.append(f"Node '{nid}' ({ntype}) is missing required config '{field.get('name')}'.")
