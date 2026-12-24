@@ -2736,10 +2736,35 @@ class OutputDashboardNode(BaseNode):
         if not raster_layers:
             raster_layers = [layer for layer in (source_raster_layer, raster_layer) if isinstance(layer, dict)]
 
+        def find_geojson(value: Any) -> Optional[Dict[str, Any]]:
+            if isinstance(value, dict):
+                cand = value.get("geojson")
+                if isinstance(cand, dict) and cand.get("type") == "FeatureCollection" and cand.get("features"):
+                    return cand
+                if value.get("type") == "FeatureCollection" and value.get("features"):
+                    return value
+                for child in value.values():
+                    found = find_geojson(child)
+                    if found:
+                        return found
+            elif isinstance(value, list):
+                merged_feats = []
+                for child in value:
+                    found = find_geojson(child)
+                    if found and isinstance(found.get("features"), list):
+                        merged_feats.extend(found["features"])
+                if merged_feats:
+                    return {"type": "FeatureCollection", "features": merged_feats}
+            return None
+
         project_id = str(config.get("project_id") or "").strip()
         if not project_id:
             return NodeResult(status="failed", error="Dashboard project_id must be assigned by the workflow infrastructure.")
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
+        if not isinstance(geojson, dict) or not (geojson.get("features") or []):
+            upstream_geo = find_geojson(inputs.get("_upstream"))
+            if upstream_geo:
+                geojson = upstream_geo
         metrics = dict(res.get("metrics") or {})
         chart = res.get("chart") if isinstance(res.get("chart"), dict) else None
 

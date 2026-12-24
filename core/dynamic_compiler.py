@@ -463,7 +463,7 @@ class DynamicCompilerEngine:
                     title=str(cfg.get("title") or title),
                     prompt=prompt,
                     flow={"nodes": nodes, "edges": edges},
-                    use_llm=False,
+                    use_llm=True,
                 )
             except Exception as exc:
                 # A dashboard renderer is an output consumer, not evidence of
