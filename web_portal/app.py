@@ -149,6 +149,23 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeou
             err_body = exc.read().decode("utf-8")
         except Exception:
             err_body = str(exc)
+        if exc.code == 404 and "PGRST205" in err_body:
+            try:
+                from core.supabase_schema import ensure_supabase_schema
+                boot = ensure_supabase_schema()
+                if boot.get("status") == "ready":
+                    retry_req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+                    with urllib.request.urlopen(retry_req, timeout=timeout) as retry_resp:
+                        raw = retry_resp.read().decode("utf-8")
+                        _SB_LAST_ERROR = ""
+                        return json.loads(raw) if raw else []
+            except Exception:
+                pass
+            _SB_LAST_ERROR = (
+                "Supabase tables not initialized yet (PGRST205). "
+                "Run scripts/supabase_schema.sql in Supabase SQL Editor or update SUPABASE_ACCESS_TOKEN."
+            )
+            return None
         _SB_LAST_ERROR = f"HTTP {exc.code}: {err_body[:300]}"
         return None
     except Exception as exc:
@@ -787,6 +804,27 @@ def admin_delete_user(request: Request, email: str = ""):
     if res is None:
         return JSONResponse({"detail": f"Supabase error: {_SB_LAST_ERROR or 'unavailable'}"}, status_code=503)
     return {"status": "deleted", "email": target_email}
+
+
+@app.get("/api/admin/supabase/status")
+def admin_supabase_status(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    from core.supabase_schema import check_supabase_tables
+    url, key = _supabase_cfg()
+    return check_supabase_tables(url, key)
+
+
+@app.post("/api/admin/supabase/init")
+def admin_supabase_init(request: Request):
+    err = _require_admin(request)
+    if err:
+        return err
+    from core.supabase_schema import check_supabase_tables, ensure_supabase_schema
+    res = ensure_supabase_schema(force=True)
+    url, key = _supabase_cfg()
+    return {**res, "tables": check_supabase_tables(url, key)}
 
 
 @app.delete("/api/admin/contacts")

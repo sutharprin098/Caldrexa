@@ -4671,11 +4671,14 @@ def _desktop_sb_cfg():
 
 
 def _desktop_sb_req(method: str, path: str, payload=None, extra_headers=None):
+    import urllib.error
     import urllib.request
     url, key = _desktop_sb_cfg()
     if not url or not key:
         return None
-    headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    headers = {"apikey": key, "Content-Type": "application/json"}
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
     if extra_headers:
         headers.update(extra_headers)
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -4684,8 +4687,36 @@ def _desktop_sb_req(method: str, path: str, payload=None, extra_headers=None):
         with urllib.request.urlopen(req, timeout=12) as resp:
             raw = resp.read().decode("utf-8")
             return json.loads(raw) if raw else []
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        if exc.code == 404 and "PGRST205" in err_body:
+            try:
+                from core.supabase_schema import ensure_supabase_schema
+                if ensure_supabase_schema().get("status") == "ready":
+                    retry_req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+                    with urllib.request.urlopen(retry_req, timeout=12) as retry_resp:
+                        raw = retry_resp.read().decode("utf-8")
+                        return json.loads(raw) if raw else []
+            except Exception:
+                pass
+        return None
     except Exception:
         return None
+
+
+@app.get("/api/supabase/status")
+def api_supabase_status():
+    from core.supabase_schema import check_supabase_tables
+    url, key = _desktop_sb_cfg()
+    return check_supabase_tables(url, key)
+
+
+@app.post("/api/supabase/init")
+def api_supabase_init():
+    from core.supabase_schema import check_supabase_tables, ensure_supabase_schema
+    res = ensure_supabase_schema(force=True)
+    url, key = _desktop_sb_cfg()
+    return {**res, "tables": check_supabase_tables(url, key)}
 
 
 def _desktop_cookie_user(request: Request):
