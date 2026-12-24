@@ -41,6 +41,7 @@ create table if not exists public.caldrexa_preregistrations (
   email text primary key,
   name text not null default '',
   organization text not null default '',
+  os_preference text not null default 'Windows',
   use_case text not null default '',
   registered_at timestamptz not null default now()
 );
@@ -120,6 +121,20 @@ create table if not exists public.caldrexa_deployment_snapshots (
   updated_at timestamptz not null default now()
 );
 create index if not exists caldrexa_deployment_snapshots_project_idx on public.caldrexa_deployment_snapshots (project_id);
+
+-- Enable Row-Level Security (RLS) on all tables so public/anon keys cannot bypass server auth.
+-- Backend/Portal requests use SUPABASE_SERVICE_ROLE_KEY which bypasses RLS safely on the server.
+alter table public.caldrexa_users enable row level security;
+alter table public.caldrexa_downloads enable row level security;
+alter table public.caldrexa_contacts enable row level security;
+alter table public.caldrexa_preregistrations enable row level security;
+alter table public.caldrexa_consent_logs enable row level security;
+alter table public.caldrexa_chat_logs enable row level security;
+alter table public.caldrexa_user_telemetry enable row level security;
+alter table public.caldrexa_bug_reports enable row level security;
+alter table public.caldrexa_blog_posts enable row level security;
+alter table public.caldrexa_desktop_codes enable row level security;
+alter table public.caldrexa_deployment_snapshots enable row level security;
 
 -- Reload PostgREST schema cache immediately
 notify pgrst, 'reload schema';
