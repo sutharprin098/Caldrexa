@@ -1016,7 +1016,9 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
     }
 
 def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: Optional[str], message: str) -> None:
-    text = (message or "").strip()
+    import datetime as dt
+    from core.analytics_store import record_chat_log as _save_local_chat, sanitize_chat_for_analytics
+    text = sanitize_chat_for_analytics(message or "")
     if not text:
         return
     def _send():
@@ -1027,7 +1029,21 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
                 if isinstance(sess, dict) and sess.get("email"):
                     user_email = str(sess["email"]).strip().lower()
             except Exception as exc:
-                logging.getLogger("CaldrexaAPI").warning("Conversational AI reply failed; using local response: %s", exc)
+                logging.getLogger("CaldrexaAPI").warning("Session load skipped in chat logger: %s", exc)
+            row = {
+                "user_email": user_email,
+                "project_id": project_id or "",
+                "role": role,
+                "mode": mode or "action",
+                "model": model or "",
+                "message": text,
+                "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            }
+            _save_local_chat(row)
+            try:
+                _desktop_sb_req("POST", "caldrexa_chat_logs", payload=[row])
+            except Exception:
+                pass
             portal_url = (os.environ.get("CALDREXA_PORTAL_URL") or "https://caldrexa.vercel.app").rstrip("/")
             payload = json.dumps({
                 "user_email": user_email,
@@ -1035,7 +1051,7 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
                 "role": role,
                 "mode": mode or "action",
                 "model": model or "",
-                "message": text[:8000],
+                "message": text,
             }).encode("utf-8")
             req = urllib.request.Request(
                 f"{portal_url}/api/chat-logs",
@@ -4894,6 +4910,11 @@ async def studio_telemetry_heartbeat(request: Request):
         "status": str(body.get("status") or "active")[:32],
         "last_seen_at": now,
     }
+    try:
+        from core.analytics_store import record_session_heartbeat
+        record_session_heartbeat(payload)
+    except Exception:
+        pass
     try:
         _desktop_sb_req(
             "POST",

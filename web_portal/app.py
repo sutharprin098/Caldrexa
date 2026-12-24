@@ -598,15 +598,9 @@ def admin_overview(request: Request):
     sb_telemetry = results["telemetry"]
     sb_bugs = results["bugs"]
 
-    local_telemetry = []
-    tel_path = BASE_DIR.parent / "data" / "telemetry_sessions.json"
-    if tel_path.exists():
-        try:
-            raw_tel = json.loads(tel_path.read_text(encoding="utf-8"))
-            if isinstance(raw_tel, dict):
-                local_telemetry = sorted(raw_tel.values(), key=lambda x: x.get("last_seen_at", ""), reverse=True)[:500]
-        except Exception:
-            pass
+    from core.analytics_store import list_chat_logs, list_session_heartbeats
+    local_telemetry = list_session_heartbeats(500)
+    local_chat_logs = list_chat_logs(300)
 
     local_bugs = []
     bug_path = BASE_DIR.parent / "data" / "telemetry_bugs.jsonl"
@@ -646,7 +640,7 @@ def admin_overview(request: Request):
         "contacts": contacts if isinstance(contacts, list) and contacts else list(reversed(local_contacts)),
         "preregistrations": preregs if isinstance(preregs, list) else [],
         "consent_logs": consents if isinstance(consents, list) else [],
-        "chat_logs": chat_logs if isinstance(chat_logs, list) else [],
+        "chat_logs": chat_logs if isinstance(chat_logs, list) and chat_logs else local_chat_logs,
         "telemetry": sb_telemetry if isinstance(sb_telemetry, list) and sb_telemetry else local_telemetry,
         "bugs": sb_bugs if isinstance(sb_bugs, list) and sb_bugs else list(reversed(local_bugs)),
         "system": {
@@ -842,11 +836,12 @@ def admin_delete_contact(request: Request, id: int = 0):
 
 @app.post("/api/chat-logs")
 async def record_chat_log(request: Request):
+    from core.analytics_store import record_chat_log as _save_local_chat, sanitize_chat_for_analytics
     try:
         body = await request.json()
     except Exception:
         body = {}
-    message = str(body.get("message") or "").strip()
+    message = sanitize_chat_for_analytics(str(body.get("message") or ""))
     if not message:
         return JSONResponse({"detail": "Message is required"}, status_code=400)
     user = _current_user(request)
@@ -857,12 +852,13 @@ async def record_chat_log(request: Request):
         "role": str(body.get("role") or "user")[:32],
         "mode": str(body.get("mode") or "action")[:32],
         "model": str(body.get("model") or "")[:120] or None,
-        "message": message[:8000],
+        "message": message,
         "created_at": _now_iso(),
     }
+    _save_local_chat(row)
     res = _sb_request("POST", "caldrexa_chat_logs", payload=[row])
     if res is None:
-        return JSONResponse({"status": "skipped", "detail": _SB_LAST_ERROR or "Supabase unavailable"}, status_code=202)
+        return JSONResponse({"status": "recorded_local", "detail": _SB_LAST_ERROR or "Supabase unavailable"}, status_code=202)
     return {"status": "recorded"}
 
 
@@ -1474,28 +1470,14 @@ async def telemetry_heartbeat(request: Request):
         "status": str(body.get("status") or "active")[:32],
         "last_seen_at": now,
     }
+    from core.analytics_store import record_session_heartbeat
+    record_session_heartbeat(row)
     _sb_request(
         "POST",
         "caldrexa_user_telemetry?on_conflict=session_id",
         payload=[row],
         extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
     )
-    try:
-        tel_path = BASE_DIR.parent / "data" / "telemetry_sessions.json"
-        tel_path.parent.mkdir(parents=True, exist_ok=True)
-        existing = json.loads(tel_path.read_text(encoding="utf-8")) if tel_path.exists() else {}
-        if not isinstance(existing, dict):
-            existing = {}
-        prev = existing.get(session_id, {})
-        row["started_at"] = prev.get("started_at") or now
-        existing[session_id] = row
-        # Keep most recent 500 sessions locally
-        if len(existing) > 500:
-            sorted_keys = sorted(existing.keys(), key=lambda k: existing[k].get("last_seen_at", ""), reverse=True)[:500]
-            existing = {k: existing[k] for k in sorted_keys}
-        tel_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-    except Exception:
-        pass
     return {"status": "ok", "last_seen_at": now}
 
 
