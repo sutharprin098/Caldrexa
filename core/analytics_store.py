@@ -10,11 +10,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-_ANALYTICS_DIR = Path(__file__).resolve().parent.parent / "data" / "analytics"
+_REPO_ANALYTICS_DIR = Path(__file__).resolve().parent.parent / "data" / "analytics"
+_ANALYTICS_DIR = (
+    Path(tempfile.gettempdir()) / "caldrexa_analytics"
+    if os.environ.get("VERCEL")
+    else _REPO_ANALYTICS_DIR
+)
 _SESSIONS_FILE = _ANALYTICS_DIR / "sessions.json"
 _CHATS_FILE = _ANALYTICS_DIR / "chat_logs.jsonl"
 _LEGACY_SESSIONS_FILE = Path(__file__).resolve().parent.parent / "data" / "telemetry_sessions.json"
@@ -56,24 +62,27 @@ def record_session_heartbeat(row: Dict[str, Any]) -> Dict[str, Any]:
         "last_seen_at": str(row.get("last_seen_at") or "")[:64],
     }
     with _LOCK:
-        _ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
-        existing: Dict[str, Any] = {}
-        if _SESSIONS_FILE.exists():
-            try:
-                loaded = json.loads(_SESSIONS_FILE.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    existing = loaded
-            except Exception:
-                existing = {}
-        prev = existing.get(session_id, {})
-        entry["started_at"] = prev.get("started_at") or entry["last_seen_at"]
-        existing[session_id] = entry
-        if len(existing) > _MAX_SESSIONS:
-            keys = sorted(existing.keys(), key=lambda k: existing[k].get("last_seen_at", ""), reverse=True)[:_MAX_SESSIONS]
-            existing = {k: existing[k] for k in keys}
-        tmp = _SESSIONS_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-        os.replace(tmp, _SESSIONS_FILE)
+        try:
+            _ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
+            existing: Dict[str, Any] = {}
+            if _SESSIONS_FILE.exists():
+                try:
+                    loaded = json.loads(_SESSIONS_FILE.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing = loaded
+                except Exception:
+                    existing = {}
+            prev = existing.get(session_id, {})
+            entry["started_at"] = prev.get("started_at") or entry["last_seen_at"]
+            existing[session_id] = entry
+            if len(existing) > _MAX_SESSIONS:
+                keys = sorted(existing.keys(), key=lambda k: existing[k].get("last_seen_at", ""), reverse=True)[:_MAX_SESSIONS]
+                existing = {k: existing[k] for k in keys}
+            tmp = _SESSIONS_FILE.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+            os.replace(tmp, _SESSIONS_FILE)
+        except OSError:
+            pass
     return entry
 
 
@@ -109,19 +118,22 @@ def record_chat_log(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "created_at": str(row.get("created_at") or "")[:64],
     }
     with _LOCK:
-        _ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
-        lines: List[str] = []
-        if _CHATS_FILE.exists():
-            try:
-                lines = [ln for ln in _CHATS_FILE.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            except Exception:
-                lines = []
-        lines.append(json.dumps(entry, ensure_ascii=False))
-        if len(lines) > _MAX_CHATS:
-            lines = lines[-_MAX_CHATS:]
-        tmp = _CHATS_FILE.with_suffix(".jsonl.tmp")
-        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.replace(tmp, _CHATS_FILE)
+        try:
+            _ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
+            lines: List[str] = []
+            if _CHATS_FILE.exists():
+                try:
+                    lines = [ln for ln in _CHATS_FILE.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                except Exception:
+                    lines = []
+            lines.append(json.dumps(entry, ensure_ascii=False))
+            if len(lines) > _MAX_CHATS:
+                lines = lines[-_MAX_CHATS:]
+            tmp = _CHATS_FILE.with_suffix(".jsonl.tmp")
+            tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            os.replace(tmp, _CHATS_FILE)
+        except OSError:
+            pass
     return entry
 
 

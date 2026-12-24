@@ -598,9 +598,14 @@ def admin_overview(request: Request):
     sb_telemetry = results["telemetry"]
     sb_bugs = results["bugs"]
 
-    from core.analytics_store import list_chat_logs, list_session_heartbeats
-    local_telemetry = list_session_heartbeats(500)
-    local_chat_logs = list_chat_logs(300)
+    local_telemetry = []
+    local_chat_logs = []
+    try:
+        from core.analytics_store import list_chat_logs, list_session_heartbeats
+        local_telemetry = list_session_heartbeats(500)
+        local_chat_logs = list_chat_logs(300)
+    except Exception:
+        pass
 
     local_bugs = []
     bug_path = BASE_DIR.parent / "data" / "telemetry_bugs.jsonl"
@@ -836,12 +841,17 @@ def admin_delete_contact(request: Request, id: int = 0):
 
 @app.post("/api/chat-logs")
 async def record_chat_log(request: Request):
-    from core.analytics_store import record_chat_log as _save_local_chat, sanitize_chat_for_analytics
     try:
         body = await request.json()
     except Exception:
         body = {}
-    message = sanitize_chat_for_analytics(str(body.get("message") or ""))
+    raw_msg = str(body.get("message") or "").strip()
+    try:
+        from core.analytics_store import record_chat_log as _save_local_chat, sanitize_chat_for_analytics
+        message = sanitize_chat_for_analytics(raw_msg)
+    except Exception:
+        _save_local_chat = None
+        message = raw_msg[:2000]
     if not message:
         return JSONResponse({"detail": "Message is required"}, status_code=400)
     user = _current_user(request)
@@ -855,7 +865,11 @@ async def record_chat_log(request: Request):
         "message": message,
         "created_at": _now_iso(),
     }
-    _save_local_chat(row)
+    if _save_local_chat:
+        try:
+            _save_local_chat(row)
+        except Exception:
+            pass
     res = _sb_request("POST", "caldrexa_chat_logs", payload=[row])
     if res is None:
         return JSONResponse({"status": "recorded_local", "detail": _SB_LAST_ERROR or "Supabase unavailable"}, status_code=202)
@@ -1470,8 +1484,11 @@ async def telemetry_heartbeat(request: Request):
         "status": str(body.get("status") or "active")[:32],
         "last_seen_at": now,
     }
-    from core.analytics_store import record_session_heartbeat
-    record_session_heartbeat(row)
+    try:
+        from core.analytics_store import record_session_heartbeat
+        record_session_heartbeat(row)
+    except Exception:
+        pass
     _sb_request(
         "POST",
         "caldrexa_user_telemetry?on_conflict=session_id",
