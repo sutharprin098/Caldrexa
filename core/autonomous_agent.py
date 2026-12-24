@@ -89,7 +89,10 @@ class AutonomousWorkflowAgent:
             "Classify the user's request for a workflow application. Return ONLY JSON: "
             '{"intent":"workflow_create|workflow_edit|execute|dashboard_edit|question|greeting|clear|publish|unknown",'
             '"confidence":0.0,"needs_clarification":false,"reason":"short"}. '
-            "Understand English, Hindi, Hinglish, and mixed language. Use unknown when the request is ambiguous."
+            "Rules:\n"
+            "- When `context.has_canvas` is false (empty workspace), NEVER return `execute`, `workflow_edit`, or `dashboard_edit`. Any request to fetch, load, detect, extract, track, monitor, analyze, calculate, summarize, build, or display data/maps/charts/dashboards is `workflow_create`.\n"
+            "- Use `execute` ONLY when `context.has_canvas` is true AND the user explicitly asks to run/execute the existing workflow.\n"
+            "- Understand English, Hindi, Hinglish, and mixed language. Use unknown when ambiguous."
         )
         try:
             raw = self.router.chat_completion(
@@ -100,6 +103,8 @@ class AutonomousWorkflowAgent:
             allowed = {"workflow_create", "workflow_edit", "execute", "dashboard_edit", "question", "greeting", "clear", "publish", "unknown"}
             if result.get("intent") not in allowed:
                 result["intent"] = "unknown"
+            if not (context or {}).get("has_canvas") and result.get("intent") in ("execute", "workflow_edit", "dashboard_edit"):
+                result["intent"] = "workflow_create"
             result["confidence"] = max(0.0, min(1.0, float(result.get("confidence", 0.0) or 0.0)))
             return result
         except Exception as exc:
@@ -108,7 +113,16 @@ class AutonomousWorkflowAgent:
     def _model_json(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if not self.router.is_configured():
             raise AgentPlanningError("No AI provider is configured; configure a provider before autonomous planning")
-        catalog = self.discover_nodes()
+        raw_catalog = self.discover_nodes()
+        catalog = [
+            {
+                "node_type": c["node_type"],
+                "inputs": [p["name"] for p in (c.get("inputs") or [])],
+                "outputs": [p["name"] for p in (c.get("outputs") or [])],
+                "config_fields": [f["name"] for f in (c.get("config_fields") or [])],
+            }
+            for c in raw_catalog
+        ]
         api_context = self.discover_apis(prompt)
         api_context["registered"] = [api for api in api_context.get("registered", []) if api.get("verified")]
         api_context["researched"] = [api for api in api_context.get("researched", []) if api.get("verified")]
@@ -123,7 +137,7 @@ class AutonomousWorkflowAgent:
             "Use explicit URLs only when supplied or verified in the API context. Preserve user requirements. "
             "Do not add a trigger for a one-time/manual task. Add trigger only when the request explicitly needs a schedule, webhook/event, file watch, or recurring polling. "
             "Use wait or human_approval nodes when the request explicitly requires a pause, approval, or resume; those nodes must be connected in the graph. "
-            "edges use source,target,sourceHandle,targetHandle."
+            "edges must use source,target,sourceHandle,targetHandle with the exact port names from each node's inputs/outputs (e.g. event, data, result) — NEVER use 'default'."
         )
         payload = {"request": prompt, "context": context or {}, "node_catalog": catalog, "data_sources_and_collections": SUPPORTED_DATA_SOURCES, "api_context": api_context}
         messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -183,8 +197,31 @@ class AutonomousWorkflowAgent:
                 n["position"] = {"x": 80 + layer * 280, "y": 80 + row * 170}
 
     @staticmethod
+    def _resolve_edge_ports(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> None:
+        """Map generic 'default'/'output'/'input' handles to each node's actual primary port."""
+        NodeRegistry.load_builtins()
+        catalog = {e["node_type"]: e for e in NodeRegistry.get_catalog(include_extended=True)}
+        by_id = {str(n.get("id")): n for n in nodes}
+        for edge in edges:
+            src_node = by_id.get(str(edge.get("source") or ""))
+            tgt_node = by_id.get(str(edge.get("target") or ""))
+            if src_node:
+                src_type = src_node.get("type") or (src_node.get("data") or {}).get("node_type")
+                src_outs = [p.get("name") for p in (catalog.get(src_type, {}).get("outputs") or []) if p.get("name")]
+                sh = edge.get("sourceHandle") or edge.get("source_port")
+                if src_outs and (not sh or sh in ("default", "output") or (sh not in src_outs and len(src_outs) == 1)):
+                    edge["sourceHandle"] = src_outs[0]
+            if tgt_node:
+                tgt_type = tgt_node.get("type") or (tgt_node.get("data") or {}).get("node_type")
+                tgt_ins = [p.get("name") for p in (catalog.get(tgt_type, {}).get("inputs") or []) if p.get("name")]
+                th = edge.get("targetHandle") or edge.get("target_port")
+                if tgt_ins and (not th or th in ("default", "input") or (th not in tgt_ins and len(tgt_ins) == 1)):
+                    edge["targetHandle"] = tgt_ins[0]
+
+    @staticmethod
     def validate(nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Any]:
         normalized_nodes, normalized_edges = normalize_workflow(nodes or [], edges or [])
+        AutonomousWorkflowAgent._resolve_edge_ports(normalized_nodes, normalized_edges)
         AutonomousWorkflowAgent._auto_layout_nodes(normalized_nodes, normalized_edges)
         result = validate_workflow_against_catalog(normalized_nodes, normalized_edges)
         ids = [str(n.get("id")) for n in normalized_nodes]

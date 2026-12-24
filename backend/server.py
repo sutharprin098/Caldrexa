@@ -1207,6 +1207,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
         agent_intent = {"intent": "unknown", "confidence": 0.0}
     agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+    if not (req.current_nodes or []) and agent_kind in ("execute", "workflow_edit", "dashboard_edit"):
+        agent_kind = "workflow_create"
 
     # 0. AI Chat Publish / Deploy via Encrypted Secrets Vault
     is_publish_cmd = agent_kind == "publish"

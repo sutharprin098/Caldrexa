@@ -3424,7 +3424,7 @@
         clearInterval(buildTimer);
         const loadElem = document.getElementById(loadingId);
         if (loadElem) {
-          const parentDiv = loadElem.closest('.flex.gap-2\\.5');
+          const parentDiv = loadElem.closest('#aiChatHistory > div');
           if (parentDiv) parentDiv.remove();
         }
         appendChatMessage('bot', 'Error communicating with Caldrexa engine: ' + e.message);
