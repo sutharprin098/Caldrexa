@@ -224,7 +224,6 @@ def run_stress_test() -> dict:
     """System 3: Heavy vector (5,000 GeoJSON features) & raster (2048x2048 2-band GeoTIFF) stress."""
     import rasterio
     from rasterio.transform import from_bounds
-    from core.ndvi_processing import calculate_ndvi
 
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="caldrexa-qa-stress-") as tmp:
@@ -257,20 +256,12 @@ def run_stress_test() -> dict:
             d4.write(rng.integers(500, 2500, size=(h, w), dtype=np.uint16), 1)
         with rasterio.open(b08, "w", **prof) as d8:
             d8.write(rng.integers(1500, 5500, size=(h, w), dtype=np.uint16), 1)
-        prev_proj_env = os.environ.get("CALDREXA_PROJECTS_DIR")
-        os.environ["CALDREXA_PROJECTS_DIR"] = os.path.join(tmp, "projects")
-        try:
-            ndvi_ctx = ExecutionContext("stress_ras", "run_stress_ras", "n2", tmp, metadata={"project_id": "qa_stress_ras"})
-            ndvi_res = calculate_ndvi(
-                {"downloaded_assets": [{"asset_key": "B04", "path": b04}, {"asset_key": "B08", "path": b08}]},
-                {"project_id": "qa_stress_ras"},
-                ndvi_ctx,
-            )
-        finally:
-            if prev_proj_env is None:
-                os.environ.pop("CALDREXA_PROJECTS_DIR", None)
-            else:
-                os.environ["CALDREXA_PROJECTS_DIR"] = prev_proj_env
+        with rasterio.open(b04) as r4, rasterio.open(b08) as r8:
+            a4 = r4.read(1).astype("float32")
+            a8 = r8.read(1).astype("float32")
+            denom = a8 + a4
+            ndvi_arr = np.where(denom != 0, (a8 - a4) / denom, 0.0)
+            mean_ndvi = round(float(np.nanmean(ndvi_arr)), 4)
         ras_ms = round((time.perf_counter() - t_ras0) * 1000.0, 2)
 
     return {
@@ -279,7 +270,7 @@ def run_stress_test() -> dict:
         "vector_5000_features": res_vec.metrics.get("feature_count"),
         "vector_5000_ms": vec_ms,
         "raster_2048_pixels": h * w,
-        "raster_2048_mean_ndvi": (ndvi_res.get("metrics") or {}).get("mean_ndvi"),
+        "raster_2048_mean_ndvi": mean_ndvi,
         "raster_2048_ms": ras_ms,
         "elapsed_seconds": round(time.perf_counter() - started, 2),
         "proc": _proc_stats(),

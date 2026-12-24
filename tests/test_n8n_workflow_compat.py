@@ -46,7 +46,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), \
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
              patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages, \
@@ -69,7 +69,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         nodes = [{"id": "python", "type": "python_process", "position": {"x": 100, "y": 100}, "data": {"title": "Python", "config": {}}}]
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             save_project_flow("qa_count", {"flow_title": "QA", "prompt": "Build a 25-node workflow", "nodes": nodes, "edges": []})
             response = TestClient(app).post("/api/chat/message", json={
                 "message": "Move the Python node to the right side", "mode": "action", "project_id": "qa_count",
@@ -91,7 +91,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             flow = DynamicCompilerEngine().synthesize_flow("Load local building data/storage/openstreetmap_latest.geojson and show a dashboard")
         local = [node for node in flow["nodes"] if node["type"] == "local_data"]
         self.assertEqual(len(local), 1)
@@ -104,7 +104,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             compiler = DynamicCompilerEngine()
             flow = compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
             alert = next(node for node in flow["nodes"] if node["type"] == "alert")
@@ -140,7 +140,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             flow = DynamicCompilerEngine().synthesize_flow("Monitor earthquakes in Delhi and if magnitude <= 4.5 then alert")
         config = next(node for node in flow["nodes"] if node["type"] == "condition_if")["data"]["config"]
         ctx = ExecutionContext("job", "run", "node", os.getcwd())
@@ -189,7 +189,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             with patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": os.path.join(tmp, "projects")}), \
                  patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
                  patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
-                 patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+                 patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
                 flow = DynamicCompilerEngine().synthesize_flow(f"Load local building footprints from {path} in Delhi")
                 NodeRegistry.load_builtins()
                 store = JobStore(os.path.join(tmp, "jobs.db"))
@@ -292,7 +292,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
         ]
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
-        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             response = TestClient(app).post("/api/chat/message", json={
                 "message": "Delete the AI / LLM Prompt node and reconnect Geospatial & AI Python directly to Output Dashboard.",
                 "mode": "action", "project_id": "qa_noop", "current_nodes": nodes, "current_edges": edges,
@@ -364,7 +364,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
-             patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False):
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             response = TestClient(app).post("/api/chat/message", json={
                 "message": "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.",
                 "mode": "action", "project_id": "qa_add_prompt", "current_nodes": nodes, "current_edges": edges,
@@ -389,7 +389,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         import core.dashboard_synthesizer as dashboard_synthesizer
 
         prompt = "Monitor earthquakes in Nepal and weather in Delhi and combine both into a dashboard"
-        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
             flow = DynamicCompilerEngine().synthesize_flow(prompt)
 
         sources = [node for node in flow["nodes"] if node["type"] == "data_source"]
@@ -449,7 +449,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             "Build a civilian airport aircraft segmentation workflow using historical satellite imagery "
             "and Replicate SAM3 API https://replicate.com/mattsays/sam3-image"
         )
-        with patch("core.openrouter_client.OpenRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
             flow = DynamicCompilerEngine().synthesize_flow(prompt)
 
         node_types = [node["type"] for node in flow["nodes"]]
