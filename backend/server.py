@@ -1207,6 +1207,15 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
         agent_intent = {"intent": "unknown", "confidence": 0.0}
     agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+    greetings_set = {
+        "hi", "hii", "hello", "helo", "hey", "namaste", "good morning", "good evening",
+        "kaise ho", "kya haal", "test", "ping", "who are you", "thanks", "thank you", "ok", "okay",
+    }
+    is_greeting = agent_kind == "greeting" or (p_lower in greetings_set) or (
+        len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
+    )
+    if mode == "action" and not is_greeting and agent_kind in ("unknown", "question"):
+        agent_kind = "workflow_edit" if (req.current_nodes or []) else "workflow_create"
     if not (req.current_nodes or []) and agent_kind in ("execute", "workflow_edit", "dashboard_edit"):
         agent_kind = "workflow_create"
 
@@ -1559,14 +1568,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                     p_lower = prompt.lower().strip()
 
     # 2.5. Normal Conversational Chat (do NOT build a workflow for greetings / general questions!)
-    greetings_set = {
-        "hi", "hii", "hello", "helo", "hey", "namaste", "good morning", "good evening",
-        "kaise ho", "kya haal", "test", "ping", "who are you", "thanks", "thank you", "ok", "okay",
-    }
-    is_greeting = agent_kind == "greeting" or (p_lower in greetings_set) or (
-        len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
-    )
-    is_casual_question = agent_kind == "question" or (agent_kind == "unknown" and mode == "ask")
+    is_casual_question = (mode == "ask") or (agent_kind == "question" and mode != "action")
     explicit_new_project = agent_kind == "workflow_create" and not bool(req.current_nodes)
     # Once a canvas exists, a normal workflow instruction is a patch to that
     # canvas.  A new graph is created only when the user explicitly asks for

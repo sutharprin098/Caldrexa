@@ -93,9 +93,9 @@ class FreeLLMAPIClient:
 
     def _timeout(self) -> float:
         try:
-            return min(max(float(self._value("FREELLMAPI_TIMEOUT", "90")), 5.0), 600.0)
+            return min(max(float(self._value("FREELLMAPI_TIMEOUT", "35")), 5.0), 600.0)
         except ValueError:
-            return 90.0
+            return 35.0
 
     def _headers(self) -> Dict[str, str]:
         key = self._load_api_key()
