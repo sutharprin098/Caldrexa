@@ -1194,26 +1194,35 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
 
-    # The configured autonomous agent is the semantic router. The server does
-    # not maintain a second domain/city keyword taxonomy.
-    agent_intent: Dict[str, Any] = {"intent": "unknown", "confidence": 0.0}
-    try:
-        from core.autonomous_agent import AutonomousWorkflowAgent
-        agent_intent = AutonomousWorkflowAgent(router=openrouter, executor=pipeline_executor).classify_request(
-            prompt + context_block,
-            {"mode": mode, "project_id": req.project_id, "has_canvas": bool(req.current_nodes), "history": req.history[-6:]},
-        )
-    except Exception as exc:
-        logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
-        agent_intent = {"intent": "unknown", "confidence": 0.0}
-    agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+    # The configured autonomous agent is the semantic router. For a fresh
+    # Action-mode prompt on an empty canvas (excluding greetings/clear/publish),
+    # route straight to workflow_create without burning an extra 35s LLM call.
     greetings_set = {
         "hi", "hii", "hello", "helo", "hey", "namaste", "good morning", "good evening",
         "kaise ho", "kya haal", "test", "ping", "who are you", "thanks", "thank you", "ok", "okay",
     }
-    is_greeting = agent_kind == "greeting" or (p_lower in greetings_set) or (
+    is_greeting_fast = (p_lower in greetings_set) or (
         len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
     )
+    skip_classifier = (
+        mode == "action"
+        and not (req.current_nodes or [])
+        and not is_greeting_fast
+        and not re.search(r"\b(publish|deploy|clear|reset|delete all|sab hatao)\b", p_lower)
+    )
+    agent_intent: Dict[str, Any] = {"intent": "workflow_create", "confidence": 0.95} if skip_classifier else {"intent": "unknown", "confidence": 0.0}
+    if not skip_classifier:
+        try:
+            from core.autonomous_agent import AutonomousWorkflowAgent
+            agent_intent = AutonomousWorkflowAgent(router=openrouter, executor=pipeline_executor).classify_request(
+                prompt + context_block,
+                {"mode": mode, "project_id": req.project_id, "has_canvas": bool(req.current_nodes), "history": req.history[-6:]},
+            )
+        except Exception as exc:
+            logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
+            agent_intent = {"intent": "unknown", "confidence": 0.0}
+    agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+    is_greeting = agent_kind == "greeting" or is_greeting_fast
     if mode == "action" and not is_greeting and agent_kind in ("unknown", "question"):
         agent_kind = "workflow_edit" if (req.current_nodes or []) else "workflow_create"
     if not (req.current_nodes or []) and agent_kind in ("execute", "workflow_edit", "dashboard_edit"):
