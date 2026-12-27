@@ -9,7 +9,6 @@ import json
 import logging
 import os
 import secrets
-import sys
 import threading
 import time
 import traceback

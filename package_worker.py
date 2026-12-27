@@ -14,8 +14,7 @@ import subprocess
 import threading
 import time
 import uuid
-from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse

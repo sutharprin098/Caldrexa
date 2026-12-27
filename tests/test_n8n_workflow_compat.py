@@ -405,7 +405,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
         ]
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
-        edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.")
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
+            edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.")
         ai_node = next(node for node in edited["nodes"] if node["type"] == "ai_prompt")
         self.assertIn("top 3 at-risk hospitals", ai_node["data"]["config"]["user_prompt"])
         self.assertEqual({(edge["source"], edge["target"]) for edge in edited["edges"]},

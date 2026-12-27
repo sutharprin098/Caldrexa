@@ -21,51 +21,11 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
-try:
-    from .aircraft_api import cancel_prediction, connection, create_prediction, get_prediction
-except ImportError:
-    from aircraft_api import cancel_prediction, connection, create_prediction, get_prediction
+from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=500)
-
-class AircraftAnalysisRequest(BaseModel):
-    image_url: str
-    classes: list[str] = Field(default_factory=lambda: ["airplane", "helicopter"])
-    threshold: float = Field(default=0.5, ge=0, le=1)
-
-@app.get("/api/aircraft/connection")
-def aircraft_connection():
-    return connection()
-
-@app.post("/api/aircraft/analyses")
-def aircraft_create(request: AircraftAnalysisRequest):
-    try:
-        if not request.classes or any(c not in {"airplane", "helicopter"} for c in request.classes):
-            return JSONResponse({"detail": "classes may only contain airplane and helicopter"}, status_code=422)
-        return create_prediction(request.image_url, request.classes, request.threshold)
-    except Exception as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=503)
-
-@app.get("/api/aircraft/analyses/{analysis_id}")
-def aircraft_status(analysis_id: str):
-    try:
-        return get_prediction(analysis_id)
-    except KeyError:
-        return JSONResponse({"detail": "analysis not found"}, status_code=404)
-    except Exception as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=503)
-
-@app.post("/api/aircraft/analyses/{analysis_id}/cancel")
-def aircraft_cancel(analysis_id: str):
-    try:
-        return cancel_prediction(analysis_id)
-    except KeyError:
-        return JSONResponse({"detail": "analysis not found"}, status_code=404)
-    except Exception as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=503)
 
 _FALLBACK_POSTS = [
     {
@@ -1460,10 +1420,6 @@ def logout():
     resp.delete_cookie("caldrexa_user")
     return resp
 
-
-@app.get("/aircraft-segmentation", response_class=HTMLResponse)
-def aircraft_dashboard():
-    return HTMLResponse(content=(BASE_DIR / "aircraft.html").read_text(encoding="utf-8"))
 
 @app.post("/api/telemetry/heartbeat")
 async def telemetry_heartbeat(request: Request):

@@ -10,7 +10,6 @@ Integrates Penn State GIBD's Geospatial Agentic Services with Caldrexa Autonomou
 
 import os
 import sys
-import json
 import logging
 from typing import Dict, List, Any, Optional
 

@@ -2,7 +2,6 @@
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 import io
-import math
 import os
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple

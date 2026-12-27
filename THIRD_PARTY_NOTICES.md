@@ -86,28 +86,7 @@ not alter any legally granted third-party rights or permissions.
 
 ---
 
-## 5. GAS Canvas JavaScript/TypeScript Dependencies (`services/gas/gas_canvas/package.json`)
-
-| Package | Typical License |
-| --- | --- |
-| `react`, `react-dom` | MIT |
-| `vite`, `@vitejs/plugin-react` | MIT |
-| `tailwindcss`, `@tailwindcss/vite`, `autoprefixer` | MIT |
-| `lucide-react` | ISC |
-| `motion` | MIT |
-| `papaparse` | MIT |
-| `express` | MIT |
-| `better-sqlite3` | MIT |
-| `canvas` | MIT |
-| `dotenv` | BSD-2-Clause |
-| `@google/genai` | Apache-2.0 |
-| `@ngageoint/geopackage` | MIT |
-| `mapbox-gl` | 3-Clause BSD / Mapbox ToS (version-dependent) |
-| `esbuild`, `tsx`, `typescript` | MIT / Apache-2.0 |
-
----
-
-## 6. Map Data, Fonts & Web Services
+## 5. Map Data, Fonts & Web Services
 
 - **OpenStreetMap Tiles**: Map data &copy; OpenStreetMap contributors, available under the **Open Database License (ODbL)**. Required attribution is preserved in Caldrexa dashboards and `README.md`.
 - **Tailwind CSS / Google Fonts / Leaflet**: Used under their respective open-source licenses / service terms.

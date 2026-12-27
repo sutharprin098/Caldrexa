@@ -1816,7 +1816,6 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 # ============================================================
 # CONNECTIONS API (User API Keys - Zero Hardcoded)
 # ============================================================
-import re as _re
 
 CONNECTIONS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_connections.json")
 

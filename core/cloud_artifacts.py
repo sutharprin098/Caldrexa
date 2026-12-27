@@ -12,7 +12,6 @@ the web service fetch them on demand.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import urllib.parse

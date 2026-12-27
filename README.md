@@ -28,12 +28,12 @@ python -m uvicorn app:app --app-dir web_portal --host 127.0.0.1 --port 8766
 - `backend/` — FastAPI application and API routes
 - `core/` — workflow compiler, node registry, data lake, dashboards, queue and workers
 - `ui/` — local Studio interface
-- `web_portal/` — public site and aircraft analysis page
+- `web_portal/` — public landing site, account/admin portal, and auth broker
 - `services/gas/` — optional specialist agent services
 - `tests/` — automated tests
 - `docs/` — deployment and user documentation
-- `scripts/` — build and desktop launcher scripts
-- `config/` — MCP and AI guide configuration
+- `scripts/` — build, validation, and desktop launcher scripts
+- `config/` — MCP configuration
 - `data/` — local runtime state, credentials, project data and samples
 
 The CICE control-plane implementation, release evidence, benchmark results,

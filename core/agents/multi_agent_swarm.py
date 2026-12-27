@@ -5,11 +5,7 @@
 
 import os
 import sys
-import json
 import time
-import urllib.request
-import urllib.parse
-import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, asdict

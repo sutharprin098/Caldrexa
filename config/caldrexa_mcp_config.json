@@ -3,7 +3,7 @@
     "caldrexa": {
       "command": "python",
       "args": [
-        "D:\\Caldrexa\\mcp_server.py"
+        "mcp_server.py"
       ],
       "env": {
         "PYTHONUNBUFFERED": "1"
