@@ -123,6 +123,31 @@ class VeriGeoRuntimeMiddleware:
                             except Exception:
                                 pass
 
+        has_ground_truth = False
+        gt_path = (context_meta or {}).get("ground_truth_path") if isinstance(context_meta, dict) else None
+        if gt_path and os.path.isfile(str(gt_path)) and artifacts["rasters"]:
+            from core.verigeo.ground_truth import evaluate_raster_accuracy
+            gt_res = evaluate_raster_accuracy(
+                artifacts["rasters"][0],
+                str(gt_path),
+                expected_units=(context_meta or {}).get("expected_units"),
+                actual_units=(context_meta or {}).get("actual_units"),
+                expected_time=(context_meta or {}).get("expected_time"),
+                actual_time=(context_meta or {}).get("actual_time"),
+            )
+            has_ground_truth = bool(gt_res.get("ok"))
+            combined.profile["ground_truth"] = gt_res
+            if not has_ground_truth:
+                combined.add("ground_truth_accuracy", "error", str(gt_res.get("error") or "Ground-truth verification failed"))
+
+        combined.profile["structural_checks_passed"] = bool(combined.ok)
+        combined.profile["scientifically_verified"] = bool(has_ground_truth and combined.ok)
+        combined.profile["accuracy_status"] = (
+            "verified_against_ground_truth"
+            if (has_ground_truth and combined.ok)
+            else ("structural_checks_only" if combined.ok else "verification_failed")
+        )
+
         if repaired_paths and isinstance(node_output, dict):
             node_output = _replace_paths(node_output, repaired_paths)
 

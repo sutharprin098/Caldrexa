@@ -19,10 +19,11 @@ def test_playwright_dashboard_verifier_passes_clean_and_flags_nan():
         "</body></html>"
     )
     bad_html = "<!doctype html><html><body><div>Metric: NaN undefined</div></body></html>"
+    empty_shell_html = "<!doctype html><html><body><div>Loading dashboard...</div></body></html>"
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            body = (good_html if self.path == "/good" else bad_html).encode("utf-8")
+            body = (good_html if self.path == "/good" else (empty_shell_html if self.path == "/empty" else bad_html)).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -41,6 +42,15 @@ def test_playwright_dashboard_verifier_passes_clean_and_flags_nan():
         assert res_good["ok"], res_good
         assert res_good["data_fidelity"]["matched"] == 1
         assert res_good["rendered_widgets"]["visible_canvases"] == 1
+
+        # Missing expected metric must fail dashboard verification
+        res_missing = v.verify_url(f"http://127.0.0.1:{port}/good", expected_metrics={"missing_kpi": 999})
+        assert not res_missing["ok"]
+        assert res_missing["data_fidelity"]["missing"] == ["missing_kpi=999"]
+
+        # Empty shell with zero rendered widgets must fail dashboard verification
+        res_empty = v.verify_url(f"http://127.0.0.1:{port}/empty")
+        assert not res_empty["ok"]
 
         res_bad = v.verify_url(f"http://127.0.0.1:{port}/bad")
         assert not res_bad["ok"]

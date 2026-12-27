@@ -241,7 +241,33 @@ class CaldrexaWorker:
                         "error": None,
                     }
 
-            ctx.log("Node execution returned; normalizing result")
+            ctx.log("Node execution returned; running mandatory VeriGeo verification")
+            if result_dict.get("status") not in {"waiting", "skipped", "failed"}:
+                try:
+                    from core.verigeo.runtime import VeriGeoRuntimeMiddleware
+                    vg = VeriGeoRuntimeMiddleware(
+                        repair_policy=str((ctx.metadata or {}).get("verigeo_repair_policy") or "safe"),
+                        project_id=(ctx.metadata or {}).get("project_id") or None,
+                        run_id=run_id,
+                    )
+                    verified_outputs, vg_report = vg.verify_and_repair_node_output(
+                        node_id, result_dict.get("outputs"), context_meta=ctx.metadata
+                    )
+                    result_dict["outputs"] = verified_outputs
+                    result_dict["verigeo_verification"] = {
+                        "ok": vg_report.ok,
+                        "scientifically_verified": bool((vg_report.profile or {}).get("scientifically_verified", False)),
+                        "accuracy_status": (vg_report.profile or {}).get("accuracy_status", "structural_checks_only"),
+                        "error_count": len(vg_report.errors),
+                        "warning_count": len(vg_report.warnings),
+                        "repairs": vg_report.repairs,
+                    }
+                    if not vg_report.ok:
+                        err_msg = "; ".join(f.message for f in vg_report.errors[:3]) or "VeriGeo verification failed"
+                        result_dict["status"] = "failed"
+                        result_dict["error"] = f"VeriGeo verification failed: {err_msg}"
+                except Exception as vg_exc:
+                    ctx.log(f"VeriGeo verification error: {vg_exc}", "warning")
             result_dict = enrich_result_with_items(result_dict)
             finished_at = time.time()
             resource_end = _resource_snapshot()

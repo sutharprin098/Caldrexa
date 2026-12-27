@@ -1,0 +1,15 @@
+{
+  "studio_ui_e2e": {
+    "http_status": 200,
+    "rendered_nodes_after_chat": 0,
+    "console_errors": [],
+    "page_errors": [],
+    "api_errors": []
+  },
+  "repeat_40x": {
+    "runs": 40,
+    "consistent_exact": true,
+    "elapsed_s": 10.016,
+    "rss_delta_mb": 8.91
+  }
+}

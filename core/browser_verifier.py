@@ -111,12 +111,22 @@ class BrowserDashboardVerifier:
         # External third-party CDN/tile blocks shouldn't hide local app bugs,
         # so track local API failures separately from remote asset warnings.
         local_failures = [r for r in failed_requests if "127.0.0.1" in r["url"] or "localhost" in r["url"]]
+        has_rendered_widget = bool(
+            rendered_widgets.get("has_map")
+            or rendered_widgets.get("visible_canvases", 0) > 0
+            or rendered_widgets.get("svg_count", 0) > 0
+            or rendered_widgets.get("table_count", 0) > 0
+            or rendered_widgets.get("kpi_cards", 0) > 0
+        )
         ok = (
             http_status == 200
+            and not console_errors
             and not page_errors
             and not local_failures
             and not data_fidelity["bad_tokens"]
+            and not data_fidelity["missing"]
             and rendered_widgets.get("body_length", 0) > 0
+            and has_rendered_widget
         )
         return {
             "ok": ok,

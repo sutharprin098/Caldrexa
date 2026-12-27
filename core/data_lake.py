@@ -16,6 +16,41 @@ from typing import Any, Callable, Dict, List, Optional
 from core.project_store import get_project_root
 
 
+class ResourceBudgetExceeded(RuntimeError):
+    """Raised when a data download or window read exceeds configured resource budgets."""
+
+    def __init__(self, message: str, budget_details: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.needs_approval = True
+        self.budget_details = budget_details or {}
+
+
+def _budget_limits() -> Dict[str, int]:
+    def _int_env(name: str, default: int) -> int:
+        try:
+            return max(1, int(os.environ.get(name, str(default))))
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "max_download_bytes": _int_env("CALDREXA_MAX_DOWNLOAD_MB", 250) * 1024 * 1024,
+        "max_pixels": _int_env("CALDREXA_MAX_PIXELS", 64_000_000),
+        "max_project_disk_bytes": _int_env("CALDREXA_MAX_PROJECT_DISK_MB", 2048) * 1024 * 1024,
+    }
+
+
+def _project_disk_usage_bytes(project_id: str) -> int:
+    root = lake_root(project_id)
+    total = 0
+    for dirpath, _, filenames in os.walk(root):
+        for fname in filenames:
+            try:
+                total += os.path.getsize(os.path.join(dirpath, fname))
+            except OSError:
+                pass
+    return total
+
+
 def search_stac(source: str, collection: str, bbox: List[float], limit: int = 10, start_date: Optional[str] = None, end_date: Optional[str] = None) -> Dict[str, Any]:
     urls = {
         "planetary_computer": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
@@ -117,6 +152,7 @@ def download_asset(
     filename: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
     progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    budget_approved: bool = False,
 ) -> Dict[str, Any]:
     if not url.startswith(("https://", "http://")):
         raise ValueError("Only HTTP(S) data assets can be downloaded.")
@@ -148,12 +184,30 @@ def download_asset(
                 total_bytes = int(response.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
                 total_bytes = 0
+            limits = _budget_limits()
+            if not budget_approved:
+                if total_bytes and total_bytes > limits["max_download_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Asset size ({total_bytes} bytes) exceeds download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": total_bytes, "limit_bytes": limits["max_download_bytes"], "budget": "download_size"},
+                    )
+                used_disk = _project_disk_usage_bytes(project_id)
+                if used_disk + total_bytes > limits["max_project_disk_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Project data lake usage ({used_disk + total_bytes} bytes) exceeds disk budget ({limits['max_project_disk_bytes']} bytes); explicit approval required.",
+                        {"used_bytes": used_disk, "requested_bytes": total_bytes, "limit_bytes": limits["max_project_disk_bytes"], "budget": "project_disk"},
+                    )
             if progress_callback:
                 progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": total_bytes, "percent": 0.0 if total_bytes else None})
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
                     break
+                if not budget_approved and (size + len(chunk)) > limits["max_download_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Streamed asset exceeded download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                        {"transferred_bytes": size + len(chunk), "limit_bytes": limits["max_download_bytes"], "budget": "download_size"},
+                    )
                 output.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
@@ -209,6 +263,7 @@ def download_asset_window(
     filename: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
     progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    budget_approved: bool = False,
 ) -> Dict[str, Any]:
     """Read and persist a real COG window for a WGS84 AOI.
 
@@ -264,6 +319,13 @@ def download_asset_window(
                     window = Window.from_slices(rows, cols)
                     if window.width < 1 or window.height < 1:
                         raise ValueError("The requested AOI produced an empty remote raster window.")
+                    pixel_count = int(window.width) * int(window.height) * max(1, int(source.count))
+                    limits = _budget_limits()
+                    if not budget_approved and pixel_count > limits["max_pixels"]:
+                        raise ResourceBudgetExceeded(
+                            f"Requested COG window ({pixel_count} pixels) exceeds pixel budget ({limits['max_pixels']} pixels); explicit approval required.",
+                            {"requested_pixels": pixel_count, "limit_pixels": limits["max_pixels"], "budget": "pixel_count"},
+                        )
                     array = source.read(window=window)
                     profile = source.profile.copy()
                     profile.update(

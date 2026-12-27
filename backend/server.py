@@ -1177,6 +1177,27 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     context_block = ("\n\nUploaded attachments:\n" + "\n".join(extracted_details)) if extracted_details else ""
 
+    # Unified autonomous orchestration path when mode == "agent" (or CALDREXA_UNIFIED_ENGINE=1).
+    if mode == "agent":
+        from core.autonomous_engine import AutonomousGeospatialEngine
+        from core.project_store import sanitize_project_id
+        agent_pid = sanitize_project_id(req.project_id, "") or f"agent_{int(time.time())}"
+        engine = AutonomousGeospatialEngine(router=openrouter, memory_store=memory_store) if False else AutonomousGeospatialEngine(ai_client=openrouter, memory_store=memory_store)
+        res = engine.run_task(
+            project_id=agent_pid,
+            user_prompt=f"{prompt}{context_block}" if context_block else prompt,
+            history=req.history or [],
+            model=req.model,
+        )
+        return {
+            "status": res.get("status", "completed"),
+            "project_id": agent_pid,
+            "reply": res.get("reply") or res.get("summary") or "",
+            "action": "agent_run",
+            "trace": res.get("trace", []),
+            "steps_taken": res.get("steps_taken", 0),
+        }
+
     # The configured autonomous agent is the semantic router. For a fresh
     # Action-mode prompt on an empty canvas (excluding greetings/clear/publish),
     # route straight to workflow_create without burning an extra 35s LLM call.
@@ -1728,6 +1749,16 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             flow["execution_plan"]["status"] = "blocked"
             flow["execution_plan"]["canExecute"] = False
         save_project_flow(flow_pid, flow)
+        try:
+            from core.version_store import VersionStore
+            VersionStore().save_revision(
+                project_id=flow_pid,
+                flow=flow,
+                source="chat_edit",
+                message=prompt[:300],
+            )
+        except Exception as _ver_exc:
+            logging.getLogger("CaldrexaAPI").debug("Version snapshot skipped: %s", _ver_exc)
         action_result = flow.get("action_result") if isinstance(flow.get("action_result"), dict) else None
         if action_result is not None:
             action_result["persistence_status"] = "saved"
@@ -1772,11 +1803,6 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             _emit("install_deps", "Checking & installing required Python packages", "done", ", ".join(installed_deps) if installed_deps else "all ready")
         except Exception as exc:
             logging.getLogger("CaldrexaAPI").warning("Workflow package check skipped: %s", exc)
-    sandbox_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sandbox_pages")
-    try:
-        agent_orchestrator.prebuild_node_sandbox_pages(flow.get("nodes", []), prompt, sandbox_dir)
-    except Exception as exc:
-        logging.getLogger("CaldrexaAPI").warning("Sandbox prebuild skipped: %s", exc)
 
     node_count = len(flow.get("nodes", []))
     flow_title = flow.get("flow_title", "Synthesized Pipeline")

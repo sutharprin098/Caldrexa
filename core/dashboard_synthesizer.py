@@ -603,10 +603,6 @@ def synthesize_project_dashboard(
             if node_cfg.get("bbox"):
                 cfg["bbox"] = node_cfg["bbox"]
                 break
-    if any(k in clean_prompt.lower() for k in ("aircraft", "airplane", "helicopter", "airport", "sam3", "sam 3")):
-        cfg.setdefault("basemap", "satellite")
-        if cfg.get("basemap") == "dark_gray":
-            cfg["basemap"] = "satellite"
     from core.visualization_registry import VisualizationRegistry
     visual_choice = VisualizationRegistry.choose(sample_data, str(cfg.get("chart_type") or ""))
     chart_type = str(visual_choice.get("chart_type") or "none")

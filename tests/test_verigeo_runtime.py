@@ -152,3 +152,52 @@ def test_ground_truth_metrics_and_runtime_middleware(tmp_path):
     updated, report = mw.verify_and_repair_node_output("n1", {"raster_path": dem_ft})
     assert updated["raster_path"].endswith("_metres.tif")
     assert report.repairs
+    # Structural checks without independent ground truth must NOT claim scientifically_verified=True
+    assert report.profile["structural_checks_passed"] is True
+    assert report.profile["scientifically_verified"] is False
+    assert report.profile["accuracy_status"] == "structural_checks_only"
+
+
+def test_ground_truth_rejects_misaligned_and_mismatched_rasters(tmp_path):
+    import io
+    from unittest.mock import patch
+    from rasterio.transform import from_origin
+    from core import data_lake
+    from core.verigeo.ground_truth import evaluate_raster_accuracy
+
+    arr = np.arange(64, dtype=np.float32).reshape(8, 8)
+    truth = str(tmp_path / "truth.tif")
+    pred_ok = str(tmp_path / "pred_ok.tif")
+    pred_shifted = str(tmp_path / "pred_shifted.tif")
+    pred_res = str(tmp_path / "pred_res.tif")
+    _write_tif(truth, arr)
+    _write_tif(pred_ok, arr)
+
+    import rasterio
+    # Same pixel values, shifted affine transform -> MUST reject!
+    with rasterio.open(pred_shifted, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32", crs="EPSG:4326", transform=from_origin(78.0, 29.0, 0.001, 0.001)) as dst:
+        dst.write(arr, 1)
+    # Same pixel values, different pixel resolution -> MUST reject!
+    with rasterio.open(pred_res, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32", crs="EPSG:4326", transform=from_origin(77.0, 28.0, 0.002, 0.002)) as dst:
+        dst.write(arr, 1)
+
+    ok_res = evaluate_raster_accuracy(pred_ok, truth)
+    assert ok_res["ok"] and ok_res["scientifically_verified"] is True and ok_res["r2"] == 1.0
+
+    bad_shift = evaluate_raster_accuracy(pred_shifted, truth)
+    assert not bad_shift["ok"] and bad_shift["scientifically_verified"] is False
+    assert "misalignment" in bad_shift["error"].lower()
+
+    bad_res = evaluate_raster_accuracy(pred_res, truth)
+    assert not bad_res["ok"] and bad_res["scientifically_verified"] is False
+
+    bad_unit = evaluate_raster_accuracy(pred_ok, truth, expected_units="metres", actual_units="feet")
+    assert not bad_unit["ok"] and bad_unit["scientifically_verified"] is False
+
+    # Enforceable download-size budget blocks multi-GB downloads without explicit approval
+    big_resp = io.BytesIO(b"x" * 16)
+    big_resp.headers = {"Content-Length": str(500 * 1024 * 1024)}
+    with patch("core.api_client.validate_url", return_value=None), patch("urllib.request.urlopen", return_value=big_resp):
+        import pytest
+        with pytest.raises(data_lake.ResourceBudgetExceeded):
+            data_lake.download_asset("budget_proj", "https://example.com/huge.tif")
