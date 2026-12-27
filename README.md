@@ -84,3 +84,21 @@ stores SQL-managed metadata and project files. The same node graph and Python
 worker contract are used locally and in the cloud. Vercel is not part of the
 runtime or node catalog.
 Architecture, persistence, and node contract references are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATABASE.md`](docs/DATABASE.md), and [`docs/NODE_CONTRACTS.md`](docs/NODE_CONTRACTS.md).
+
+## License & Copyright
+
+**Copyright © 2026 Caldrexa (Prince Suthar). All rights reserved.**
+
+Caldrexa is **proprietary and confidential software**. Unauthorized copying,
+modification, distribution, sublicensing, resale, commercial exploitation, or
+deployment of Caldrexa-owned source code is strictly prohibited without prior
+explicit written permission from the copyright owner
+(`official.princesuthar@gmail.com`). No open-source license (MIT, Apache, GPL,
+or otherwise) is granted for Caldrexa's proprietary codebase. See
+[`LICENSE`](LICENSE) for full terms.
+
+Third-party open-source dependencies and embedded third-party components
+(including Geospatial Agentic Services under `services/gas/` and VeriGeo
+dependencies) remain governed by their own respective licenses and copyright
+notices. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+

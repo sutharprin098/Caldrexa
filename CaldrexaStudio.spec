@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 
 import importlib.util
 from pathlib import Path
@@ -11,6 +14,8 @@ datas = [
     ('D:/Caldrexa/skills', 'skills'),
     ('D:/Caldrexa/core', 'core'),
     ('D:/Caldrexa/backend', 'backend'),
+    ('D:/Caldrexa/LICENSE', '.'),
+    ('D:/Caldrexa/THIRD_PARTY_NOTICES.md', '.'),
 ]
 binaries = []
 hiddenimports = [

@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Privacy-preserving download event storage for the public portal."""
 import hashlib, os, sqlite3, time
 from typing import Any, Dict

@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Provider-agnostic autonomous workflow agent.
 
 This module is deliberately a thin orchestration layer.  Capabilities come

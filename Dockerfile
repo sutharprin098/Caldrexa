@@ -1,5 +1,9 @@
 FROM python:3.11-slim
 
+LABEL org.opencontainers.image.title="Caldrexa API" \
+      org.opencontainers.image.vendor="Caldrexa" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

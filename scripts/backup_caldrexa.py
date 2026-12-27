@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Create or verify a consistent Caldrexa execution-database backup."""
 from __future__ import annotations
 

@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Measure CICE submission throughput against a local SQLite queue.
 
 This is an evidence generator, not a claim that the deployment meets a target.

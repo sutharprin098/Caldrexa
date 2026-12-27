@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Supabase-backed artifact bridge for the separated Render worker.
 
 Render web services and background workers do not share a filesystem.  This

@@ -1,4 +1,6 @@
-# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
 import os
@@ -4997,6 +4999,8 @@ def get_app_version_status():
             "release_notes": "",
             "delta_count": 0,
             "delta_bytes": 0,
+            "license": "Proprietary — All Rights Reserved",
+            "copyright": "Copyright © 2026 Caldrexa. All rights reserved.",
         }
     latest = str(manifest.get("version") or cur).strip()
     changed = _compute_changed_files(manifest)
@@ -5009,6 +5013,8 @@ def get_app_version_status():
         "delta_count": len(changed),
         "delta_bytes": sum(int(c.get("size_bytes") or 0) for c in changed),
         "changed_files": [c.get("path") for c in changed],
+        "license": "Proprietary — All Rights Reserved",
+        "copyright": "Copyright © 2026 Caldrexa. All rights reserved.",
     }
 
 

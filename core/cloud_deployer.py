@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Provider helpers for Render publishing and Supabase persistence.
 
 Render hosts the complete Caldrexa application (web/API plus the background

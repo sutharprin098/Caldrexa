@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Caldrexa 6-System Production Stability & Quality Assurance Suite.
 
 Runs in an isolated temporary directory so production data/ and projects/ are

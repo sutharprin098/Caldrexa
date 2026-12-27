@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Canonical workflow model used by the editor, API and worker.
 
 The public canvas historically stored React-Flow nodes (``data.config`` and

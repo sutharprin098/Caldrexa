@@ -1,0 +1,77 @@
+PROPRIETARY SOFTWARE LICENSE AGREEMENT
+(PREPARED FOR FINAL LEGAL REVIEW)
+
+Copyright (c) 2026 Caldrexa (Prince Suthar). All rights reserved.
+
+NOTICE: THIS SOFTWARE AND ITS ASSOCIATED SOURCE CODE, DOCUMENTATION, USER
+INTERFACES, ALGORITHMS, ASSETS, AND PACKAGING FILES ("THE SOFTWARE") ARE
+PROPRIETARY AND CONFIDENTIAL INTELLECTUAL PROPERTY OF CALDREXA (PRINCE SUTHAR,
+INDIA).
+
+THIS IS NOT OPEN-SOURCE SOFTWARE. NO RIGHTS ARE GRANTED UNDER MIT, APACHE,
+GPL, LGPL, BSD, OR ANY OTHER OPEN-SOURCE LICENSE FOR CALDREXA-OWNED CODE.
+
+1. OWNERSHIP AND RESERVATION OF RIGHTS
+   All right, title, and interest in and to the Software—including without
+   limitation all first-party Python, JavaScript, TypeScript, HTML, CSS, C#,
+   shell/build scripts, backend APIs, workflow engine, node implementations,
+   UI components, installer scripts, and visual assets—are and shall remain
+   the exclusive property of Caldrexa (Prince Suthar). All rights not expressly
+   granted in writing are reserved.
+
+2. PROHIBITED USES
+   Without prior explicit written permission signed by the copyright owner
+   (contact: official.princesuthar@gmail.com), you may NOT:
+   (a) Copy, reproduce, mirror, or archive the Software or any portion thereof;
+   (b) Modify, adapt, translate, or create derivative works based upon the
+       Software;
+   (c) Distribute, publish, transfer, rent, lease, lend, or otherwise make the
+       Software available to any third party;
+   (d) Sublicense, assign, or grant rights in the Software to any third party;
+   (e) Exploit the Software commercially, including offering it as a hosted
+       service, SaaS, managed platform, or service bureau, or reselling it;
+   (f) Deploy or execute the Software in production, staging, or commercial
+       environments without a valid written license agreement; or
+   (g) Reverse engineer, decompile, disassemble, or attempt to derive the
+       source code or underlying trade secrets of any compiled binary
+       distribution (except to the extent strictly permitted by applicable
+       mandatory law).
+
+3. CONFIDENTIALITY
+   Access to this repository or its source code does not grant any license or
+   waive confidentiality. Authorized recipients must treat non-public source
+   code, architecture, credentials schemas, and proprietary algorithms as
+   confidential information and protect them against unauthorized disclosure.
+
+4. THIRD-PARTY COMPONENTS AND SEPARATELY LICENSED CODE
+   This Software incorporates or interacts with third-party open-source
+   libraries and embedded third-party components (including Geospatial Agentic
+   Services under `services/gas/` and VeriGeo-related dependencies) that remain
+   subject to their own respective licenses and copyright notices. Nothing in
+   this Agreement alters, restricts, or claims ownership over any third-party
+   code or revokes legally granted open-source permissions for those
+   components. See `THIRD_PARTY_NOTICES.md` and component-level `LICENSE`
+   files for full attributions and license terms.
+
+5. USER-CREATED WORKFLOWS AND DATA
+   Subject to a valid license to use Caldrexa Studio, users retain ownership
+   of their own original datasets, workflows, scripts, and outputs created
+   using the Software, as set forth in the Caldrexa Terms of Service.
+
+6. DISCLAIMER OF WARRANTIES AND LIMITATION OF LIABILITY
+   TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED
+   "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+   PURPOSE, ACCURACY, AND NONINFRINGEMENT. IN NO EVENT SHALL CALDREXA OR ITS
+   COPYRIGHT OWNER BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+   EXEMPLARY, OR CONSEQUENTIAL DAMAGES ARISING OUT OF OR IN CONNECTION WITH THE
+   USE OR INABILITY TO USE THE SOFTWARE.
+
+7. GOVERNING LAW AND CONTACT
+   This Agreement is governed by the laws of India, without regard to conflict
+   of law principles. Licensing inquiries and requests for written permission
+   must be directed to:
+
+   Caldrexa (Prince Suthar)
+   Email: official.princesuthar@gmail.com
+   Web: https://caldrexa.vercel.app

@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Deterministic execution-plan boundary for AI-generated workflows.
 
 The language model may suggest a workflow, but this module is the authority

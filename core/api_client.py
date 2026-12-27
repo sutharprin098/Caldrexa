@@ -1,5 +1,6 @@
-# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
-
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Secure, bounded HTTP client used by workflow API nodes.
 
 The workflow engine is allowed to call public APIs, but a workflow must never

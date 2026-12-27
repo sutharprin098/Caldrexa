@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caldrexa"
+version = "1.0.0"
+description = "Caldrexa AI Studio — Proprietary enterprise geospatial workflow studio."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Prince Suthar", email = "official.princesuthar@gmail.com" },
+]
+keywords = [
+  "geospatial",
+  "gis",
+  "workflow-studio",
+  "earth-observation",
+  "proprietary",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "License :: Other/Proprietary License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.urls]
+Homepage = "https://caldrexa.vercel.app"
+Repository = "https://github.com/sutharprin098/Caldrexa"

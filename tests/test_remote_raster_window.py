@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Exercise GDAL range reads against an HTTP origin in a separate process."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from multiprocessing import get_context

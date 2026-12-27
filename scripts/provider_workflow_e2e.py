@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Execute real provider workflows through the HTTP queue and record terminal results."""
 import json, os, time, requests
 BASE=os.environ.get("CALDREXA_TEST_URL","http://127.0.0.1:8877")

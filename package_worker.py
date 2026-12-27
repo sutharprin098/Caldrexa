@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Isolated Python/NPM package installer for cloud deployments.
 
 Run this only as a separate container. The main API delegates to it through

@@ -1,6 +1,7 @@
 <!--
-  Copyright (c) 2026 Caldrexa Inc. All rights reserved.
-  Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+  Copyright © 2026 Caldrexa. All rights reserved.
+  Proprietary and confidential software.
+  Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 -->
 <!DOCTYPE html>
 <html lang="en" class="light">
@@ -525,6 +526,7 @@
         <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); clearCanvas()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Reset canvas</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); startCaldrexaOnboarding(true)"><i data-lucide="sparkles" class="w-4 h-4"></i><span>Guided tour</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openAboutLicenseModal()"><i data-lucide="shield-check" class="w-4 h-4"></i><span>About &amp; License</span></button>
         <div class="border-t border-[#E4E4E7] dark:border-[#27272A] my-1.5"></div>
         <button type="button" class="profile-menu-item" onclick="toggleThemeFromProfile()"><i data-lucide="sun-moon" class="w-4 h-4"></i><span id="profileThemeAction">Change theme</span></button>
       </div>
@@ -1500,7 +1502,7 @@
           category: "Synthesized Node",
           category_color: "#8B5CF6",
           studio_type: "analytics_studio",
-          generated_code: `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${title.trim()}",\n        "data": input_data or {}\n    }\n`
+          generated_code: `# Copyright © 2026 Caldrexa. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${title.trim()}",\n        "data": input_data or {}\n    }\n`
         }
       };
 
@@ -1532,7 +1534,7 @@
           category: "Trigger Node",
           category_color: "#FF6D5A",
           studio_type: "trigger_studio",
-          generated_code: `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "triggered",\n        "timestamp": "${new Date().toISOString()}",\n        "item_count": 1,\n        "payload": { "source": "${title.trim()}", "status": "READY" }\n    }\n`
+          generated_code: `# Copyright © 2026 Caldrexa. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "triggered",\n        "timestamp": "${new Date().toISOString()}",\n        "item_count": 1,\n        "payload": { "source": "${title.trim()}", "status": "READY" }\n    }\n`
         }
       });
 
@@ -3531,7 +3533,7 @@
       if (url) {
         node.data.category = "API / Telemetry Stream";
         node.data.category_color = "#0284C7";
-        node.data.generated_code = `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.
+        node.data.generated_code = `# Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
 import os
@@ -3746,7 +3748,7 @@ if __name__ == '__main__':
           gas_agent: isGas ? d.title.replace('GAS: ', '').toLowerCase().replace(/ /g, '_') : null,
           generated_code: isGas
             ? `# GAS Autonomous Agent (${d.title})\ndef execute_node(input_data=None, config=None):\n    return {"status": "success", "agent": "${d.title}", "summary": "GAS agent dispatched"}`
-            : `# Copyright (c) 2026 Caldrexa Inc. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${d.title}",\n        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),\n        "metrics": {"records": 1, "status": "READY"},\n        "summary": "${d.role}"\n    }\n`
+            : `# Copyright © 2026 Caldrexa. All rights reserved.\n\ndef execute_node(input_data=None, config=None):\n    return {\n        "status": "success",\n        "step": "${d.title}",\n        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),\n        "metrics": {"records": 1, "status": "READY"},\n        "summary": "${d.role}"\n    }\n`
         }
       };
 
@@ -4986,6 +4988,42 @@ if __name__ == '__main__':
       await fetch(`${API_BASE}/api/ai/providers/${id}`, { method: 'DELETE' });
       await loadChatModels();
       openAiProvidersModal();
+    }
+  </script>
+
+  <!-- ABOUT & LICENSE MODAL -->
+  <div id="aboutLicenseModal" class="hidden fixed inset-0 z-[180] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl bg-white dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A] shadow-2xl p-5 space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b border-[#E4E4E7] dark:border-[#27272A] pb-2.5">
+        <div>
+          <h3 class="font-semibold text-sm text-[#18181B] dark:text-[#FAFAFA]">About Caldrexa Studio</h3>
+          <p id="aboutVersionMeta" class="font-mono text-[10px] text-[#71717A]">Proprietary Geospatial Workflow Studio</p>
+        </div>
+        <button onclick="document.getElementById('aboutLicenseModal').classList.add('hidden')" class="p-1 rounded-full hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] cursor-pointer"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+      </div>
+      <div class="space-y-2 text-[11px] text-[#52525B] dark:text-[#A1A1AA] leading-relaxed">
+        <p class="font-semibold text-[#18181B] dark:text-[#FAFAFA]">Copyright &copy; 2026 Caldrexa (Prince Suthar). All rights reserved.</p>
+        <p>Proprietary and confidential software. Unauthorized copying, modification, distribution, sublicensing, resale, or commercial deployment is prohibited without prior explicit written permission (<a href="mailto:official.princesuthar@gmail.com" class="underline text-[#18181B] dark:text-[#FAFAFA]">official.princesuthar@gmail.com</a>).</p>
+        <p class="text-[10px] text-[#71717A]">Third-party open-source dependencies and embedded components (including Geospatial Agentic Services and VeriGeo dependencies) remain governed by their respective licenses in <code class="font-mono">THIRD_PARTY_NOTICES.md</code>.</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <a href="/manual" class="px-3 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] font-mono text-[10px] uppercase">Manual</a>
+        <button onclick="document.getElementById('aboutLicenseModal').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-[#18181B] dark:bg-[#FAFAFA] text-white dark:text-[#18181B] font-mono text-[10px] font-bold uppercase cursor-pointer">Close</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    async function openAboutLicenseModal() {
+      const modal = document.getElementById('aboutLicenseModal');
+      if (modal) modal.classList.remove('hidden');
+      try {
+        const r = await fetch(`${API_BASE}/api/app/version`);
+        const d = await r.json();
+        const meta = document.getElementById('aboutVersionMeta');
+        if (meta && d.current_version) {
+          meta.textContent = `v${d.current_version} • ${d.license || 'Proprietary — All Rights Reserved'}`;
+        }
+      } catch (_) {}
     }
   </script>
 

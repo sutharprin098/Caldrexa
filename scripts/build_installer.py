@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 import os
 import sys
 import zipfile
@@ -29,6 +32,8 @@ def build_onedir_and_setup():
         f"--add-data={assets_dir};assets",
         f"--add-data={os.path.join(base_dir, 'core')};core",
         f"--add-data={os.path.join(base_dir, 'backend')};backend",
+        f"--add-data={os.path.join(base_dir, 'LICENSE')};.",
+        f"--add-data={os.path.join(base_dir, 'THIRD_PARTY_NOTICES.md')};.",
         "--exclude-module=PySide6",
         "--exclude-module=shiboken6",
         "--exclude-module=matplotlib",

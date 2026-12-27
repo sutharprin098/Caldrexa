@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Small, real HTTP clients for supported AI providers.
 
 Keys are read from the encrypted Caldrexa vault and are never returned by the

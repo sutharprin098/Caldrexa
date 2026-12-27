@@ -1,3 +1,6 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Isolated, production-separated analytics store for user session duration and chat intent logs.
 
 Stores ONLY sanitized plain-text chat prompts (no PDFs, docs, attachments, base64,

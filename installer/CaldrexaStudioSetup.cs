@@ -1,3 +1,6 @@
+// Copyright © 2026 Caldrexa. All rights reserved.
+// Proprietary and confidential software.
+// Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -12,8 +15,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Caldrexa Studio Setup")]
+[assembly: AssemblyDescription("Caldrexa Studio Proprietary Installer")]
 [assembly: AssemblyProduct("Caldrexa Studio")]
 [assembly: AssemblyCompany("Caldrexa")]
+[assembly: AssemblyCopyright("Copyright © 2026 Caldrexa. All rights reserved.")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace CaldrexaSetup

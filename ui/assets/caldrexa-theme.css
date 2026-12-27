@@ -1,3 +1,8 @@
+/*
+ * Copyright © 2026 Caldrexa. All rights reserved.
+ * Proprietary and confidential software.
+ * Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
+ */
 /* Shared restrained theme: neutral surfaces, one accent, readable density. */
 :root { --cx-ink:#18181b; --cx-muted:#71717a; --cx-line:#e4e4e7; --cx-surface:#fafafa; --cx-accent:#52525b; }
 body { color:var(--cx-ink); background:#f7f7f5; }
