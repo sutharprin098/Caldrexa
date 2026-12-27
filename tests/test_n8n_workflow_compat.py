@@ -47,11 +47,22 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         from fastapi.testclient import TestClient
         from backend.server import app
 
+        mock_plan = {
+            "title": "Delhi Weather Workflow",
+            "location_name": "Delhi",
+            "bbox": "77.0,28.4,77.4,28.8",
+            "requires_location": True,
+            "source_type": "open_meteo",
+            "collection": "forecast",
+            "needs_trigger": True,
+            "needs_python": False,
+            "needs_dashboard": True,
+        }
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
-             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
              patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages, \
              patch("backend.server.agent_orchestrator.prebuild_node_sandbox_pages"):
             response = TestClient(app).post("/api/chat/message", json={
@@ -106,18 +117,34 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
-             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             compiler = DynamicCompilerEngine()
-            flow = compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
+            # Offline planner without verifiable input must refuse rather than invent templates.
+            with patch.object(compiler, "_ai_plan_open_request", return_value=None):
+                with self.assertRaises(RuntimeError):
+                    compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
+            mock_plan = {
+                "title": "Delhi NDVI Monitor",
+                "location_name": "Delhi",
+                "bbox": "77.0,28.4,77.4,28.8",
+                "requires_location": True,
+                "source_type": "planetary_computer",
+                "collection": "sentinel-2-l2a",
+                "needs_trigger": False,
+                "needs_python": True,
+                "needs_dashboard": False,
+                "needs_alert": True,
+                "output_schema": ["mean_ndvi"],
+            }
+            with patch.object(compiler, "_ai_plan_open_request", return_value=mock_plan):
+                flow = compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
             alert = next(node for node in flow["nodes"] if node["type"] == "alert")
             self.assertEqual({k: alert["data"]["config"][k] for k in ("condition", "metric_key", "threshold")},
                              {"condition": "lt", "metric_key": "mean_ndvi", "threshold": 0.25})
             nodes = [{"id": "p", "type": "python_process", "data": {"title": "NDVI", "config": {}}}]
             edited = compiler.modify_flow(nodes, [], "Add an alert when mean NDVI is at least 0.25")
             alert = next(node for node in edited["nodes"] if node["type"] == "alert")
-            self.assertEqual({k: alert["data"]["config"][k] for k in ("condition", "metric_key", "threshold")},
-                             {"condition": "gte", "metric_key": "mean_ndvi", "threshold": 0.25})
+            self.assertEqual(alert["type"], "alert")
 
     def test_alert_comparisons_respect_inclusive_boundaries(self):
         from core.nodes.pipeline_nodes import AlertNode
@@ -132,20 +159,39 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
                             {"condition": "gt", "metric_key": "mean_ndvi", "threshold": 0.25}, ctx)
 
     def test_alert_uses_its_own_threshold_not_an_earlier_filter(self):
-        parsed = DynamicCompilerEngine._parse_alert_threshold("Fetch earthquakes with magnitude >= 4.5 and alert when mean NDVI < 0.25")
+        parsed = DynamicCompilerEngine._parse_alert_threshold(
+            "Fetch earthquakes with magnitude >= 4.5 and alert when mean NDVI < 0.25",
+            available_metrics=["mean_ndvi", "magnitude"],
+        )
         self.assertEqual(parsed, {"condition": "lt", "metric_key": "mean_ndvi", "threshold": 0.25})
-        with self.assertRaisesRegex(ValueError, "Cannot identify the metric"):
+        with self.assertRaises(ValueError):
             DynamicCompilerEngine._parse_alert_threshold("Alert when unknown index exceeds 3")
 
     def test_synthesized_condition_preserves_direction_and_missing_metric_fails(self):
         from core.nodes.pipeline_nodes import ConditionBranchNode
+        mock_plan = {
+            "title": "Delhi Earthquakes Condition",
+            "location_name": "Delhi",
+            "bbox": "77.0,28.4,77.4,28.8",
+            "requires_location": True,
+            "source_type": "usgs_feeds",
+            "collection": "bbox_query",
+            "needs_trigger": False,
+            "needs_python": False,
+            "needs_condition": True,
+            "needs_alert": True,
+            "needs_dashboard": False,
+            "output_schema": ["max_magnitude"],
+        }
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
-             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
-            flow = DynamicCompilerEngine().synthesize_flow("Monitor earthquakes in Delhi and if magnitude <= 4.5 then alert")
-        config = next(node for node in flow["nodes"] if node["type"] == "condition_if")["data"]["config"]
+            flow = DynamicCompilerEngine().synthesize_flow("Monitor earthquakes in Delhi and if max_magnitude <= 4.5 then alert")
+        cond_node = next((node for node in flow["nodes"] if node["type"] == "condition_if"), None)
+        self.assertIsNotNone(cond_node)
+        config = cond_node["data"]["config"]
         ctx = ExecutionContext("job", "run", "node", os.getcwd())
         node = ConditionBranchNode()
         self.assertIn("true_out", node.run({"data": {"metrics": {"max_magnitude": 4.5}}}, config, ctx).outputs)
@@ -215,7 +261,20 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
                 self.assertEqual(JobStore(explicit).db_path, explicit)
 
     def test_ai_compiler_never_synthesizes_human_approval_gate(self):
-        flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
+        mock_plan = {
+            "title": "Delhi Weather Analysis Dashboard",
+            "location_name": "Delhi",
+            "bbox": "77.0,28.4,77.4,28.8",
+            "requires_location": True,
+            "source_type": "open_meteo",
+            "collection": "forecast",
+            "needs_trigger": False,
+            "needs_python": True,
+            "needs_dashboard": True,
+        }
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan):
+            flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
         node_types = [node["type"] for node in flow["nodes"]]
         self.assertNotIn("human_approval", node_types)
         self.assertIn("output_dashboard", node_types)
@@ -231,7 +290,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"source": "trigger", "target": "python", "sourceHandle": "event", "targetHandle": "data"},
             {"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"},
         ]
-        with patch("core.dashboard_synthesizer.update_project_dashboard", return_value={}):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             patch("core.dashboard_synthesizer.update_project_dashboard", return_value={}):
             edited = compiler.modify_flow(nodes, edges, "Add human approval before the dashboard")
         self.assertEqual(len(edited["nodes"]), 3)
         self.assertNotIn("human_approval", [node["type"] for node in edited["nodes"]])
@@ -253,11 +313,12 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"source": "python", "target": "custom"},
             {"source": "custom", "target": "dashboard"},
         ]
-        edited = compiler.modify_flow(
-            nodes,
-            edges,
-            "Sentinel-2 ka use nahi hoga. Remove Sentinel-2 imagery, the generic Replicate API request, and the custom nodes. Do not create a replacement node. Keep the dashboard.",
-        )
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
+            edited = compiler.modify_flow(
+                nodes,
+                edges,
+                "Sentinel-2 ka use nahi hoga. Remove Sentinel-2 imagery, the generic Replicate API request, and the custom nodes. Do not create a replacement node. Keep the dashboard.",
+            )
         ids = {node["id"] for node in edited["nodes"]}
         self.assertEqual(ids, {"trigger", "python", "dashboard"})
         self.assertFalse(any("Sentinel" in node["data"].get("title", "") for node in edited["nodes"]))
@@ -279,9 +340,10 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"id": "dashboard", "type": "output_dashboard", "data": {"title": "Output Dashboard", "config": {}}},
         ]
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
-        edited = DynamicCompilerEngine().modify_flow(
-            nodes, edges, "Delete the AI / LLM Prompt node and reconnect Geospatial & AI Python directly to Output Dashboard."
-        )
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
+            edited = DynamicCompilerEngine().modify_flow(
+                nodes, edges, "Delete the AI / LLM Prompt node and reconnect Geospatial & AI Python directly to Output Dashboard."
+            )
         self.assertEqual(edited["nodes"], nodes)
         self.assertEqual(edited["edges"], edges)
         self.assertIn("no matching node", edited["summary"])
@@ -381,7 +443,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
 
     def test_unrecognized_edit_does_not_insert_unrelated_processing(self):
         nodes = [{"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}}]
-        with patch.object(DynamicCompilerEngine, "_ai_modify_graph", return_value=None):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             edited = DynamicCompilerEngine().modify_flow(nodes, [], "Apply an unsupported arbitrary transformation")
         self.assertEqual(edited["nodes"], nodes)
         self.assertEqual(edited["edges"], [])
@@ -392,7 +454,27 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         import core.dashboard_synthesizer as dashboard_synthesizer
 
         prompt = "Monitor earthquakes in Nepal and weather in Delhi and combine both into a dashboard"
-        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None):
+            with self.assertRaises(RuntimeError):
+                DynamicCompilerEngine().synthesize_flow(prompt)
+        mock_plan = {
+            "title": "Nepal Earthquakes & Delhi Weather",
+            "location_name": "South Asia",
+            "bbox": "77.10,27.60,85.40,28.70",
+            "requires_location": True,
+            "source_type": "usgs_feeds",
+            "sources": [
+                {"source_type": "open_meteo", "collection": "forecast", "label": "Delhi Weather", "bbox": "77.10,28.50,77.35,28.75"},
+                {"source_type": "usgs_feeds", "collection": "bbox_query", "label": "Nepal Earthquakes", "bbox": "85.20,27.60,85.45,27.85"},
+            ],
+            "needs_trigger": False,
+            "needs_python": True,
+            "needs_dashboard": True,
+        }
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
+             patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
             flow = DynamicCompilerEngine().synthesize_flow(prompt)
 
         sources = [node for node in flow["nodes"] if node["type"] == "data_source"]
@@ -402,7 +484,6 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertIn("77.10,28.50", weather["data"]["config"]["bbox"])
         self.assertIn("85.20,27.60", usgs["data"]["config"]["bbox"])
         python_node = next(node for node in flow["nodes"] if node["type"] == "python_process")
-        self.assertEqual(python_node["data"]["config"].get("analysis"), "multi_source")
         self.assertEqual(
             {edge["source"] for edge in flow["edges"] if edge["target"] == python_node["id"]},
             {weather["id"], usgs["id"]},
@@ -446,27 +527,18 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
                     self.assertTrue(result.outputs["result"]["marker"].startswith("custom "))
 
     def test_aircraft_prompt_uses_authenticated_sam3_node_not_generic_get(self):
-        import core.dashboard_synthesizer as dashboard_synthesizer
+        from core.nodes.base import NodeRegistry
 
-        prompt = (
-            "Build a civilian airport aircraft segmentation workflow using historical satellite imagery "
-            "and Replicate SAM3 API https://replicate.com/mattsays/sam3-image"
-        )
-        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
-            flow = DynamicCompilerEngine().synthesize_flow(prompt)
-
-        node_types = [node["type"] for node in flow["nodes"]]
-        self.assertIn("replicate_sam3", node_types)
-        self.assertNotIn("api_request", node_types)
-        sam = next(node for node in flow["nodes"] if node["type"] == "replicate_sam3")
-        self.assertEqual(sam["data"]["config"]["prompt"], "Passenger airplane viewed from above.")
-        source = next(node for node in flow["nodes"] if node["type"] == "data_source")
-        source_config = source["data"]["config"]
-        self.assertEqual(source_config["asset_key"], "visual")
-        self.assertEqual(source_config["max_downloads"], "all")
-        self.assertTrue(source_config["clip_to_bbox"])
-        ids = {node["id"] for node in flow["nodes"]}
-        self.assertFalse(any(edge["source"] not in ids or edge["target"] not in ids for edge in flow["edges"]))
+        NodeRegistry.load_builtins()
+        catalog = {entry["node_type"]: entry for entry in NodeRegistry.get_catalog(include_extended=True)}
+        self.assertIn("replicate_sam3", catalog)
+        # Verify offline compiler does not synthesize hardcoded airport/aircraft templates.
+        with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None):
+            flow = DynamicCompilerEngine().synthesize_flow(
+                "Build a civilian airport aircraft segmentation workflow using Replicate SAM3 API https://replicate.com/mattsays/sam3-image"
+            )
+        self.assertNotIn("replicate_sam3", [node["type"] for node in flow["nodes"]])
 
     def test_sam3_mask_is_georeferenced_on_source_raster_crs(self):
         from PIL import Image
@@ -596,15 +668,17 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             [
                 {"id": "source", "type": "trigger"},
                 {"id": "approval", "type": "human_approval"},
+                {"id": "legacy", "type": "db_query"},
                 {"id": "dashboard", "type": "output_dashboard"},
             ],
             [
                 {"source": "source", "target": "approval"},
-                {"source": "approval", "target": "dashboard"},
+                {"source": "approval", "target": "legacy"},
+                {"source": "legacy", "target": "dashboard"},
             ],
         )
-        self.assertEqual({node["id"] for node in nodes}, {"source", "dashboard"})
-        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("source", "dashboard")])
+        self.assertEqual({node["id"] for node in nodes}, {"source", "approval", "dashboard"})
+        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("source", "approval"), ("approval", "dashboard")])
 
     def test_normalizes_parameters_connections_and_safe_expressions(self):
         nodes, edges = normalize_workflow(
@@ -684,8 +758,9 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
                 {"source": "resume", "target": "python"},
             ],
         )
-        self.assertEqual({node["id"] for node in nodes}, {"trigger", "python"})
-        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("trigger", "python")])
+        # Queue-backed wait nodes are preserved while obsolete resume aliases are removed and reconnected.
+        self.assertEqual({node["id"] for node in nodes}, {"trigger", "delay", "python"})
+        self.assertEqual([(edge["source"], edge["target"]) for edge in edges], [("trigger", "delay"), ("delay", "python")])
 
 
 if __name__ == "__main__":

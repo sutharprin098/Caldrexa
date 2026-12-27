@@ -30,13 +30,13 @@ class DataSourceRegistry:
         from core.nodes.base import NodeRegistry
         NodeRegistry.load_builtins()
         for item in NodeRegistry.get_catalog(include_extended=True):
-            if item.get("node_type") == "data_source":
+            ntype = item.get("node_type")
+            if ntype in {"data_source", "local_data", "http_request", "api_request", "supabase_database"}:
                 values.append({
-                    "source_type": "registered_data_source",
-                    "node_type": item.get("node_type"),
+                    "source_type": ntype,
+                    "node_type": ntype,
                     "description": item.get("description", ""),
                     "config_fields": item.get("config_schema", []),
                 })
-                break
         return values
 

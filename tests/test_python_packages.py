@@ -155,11 +155,10 @@ class TestPythonPackages(unittest.TestCase):
     def test_python_node_records_all_stdout_and_stderr_lines(self):
         context = _ExecutionContext()
         code = (
-            "import sys\n"
             "def run(inputs, config, ctx):\n"
             "    for number in range(25):\n"
             "        print(f'line {number}')\n"
-            "    print('stderr line', file=sys.stderr)\n"
+            "    ctx.log('stderr line', level='error')\n"
             "    return {'metrics': {'lines': 26}}\n"
         )
         with patch("core.secrets_vault.get_all_secrets_map", return_value={}):
@@ -184,11 +183,11 @@ class TestPythonPackages(unittest.TestCase):
 
         contexts = [_ExecutionContext(), _ExecutionContext()]
         code = (
-            "import sys, time\n"
+            "import time\n"
             "def run(inputs, config, ctx):\n"
             "    for number in range(30):\n"
             "        print(config['marker'], number)\n"
-            "        print(config['marker'] + '-err', number, file=sys.stderr)\n"
+            "        ctx.log(config['marker'] + '-err ' + str(number), level='error')\n"
             "        time.sleep(0.002)\n"
             "    return {'done': True}\n"
         )

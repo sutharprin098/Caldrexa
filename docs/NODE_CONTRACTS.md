@@ -59,3 +59,15 @@ For the live catalog and exact node-specific fields, query:
 Invoke-RestMethod http://127.0.0.1:8765/api/nodes/catalog?extended=true
 ```
 
+## Extended Control & Routing Nodes
+
+- **`switch_router` (`SwitchRouterNode`)**: Multi-way conditional router evaluating ordered AST-validated boolean rules onto `case_0`..`case_3` or `default_out`. Supports `route_all_matches`.
+- **`merge` (`MergeNode`)**: Explicit fan-in node with modes `append`, `combine_by_key` (by `join_key`), `zip`, `wait_all`, and `wait_any`.
+- **`condition_if` (`ConditionBranchNode`)**: AST-safe boolean router emitting exclusively on `true_out` or `false_out`. Unmatched branches are marked `skipped` in both `CaldrexaPipelineExecutor` (parallel wave execution) and `CaldrexaWorker`.
+- **`replicate_sam3` (`ReplicateSam3Node`)**: Dynamic segmentation node requiring explicit `prompt` (and optional `labels`); merges 2×2 overlapping tiles into a single full-extent georeferenced `mask.tif`.
+- **`data_storage` (`DataStorageNode`)**: Emits `status="skipped"` (not `"failed"`) when `skip_if_duplicate=True` encounters an existing content hash.
+
+## Scientific Verification Attachment
+
+When `verify_verigeo=True`, `CaldrexaPipelineExecutor` executes `VeriGeoRuntimeMiddleware` after each node, attaches `verigeo` summary counts (`ok`, `errors`, `warnings`, `repairs`) to execution logs, returns `verigeo_reports`, and persists SHA-256-digested Scientific Verification Records under `projects/{id}/verifications/{run_id}/`.
+

@@ -526,6 +526,8 @@
         <button type="button" class="profile-menu-item" onclick="toggleChatFromProfile()"><i data-lucide="message-square-off" class="w-4 h-4"></i><span id="profileChatAction">Hide AI chat</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); clearCanvas()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>Reset canvas</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); startCaldrexaOnboarding(true)"><i data-lucide="sparkles" class="w-4 h-4"></i><span>Guided tour</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); projectUndo()"><i data-lucide="undo-2" class="w-4 h-4"></i><span>Undo (Ctrl+Z)</span></button>
+        <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); projectRedo()"><i data-lucide="redo-2" class="w-4 h-4"></i><span>Redo (Ctrl+Shift+Z)</span></button>
         <button type="button" class="profile-menu-item" onclick="closeProfileMenu(); openAboutLicenseModal()"><i data-lucide="shield-check" class="w-4 h-4"></i><span>About &amp; License</span></button>
         <div class="border-t border-[#E4E4E7] dark:border-[#27272A] my-1.5"></div>
         <button type="button" class="profile-menu-item" onclick="toggleThemeFromProfile()"><i data-lucide="sun-moon" class="w-4 h-4"></i><span id="profileThemeAction">Change theme</span></button>
@@ -1546,6 +1548,7 @@
         nodes = nodes.filter(n => n.id !== nodeId);
         edges = edges.filter(e => e.source !== nodeId && e.target !== nodeId);
         renderCanvasGraph();
+        persistCurrentFlow();
       }
     }
 
@@ -1554,6 +1557,7 @@
         nodes = [];
         edges = [];
         renderCanvasGraph();
+        persistCurrentFlow();
         showToast('Canvas cleared.');
       }
     }
@@ -1962,7 +1966,7 @@
         if (!parsed || typeof parsed !== 'object') return;
         nodeExecutionData = parsed;
         Object.entries(nodeExecutionData).forEach(([nid, entry]) => {
-          const card = document.getElementById(`node_${nid}`);
+          const card = document.getElementById(`card_${nid}`);
           const badge = document.getElementById(`badge_status_${nid}`);
           const hasErr = entry?.output?.error;
           if (card) {
@@ -2105,9 +2109,9 @@
     }
 
     const PYTHON_STARTERS = {
-      blank: `def run(inputs, config, ctx):\n    # Write any Python logic here; return metrics/chart/geojson\n    return {\n        "metrics": {"status": 1, "items": 0},\n        "chart": {"label": "Values", "labels": ["A", "B"], "values": [10, 20]},\n    }\n`,
-      api_chart: `def run(inputs, config, ctx):\n    import urllib.request, json\n    # Example: transform upstream data or fetch any JSON API\n    data = inputs.get("data") or inputs.get("result") or {}\n    features = (data.get("geojson") or {}).get("features") or data.get("features") or []\n    labels = [str(f.get("properties", {}).get("place", f"Item {i+1}"))[:18] for i, f in enumerate(features[:8])] or ["Sample 1", "Sample 2"]\n    values = [float(f.get("properties", {}).get("mag") or (i + 1) * 10) for i, f in enumerate(features[:8])] or [25.0, 42.0]\n    return {\n        "metrics": {"count": len(features), "peak": max(values) if values else 0},\n        "chart": {"label": "Telemetry", "labels": labels, "values": values},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
-      risk_scorer: `def run(inputs, config, ctx):\n    data = inputs.get("data") or {}\n    features = (data.get("geojson") or {}).get("features") or []\n    scores = [float(f.get("properties", {}).get("mag") or 0.5) for f in features]\n    peak = round(max(scores) if scores else 0.72, 3)\n    return {\n        "metrics": {"peak_risk": peak, "events": len(features), "alert_ready": 1 if peak >= 0.7 else 0},\n        "chart": {"label": "Risk Scores", "labels": [f"E{i+1}" for i in range(len(scores[:10]))] or ["Baseline"], "values": scores[:10] or [peak]},\n        "geojson": data.get("geojson"),\n        "alert_triggered": peak >= 0.7,\n        "alert_message": f"Threshold exceeded: peak={peak}",\n    }\n`
+      blank: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
+      api_chart: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    features = (data.get("geojson") or {}).get("features") or data.get("features") or []\n    return {\n        "metrics": {"count": len(features)},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
+      risk_scorer: `def run(inputs, config, ctx):\n    data = inputs.get("data") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`
     };
 
     async function aiWritePythonForNode() {
@@ -2593,7 +2597,7 @@
           setTimeout(() => {
             const mapDiv = document.getElementById('inspectorLeafletMap');
             if (!mapDiv) return;
-            _inspectorMap = L.map(mapDiv).setView([28.6139, 77.2090], 9);
+            _inspectorMap = L.map(mapDiv).fitWorld();
             L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri World Street' }).addTo(_inspectorMap);
             if (rasterLayer && (rasterLayer.tile_url || rasterLayer.url)) {
               const lfBounds = Array.isArray(rasterLayer.bounds_4326) && rasterLayer.bounds_4326.length === 4
@@ -3293,11 +3297,11 @@
         clearInterval(buildTimer);
         const totalSec = ((performance.now() - tStart) / 1000).toFixed(1);
 
-        // Mark all build steps complete cleanly before removing or updating
+        // Preserve autonomous execution trace as a collapsible card instead of deleting it
         const loadElem = document.getElementById(loadingId);
         if (loadElem) {
-          const rowDiv = loadElem.closest('#aiChatHistory > div');
-          if (rowDiv) rowDiv.remove();
+          loadElem.id = `${loadingId}_done`;
+          loadElem.classList.add('opacity-80');
         }
 
         if (data.reply) {
@@ -3395,7 +3399,9 @@
               <p class="leading-relaxed font-medium text-slate-800 dark:text-slate-200">${data.reply}</p>
             </div>
           `);
-          executeWorkflow();
+          if (!data.run_id) {
+            executeWorkflow();
+          }
         } else if (data.action === 'clear') {
           nodes = [];
           edges = [];
@@ -4395,7 +4401,7 @@ if __name__ == '__main__':
       // Initialize or Update Unified Leaflet Map
       setTimeout(() => {
         if (!unifiedMap) {
-          unifiedMap = L.map('unifiedDashboardMap').setView([28.6139, 77.2090], 5);
+          unifiedMap = L.map('unifiedDashboardMap').fitWorld();
           L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
             attribution: 'Esri World Street'
@@ -4417,28 +4423,16 @@ if __name__ == '__main__':
           const exec = nodeExecutionData[n.id];
           if (!exec || !exec.output) return;
           const out = (exec.output && exec.output[0] && exec.output[0].json) ? exec.output[0].json : (exec.output || {});
-
           const title = n.data?.title || n.id;
-          const titleLower = title.toLowerCase();
-
-          let lat = 28.6139, lng = 77.2090;
-          if (titleLower.includes('spain') || titleLower.includes('valencia')) {
-            lat = 39.4699; lng = -0.3763;
-          } else if (titleLower.includes('gepang') || titleLower.includes('himachal') || titleLower.includes('glof')) {
-            lat = 32.25; lng = 77.25;
-          } else if (titleLower.includes('pune') || titleLower.includes('maharashtra')) {
-            lat = 18.5204; lng = 73.8567;
-          }
 
           if (out.polygon_coords) {
             const poly = L.polygon(out.polygon_coords, { color: n.data.category_color || '#FF6D5A', weight: 2.5 }).addTo(unifiedMap);
             poly.bindPopup(`<b>${title}</b><br>${out.summary || 'Polygon Layer'}`);
             boundsToFit.push(poly.getBounds());
             layerCount++;
-          } else {
-            const marker = L.circleMarker([lat, lng], { radius: 8, color: n.data.category_color || '#FF6D5A', fillColor: n.data.category_color || '#FF6D5A', fillOpacity: 0.8 }).addTo(unifiedMap);
-            marker.bindPopup(`<b>${title}</b><br>${out.summary || 'Node Output'}`);
-            boundsToFit.push([lat, lng]);
+          } else if (out.geojson && out.geojson.type === 'FeatureCollection' && Array.isArray(out.geojson.features) && out.geojson.features.length > 0) {
+            const gl = L.geoJSON(out.geojson).addTo(unifiedMap);
+            try { boundsToFit.push(gl.getBounds()); } catch (_) {}
             layerCount++;
           }
         });
@@ -5013,6 +5007,42 @@ if __name__ == '__main__':
     </div>
   </div>
   <script>
+    async function projectUndo() {
+      const pid = typeof activeProjectId !== 'undefined' && activeProjectId ? activeProjectId : 'default';
+      try {
+        const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/undo`, { method: 'POST' });
+        const d = await r.json();
+        if (d.status === 'success' && d.flow) {
+          nodes = d.flow.nodes || [];
+          edges = d.flow.edges || [];
+          renderCanvasGraph();
+          showToast(`Reverted to ${d.restored_rev_id}`);
+        } else {
+          showToast(d.message || 'Nothing to undo');
+        }
+      } catch (e) { showToast('Undo failed: ' + e.message); }
+    }
+    async function projectRedo() {
+      const pid = typeof activeProjectId !== 'undefined' && activeProjectId ? activeProjectId : 'default';
+      try {
+        const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/redo`, { method: 'POST' });
+        const d = await r.json();
+        if (d.status === 'success' && d.flow) {
+          nodes = d.flow.nodes || [];
+          edges = d.flow.edges || [];
+          renderCanvasGraph();
+          showToast(`Restored ${d.restored_rev_id}`);
+        } else {
+          showToast(d.message || 'Nothing to redo');
+        }
+      } catch (e) { showToast('Redo failed: ' + e.message); }
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes((e.target?.tagName || '').toUpperCase())) {
+        e.preventDefault();
+        if (e.shiftKey) projectRedo(); else projectUndo();
+      }
+    });
     async function openAboutLicenseModal() {
       const modal = document.getElementById('aboutLicenseModal');
       if (modal) modal.classList.remove('hidden');

@@ -86,6 +86,7 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     assert rcpt == "sutharprince098@gmail.com"
 
     # Supabase Google OAuth when AUTH_MODE=supabase
+    client.cookies.clear()
     monkeypatch.setenv("AUTH_MODE", "supabase")
     monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
@@ -142,7 +143,15 @@ def test_studio_ai_providers_and_local_access(monkeypatch):
     r_up = client.post("/api/chat/upload", files={"file": ("notes_very_long_filename_without_spaces.md", b"# Caldrexa GLOF Study\nThis paper analyzes glacial lake breach risk.", "text/markdown")})
     assert r_up.status_code == 200
     att = r_up.json()
-    monkeypatch.setattr(srv.openrouter, "chat_completion", lambda messages, **kw: "This markdown file is about a Caldrexa GLOF Study analyzing glacial lake breach risk.")
+    def _mock_chat(messages, **kw):
+        sys_txt = " ".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
+        usr_txt = " ".join(str(m.get("content", "")) for m in messages if m.get("role") == "user").lower()
+        if "Classify the user" in sys_txt:
+            if "publish" in usr_txt:
+                return '{"intent":"publish","confidence":0.95,"reason":"publish"}'
+            return '{"intent":"question","confidence":0.95,"reason":"doc qa"}'
+        return "This markdown file is about a Caldrexa GLOF Study analyzing glacial lake breach risk."
+    monkeypatch.setattr(srv.openrouter, "chat_completion", _mock_chat)
     r_doc = client.post("/api/chat/message", json={"message": "what is this", "mode": "action", "attachments": [att]})
     assert r_doc.status_code == 200
     assert r_doc.json()["action"] == "reply"

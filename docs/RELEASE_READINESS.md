@@ -6,6 +6,8 @@ it.
 
 ## Delivered artifacts
 
+> See also the comprehensive autonomous platform transformation report: [`docs/AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md`](AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md).
+
 | Area | Evidence | State |
 |---|---|---|
 | Native control engine | [`core/cice.py`](../core/cice.py) | implemented |
@@ -27,7 +29,8 @@ it.
 
 ## Verification record
 
-- Full automated suite: **114 passed, 7 subtests passed** (local run on 2026-12-14).
+- **Latest full automated suite (2026-12-27, `feat/autonomous-geospatial-platform`)**: **230 passed, 2 warnings, 17 subtests passed in 392.17s** (0 failures, exit 0); `compileall`, `scripts/check_copyright.py`, and `scripts/security_audit.py --skip-dependencies` all passed. See [`AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md`](AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md) for all 7 live production validation benchmarks (97/100 unseen multilingual prompts, 30/30 surgical edits with 0 preservation violations, 30-node DAG in 6.328s, 99.82% VeriGeo ground-truth accuracy, 99.69% COG bytes avoided, Playwright E2E 0 errors, and 50-cycle soak with +0.04 MB RSS drift).
+- Prior automated suite: **114 passed, 7 subtests passed** (local run on 2026-12-14).
 - Local CICE submission benchmark: 10, 100, and 1,000 submissions completed
   with unique run IDs; see [`benchmark-report.md`](benchmark-report.md).
 - Local end-to-end worker benchmark: 10, 100, and 1,000 workflows completed

@@ -61,3 +61,11 @@ documents; workers execute jobs through the same durable `JobStore` contract.
 - Local desktop: API and worker can run in-process with the same CICE and node
   contracts.
 
+## Autonomous Geospatial Agentic Platform (v2)
+
+- **Autonomous Orchestration (`core/autonomous_engine.py`, `core/agent_tools.py`)**: Antigravity-style Observe–Think–Act tool-calling loop over any configured LLM provider (`core/ai_router.py::chat_with_tools`). Exposes controlled workspace, isolated Python (`scientific_mode`), STAC/COG streaming, live web/OpenAlex/Crossref literature, API probing, workflow patching/execution, VeriGeo verification, Playwright dashboard testing, and FTS5 memory tools.
+- **Lovable-Style Surgical Editing & Versioning (`core/surgical_editor.py`, `core/version_store.py`)**: Transactional node/edge and dashboard component patching with byte-identical preservation invariants on untouched nodes/widgets, append-only revision history, diffing, undo, redo, and rollback (`/api/projects/{id}/revisions`, `/undo`, `/redo`, `/rollback/{rev_id}`).
+- **VeriGeo 2.0 Runtime Verification (`core/verigeo/`)**: Automated runtime verification and Tier-1/Tier-2 repair-retest across vector (`vector_ext.py`), raster (`raster.py`), DEM hydrology (`dem_ext.py`), satellite/STAC metadata bridges, spatial statistics (`spatial_stats.py`: Global Moran's I, FDR LISA, Getis-Ord Gi*, GWR, residual diagnostics), and spatial ML/segmentation masks (`ml.py`). Persists SVRs to `projects/{id}/verifications/{run_id}/`.
+- **STAC & Windowed COG Streaming (`core/geoai/`)**: Live dataset discovery across Planetary Computer and Element84 Earth Search (`stac_catalog.py`), AOI-windowed HTTP Range COG reading with disk cache and transfer metering (`cog_io.py`).
+- **Dynamic Dashboards & Browser Verification (`core/visualization_registry.py`, `core/browser_verifier.py`)**: Schema-driven composable visualizations bound to live execution outputs, verified in headless Chromium via Playwright (`POST /api/projects/{id}/dashboard/verify`).
+

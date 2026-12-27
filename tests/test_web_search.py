@@ -13,14 +13,14 @@ from core.web_search import (
 
 
 def test_should_search_web_detects_queries_and_skips_greetings():
+    # Deprecated keyword gate always returns False; web search is opt-in or tool-driven.
     assert should_search_web("hi") is False
     assert should_search_web("hello") is False
     assert should_search_web("kaise ho") is False
-
-    assert should_search_web("search online for Sentinel-2 resolution") is True
-    assert should_search_web("latest news about ISRO") is True
-    assert should_search_web("aaj ka weather delhi") is True
-    assert should_search_web("search NVIDIA NIM rate limits") is True
+    assert should_search_web("search online for Sentinel-2 resolution") is False
+    assert should_search_web("latest news about ISRO") is False
+    assert should_search_web("aaj ka weather delhi") is False
+    assert should_search_web("search NVIDIA NIM rate limits") is False
 
 
 def test_parse_ddg_html_extracts_clean_urls_titles_and_snippets():

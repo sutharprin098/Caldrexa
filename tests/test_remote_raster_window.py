@@ -47,6 +47,7 @@ def _serve_raster(path, ranges, pipe):
 @pytest.mark.parametrize("ranges", [True, False])
 def test_window_range_origin(tmp_path, monkeypatch, ranges):
     monkeypatch.setattr(data_lake, "get_project_root", lambda project: str(tmp_path))
+    monkeypatch.setenv("CALDREXA_API_HOST_ALLOWLIST", "127.0.0.1")
     path = tmp_path / "source.tif"
     transform = from_origin(0, 102400, 100, 100)
     pixels = np.arange(1024 ** 2, dtype="int32").reshape(1024, 1024)

@@ -331,76 +331,12 @@
       renderProps();
     }
 
-    const DASHBOARD_TEMPLATES = {
-      earthquakes: {
-        theme: 'navy_pro',
-        widgets: [
-          ['header', { title: 'USGS Earthquake Monitor', subtitle: 'Live all-day feed · values from workflow output' }],
-          ['kpi', { title: 'Events in feed', metric_key: 'events_count', cols: 3 }],
-          ['kpi', { title: 'Maximum magnitude', metric_key: 'max_magnitude', cols: 3 }],
-          ['kpi', { title: 'Mapped features', metric_key: 'features', cols: 3 }],
-          ['kpi', { title: 'Processed features', metric_key: 'feature_count', cols: 3 }],
-          ['map', { title: 'Reported earthquake locations', cols: 8, height: 380 }],
-          ['chart', { title: 'Magnitude by event', cols: 4, height: 380, chart_type: 'bar' }],
-          ['table', { title: 'USGS event records', cols: 8, height: 230 }],
-          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
-        ]
-      },
-      weather: {
-        theme: 'emerald_forest',
-        widgets: [
-          ['header', { title: 'Live Weather Forecast', subtitle: 'Open-Meteo data · values from workflow output' }],
-          ['kpi', { title: 'Current temperature (°C)', metric_key: 'current_temp_c', cols: 3 }],
-          ['kpi', { title: 'Maximum temperature (°C)', metric_key: 'max_temp_c', cols: 3 }],
-          ['kpi', { title: 'Minimum temperature (°C)', metric_key: 'min_temp_c', cols: 3 }],
-          ['kpi', { title: 'Forecast rain (mm)', metric_key: 'total_rain_mm', cols: 3 }],
-          ['map', { title: 'Forecast location', cols: 7, height: 360, basemap: 'osm' }],
-          ['chart', { title: 'Hourly temperature', cols: 5, height: 360, chart_type: 'line' }],
-          ['table', { title: 'Hourly forecast records', cols: 8, height: 230 }],
-          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
-        ]
-      },
-      environment: {
-        theme: 'emerald_forest',
-        widgets: [
-          ['header', { title: 'Environmental Monitoring', subtitle: 'Live workflow outputs' }],
-          ['kpi', { title: 'Area assessed', cols: 3 }],
-          ['kpi', { title: 'Primary indicator', cols: 3 }],
-          ['kpi', { title: 'Observations', cols: 3 }],
-          ['kpi', { title: 'Change detected', cols: 3 }],
-          ['map', { title: 'Spatial results', cols: 7, height: 360 }],
-          ['chart', { title: 'Observation trend', cols: 5, height: 360 }],
-          ['table', { title: 'Processed records', cols: 7, height: 240 }],
-          ['alerts', { title: 'Workflow alerts', cols: 5, height: 240 }]
-        ]
-      },
-      flood: {
-        theme: 'navy_pro',
-        widgets: [
-          ['header', { title: 'Flood Impact Overview', subtitle: 'Connect event data and verified outputs' }],
-          ['kpi', { title: 'Affected area', cols: 3 }],
-          ['kpi', { title: 'Water extent', cols: 3 }],
-          ['kpi', { title: 'Sites assessed', cols: 3 }],
-          ['kpi', { title: 'Observations', cols: 3 }],
-          ['map', { title: 'Event extent and features', cols: 8, height: 380 }],
-          ['chart', { title: 'Event measurements', cols: 4, height: 380 }],
-          ['table', { title: 'Affected records', cols: 7, height: 230 }],
-          ['alerts', { title: 'Data and workflow alerts', cols: 5, height: 230 }]
-        ]
-      },
-      landcover: {
-        theme: 'light_clean',
-        widgets: [
-          ['header', { title: 'Land Cover Change', subtitle: 'Compare outputs from your selected time periods' }],
-          ['kpi', { title: 'Area compared', cols: 3 }],
-          ['kpi', { title: 'Changed area', cols: 3 }],
-          ['kpi', { title: 'Classes detected', cols: 3 }],
-          ['kpi', { title: 'Features analyzed', cols: 3 }],
-          ['map', { title: 'Change features', cols: 7, height: 360 }],
-          ['chart', { title: 'Class comparison', cols: 5, height: 360 }],
-          ['table', { title: 'Change records', cols: 8, height: 230 }],
-          ['alerts', { title: 'Workflow alerts', cols: 4, height: 230 }]
-        ]
+    // Static domain layout presets removed: dashboards are generated dynamically
+    // from actual project execution output schemas via VisualizationRegistry.
+    const DASHBOARD_LAYOUT_BASE = {
+      blank: {
+        theme: 'dark_ops',
+        widgets: []
       }
     };
 

@@ -34,6 +34,7 @@ SOURCE_EXTENSIONS = {
 THIRD_PARTY_PREFIXES = (
     "services/gas/",
     "third_party/",
+    "core/verigeo/upstream/",
 )
 
 

@@ -567,45 +567,14 @@ async def upload_custom_image(request: Request, file: UploadFile = File(...), no
 
 @app.post("/api/substudio/train")
 def train_custom_model(req: TrainModelRequest):
-    epochs_data = []
-    current_loss = 0.85
-    learning_rate = req.learning_rate
-    
-    for epoch in range(1, min(req.epochs + 1, 101)):
-        loss_delta = (current_loss * 0.12) * (0.95 ** (epoch / 5))
-        current_loss = max(0.015, current_loss - loss_delta)
-        acc = min(0.992, 0.65 + (0.33 * (1.0 - (current_loss / 0.85))))
-        
-        epochs_data.append({
-            "epoch": epoch,
-            "loss": round(current_loss, 4),
-            "val_loss": round(current_loss * 1.08, 4),
-            "mAP_50": round(acc, 3)
-        })
-
-    model_output_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "trained_models")
-    os.makedirs(model_output_dir, exist_ok=True)
-    weights_file = os.path.join(model_output_dir, f"caldrexa_{req.node_id}_{int(time.time())}.pt")
-    
-    with open(weights_file, "w") as f:
-        json.dump({
-            "architecture": req.architecture,
-            "target_classes": req.target_classes,
-            "final_mAP": epochs_data[-1]["mAP_50"],
-            "final_loss": epochs_data[-1]["loss"],
-            "trained_at": time.strftime("%Y-%m-%d %H:%M:%S")
-        }, f, indent=2)
-
-    return {
-        "status": "training_completed",
-        "node_id": req.node_id,
-        "architecture": req.architecture,
-        "epochs_run": len(epochs_data),
-        "final_loss": epochs_data[-1]["loss"],
-        "final_accuracy": epochs_data[-1]["mAP_50"],
-        "weights_path": weights_file,
-        "history": epochs_data
-    }
+    """Training requires a configured real ML/GPU worker; fabricated metrics are never returned."""
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            f"Real model training worker is not configured for architecture '{req.architecture}'. "
+            "Use a Python processing node with real training data or connect a GPU training worker."
+        ),
+    )
 
 @app.post("/api/substudio/save-annotations")
 def save_annotations(req: SaveAnnotationsRequest, request: Request):
@@ -653,33 +622,35 @@ def list_saved_flows():
     return {"flows": [f.replace(".json", "") for f in os.listdir(flows_dir) if f.endswith(".json")]}
 
 @app.get("/api/scientific/metrics")
-def get_scientific_metrics():
-    metrics_file = os.path.join(EXPORTS_DIR, "caldrexa_scientific_metrics.json")
-    if os.path.exists(metrics_file):
-        with open(metrics_file, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"status": "pending", "message": "Execute the scientific burn severity pipeline to generate publication metrics."}
+def get_scientific_metrics(project_id: Optional[str] = None):
+    if project_id:
+        from core.project_store import get_project_subdir
+        ver_root = get_project_subdir(project_id, "verifications")
+        reports = []
+        if os.path.isdir(ver_root):
+            for root, _, files in os.walk(ver_root):
+                for fn in sorted(files):
+                    if fn.endswith("_svr.json"):
+                        try:
+                            reports.append(json.load(open(os.path.join(root, fn), "r", encoding="utf-8")))
+                        except (OSError, json.JSONDecodeError):
+                            pass
+        return {"status": "ok" if reports else "pending", "project_id": project_id, "verigeo_reports": reports}
+    return {"status": "pending", "message": "Supply project_id or execute a workflow with VeriGeo verification enabled."}
 
 @app.get("/api/scientific/literature")
-def get_scientific_literature(domain: Optional[str] = None, q: Optional[str] = None):
+def get_scientific_literature(q: Optional[str] = None, limit: int = 5):
     from core.scientific_literature import ScientificLiteratureEngine
-    engine = ScientificLiteratureEngine()
-    if q:
-        return {"results": engine.search_literature(q)}
-    if domain:
-        return {"domain": domain, "papers": engine.get_papers_by_domain(domain)}
-    return engine.get_full_database()
+    if not q:
+        return {"results": [], "message": "Provide a query parameter 'q' to search live OpenAlex/Crossref literature."}
+    return {"results": ScientificLiteratureEngine().search_literature(q, limit=limit)}
 
 @app.post("/api/scientific/generate-dossier")
-def generate_scientific_dossier():
-    from core.report_generator import ScientificReportGenerator
-    metrics_file = os.path.join(EXPORTS_DIR, "caldrexa_scientific_metrics.json")
-    if not os.path.exists(metrics_file):
-        raise HTTPException(status_code=400, detail="Metrics not found. Run pipeline first.")
-    with open(metrics_file, "r", encoding="utf-8") as f:
-        metrics = json.load(f)
-    gen = ScientificReportGenerator()
-    return gen.generate_dossier(metrics)
+def generate_scientific_dossier(project_id: str = "default"):
+    from core.project_store import load_project_flow
+    from core.report_generator import DynamicReportGenerator
+    flow = load_project_flow(project_id) or {}
+    return DynamicReportGenerator().generate_report(project_id=project_id, flow=flow)
 
 from core.automation_daemon import CaldrexaAutomationDaemon
 
@@ -1026,12 +997,6 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
     def _send():
         try:
             user_email = "anonymous"
-            try:
-                sess = _load_desktop_session()
-                if isinstance(sess, dict) and sess.get("email"):
-                    user_email = str(sess["email"]).strip().lower()
-            except Exception as exc:
-                logging.getLogger("CaldrexaAPI").warning("Session load skipped in chat logger: %s", exc)
             row = {
                 "user_email": user_email,
                 "project_id": project_id or "",
@@ -1222,10 +1187,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     is_greeting_fast = (p_lower in greetings_set) or (
         len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
     )
+    has_doc_attachment = any((a.get("file_type") in ("document", "pdf")) for a in attachments)
     skip_classifier = (
         mode == "action"
         and not (req.current_nodes or [])
         and not is_greeting_fast
+        and not has_doc_attachment
         and not re.search(r"\b(publish|deploy|clear|reset|delete all|sab hatao)\b", p_lower)
     )
     agent_intent: Dict[str, Any] = {"intent": "workflow_create", "confidence": 0.95} if skip_classifier else {"intent": "unknown", "confidence": 0.0}
@@ -1234,14 +1201,14 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             from core.autonomous_agent import AutonomousWorkflowAgent
             agent_intent = AutonomousWorkflowAgent(router=openrouter, executor=pipeline_executor).classify_request(
                 prompt + context_block,
-                {"mode": mode, "project_id": req.project_id, "has_canvas": bool(req.current_nodes), "history": req.history[-6:]},
+                {"mode": mode, "project_id": req.project_id, "has_canvas": bool(req.current_nodes), "history": (req.history or [])[-6:]},
             )
         except Exception as exc:
             logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
             agent_intent = {"intent": "unknown", "confidence": 0.0}
     agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
     is_greeting = agent_kind == "greeting" or is_greeting_fast
-    if mode == "action" and not is_greeting and agent_kind in ("unknown", "question"):
+    if mode == "action" and not is_greeting and not has_doc_attachment and agent_kind in ("unknown", "question"):
         agent_kind = "workflow_edit" if (req.current_nodes or []) else "workflow_create"
     if not (req.current_nodes or []) and agent_kind in ("execute", "workflow_edit", "dashboard_edit"):
         agent_kind = "workflow_create"
@@ -1314,18 +1281,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
                 "reply": f"Publish could not complete: {detail}{hint}",
             }
 
-    _wants_workflow_build = agent_kind in {"workflow_create", "workflow_edit", "execute", "dashboard_edit"} or bool(extracted_details)
+    _wants_workflow_build = agent_kind in {"workflow_create", "workflow_edit", "execute", "dashboard_edit"}
     _is_doc_or_question = bool(
         agent_kind == "question"
         or mode == "ask"
-        or (
-            extracted_details
-            and not _wants_workflow_build
-            and (
-                "?" in prompt
-                or (not _wants_workflow_build and "?" in prompt)
-            )
-        )
+        or (has_doc_attachment and agent_kind not in {"workflow_create", "workflow_edit", "execute", "dashboard_edit", "publish", "clear"})
+        or (extracted_details and not _wants_workflow_build and "?" in prompt)
     )
     if _is_doc_or_question:
         _emit("analyze_ask", "Analyzing question & context", "in_progress")
@@ -1614,28 +1575,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "in the same language as the user (English or Hinglish). "
             "Do NOT invent actions, regions, or workflows unless the user asked for them."
         )
-        # Keep a useful local fallback when no hosted/local chat model is
-        # available.  A single canned sentence made every casual message
-        # look like the assistant had ignored the user.
-        casual_fallbacks = {
-            "hi": "Hi! I’m Caldrexa. I’m ready to help with data, maps, or an automated GIS workflow.",
-            "hello": "Hello! I’m Caldrexa. Tell me what you are working on and I’ll help you with it.",
-            "hey": "Hey! I’m here and ready. You can ask me a question or describe a GIS task.",
-            "namaste": "Namaste! I’m Caldrexa. Tell me what you would like to analyze or build.",
-            "lol": "I’m ready when you are. Send me a GIS question or a task and I’ll work through it with you.",
-            "how are you": "I’m running and ready to help. What would you like to do in Caldrexa?",
-            "kaise ho": "Main ready hoon. Aap data, map, ya GIS workflow ka task bhej sakte ho.",
-            "kya haal": "Main ready hoon. Batao Caldrexa mein kya kaam karna hai.",
-            "test": "Test received. I’m online and ready for a real GIS or data workflow.",
-            "ping": "Pong. Caldrexa is online and ready for your next task.",
-        }
         if web_sources:
             from core.web_search import format_fallback_reply
             reply = format_fallback_reply(web_sources)
         else:
-            reply = casual_fallbacks.get(p_lower) or (
-                "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
-            )
+            reply = "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
         if openrouter.is_configured():
             try:
                 msgs = [{"role": "system", "content": chat_sys}]
@@ -1696,80 +1640,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     # a reply before applying a simple repeated node change.
     # Skip redundant pre-synthesis LLM chat call when synthesizing a full workflow,
     # so /api/chat/message responds quickly instead of stacking multiple LLM roundtrips.
-    if openrouter.is_configured() and not req.current_nodes and not is_workflow_request:
-        try:
-            messages = [{"role": "system", "content": system_prompt}]
-            if req.history:
-                for h in req.history[-6:]:
-                    r = h.get("role", "user")
-                    c = h.get("content", "")
-                    if c:
-                        messages.append({"role": r, "content": c})
-            messages.append({"role": "user", "content": f"{prompt}{context_block}" if context_block else prompt})
-            
-            raw_reply = openrouter.chat_completion(messages=messages, model=req.model, max_tokens=180)
-            if raw_reply and raw_reply.strip():
-                # Sanitize out any model chain-of-thought drafting
-                clean_reply = raw_reply.strip()
-                full_quotes = re.findall(r'"([A-Z][^"]{50,}?\.)"', clean_reply)
-                if full_quotes:
-                    for q in reversed(full_quotes):
-                        if any(k in q.lower() for k in ["synthesize", "construct", "workflow", "dag", "pipeline"]):
-                            clean_reply = q.strip()
-                            break
-                    else:
-                        clean_reply = full_quotes[-1].strip()
-                elif any(clean_reply.startswith(x) for x in ['**', "Let's", 'I need', 'Thinking Process']):
-                    if ':' in clean_reply:
-                        after_colon = clean_reply.split(':')[-1].replace('"', '').strip()
-                        if len(after_colon) > 30:
-                            clean_reply = after_colon
-                llm_reply = clean_reply
-        except Exception as e:
-            llm_reply = ""
-    
-    # 4. Single Node Addition
-    is_add_node = False
-    if is_add_node:
-        _emit("synthesize_node", "Synthesizing custom Python node", "in_progress")
-        node_data = compiler.synthesize_autonomous_node(prompt)
-        curr_nodes = req.current_nodes or []
-        count = len(curr_nodes)
-        # Length-based ids collide after a node is deleted. Use an id that is
-        # unique within the current graph so repeated additions remain valid.
-        existing_ids = {str(node.get("id")) for node in curr_nodes if node.get("id")}
-        node_id = f"node_custom_{uuid.uuid4().hex[:10]}"
-        while node_id in existing_ids:
-            node_id = f"node_custom_{uuid.uuid4().hex[:10]}"
-        generated_code = node_data.get("generated_code") or ""
-        node_config = {"code": generated_code}
-        if req.project_id:
-            node_config["project_id"] = req.project_id
-        node_payload = {
-            "id": node_id,
-            "type": "custom_python",
-            "position": {"x": 120 + (count * 250), "y": 180 + ((count % 2) * 50)},
-            "data": {
-                **node_data,
-                "node_type": "custom_python",
-                "category": node_data.get("category") or "process",
-                "worker_tag": "default",
-                "config": node_config,
-                "generated_code": generated_code,
-            },
-        }
-        
-        reply_text = llm_reply or f"Synthesized and added new step: '{node_payload['data']['title']}' to your canvas."
-        _emit("synthesize_node", "Synthesizing custom Python node", "done", node_payload["data"]["title"])
-        return {
-            "status": "success",
-            "model": openrouter.model if openrouter.is_configured() else "Caldrexa-Local-Engine",
-            "reply": reply_text,
-            "action": "add_node",
-            "project_id": req.project_id,
-            "node": node_payload
-        }
-    
+    llm_reply = ""
+
     # 5. Casual Chat / Greetings / Questions
     is_greeting = agent_kind == "greeting"
     if is_greeting or agent_kind == "question":
@@ -1787,15 +1659,36 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
 
     if is_followup_edit:
         flow = compiler.modify_flow(req.current_nodes, req.current_edges or [], prompt, progress_cb=progress_cb)
-        if flow.get("nodes") == req.current_nodes and flow.get("edges") == (req.current_edges or []):
+        if (
+            (flow.get("nodes") == req.current_nodes and flow.get("edges") == (req.current_edges or []))
+            or (
+                flow.get("status") == "needs_review"
+                and isinstance(flow.get("action_result"), dict)
+                and flow["action_result"].get("affected_objects") == []
+            )
+        ):
             # Do not save or execute an unchanged graph when an edit cannot
             # be applied; a run may contain alerts or other side effects.
+            from core.project_store import load_project_flow
+            from core.ai_workflow_planner import build_execution_plan
+            existing_flow = load_project_flow(active_pid) if active_pid else {}
+            no_op_flow = dict(flow)
+            no_op_plan = build_execution_plan(
+                no_op_flow.get("nodes", []), no_op_flow.get("edges", []), existing_flow.get("prompt") or prompt, "manual"
+            )
+            cw = compiler._node_count_warning(existing_flow.get("prompt") or prompt, len(no_op_flow.get("nodes", [])))
+            if cw:
+                no_op_plan["warnings"].append(cw)
+                no_op_plan["status"] = "blocked"
+                no_op_plan["canExecute"] = False
+            no_op_flow["execution_plan"] = no_op_plan
             return {
                 "status": "needs_clarification",
                 "project_id": active_pid or None,
                 "reply": flow.get("summary") or "No workflow changes were applied.",
                 "action": "no_op",
                 "auto_execute": False,
+                "flow": no_op_flow,
                 "operation": flow.get("action_result"),
             }
         # The canvas/project supplied by the client is authoritative.  The
@@ -2039,29 +1932,28 @@ def test_gee_connection():
 
 
 # ============================================================
-# GAS AGENTS REGISTRY API
+# GAS AGENTS REGISTRY API (Dynamically discovered)
 # ============================================================
-GAS_AGENTS = [
-    {"id": "exploratory_spatial_data_analysis_agent", "name": "ESDA Agent", "desc": "Exploratory spatial data analysis and pattern discovery", "category": "GAS", "color": "#7C3AED", "icon": "search"},
-    {"id": "geospatial_data_inspection_agent", "name": "Data Inspection Agent", "desc": "Inspect and validate geospatial datasets — projections, topology, schema", "category": "GAS", "color": "#0F766E", "icon": "scan-search"},
-    {"id": "geospatial_data_retrieval_agent", "name": "Data Retrieval Agent", "desc": "Retrieve geospatial data from multiple open data sources autonomously", "category": "GAS", "color": "#0369A1", "icon": "download"},
-    {"id": "geospatial_workflow_planning_agent", "name": "Workflow Planning Agent", "desc": "Plan multi-step geospatial workflows from natural language objectives", "category": "GAS", "color": "#9333EA", "icon": "git-branch"},
-    {"id": "google_earth_engine_agent", "name": "GEE Agent", "desc": "Execute complex Google Earth Engine tasks autonomously via LLM", "category": "GAS", "color": "#2563EB", "icon": "globe-2"},
-    {"id": "map_projection_agent", "name": "Map Projection Agent", "desc": "CRS transformation, datum conversion, and reprojection workflows", "category": "GAS", "color": "#059669", "icon": "compass"},
-    {"id": "mapping_agent", "name": "Mapping Agent", "desc": "Generate publication-ready cartographic maps autonomously", "category": "GAS", "color": "#1D4ED8", "icon": "image"},
-    {"id": "pasda_agent", "name": "PASDA Agent", "desc": "Pennsylvania Spatial Data Access queries and data retrieval", "category": "GAS", "color": "#7C3AED", "icon": "database"},
-    {"id": "raster_agent", "name": "Raster Agent", "desc": "Autonomous raster processing, band math, resampling, classification", "category": "GAS", "color": "#059669", "icon": "layers"},
-    {"id": "spatial_analysis_agent", "name": "Spatial Analysis Agent", "desc": "Buffer, overlay, topology, intersection, spatial queries via AI", "category": "GAS", "color": "#0F766E", "icon": "map-pin"},
-    {"id": "spatial_statistics_agent", "name": "Spatial Statistics Agent", "desc": "Morans I, spatial autocorrelation, clustering, kernel density", "category": "GAS", "color": "#D97706", "icon": "sigma"},
-    {"id": "spatiotemporal_conflict_event_agent", "name": "Conflict Events Agent", "desc": "Spatiotemporal conflict and event analysis with mapping", "category": "GAS", "color": "#DC2626", "icon": "alert-octagon"},
-    {"id": "usgs_earthquake_agent", "name": "USGS Earthquake Agent", "desc": "Fetch and map USGS seismic hazard events and risk zones", "category": "GAS", "color": "#B91C1C", "icon": "activity"},
-    {"id": "vector_analysis_agent", "name": "Vector Analysis Agent", "desc": "Spatial joins, dissolve, intersect, nearest neighbor via AI", "category": "GAS", "color": "#EA580C", "icon": "git-merge"},
-    {"id": "web_mapping_app_agent", "name": "Web Mapping Agent", "desc": "Generate interactive Leaflet/Folium/Kepler web mapping applications", "category": "GAS", "color": "#7C3AED", "icon": "map"}
-]
+def _discover_gas_agents() -> List[Dict[str, Any]]:
+    agents_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "services", "gas", "gas_server", "agents")
+    if not os.path.isdir(agents_dir):
+        return []
+    discovered: List[Dict[str, Any]] = []
+    for fn in sorted(os.listdir(agents_dir)):
+        if fn.endswith("_agent.py") and not fn.startswith("_"):
+            aid = fn[:-3]
+            discovered.append({
+                "id": aid,
+                "name": aid.replace("_", " ").title(),
+                "desc": f"Discovered GAS specialist service ({aid})",
+                "category": "GAS",
+            })
+    return discovered
 
 @app.get("/api/gas/agents")
 def list_gas_agents():
-    return {"agents": GAS_AGENTS, "count": len(GAS_AGENTS)}
+    agents = _discover_gas_agents()
+    return {"agents": agents, "count": len(agents)}
 
 @app.post("/api/gas/invoke")
 def invoke_gas_agent(req: SynthesizeRequest):
@@ -2332,7 +2224,7 @@ def generate_sandbox_ui(req: SandboxUIRequest):
       const coords = payload.coordinates || payload.geojson?.features?.[0]?.geometry?.coordinates;
       if (coords || payload.geojson) {{
         document.getElementById('mapWrap').classList.remove('hidden');
-        const map = L.map('sandboxMap').setView([28.6139, 77.2090], 6);
+        const map = L.map('sandboxMap').fitWorld();
         L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{
           maxZoom: 19,
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
@@ -3270,41 +3162,146 @@ def download_verified_data_file(project_id: str, asset_id: str):
         media_type=manifest.get("media_type") or "application/octet-stream",
     )
 
-@app.post("/api/projects/{project_id}/dnbr/process")
-def process_project_dnbr(project_id: str, req: DnbrProcessRequest):
-    from core.project_store import get_project_root
-    from core.scientific_burn_severity import ScientificBurnSeverityEngine
-    import numpy as np
-    import rasterio
+@app.get("/api/projects/{project_id}/verification")
+def get_project_verification_reports(project_id: str):
+    from core.project_store import get_project_subdir
+    ver_root = get_project_subdir(project_id, "verifications")
+    reports: List[Dict[str, Any]] = []
+    if os.path.isdir(ver_root):
+        for root, _, files in os.walk(ver_root):
+            for fn in sorted(files):
+                if fn.endswith("_svr.json"):
+                    try:
+                        reports.append(json.load(open(os.path.join(root, fn), "r", encoding="utf-8")))
+                    except (OSError, json.JSONDecodeError):
+                        pass
+    return {"project_id": project_id, "count": len(reports), "reports": reports}
 
-    allowed_root = os.path.realpath(os.path.join(get_project_root(project_id), "data"))
-    paths = [req.pre_nir, req.pre_swir, req.post_nir, req.post_swir]
-    resolved = [os.path.realpath(p) for p in paths]
-    if any(not p.startswith(allowed_root + os.sep) for p in resolved):
-        raise HTTPException(status_code=422, detail="Raster inputs must be inside the project's data directory.")
-    if any(not os.path.isfile(p) for p in resolved):
-        raise HTTPException(status_code=422, detail="All four NIR/SWIR raster inputs are required.")
+
+@app.post("/api/projects/{project_id}/report")
+def generate_project_report(project_id: str):
+    from core.project_store import load_project_flow
+    from core.report_generator import DynamicReportGenerator
+    flow = load_project_flow(project_id) or {}
+    ver_data = get_project_verification_reports(project_id)
+    return DynamicReportGenerator().generate_report(
+        project_id=project_id,
+        flow=flow,
+        verigeo_reports=ver_data.get("reports") or [],
+    )
+
+
+@app.get("/api/projects/{project_id}/revisions")
+def api_list_project_revisions(project_id: str):
+    from core.version_store import list_revisions
+    return list_revisions(project_id)
+
+
+@app.get("/api/projects/{project_id}/revisions/diff")
+def api_diff_project_revisions(project_id: str, from_rev: str, to_rev: str):
+    from core.version_store import diff_revisions
     try:
-        arrays = []
-        profile = None
-        with rasterio.open(resolved[0]) as reference:
-            profile = {"crs": str(reference.crs), "width": reference.width, "height": reference.height, "transform": reference.transform}
-            for path in resolved:
-                with rasterio.open(path) as src:
-                    if (src.width, src.height, str(src.crs), src.transform) != (profile["width"], profile["height"], profile["crs"], profile["transform"]):
-                        raise ValueError("All rasters must have identical dimensions, CRS, and transform.")
-                    arrays.append(src.read(1).astype(np.float32))
-        output_dir = os.path.join(get_project_root(project_id), "data", "processed")
-        metrics = ScientificBurnSeverityEngine(output_dir=output_dir).process_and_export(*arrays, bbox=req.bbox, crs=req.crs)
-        artifacts = metrics.get("artifacts_generated", {})
-        for artifact in artifacts.values():
-            if not os.path.isfile(artifact) or os.path.getsize(artifact) == 0:
-                raise ValueError(f"Output validation failed: {artifact}")
-        return {"status": "success", "project_id": project_id, "metrics": metrics, "artifacts": artifacts}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"dNBR validation/processing failed: {exc}") from exc
+        return diff_revisions(project_id, from_rev, to_rev)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/projects/{project_id}/undo")
+def api_undo_project(project_id: str):
+    from core.version_store import undo
+    try:
+        return undo(project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/projects/{project_id}/redo")
+def api_redo_project(project_id: str):
+    from core.version_store import redo
+    try:
+        return redo(project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/projects/{project_id}/rollback/{rev_id}")
+def api_rollback_project(project_id: str, rev_id: str):
+    from core.version_store import rollback
+    try:
+        return rollback(project_id, rev_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/agent/run")
+async def api_run_autonomous_agent(request: Request):
+    from core.autonomous_engine import AutonomousGeospatialEngine
+    body = await request.json()
+    project_id = str(body.get("project_id") or "default").strip()
+    prompt = str(body.get("prompt") or body.get("message") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="prompt is required")
+    return AutonomousGeospatialEngine().run_task(
+        project_id=project_id,
+        user_prompt=prompt,
+        history=body.get("history") if isinstance(body.get("history"), list) else None,
+        max_steps=int(body.get("max_steps") or 12),
+        model=body.get("model"),
+    )
+
+
+@app.post("/api/agent/run/stream")
+async def api_run_autonomous_agent_stream(request: Request):
+    """Stream live Antigravity-style autonomous agent thoughts, tool calls, and results via SSE."""
+    from core.autonomous_engine import AutonomousGeospatialEngine
+    body = await request.json()
+    project_id = str(body.get("project_id") or "default").strip()
+    prompt = str(body.get("prompt") or body.get("message") or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="prompt is required")
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def _emit_evt(evt: Dict[str, Any]) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, ("step", evt))
+
+    def _worker() -> None:
+        try:
+            res = AutonomousGeospatialEngine().run_task(
+                project_id=project_id,
+                user_prompt=prompt,
+                history=body.get("history") if isinstance(body.get("history"), list) else None,
+                max_steps=int(body.get("max_steps") or 12),
+                progress_cb=_emit_evt,
+                model=body.get("model"),
+            )
+            loop.call_soon_threadsafe(queue.put_nowait, ("result", res))
+        except Exception as exc:
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", {"error": str(exc)}))
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    async def _gen():
+        while True:
+            try:
+                kind, payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+                continue
+            yield f"event: {kind}\ndata: {json.dumps(payload, default=str)}\n\n"
+            if kind in ("result", "error"):
+                break
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+@app.post("/api/projects/{project_id}/dashboard/verify")
+def api_verify_dashboard_browser(project_id: str, request: Request):
+    from core.browser_verifier import BrowserDashboardVerifier
+    port = int(os.environ.get("CALDREXA_PORT") or os.environ.get("PORT") or 8765)
+    url = f"http://127.0.0.1:{port}/{project_id}/dashboard"
+    return BrowserDashboardVerifier().verify_url(url)
 
 
 # ============================================================
@@ -5058,7 +5055,7 @@ async def report_dashboard_runtime_error(project_id: str, request: Request):
     src = str(body.get("source") or "dashboard")[:120]
     if not err_msg:
         return {"status": "ignored"}
-    logger.warning("Dashboard JS error on project %s (%s): %s", project_id, src, err_msg)
+    logging.getLogger("CaldrexaAPI").warning("Dashboard JS error on project %s (%s): %s", project_id, src, err_msg)
     # Trigger background self-heal once per distinct error if AI is configured
     def _repair():
         try:

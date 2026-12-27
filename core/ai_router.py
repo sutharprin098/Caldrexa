@@ -3,6 +3,7 @@
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
+import json
 import os
 from typing import Dict, List, Any, Optional
 
@@ -81,7 +82,7 @@ class AIRouterClient:
         user_prov, user_model = self._resolve_user_provider(model)
         if user_prov:
             try:
-                return providers.chat(user_prov, messages, model=user_model, max_tokens=max_tokens)
+                return providers.chat(user_prov, messages, model=user_model, max_tokens=max_tokens, temperature=temperature)
             except Exception as exc:
                 errors.append(f"{user_prov}: {exc}")
         if providers.openrouter_key():
@@ -101,6 +102,62 @@ class AIRouterClient:
             except Exception as exc:
                 errors.append(f"Ollama: {exc}")
         raise RuntimeError("; ".join(errors) if errors else "No AI provider is available.")
+
+    def chat_with_tools(
+        self,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        model: Optional[str] = None,
+        max_tokens: int = 1800,
+        temperature: float = 0.1,
+    ) -> Dict[str, Any]:
+        """Provider-agnostic structured tool-calling via JSON action protocol.
+
+        Works uniformly across OpenRouter, FreeLLMAPI, OpenAI, Anthropic,
+        Gemini, and Ollama without brittle per-provider tool-schema drift.
+        """
+        from core.structured_ai import parse_json_document
+
+        tool_lines = [
+            f"- {t['name']}: {t.get('description', '')} | args={json.dumps(t.get('parameters', {}))}"
+            for t in (tools or [])
+        ]
+        protocol = (
+            "You are operating inside a structured tool-calling loop. "
+            "Respond with ONE JSON object ONLY (no prose outside JSON):\n"
+            '  {"thought": "brief reasoning", "action": "tool_call", "tool": "<tool_name>", "args": { ... }}\n'
+            "OR when ready to reply to the user with completed verified work or a clarification question:\n"
+            '  {"thought": "brief reasoning", "action": "final", "status": "completed|needs_clarification|blocked", "reply": "...", "summary": "..."}\n\n'
+            "Available tools:\n" + "\n".join(tool_lines)
+        )
+        full_msgs = [{"role": "system", "content": protocol}] + [
+            {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+            for m in messages
+        ]
+        raw = self.chat_completion(full_msgs, model=model, max_tokens=max_tokens, temperature=temperature)
+        try:
+            parsed = parse_json_document(raw)
+        except Exception:
+            return {"thought": "", "action": "final", "status": "completed", "reply": raw, "raw": raw}
+        if not isinstance(parsed, dict):
+            return {"thought": "", "action": "final", "status": "completed", "reply": raw, "raw": raw}
+        if parsed.get("action") == "tool_call" and parsed.get("tool"):
+            return {
+                "thought": str(parsed.get("thought") or ""),
+                "action": "tool_call",
+                "tool": str(parsed["tool"]),
+                "args": parsed.get("args") if isinstance(parsed.get("args"), dict) else {},
+                "raw": raw,
+            }
+        return {
+            "thought": str(parsed.get("thought") or ""),
+            "action": "final",
+            "status": str(parsed.get("status") or "completed"),
+            "reply": str(parsed.get("reply") or parsed.get("summary") or raw),
+            "summary": str(parsed.get("summary") or ""),
+            "data": parsed.get("data"),
+            "raw": raw,
+        }
 
     def fetch_available_models(self) -> List[Dict[str, Any]]:
         provider, _ = self._resolve_user_provider()

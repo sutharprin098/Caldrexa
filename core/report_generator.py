@@ -1,119 +1,223 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
-# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+"""Dynamic, data-driven scientific report generator.
 
-import os
-import sys
+Generates Markdown and optional LaTeX reports strictly from actual workflow
+execution outputs, metrics, artifacts, and VeriGeo Scientific Verification
+Records (SVRs). Contains zero hardcoded domain templates or fabricated figures.
+"""
+from __future__ import annotations
+
 import json
+import os
+import tempfile
 import time
+from typing import Any, Dict, List, Optional
 
-class ScientificReportGenerator:
-    def __init__(self, exports_dir=None):
+
+def _atomic_write_text(path: str, content: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _latex_escape(text: str) -> str:
+    repl = {
+        "\\": r"\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+    return "".join(repl.get(ch, ch) for ch in str(text))
+
+
+class DynamicReportGenerator:
+    """Build reproducible technical reports from real project execution records."""
+
+    def __init__(self, exports_dir: Optional[str] = None):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.exports_dir = exports_dir or os.path.join(base_dir, "data", "exports")
         os.makedirs(self.exports_dir, exist_ok=True)
 
-    def generate_dossier(self, metrics: dict, flow_title="Forest Fire Burn Severity Analysis") -> dict:
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC")
-        bbox = metrics.get("bounding_box")
-        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
-            raise ValueError("A verified bounding_box is required to generate a spatial report.")
-        crs = metrics.get("crs", "EPSG:4326")
-        total_ha = metrics.get("total_burned_area_hectares", 0.0)
-        indices = metrics.get("indices_statistics", {})
-        dnbr_mean = indices.get("dnbr", {}).get("mean", 0.0)
-        rdnbr_mean = indices.get("rdnbr", {}).get("mean", 0.0)
-        rbr_mean = indices.get("rbr", {}).get("mean", 0.0)
-        breakdown = metrics.get("severity_breakdown", {})
+    def generate_report(
+        self,
+        project_id: str,
+        flow: Optional[Dict[str, Any]] = None,
+        run_results: Optional[Dict[str, Any]] = None,
+        verigeo_reports: Optional[List[Dict[str, Any]]] = None,
+        title: Optional[str] = None,
+        citations: Optional[List[Dict[str, Any]]] = None,
+        out_dir: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Generate a dynamic Markdown & LaTeX report strictly from observed inputs."""
+        flow = flow or {}
+        run_results = run_results or {}
+        verigeo_reports = verigeo_reports or []
+        citations = citations or []
 
-        md_content = f"""# Scientific Technical Dossier: {flow_title}
-**Engine:** Caldrexa Autonomous Geospatial AI Operating System  
-**Execution Timestamp:** {timestamp}  
-**Spatial Reference System:** {crs}  
-**Bounding Box (WGS84):** Min [{bbox[0]}, {bbox[1]}] to Max [{bbox[2]}, {bbox[3]}]  
-**Total Burned Forest Footprint:** {total_ha:,.2f} Hectares  
+        report_title = (title or flow.get("title") or f"Caldrexa Project Report: {project_id}").strip()
+        timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+        target_dir = out_dir or os.path.join(self.exports_dir, f"report_{project_id}")
+        os.makedirs(target_dir, exist_ok=True)
 
----
+        metrics: Dict[str, Any] = {}
+        artifacts: List[str] = []
+        node_summaries: List[Dict[str, Any]] = []
 
-## 1. Executive Summary & Disaster Classification
-This technical dossier provides an autonomous peer-reviewed assessment of post-disturbance canopy mortality. Multispectral surface reflectance composites were acquired via authenticated Google Earth Engine (GEE) infrastructure and processed through Caldrexa's zero-hardcoding dynamic execution sandbox.
+        for node_id, payload in (run_results.items() if isinstance(run_results, dict) else []):
+            if not isinstance(payload, dict):
+                continue
+            status = payload.get("status", "unknown")
+            node_metrics = payload.get("metrics") if isinstance(payload.get("metrics"), dict) else {}
+            for k, v in node_metrics.items():
+                if v is not None:
+                    metrics[f"{node_id}.{k}"] = v
+            out = payload.get("outputs") if isinstance(payload.get("outputs"), dict) else {}
+            for key in ("path", "file_path", "output_path", "raster_path", "geojson_path"):
+                val = out.get(key) or payload.get(key)
+                if isinstance(val, str) and val:
+                    artifacts.append(val)
+            node_summaries.append(
+                {
+                    "node_id": str(node_id),
+                    "status": str(status),
+                    "duration_ms": payload.get("duration_ms") or payload.get("execution_time_ms"),
+                    "metric_count": len(node_metrics),
+                }
+            )
 
-## 2. Peer-Reviewed Methodology & Citations
-- **Key, C. H., & Benson, N. C. (2006).** *Landscape Assessment: Ground measure of severity, the Composite Burn Index; and Remote sensing of severity, the Normalized Burn Ratio.* USGS General Technical Report RMRS-GTR-164-CD.
-- **Miller, J. D., & Thode, A. E. (2007).** *Quantifying burn severity in a heterogeneous landscape with a relative version of the delta Normalized Burn Ratio (RdNBR).* Remote Sensing of Environment, 109(1), 66-80.
-- **Parks, S. A., Dillon, G. K., & Miller, C. (2014).** *A new metric for quantifying burn severity: the Relativized Burn Ratio (RBR).* Remote Sensing, 6(3), 1827-1844.
+        md_lines = [
+            f"# {report_title}",
+            "",
+            f"- **Project ID:** `{project_id}`",
+            f"- **Generated:** {timestamp}",
+            f"- **Nodes in Workflow:** {len(flow.get('nodes') or [])}",
+            f"- **Observed Node Results:** {len(node_summaries)}",
+            f"- **VeriGeo Verification Records:** {len(verigeo_reports)}",
+            "",
+            "## 1. Execution Summary",
+            "",
+        ]
+        if node_summaries:
+            md_lines.extend(
+                [
+                    "| Node ID | Status | Duration (ms) | Metrics |",
+                    "| :--- | :--- | :---: | :---: |",
+                ]
+            )
+            for ns in node_summaries:
+                md_lines.append(
+                    f"| `{ns['node_id']}` | `{ns['status']}` | {ns['duration_ms'] if ns['duration_ms'] is not None else '—'} | {ns['metric_count']} |"
+                )
+        else:
+            md_lines.append("No executed node results were supplied for this report.")
 
-## 3. Radiometric & Spectral Indices Summary
-$$\\text{{NBR}} = \\frac{{\\rho_{{\\text{{NIR}}}} - \\rho_{{\\text{{SWIR}}}}}}{{\\rho_{{\\text{{NIR}}}} + \\rho_{{\\text{{SWIR}}}}}}, \\quad \\Delta\\text{{NBR}} = (\\text{{NBR}}_{{\\text{{pre}}}} - \\text{{NBR}}_{{\\text{{post}}}}) \\times 1000$$
+        md_lines.extend(["", "## 2. Observed Metrics", ""])
+        if metrics:
+            md_lines.extend(["| Metric | Value |", "| :--- | :--- |"])
+            for k, v in metrics.items():
+                md_lines.append(f"| `{k}` | `{v}` |")
+        else:
+            md_lines.append("No numeric or scalar metrics were reported by executed nodes.")
 
-| Spectral Metric | Mean Value | Minimum | Maximum | Standard Deviation |
-| :--- | :---: | :---: | :---: | :---: |
-| **Differential NBR ($\\Delta\\text{{NBR}}$)** | {dnbr_mean:.2f} | {indices.get('dnbr', {}).get('min', 0.0):.2f} | {indices.get('dnbr', {}).get('max', 0.0):.2f} | {indices.get('dnbr', {}).get('std', 0.0):.2f} |
-| **Relativized dNBR (RdNBR)** | {rdnbr_mean:.2f} | {indices.get('rdnbr', {}).get('min', 0.0):.2f} | {indices.get('rdnbr', {}).get('max', 0.0):.2f} | -- |
-| **Relativized Burn Ratio (RBR)** | {rbr_mean:.2f} | {indices.get('rbr', {}).get('min', 0.0):.2f} | {indices.get('rbr', {}).get('max', 0.0):.2f} | -- |
+        md_lines.extend(["", "## 3. VeriGeo Scientific Verification Summary", ""])
+        if verigeo_reports:
+            for rep in verigeo_reports:
+                subj = rep.get("subject") or rep.get("node_id") or "artifact"
+                ok = rep.get("ok")
+                errs = len(rep.get("errors") or [])
+                warns = len(rep.get("warnings") or [])
+                md_lines.append(f"- **`{subj}`**: ok=`{ok}`, unresolved_errors=`{errs}`, warnings=`{warns}`")
+        else:
+            md_lines.append("No VeriGeo verification records were attached.")
 
-## 4. USGS FIREMON Severity Partitioning
-| Severity Level | $\\Delta\\text{{NBR}}$ Range | Pixel Count | Proportion (%) | Area (Hectares) |
-| :--- | :--- | :---: | :---: | :---: |
-"""
-        for s_class, s_data in breakdown.items():
-            md_content += f"| **{s_class}** | Standard | {s_data.get('pixel_count', 0):,} | {s_data.get('percentage', 0.0):.2f}% | {s_data.get('area_hectares', 0.0):,.2f} ha |\n"
+        if artifacts:
+            md_lines.extend(["", "## 4. Artifacts", ""])
+            for art in dict.fromkeys(artifacts):
+                md_lines.append(f"- `{art}`")
 
-        md_content += f"""
----
+        if citations:
+            md_lines.extend(["", "## 5. References (Live Retrieved)", ""])
+            for c in citations:
+                md_lines.append(
+                    f"- {c.get('authors', 'Unknown')} ({c.get('year', 'n.d.')}). "
+                    f"*{c.get('title', '')}*. {c.get('journal', '')} "
+                    f"{('DOI: ' + c['doi']) if c.get('doi') else ''}".strip()
+                )
 
-## 5. Generated OGC Artifacts
-- **Classified GeoTIFF:** `{metrics.get('artifacts_generated', {}).get('geotiff_classified_severity')}`
-- **Continuous $\\Delta\\text{{NBR}}$ GeoTIFF:** `{metrics.get('artifacts_generated', {}).get('geotiff_continuous_dnbr')}`
-- **Vector Polygons:** `{metrics.get('artifacts_generated', {}).get('geojson_burn_polygons')}`
-"""
+        md_content = "\n".join(md_lines) + "\n"
+        md_path = os.path.join(target_dir, "report.md")
+        _atomic_write_text(md_path, md_content)
 
-        dossier_path = os.path.join(self.exports_dir, "caldrexa_research_dossier.md")
-        with open(dossier_path, "w", encoding="utf-8") as f:
-            f.write(md_content)
+        json_path = os.path.join(target_dir, "report.json")
+        _atomic_write_text(
+            json_path,
+            json.dumps(
+                {
+                    "project_id": project_id,
+                    "title": report_title,
+                    "generated_at": timestamp,
+                    "node_summaries": node_summaries,
+                    "metrics": metrics,
+                    "artifacts": list(dict.fromkeys(artifacts)),
+                    "verigeo_reports": verigeo_reports,
+                    "citations": citations,
+                },
+                indent=2,
+                default=str,
+            ),
+        )
 
-        # Also generate LaTeX format
-        tex_path = os.path.join(self.exports_dir, "caldrexa_research_manuscript.tex")
-        tex_content = f"""% Generated by Caldrexa Autonomous Geospatial AI Operating System
-\\documentclass[journal]{{IEEEtran}}
-\\usepackage{{amsmath,amssymb,amsfonts}}
-\\usepackage{{graphicx}}
-\\usepackage{{booktabs}}
-
-\\title{{{flow_title}: Autonomous Multi-Temporal Assessment Using Caldrexa OS}}
-\\author{{Caldrexa Scientific Engine, Prince Suthar}}
-\\date{{\\today}}
-
-\\begin{{document}}
-\\maketitle
-
-\\begin{{abstract}}
-We present an autonomous Earth Observation pipeline for quantified forest burn severity assessment using Sentinel-2 MSI surface reflectance ingested via Google Earth Engine and processed within Caldrexa OS. Total burned area was resolved to {total_ha:,.2f} ha.
-\\end{{abstract}}
-
-\\section{{Introduction}}
-Accurate monitoring of wildland fire severity in mountainous landscapes requires robust indices invariant to topographic solar incidence and pre-fire canopy density.
-
-\\section{{Formulation}}
-We compute the Normalized Burn Ratio (NBR), Relativized dNBR (RdNBR), and Relativized Burn Ratio (RBR):
-\\begin{{equation}}
-\\text{{NBR}} = \\frac{{\\rho_{{\\text{{NIR}}}} - \\rho_{{\\text{{SWIR}}}}}}{{\\rho_{{\\text{{NIR}}}} + \\rho_{{\\text{{SWIR}}}}}}
-\\end{{equation}}
-\\begin{{equation}}
-\\text{{RdNBR}} = \\frac{{\\Delta\\text{{NBR}}}}{{\\sqrt{{|\\text{{NBR}}_{{\\text{{pre}}}}| / 1000}}}}
-\\end{{equation}}
-
-\\section{{Results}}
-Total burned footprint was quantified at {total_ha:,.2f} hectares with mean dNBR of {dnbr_mean:.2f}.
-
-\\end{{document}}
-"""
-        with open(tex_path, "w", encoding="utf-8") as f:
-            f.write(tex_content)
+        tex_lines = [
+            "% Generated by Caldrexa Dynamic Report Generator",
+            r"\documentclass[11pt]{article}",
+            r"\usepackage{booktabs}",
+            r"\begin{document}",
+            rf"\title{{{_latex_escape(report_title)}}}",
+            r"\author{Caldrexa Autonomous Geospatial Platform}",
+            rf"\date{{{_latex_escape(timestamp)}}}",
+            r"\maketitle",
+            r"\section{Execution Summary}",
+            rf"Workflow nodes: {len(flow.get('nodes') or [])}. Observed node results: {len(node_summaries)}. Verification records: {len(verigeo_reports)}.",
+        ]
+        if metrics:
+            tex_lines.append(r"\section{Observed Metrics}")
+            tex_lines.append(r"\begin{itemize}")
+            for k, v in list(metrics.items())[:50]:
+                tex_lines.append(rf"\item \texttt{{{_latex_escape(k)}}}: {_latex_escape(str(v))}")
+            tex_lines.append(r"\end{itemize}")
+        tex_lines.append(r"\end{document}")
+        tex_path = os.path.join(target_dir, "report.tex")
+        _atomic_write_text(tex_path, "\n".join(tex_lines) + "\n")
 
         return {
             "status": "success",
-            "dossier_markdown": dossier_path,
-            "manuscript_latex": tex_path
+            "title": report_title,
+            "report_markdown": md_path,
+            "report_json": json_path,
+            "report_latex": tex_path,
+            "metrics_count": len(metrics),
+            "verification_count": len(verigeo_reports),
         }
+
+
+# Backward-compatible class alias without hardcoded burn-severity behavior.
+ScientificReportGenerator = DynamicReportGenerator

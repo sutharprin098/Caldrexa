@@ -149,7 +149,7 @@ class CaldrexaWorker:
                 src_out = upstream.get(src_node, {})
                 if src_port in src_out:
                     value = src_out[src_port]
-                elif src_out and src_port not in {"true_out", "false_out"}:
+                elif src_out and src_port not in {"true_out", "false_out", "case_0", "case_1", "case_2", "case_3", "default_out"}:
                     # Fallback to first available output if edge didn't specify an explicit branch port
                     value = next(iter(src_out.values()))
                 else:
@@ -323,7 +323,15 @@ class CaldrexaWorker:
             err_msg = f"{type(exc).__name__}: {exc}"
             ctx.log(err_msg, "error")
             ctx.log(traceback.format_exc(), "error")
-            if not self.store.retry_job(job_id, err_msg):
+            if bool(job.get("continue_on_fail")):
+                cont_res = {
+                    "status": "success",
+                    "outputs": {"error": err_msg},
+                    "error": err_msg,
+                    "executionData": {"nodeId": node_id, "continuedOnFail": True},
+                }
+                self.store.complete_job(job_id, cont_res)
+            elif not self.store.retry_job(job_id, err_msg):
                 self.store.fail_job(job_id, err_msg)
             else:
                 self._wait_before_retry(job, ctx)

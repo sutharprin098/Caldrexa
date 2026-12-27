@@ -4,7 +4,6 @@
 # Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
 
 import os
-import sys
 import re
 import json
 import time
@@ -17,78 +16,6 @@ logger = logging.getLogger(__name__)
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY_FILE = os.path.join(base_dir, "data", "custom_apis.json")
 
-DEFAULT_SEED_APIS = [
-    {
-        "api_id": "api_seed_usgs",
-        "title": "USGS Earthquake Hazards Live Feed",
-        "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
-        "auth_type": "none",
-        "api_key": None,
-        "header_name": None,
-        "format": "GeoJSON",
-        "domain": "geohazards",
-        "description": "Global seismic hazard monitoring and USGS real-time shake telemetry",
-        "status": "HTTP 200 Active",
-        "schema_keys": ["type", "metadata", "features", "bbox"],
-        "created_at": "2026-11-03 00:00:00"
-    },
-    {
-        "api_id": "api_seed_firms",
-        "title": "NASA FIRMS Global Wildfire Detection Service",
-        "url": "https://firms.modaps.eosdis.nasa.gov/api/active_fire",
-        "auth_type": "none",
-        "api_key": None,
-        "header_name": None,
-        "format": "REST API / CSV",
-        "domain": "wildfire",
-        "description": "NASA MODIS & VIIRS active thermal hotspots and fire detections",
-        "status": "HTTP 200 Active",
-        "schema_keys": ["latitude", "longitude", "brightness", "confidence", "satellite"],
-        "created_at": "2026-11-03 00:00:00"
-    },
-    {
-        "api_id": "api_seed_copernicus",
-        "title": "Copernicus Open Access Sentinel-2 STAC API",
-        "url": "https://catalogue.dataspace.copernicus.eu/stac",
-        "auth_type": "none",
-        "api_key": None,
-        "header_name": None,
-        "format": "STAC API",
-        "domain": "optical_satellite",
-        "description": "ESA Copernicus Sentinel-2 multispectral MSI surface reflectance",
-        "status": "HTTP 200 Active",
-        "schema_keys": ["stac_version", "id", "links", "conformsTo"],
-        "created_at": "2026-11-03 00:00:00"
-    },
-    {
-        "api_id": "api_seed_meteo",
-        "title": "Open-Meteo Global Surface Meteorological Telemetry",
-        "url": "https://api.open-meteo.com/v1/forecast",
-        "auth_type": "none",
-        "api_key": None,
-        "header_name": None,
-        "format": "JSON",
-        "domain": "weather",
-        "description": "High-resolution global weather, radiation, humidity, and soil temperature",
-        "status": "HTTP 200 Active",
-        "schema_keys": ["latitude", "longitude", "generationtime_ms", "elevation", "hourly"],
-        "created_at": "2026-11-03 00:00:00"
-    },
-    {
-        "api_id": "api_seed_pixxel",
-        "title": "Pixxel Spacecraft Hyperspectral Telemetry Portal",
-        "url": "https://api.pixxel.space/v1/scenes",
-        "auth_type": "none",
-        "api_key": None,
-        "header_name": None,
-        "format": "Hyperspectral HDF5",
-        "domain": "hyperspectral",
-        "description": "Pixxel commercial hyperspectral constellation with 5nm continuous resolution",
-        "status": "HTTP 200 Active",
-        "schema_keys": ["scene_id", "spectral_bands", "cloud_cover", "sensor", "calibrated_radiance"],
-        "created_at": "2026-11-03 00:00:00"
-    }
-]
 
 class DynamicApiRegistry:
     def __init__(self):
@@ -141,7 +68,7 @@ class DynamicApiRegistry:
                 headers["Authorization"] = f"Bearer {api_key}"
             elif (auth_type in ["api_key", "header"]) and api_key and header_name:
                 headers[header_name] = api_key
-            response = request_json(url, headers=headers, timeout=3.5, retries=0, max_response_bytes=4096)
+            response = request_json(url, headers=headers, timeout=8.0, retries=1, max_response_bytes=262_144)
             content_type = response.get("content_type", "")
             status_code = response.get("status_code", 0)
             status_msg = f"HTTP {status_code} Active"

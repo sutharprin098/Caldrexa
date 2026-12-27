@@ -120,6 +120,8 @@ def download_asset(
 ) -> Dict[str, Any]:
     if not url.startswith(("https://", "http://")):
         raise ValueError("Only HTTP(S) data assets can be downloaded.")
+    from core.api_client import validate_url
+    validate_url(url)
     asset_id = uuid.uuid4().hex
     safe_name = os.path.basename(filename or url.split("?", 1)[0].rstrip("/").split("/")[-1] or asset_id)
     raw_path = os.path.join(lake_root(project_id), "raw", f"{asset_id}_{safe_name}")
@@ -218,6 +220,8 @@ def download_asset_window(
     """
     if not url.startswith(("https://", "http://")):
         raise ValueError("Only HTTP(S) data assets can be downloaded.")
+    from core.api_client import validate_url
+    validate_url(url)
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
         raise ValueError("A WGS84 bbox is required for a raster window download.")
     asset_id = uuid.uuid4().hex

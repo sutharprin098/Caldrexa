@@ -29,7 +29,7 @@ def test_truncated_asset_never_becomes_verified(tmp_path, monkeypatch):
     monkeypatch.setattr(data_lake, "get_project_root", lambda _: str(tmp_path))
     response = io.BytesIO(b"some")
     response.headers = {"Content-Length": "10"}
-    with patch("urllib.request.urlopen", return_value=response), pytest.raises(IOError, match="Incomplete asset"):
+    with patch("core.api_client.validate_url", return_value=None), patch("urllib.request.urlopen", return_value=response), pytest.raises(IOError, match="Incomplete asset"):
         data_lake.download_asset("test", "https://example.test/scene.tif")
     assert not list((tmp_path / "data/raw").iterdir())
     assert not data_lake.list_manifests("test")

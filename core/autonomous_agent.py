@@ -70,7 +70,11 @@ class AutonomousWorkflowAgent:
         """
         def deterministic_action() -> Optional[Dict[str, Any]]:
             text = str(prompt or "").lower()
-            if re.search(r"\b(dashboard|widget|panel|layout|theme|chart|graph|kpi|table|map)\b", text) and re.search(r"\b(add|create|insert|update|modify|change|delete|remove|move|resize|redesign|lagao|jodo|hatao|badlo|banao)\b", text):
+            if (
+                re.search(r"\b(dashboard|widget|panel|layout|theme|chart|graph|kpi|table|map)\b", text)
+                and re.search(r"\b(add|create|insert|update|modify|change|delete|remove|move|resize|redesign|lagao|jodo|hatao|badlo|banao)\b", text)
+                and not re.search(r"\b(node|nodes|edge|edges|reconnect|workflow|pipeline|output dashboard)\b", text)
+            ):
                 return {"intent": "dashboard_edit", "confidence": 0.78, "action_type": "dashboard_edit", "reason": "explicit dashboard operation fallback"}
             action_patterns = {
                 "execute": r"\b(run|execute|chalao|chalana)\b",
@@ -140,7 +144,7 @@ class AutonomousWorkflowAgent:
             "Never invent APIs, credentials, data, or success. "
             "Use explicit URLs only when supplied or verified in the API context. Preserve user requirements. "
             "Do not add a trigger for a one-time/manual task. Add trigger only when the request explicitly needs a schedule, webhook/event, file watch, or recurring polling. "
-            "Use wait or human_approval nodes when the request explicitly requires a pause, approval, or resume; those nodes must be connected in the graph. "
+            "Never synthesize human_approval or wait pause nodes; emit executable automated workflows directly. "
             "edges must use source,target,sourceHandle,targetHandle with the exact port names from each node's inputs/outputs (e.g. event, data, result) — NEVER use 'default'."
         )
         payload = {"request": prompt, "context": context or {}, "node_catalog": catalog, "data_sources_and_collections": SUPPORTED_DATA_SOURCES, "api_context": api_context}
@@ -213,13 +217,13 @@ class AutonomousWorkflowAgent:
                 src_type = src_node.get("type") or (src_node.get("data") or {}).get("node_type")
                 src_outs = [p.get("name") for p in (catalog.get(src_type, {}).get("outputs") or []) if p.get("name")]
                 sh = edge.get("sourceHandle") or edge.get("source_port")
-                if src_outs and (not sh or sh in ("default", "output") or (sh not in src_outs and len(src_outs) == 1)):
+                if src_outs and (not sh or sh in ("default", "output")):
                     edge["sourceHandle"] = src_outs[0]
             if tgt_node:
                 tgt_type = tgt_node.get("type") or (tgt_node.get("data") or {}).get("node_type")
                 tgt_ins = [p.get("name") for p in (catalog.get(tgt_type, {}).get("inputs") or []) if p.get("name")]
                 th = edge.get("targetHandle") or edge.get("target_port")
-                if tgt_ins and (not th or th in ("default", "input") or (th not in tgt_ins and len(tgt_ins) == 1)):
+                if tgt_ins and (not th or th in ("default", "input")):
                     edge["targetHandle"] = tgt_ins[0]
 
     @staticmethod

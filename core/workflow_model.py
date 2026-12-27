@@ -92,11 +92,16 @@ def _connection_edges(connections: Any) -> List[Dict[str, Any]]:
                     target = connection.get("node") or connection.get("target")
                     if not target:
                         continue
+                    resolved_handle = source_port
+                    if source_port == "main" and len(groups) == 2:
+                        resolved_handle = "true_out" if output_index == 0 else "false_out"
+                    elif source_port == "main" and len(groups) > 2:
+                        resolved_handle = f"case_{output_index}"
                     edges.append({
-                        "id": f"edge_{source}_{target}_{source_port}_{output_index}",
+                        "id": f"edge_{source}_{target}_{resolved_handle}_{output_index}",
                         "source": source,
                         "target": target,
-                        "sourceHandle": source_port,
+                        "sourceHandle": resolved_handle,
                         "targetHandle": connection.get("type") or connection.get("targetHandle") or "input",
                         "sourceIndex": connection.get("index", output_index),
                         "targetIndex": connection.get("index", 0),
@@ -231,14 +236,18 @@ def resolve_expression(value: Any, inputs: Dict[str, Any], upstream: Dict[str, A
         "$json": json_value,
         "$input": json_value,
         "$execution": {"id": context.get("run_id"), "mode": context.get("mode", "manual")},
-        "$env": dict(os.environ),
+        # Security: only explicitly public non-secret environment variables are exposed.
+        "$env": {k: v for k, v in os.environ.items() if k.startswith("CALDREXA_PUBLIC_")},
     }
+    node_titles = context.get("node_titles") if isinstance(context.get("node_titles"), dict) else {}
 
     def replace(match: re.Match[str]) -> str:
         expr = match.group(1).strip()
         node_match = re.fullmatch(r'\$node\[?["\']([^"\']+)["\']\]?\.json(?:\.([\w.-]+))?', expr)
         if node_match:
-            node_value = upstream.get(node_match.group(1), {})
+            ref_name = node_match.group(1)
+            resolved_key = ref_name if ref_name in upstream else node_titles.get(ref_name, ref_name)
+            node_value = upstream.get(resolved_key, {})
             value_obj = node_value.get("json", node_value) if isinstance(node_value, dict) else node_value
             result = _lookup_path(value_obj, node_match.group(2) or "") if node_match.group(2) else value_obj
         else:
@@ -253,10 +262,14 @@ def resolve_expression(value: Any, inputs: Dict[str, Any], upstream: Dict[str, A
         return "" if result is None else str(result)
 
     if isinstance(value, str):
-        replaced = re.sub(r"\{\{\s*(.*?)\s*\}\}|=\{\{\s*(.*?)\s*\}\}", lambda m: replace(type("M", (), {"group": lambda self, n: m.group(1) or m.group(2)})()), value)
+        work_str = value[1:] if value.startswith("=") else value
+        replaced = re.sub(
+            r"\{\{\s*(.*?)\s*\}\}",
+            replace,
+            work_str,
+        )
         if value.strip().startswith("={{") and value.rstrip().endswith("}}"):
             raw = value.strip()[3:-2].strip()
-            # For a whole-field expression retain native JSON types.
             fake = type("M", (), {"group": lambda self, n: raw})()
             expr_text = replace(fake)
             try:

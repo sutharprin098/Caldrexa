@@ -1,0 +1,1339 @@
+[
+  {
+    "idx": 1,
+    "prompt": "Compute NDVI from Sentinel-2 L2A bands over an irrigated wheat belt in Punjab",
+    "ok": true,
+    "latency_s": 2.0,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel_2_l2a_loader",
+      "ndvi_calculator",
+      "spatial_subset",
+      "export_geotiff"
+    ]
+  },
+  {
+    "idx": 2,
+    "prompt": "Estimate NDWI water extent changes across Lake Chad between 2020 and 2025",
+    "ok": true,
+    "latency_s": 2.078,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "earth_engine",
+      "satellite_imagery",
+      "ndwi_calculator",
+      "time_series_analysis"
+    ]
+  },
+  {
+    "idx": 3,
+    "prompt": "Calculate MNDWI and mask cloud shadows using SCL band for Kochi backwaters",
+    "ok": true,
+    "latency_s": 1.406,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel2_loader",
+      "mndwi_calculator",
+      "scl_cloud_shadow_masker"
+    ]
+  },
+  {
+    "idx": 4,
+    "prompt": "Derive NDBI built-up intensity index for rapidly urbanizing outskirts of Austin",
+    "ok": true,
+    "latency_s": 1.453,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "gee_image_collection",
+      "spectral_indices",
+      "image_math",
+      "spatial_aggregation"
+    ]
+  },
+  {
+    "idx": 5,
+    "prompt": "Compare EVI versus NDVI seasonal phenology over Cerrado savanna parcels",
+    "ok": true,
+    "latency_s": 1.906,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "search_data",
+      "explain"
+    ]
+  },
+  {
+    "idx": 6,
+    "prompt": "Detect snow-cover retreat using NDSI across Zermatt alpine valley",
+    "ok": true,
+    "latency_s": 1.578,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "compute_ndsi",
+      "earth_engine_client",
+      "raster_analysis",
+      "zonal_statistics"
+    ]
+  },
+  {
+    "idx": 7,
+    "prompt": "Compute Landsat 9 surface reflectance albedo with proper scale and offset applied",
+    "ok": true,
+    "latency_s": 0.891,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "landsat_stac_search",
+      "apply_scale_factor",
+      "compute_broadband_albedo",
+      "raster_math"
+    ]
+  },
+  {
+    "idx": 8,
+    "prompt": "Identify chlorophyll-a bloom hotspots in Baltic Sea coastal waters using Sentinel-2",
+    "ok": true,
+    "latency_s": 1.031,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel2_loader",
+      "spectral_indices",
+      "hotspot_detection",
+      "spatial_aggregation"
+    ]
+  },
+  {
+    "idx": 9,
+    "prompt": "Map bare soil index variability over semi-arid agricultural plots in Andalusia",
+    "ok": true,
+    "latency_s": 1.688,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel2_optical_hub",
+      "bare_soil_index_calculator",
+      "spatial_statistics_engine",
+      "time_series_aggregator"
+    ]
+  },
+  {
+    "idx": 10,
+    "prompt": "Compute SAR VV/VH backscatter ratio from Sentinel-1 RTC over Mekong Delta rice fields",
+    "ok": true,
+    "latency_s": 1.938,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel1_rtc",
+      "raster_math",
+      "sar_polarimetry",
+      "zonal_stats"
+    ]
+  },
+  {
+    "idx": 11,
+    "prompt": "Compare pre- and post-event turbidity anomalies along the Brahmaputra floodplain",
+    "ok": true,
+    "latency_s": 1.328,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "earth_engine",
+      "satellite_imagery",
+      "timeseries_analysis"
+    ]
+  },
+  {
+    "idx": 12,
+    "prompt": "Extract mangrove canopy extent using combined NDVI and MNDWI thresholds in Sundarbans",
+    "ok": true,
+    "latency_s": 1.172,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "ndvi_calculator",
+      "mndwi_calculator",
+      "threshold_segmentation",
+      "spatial_clip"
+    ]
+  },
+  {
+    "idx": 13,
+    "prompt": "Detect mining tailings pond expansion using multi-temporal SWIR ratio analysis",
+    "ok": true,
+    "latency_s": 1.094,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "swir_band_ratio",
+      "multi_temporal_change_detection",
+      "satellite_imagery_loader"
+    ]
+  },
+  {
+    "idx": 14,
+    "prompt": "Normalize surface reflectance imagery for illumination across steep Himalayan ridges",
+    "ok": true,
+    "latency_s": 1.047,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "topographic_correction",
+      "landsat_sentinel_radiometric_calibration",
+      "dem_illumination_model"
+    ]
+  },
+  {
+    "idx": 15,
+    "prompt": "Compute zonal NDVI percentiles for each supplied farm boundary GeoJSON polygon",
+    "ok": true,
+    "latency_s": 0.969,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "compute_zonal_ndvi_percentiles",
+      "spatial_polygon_processor",
+      "gee_raster_client"
+    ]
+  },
+  {
+    "idx": 16,
+    "prompt": "Compute slope and aspect in metric CRS from Copernicus DEM 30m over Dehradun",
+    "ok": true,
+    "latency_s": 5.0,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "QGIS",
+      "GDAL",
+      "Python"
+    ]
+  },
+  {
+    "idx": 17,
+    "prompt": "Fill sinks and estimate drainage direction from a local elevation GeoTIFF",
+    "ok": true,
+    "latency_s": 1.031,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "fill_sinks",
+      "d8_flow_direction",
+      "raster_loader"
+    ]
+  },
+  {
+    "idx": 18,
+    "prompt": "Compare vertical bias and RMSE between Copernicus 30m and NASADEM over Denver",
+    "ok": true,
+    "latency_s": 4.89,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "remote sensing tools"
+    ]
+  },
+  {
+    "idx": 19,
+    "prompt": "Flag elevation rasters stored in feet and convert cleanly to metres before slope calculation",
+    "ok": true,
+    "latency_s": 0.797,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "raster_unit_converter",
+      "slope_calculator"
+    ]
+  },
+  {
+    "idx": 20,
+    "prompt": "Generate hypsometric curve metrics for a mountainous watershed polygon",
+    "ok": false,
+    "latency_s": 11.562,
+    "error": "AI response did not contain one complete JSON document"
+  },
+  {
+    "idx": 21,
+    "prompt": "Identify steep terrain corridors above 30 degrees slope intersecting a proposed road line",
+    "ok": true,
+    "latency_s": 91.797,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "spatial_analysis",
+      "slope_calculator",
+      "vector_intersection",
+      "terrain_profiler"
+    ]
+  },
+  {
+    "idx": 22,
+    "prompt": "Compute Topographic Wetness Index proxies from projected DEM elevation data",
+    "ok": false,
+    "latency_s": 11.047,
+    "error": "AI response did not contain one complete JSON document"
+  },
+  {
+    "idx": 23,
+    "prompt": "Audit coastal elevation raster against vertical datum mismatch before flood depth estimation",
+    "ok": true,
+    "latency_s": 11.891,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "vertical datum conversion tools"
+    ]
+  },
+  {
+    "idx": 24,
+    "prompt": "Calculate hillshade preview tiles for an alpine valley DEM using windowed COG reads",
+    "ok": true,
+    "latency_s": 1.531,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GDAL",
+      "COG",
+      "Geoserver"
+    ]
+  },
+  {
+    "idx": 25,
+    "prompt": "Estimate cut-and-fill volume differences between two co-registered DEM epochs",
+    "ok": true,
+    "latency_s": 1.453,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "DEM analysis libraries"
+    ]
+  },
+  {
+    "idx": 26,
+    "prompt": "Validate GeoJSON polygon topology and quarantine null or empty features",
+    "ok": true,
+    "latency_s": 4.25,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GeoPandas",
+      "Fiona"
+    ]
+  },
+  {
+    "idx": 27,
+    "prompt": "Perform areal interpolation of census population counts onto custom transit catchment zones",
+    "ok": true,
+    "latency_s": 1.172,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "Spatial analysis libraries"
+    ]
+  },
+  {
+    "idx": 28,
+    "prompt": "Detect overlapping parcel boundaries inside a cadastral GeoJSON partition",
+    "ok": true,
+    "latency_s": 4.609,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GeoPandas",
+      "Fiona",
+      "Shapely"
+    ]
+  },
+  {
+    "idx": 29,
+    "prompt": "Compute geodesic buffer distances in metres after selecting an equal-area metric CRS",
+    "ok": true,
+    "latency_s": 5.188,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "QGIS",
+      "Geopandas"
+    ]
+  },
+  {
+    "idx": 30,
+    "prompt": "Check attribute schema typing to prevent summing intensive density fields across counties",
+    "ok": true,
+    "latency_s": 1.484,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "data validation software",
+      "GIS analysis tools"
+    ]
+  },
+  {
+    "idx": 31,
+    "prompt": "Audit vector features crossing the antimeridian near Fiji for coordinate wrapping",
+    "ok": true,
+    "latency_s": 1.782,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "coordinate transformation libraries"
+    ]
+  },
+  {
+    "idx": 32,
+    "prompt": "Join point sensor stations to watershed polygons and preserve mass conservation",
+    "ok": true,
+    "latency_s": 1.203,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "Spatial join"
+    ]
+  },
+  {
+    "idx": 33,
+    "prompt": "Detect exact duplicate geometries and duplicate feature IDs in an uploaded dataset",
+    "ok": true,
+    "latency_s": 1.469,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Geopandas",
+      "QGIS"
+    ]
+  },
+  {
+    "idx": 34,
+    "prompt": "Verify vector-to-raster CRS compatibility and extent overlap before zonal statistics",
+    "ok": true,
+    "latency_s": 1.063,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "QGIS",
+      "GDAL"
+    ]
+  },
+  {
+    "idx": 35,
+    "prompt": "Calculate planar vs geodesic area distortion ratio for a continental Web Mercator layer",
+    "ok": true,
+    "latency_s": 1.235,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "map projection libraries"
+    ]
+  },
+  {
+    "idx": 36,
+    "prompt": "Test Global Moran's I spatial autocorrelation on particulate matter readings across stations",
+    "ok": true,
+    "latency_s": 1.593,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Geopy",
+      "ArcGIS",
+      "R"
+    ]
+  },
+  {
+    "idx": 37,
+    "prompt": "Run Local Moran's I cluster detection with Benjamini-Hochberg FDR multiple-testing correction",
+    "ok": true,
+    "latency_s": 92.328,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Geopy",
+      "ArcPy",
+      "SciPy"
+    ]
+  },
+  {
+    "idx": 38,
+    "prompt": "Map Getis-Ord Gi* statistically significant hot and cold spots of urban heat",
+    "ok": true,
+    "latency_s": 1.265,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "ArcGIS",
+      "QGIS",
+      "R"
+    ]
+  },
+  {
+    "idx": 39,
+    "prompt": "Fit Geographically Weighted Regression and check residual spatial autocorrelation",
+    "ok": true,
+    "latency_s": 1.625,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "ArcGIS",
+      "R",
+      "PySAL"
+    ]
+  },
+  {
+    "idx": 40,
+    "prompt": "Audit a land-cover classification split for spatial data leakage between train and test points",
+    "ok": true,
+    "latency_s": 1.375,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "Spatial analysis libraries"
+    ]
+  },
+  {
+    "idx": 41,
+    "prompt": "Check whether reported accuracy is misleading on an imbalanced 92/8 wetland mask",
+    "ok": true,
+    "latency_s": 5.313,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "classification metrics",
+      "confusion matrix",
+      "ROC-AUC"
+    ]
+  },
+  {
+    "idx": 42,
+    "prompt": "Compute macro-F1, mean IoU, and confusion diagnostics against held-out validation labels",
+    "ok": true,
+    "latency_s": 1.172,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "scikit-learn",
+      "TensorFlow"
+    ]
+  },
+  {
+    "idx": 43,
+    "prompt": "Flag covariate shift when inference imagery falls outside the training feature range",
+    "ok": true,
+    "latency_s": 1.187,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "statistical process control",
+      "data monitoring"
+    ]
+  },
+  {
+    "idx": 44,
+    "prompt": "Verify predicted segmentation mask CRS, transform, and pixel alignment against source raster",
+    "ok": true,
+    "latency_s": 11.641,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GDAL",
+      "Geopandas"
+    ]
+  },
+  {
+    "idx": 45,
+    "prompt": "Diagnose regression residual clustering after predicting soil organic carbon spatially",
+    "ok": true,
+    "latency_s": 11.75,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "R",
+      "Python",
+      "GIS"
+    ]
+  },
+  {
+    "idx": 46,
+    "prompt": "Discover the lowest-cloud Sentinel-2 L2A STAC items over Lisbon for July 2025",
+    "ok": true,
+    "latency_s": 5.047,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "STAC API",
+      "Sentinel-2 L2A data"
+    ]
+  },
+  {
+    "idx": 47,
+    "prompt": "Rank open-license elevation datasets at 30m resolution across the Andes",
+    "ok": true,
+    "latency_s": 5.125,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GIS software",
+      "remote sensing platforms"
+    ]
+  },
+  {
+    "idx": 48,
+    "prompt": "Fetch USGS seismic events above magnitude 4.0 and correlate with local fault polygons",
+    "ok": true,
+    "latency_s": 1.891,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "USGS API",
+      "GIS software"
+    ]
+  },
+  {
+    "idx": 49,
+    "prompt": "Combine Open-Meteo precipitation forecast with river discharge endpoints into one map",
+    "ok": true,
+    "latency_s": 1.625,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Open-Meteo API",
+      "River Discharge API",
+      "Geospatial Mapping Library"
+    ]
+  },
+  {
+    "idx": 50,
+    "prompt": "Probe a custom GeoJSON sensor REST API and normalize its schema into workflow items",
+    "ok": true,
+    "latency_s": 1.469,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GeoJSON parser",
+      "REST API client"
+    ]
+  },
+  {
+    "idx": 51,
+    "prompt": "Build a scheduled cron workflow running every 15 minutes to monitor air quality anomalies",
+    "ok": true,
+    "latency_s": 1.141,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Apache Airflow",
+      "CronJob"
+    ]
+  },
+  {
+    "idx": 52,
+    "prompt": "Stream only the 10 km x 10 km AOI window of a remote COG instead of downloading the full tile",
+    "ok": true,
+    "latency_s": 1.203,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GDAL",
+      "AWS S3 Select"
+    ]
+  },
+  {
+    "idx": 53,
+    "prompt": "Cache repeated STAC collection queries locally and report bytes avoided via windowed reads",
+    "ok": true,
+    "latency_s": 1.171,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "STAC API",
+      "local caching library"
+    ]
+  },
+  {
+    "idx": 54,
+    "prompt": "Merge two heterogeneous GeoJSON feeds by station_id and route anomalies to a webhook",
+    "ok": true,
+    "latency_s": 1.203,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GeoJSON parser",
+      "Webhook API"
+    ]
+  },
+  {
+    "idx": 55,
+    "prompt": "Search peer-reviewed OpenAlex papers on pycnophylactic areal interpolation",
+    "ok": true,
+    "latency_s": 1.187,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "OpenAlex API",
+      "academic search engines"
+    ]
+  },
+  {
+    "idx": 56,
+    "prompt": "Create a non-spatial KPI and line-chart dashboard for hourly wind telemetry",
+    "ok": true,
+    "latency_s": 1.031,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Tableau",
+      "Power BI",
+      "D3.js"
+    ]
+  },
+  {
+    "idx": 57,
+    "prompt": "Build a dark tactical dashboard with interactive map, legend, timeline, and sortable table",
+    "ok": true,
+    "latency_s": 1.36,
+    "intent": "edit_dashboard",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Tableau",
+      "Power BI",
+      "D3.js"
+    ]
+  },
+  {
+    "idx": 58,
+    "prompt": "Add a filter bar by severity category without modifying the existing KPI cards",
+    "ok": true,
+    "latency_s": 5.625,
+    "intent": "edit_dashboard",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Tableau",
+      "Power BI"
+    ]
+  },
+  {
+    "idx": 59,
+    "prompt": "Change only the primary chart type from bar to scatter while keeping layout intact",
+    "ok": true,
+    "latency_s": 1.063,
+    "intent": "edit_dashboard",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "dashboard editor",
+      "chart settings"
+    ]
+  },
+  {
+    "idx": 60,
+    "prompt": "Display a live VeriGeo verification status badge showing unresolved errors and warnings",
+    "ok": true,
+    "latency_s": 1.172,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "VeriGeo",
+      "GIS software"
+    ]
+  },
+  {
+    "idx": 61,
+    "prompt": "Create an alert feed panel bound strictly to real triggered workflow alerts",
+    "ok": true,
+    "latency_s": 1.125,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Workflow Manager",
+      "Alert System"
+    ]
+  },
+  {
+    "idx": 62,
+    "prompt": "Resize the map panel to full width and move the data table directly below it",
+    "ok": true,
+    "latency_s": 1.64,
+    "intent": "edit_dashboard",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "dashboard editor",
+      "layout manager"
+    ]
+  },
+  {
+    "idx": 63,
+    "prompt": "Undo the previous dashboard change and verify the prior revision restored cleanly",
+    "ok": true,
+    "latency_s": 7.078,
+    "intent": "undo_rollback",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "version control",
+      "dashboard manager"
+    ]
+  },
+  {
+    "idx": 64,
+    "prompt": "Design a clean light-theme report view combining summary metrics and raster preview",
+    "ok": false,
+    "latency_s": 12.906,
+    "error": "AI response did not contain one complete JSON document"
+  },
+  {
+    "idx": 65,
+    "prompt": "Verify the rendered dashboard in headless Chromium for console errors and NaN text",
+    "ok": true,
+    "latency_s": 5.891,
+    "intent": "verify_scientific",
+    "language": "en",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Chromium",
+      "Console Log Viewer"
+    ]
+  },
+  {
+    "idx": 66,
+    "prompt": "राजस्थान के एक कृषि क्षेत्र के लिए Sentinel-2 से NDVI की गणना करें",
+    "ok": true,
+    "latency_s": 1.891,
+    "intent": "verify_scientific",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Sentinel-2 डेटा",
+      "NDVI कैलकुलेटर",
+      "QGIS/अर्कजीआईएस"
+    ]
+  },
+  {
+    "idx": 67,
+    "prompt": "देहरादून के आसपास DEM से ढलान और पहलू का विश्लेषण बनाएं",
+    "ok": true,
+    "latency_s": 5.734,
+    "intent": "create_workflow",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "QGIS",
+      "ArcGIS",
+      "GDAL"
+    ]
+  },
+  {
+    "idx": 68,
+    "prompt": "मेरे GeoJSON फ़ाइल में डुप्लीकेट ज्यामिति और गलत CRS की जांच करें",
+    "ok": true,
+    "latency_s": 4.813,
+    "intent": "verify_scientific",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "GeoPandas",
+      "Fiona"
+    ]
+  },
+  {
+    "idx": 69,
+    "prompt": "पिछले 24 घंटे के भूकंप डेटा को मैप और चार्ट के साथ दिखाएं",
+    "ok": true,
+    "latency_s": 92.734,
+    "intent": "search_data",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "गूगल अर्थ",
+      "मैपबॉक्स",
+      "टेबलो"
+    ]
+  },
+  {
+    "idx": 70,
+    "prompt": "एक डैशबोर्ड बनाएं जिसमें केवल KPI कार्ड और समय-श्रृंखला ग्राफ हों",
+    "ok": true,
+    "latency_s": 5.765,
+    "intent": "create_workflow",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Tableau",
+      "Power BI"
+    ]
+  },
+  {
+    "idx": 71,
+    "prompt": "इस विश्लेषण के लिए कौन से डेटासेट उपलब्ध हैं, पहले खोजें",
+    "ok": true,
+    "latency_s": 8.391,
+    "intent": "search_data",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "डेटाबेस ब्राउज़र",
+      "डेटा खोज इंजन"
+    ]
+  },
+  {
+    "idx": 72,
+    "prompt": "मौजूदा नोड्स को बदले बिना केवल एक अलर्ट नोड जोड़ें",
+    "ok": true,
+    "latency_s": 95.844,
+    "intent": "edit_workflow",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "workflow editor"
+    ]
+  },
+  {
+    "idx": 73,
+    "prompt": "Jaipur ke liye Sentinel-2 L2A ka cloud-free scene dhundho aur AOI window read karo",
+    "ok": true,
+    "latency_s": 1.375,
+    "intent": "search_data",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "ESA Sentinel Hub",
+      "Google Earth Engine"
+    ]
+  },
+  {
+    "idx": 74,
+    "prompt": "Mere raster file me scale offset sahi nahi hai, VeriGeo se check aur repair karo",
+    "ok": true,
+    "latency_s": 1.688,
+    "intent": "verify_scientific",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "VeriGeo",
+      "GDAL"
+    ]
+  },
+  {
+    "idx": 75,
+    "prompt": "Sirf map ka theme light clean kar do, baaki KPI aur table touch mat karna",
+    "ok": true,
+    "latency_s": 40.406,
+    "intent": "edit_dashboard",
+    "language": "hi",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "dashboard editor",
+      "theme customizer"
+    ]
+  },
+  {
+    "idx": 76,
+    "prompt": "Is CSV aur GeoJSON ko join karke Getis-Ord hotspot nikalo",
+    "ok": true,
+    "latency_s": 1.453,
+    "intent": "verify_scientific",
+    "language": "hinglish",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "QGIS",
+      "ArcGIS",
+      "Python libraries (e.g. Pandas, Geopandas)"
+    ]
+  },
+  {
+    "idx": 77,
+    "prompt": "Agar PM2.5 150 se zyada ho to alert branch trigger karo warna skip karo",
+    "ok": true,
+    "latency_s": 1.719,
+    "intent": "create_workflow",
+    "language": "hinglish",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "Air Quality Monitoring System",
+      "Workflow Automation Tool"
+    ]
+  },
+  {
+    "idx": 78,
+    "prompt": "Is workflow me ek switch router lagao jo risk level ke hisaab se 3 paths me bheje",
+    "ok": true,
+    "latency_s": 92.203,
+    "intent": "create_workflow",
+    "language": "hinglish",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "switch router",
+      "risk assessment tool"
+    ]
+  },
+  {
+    "idx": 79,
+    "prompt": "Last edit undo karke pichhla version wapas le aao",
+    "ok": true,
+    "latency_s": 1.266,
+    "intent": "undo_rollback",
+    "language": "hinglish",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "version_control_service",
+      "workflow_store"
+    ]
+  },
+  {
+    "idx": 80,
+    "prompt": "Bina fake data ke real satellite rainfall anomaly ka report banao",
+    "ok": true,
+    "latency_s": 22.828,
+    "intent": "create_workflow",
+    "language": "hinglish",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "satellite_data_api",
+      "rainfall_anomaly_analyzer",
+      "report_generator"
+    ]
+  },
+  {
+    "idx": 81,
+    "prompt": "Calcular el índice NDWI para la cuenca del río Ebro usando imágenes Sentinel-2",
+    "ok": true,
+    "latency_s": 1.531,
+    "intent": "create_workflow",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "sentinel2_loader",
+      "ndwi_calculator",
+      "basin_masking",
+      "raster_export"
+    ]
+  },
+  {
+    "idx": 82,
+    "prompt": "Validar la topología de polígonos catastrales y detectar solapamientos internos",
+    "ok": true,
+    "latency_s": 1.265,
+    "intent": "verify_scientific",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "spatial_topology_validator",
+      "polygon_overlap_detector",
+      "gis_data_cleaner"
+    ]
+  },
+  {
+    "idx": 83,
+    "prompt": "Crear un panel interactivo con mapa, filtros por fecha y tabla ordenable",
+    "ok": true,
+    "latency_s": 1.0,
+    "intent": "edit_dashboard",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "dashboard_builder",
+      "map_widget",
+      "date_filter_widget",
+      "sortable_table_widget"
+    ]
+  },
+  {
+    "idx": 84,
+    "prompt": "Buscar artículos científicos en OpenAlex sobre interpolación areal picnofiláctica",
+    "ok": true,
+    "latency_s": 1.016,
+    "intent": "search_data",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "OpenAlexSearchTool"
+    ]
+  },
+  {
+    "idx": 85,
+    "prompt": "Verificar fugas espaciales entre entrenamiento y prueba en un modelo de clasificación",
+    "ok": true,
+    "latency_s": 93.391,
+    "intent": "verify_scientific",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "TensorFlow",
+      "PyTorch",
+      "Scikit-learn"
+    ]
+  },
+  {
+    "idx": 86,
+    "prompt": "Agregar una notificación webhook cuando el caudal supere el umbral configurado",
+    "ok": true,
+    "latency_s": 1.312,
+    "intent": "edit_workflow",
+    "language": "es",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "workflow_editor",
+      "webhook_integration",
+      "threshold_trigger"
+    ]
+  },
+  {
+    "idx": 87,
+    "prompt": "Calculer l'indice NDVI par fenêtre COG sur la région viticole de Bordeaux",
+    "ok": true,
+    "latency_s": 1.235,
+    "intent": "create_workflow",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "cog_reader",
+      "ndvi_calculator",
+      "spatial_subsetter",
+      "raster_aggregator"
+    ]
+  },
+  {
+    "idx": 88,
+    "prompt": "Vérifier les unités verticales d'un MNT et convertir les pieds en mètres",
+    "ok": true,
+    "latency_s": 1.172,
+    "intent": "verify_scientific",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "unit_converter",
+      "dem_processor"
+    ]
+  },
+  {
+    "idx": 89,
+    "prompt": "Détecter l'autocorrélation spatiale globale avec l'indice de Moran et correction FDR",
+    "ok": true,
+    "latency_s": 1.093,
+    "intent": "create_workflow",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "spatial_autocorrelation",
+      "morans_i",
+      "fdr_correction",
+      "spatial_weights"
+    ]
+  },
+  {
+    "idx": 90,
+    "prompt": "Construire un workflow de 10 étapes combinant données météo et vecteurs hydrographiques",
+    "ok": true,
+    "latency_s": 1.422,
+    "intent": "create_workflow",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "weather_data_api",
+      "hydrographic_vector_loader",
+      "spatial_join",
+      "workflow_builder"
+    ]
+  },
+  {
+    "idx": 91,
+    "prompt": "Modifier uniquement le graphique en courbe sans toucher aux autres composants du tableau de bord",
+    "ok": true,
+    "latency_s": 1.125,
+    "intent": "edit_dashboard",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "dashboard_editor",
+      "chart_modifier"
+    ]
+  },
+  {
+    "idx": 92,
+    "prompt": "Comparer la précision du masque de segmentation avec une vérité terrain indépendante",
+    "ok": true,
+    "latency_s": 0.703,
+    "intent": "verify_scientific",
+    "language": "fr",
+    "needs_clarification": false,
+    "recommended_tools": [
+      "segmentation_accuracy_metric",
+      "ground_truth_comparator"
+    ]
+  },
+  {
+    "idx": 93,
+    "prompt": "Run the analysis now",
+    "ok": true,
+    "latency_s": 0.829,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "search_data",
+      "create_workflow"
+    ]
+  },
+  {
+    "idx": 94,
+    "prompt": "Make a map of the area",
+    "ok": true,
+    "latency_s": 1.547,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "GIS software",
+      "mapping libraries"
+    ]
+  },
+  {
+    "idx": 95,
+    "prompt": "Set up an alert when it gets too high",
+    "ok": true,
+    "latency_s": 1.437,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "monitoring software",
+      "alert systems"
+    ]
+  },
+  {
+    "idx": 96,
+    "prompt": "Analyze satellite data for my project",
+    "ok": true,
+    "latency_s": 1.406,
+    "intent": "search_data",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "GIS software",
+      "Remote sensing tools"
+    ]
+  },
+  {
+    "idx": 97,
+    "prompt": "Compare last year and this year",
+    "ok": true,
+    "latency_s": 1.812,
+    "intent": "compare_data",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "spreadsheet software",
+      "data visualization tools"
+    ]
+  },
+  {
+    "idx": 98,
+    "prompt": "Train a machine learning model on my imagery",
+    "ok": true,
+    "latency_s": 1.453,
+    "intent": "create_workflow",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "TensorFlow",
+      "PyTorch",
+      "Scikit-learn"
+    ]
+  },
+  {
+    "idx": 99,
+    "prompt": "Fix the issue in my workflow",
+    "ok": true,
+    "latency_s": 1.156,
+    "intent": "edit_workflow",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "debugger",
+      "workflow editor"
+    ]
+  },
+  {
+    "idx": 100,
+    "prompt": "Generate a report for the region",
+    "ok": true,
+    "latency_s": 1.844,
+    "intent": "edit_dashboard",
+    "language": "en",
+    "needs_clarification": true,
+    "recommended_tools": [
+      "GIS mapping",
+      "data visualization"
+    ]
+  }
+]

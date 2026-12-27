@@ -137,13 +137,13 @@ def test_provider_connection(provider: str, model: Optional[str] = None) -> Dict
     return {"status": "ok", "provider": name, "reply": (reply or "").strip()[:80]}
 
 
-def chat(provider: str, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 1500) -> str:
+def chat(provider: str, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 1500, temperature: float = 0.2) -> str:
     name = (provider or "freellmapi").lower().strip()
     if name == "openrouter":
-        name = "freellmapi"
+        return openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
     if name == "freellmapi":
         from core.freellmapi_client import FreeLLMAPIClient
-        return FreeLLMAPIClient().chat_completion(messages, model=model, max_tokens=max_tokens)
+        return FreeLLMAPIClient().chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
     cfg = PROVIDERS.get(name)
     if not cfg:
         raise ValueError(f"Unsupported AI provider: {name}")

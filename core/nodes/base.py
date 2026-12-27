@@ -175,9 +175,15 @@ class NodeRegistry:
     }
 
     @classmethod
-    def register(cls, node_cls: Type[BaseNode]) -> Type[BaseNode]:
+    def register(cls, node_cls: Type[BaseNode], override: bool = False) -> Type[BaseNode]:
         if not node_cls.node_type:
             raise ValueError(f"Node class {node_cls.__name__} must define a non-empty node_type")
+        existing = cls._nodes.get(node_cls.node_type)
+        if existing is not None and existing is not node_cls and not override:
+            raise ValueError(
+                f"Duplicate node_type registration '{node_cls.node_type}': "
+                f"{existing.__name__} vs {node_cls.__name__}"
+            )
         cls._nodes[node_cls.node_type] = node_cls
         return node_cls
 

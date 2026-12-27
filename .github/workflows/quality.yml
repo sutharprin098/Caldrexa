@@ -19,6 +19,8 @@ jobs:
           python -m pip check
       - name: Copyright & license compliance
         run: python scripts/check_copyright.py
+      - name: Architectural safeguards (no hardcoded templates/mocks)
+        run: pytest -q tests/test_no_hardcoded_behavior.py tests/test_verigeo_runtime.py tests/test_copyright_compliance.py
       - name: Repository security gate
         run: python scripts/security_audit.py
       - name: Test suite

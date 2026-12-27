@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.nodes.base import (
     BaseNode,
@@ -474,6 +474,8 @@ class DataSourceNode(BaseNode):
             return None
 
     def _http_json(self, url: str, payload: Any = None, timeout: int = 15) -> Any:
+        from core.api_client import validate_url
+        validate_url(url)
         data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"User-Agent": "Caldrexa/2.0 (local data connector)"}
         if payload is not None:
@@ -569,7 +571,7 @@ class DataSourceNode(BaseNode):
             # boundary as a complete elevation dataset.
             is_dem_collection = "dem" in col.lower() or col.lower() in {"nasadem", "alos-dem"}
             if raw_max_downloads in {"all", "0", "*"}:
-                max_downloads = 8 if is_dem_collection else max(6, 4 * max(1, len(requested_asset_keys)))
+                max_downloads = 4 if is_dem_collection else max(6, 4 * max(1, len(requested_asset_keys)))
             else:
                 max_downloads = max(1, min(int(raw_max_downloads), 50))
             if is_dem_collection and raw_max_downloads == "1":
@@ -774,8 +776,8 @@ class DataSourceNode(BaseNode):
                             ctx.log(f"Mosaic warning for {k}: {m_exc}")
                 if mosaicked_assets:
                     downloaded_assets.extend(mosaicked_assets)
-                    mosaic_layer = self._raster_layer_from_download(mosaicked_assets[0])
-                    raster_layers = [self._raster_layer_from_download(m) for m in mosaicked_assets if self._raster_layer_from_download(m)]
+                    raster_layers = [layer for m in mosaicked_assets if (layer := self._raster_layer_from_download(m))]
+                    mosaic_layer = raster_layers[0] if raster_layers else None
             elif boundary_fc and len(downloaded_assets) == 1:
                 single = downloaded_assets[0]
                 if str(single.get("path") or "").lower().endswith((".tif", ".tiff")):
@@ -1302,37 +1304,6 @@ class DataSourceNode(BaseNode):
                 summary=f"Open-Meteo AQI: US AQI={latest_aqi}, PM2.5={latest_pm25}",
             )
 
-        if source == "nasa_eonet":
-            has_bbox = bool(config.get("bbox")) and len(bbox) == 4
-            eonet_cats = {"wildfires", "floods", "severeStorms", "volcanoes", "landslides", "seaLakeIce", "drought", "dustHaze", "snow"}
-            cat_param = f"&category={urllib.parse.quote(collection)}" if collection in eonet_cats else ""
-            bbox_param = f"&bbox={bbox[0]},{bbox[3]},{bbox[2]},{bbox[1]}" if has_bbox else ""
-            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={max(int(limit or 15), 25)}{cat_param}{bbox_param}"
-            eonet = self._http_json(url, timeout=20)
-            ev_features = []
-            cat_counts = {}
-            for ev in eonet.get("events", [])[:25]:
-                cats = [c.get("title") for c in (ev.get("categories") or []) if isinstance(c, dict) and c.get("title")]
-                cat = cats[0] if cats else "Event"
-                geoms = ev.get("geometry") or []
-                g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else {}
-                coords = g0.get("coordinates")
-                if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)):
-                    lon_f, lat_f = float(coords[0]), float(coords[1])
-                    if has_bbox and not (bbox[0] <= lon_f <= bbox[2] and bbox[1] <= lat_f <= bbox[3]):
-                        continue
-                    cat_counts[cat] = cat_counts.get(cat, 0) + 1
-                    ev_features.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": "Point", "coordinates": [lon_f, lat_f]}, "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date"), "source": "nasa_eonet", "layer_type": cat}})
-            fc = {"type": "FeatureCollection", "features": ev_features}
-            metrics = {"events_count": len(ev_features), "feature_count": len(ev_features)}
-            return NodeResult(
-                status="success",
-                outputs={"data": fc, "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()) or ["Events"], "values": list(cat_counts.values()) or [len(ev_features)]}, "metrics": metrics, "dedup_key": f"eonet:{len(ev_features)}", "source": source},
-                preview={"type": "geojson", "geojson": fc},
-                metrics=metrics,
-                summary=f"NASA EONET: {len(ev_features)} active events",
-            )
-
         if source == "open_meteo_flood":
             lat = (bbox[1] + bbox[3]) / 2.0
             lon = (bbox[0] + bbox[2]) / 2.0
@@ -1399,53 +1370,6 @@ class DataSourceNode(BaseNode):
                 preview={"type": "geojson", "geojson": fc},
                 metrics={"us_aqi": cur_aqi, "pm2_5": cur_pm25},
                 summary=f"Air Quality: AQI {cur_aqi}, PM2.5 {cur_pm25}",
-            )
-
-        if source == "nasa_eonet":
-            has_bbox = bool(config.get("bbox")) and len(bbox) == 4
-            eonet_cats = {"wildfires", "floods", "severeStorms", "volcanoes", "landslides", "seaLakeIce", "drought", "dustHaze", "snow"}
-            cat_param = f"&category={urllib.parse.quote(collection)}" if collection in eonet_cats else ""
-            bbox_param = f"&bbox={bbox[0]},{bbox[3]},{bbox[2]},{bbox[1]}" if has_bbox else ""
-            url = f"https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit={limit}{cat_param}{bbox_param}"
-            eonet = self._http_json(url, timeout=20)
-            features = []
-            labels, values = [], []
-            for ev in eonet.get("events", [])[:limit]:
-                geoms = ev.get("geometry") or []
-                if not geoms:
-                    continue
-                g = geoms[-1]
-                coords = g.get("coordinates")
-                if not isinstance(coords, list) or len(coords) < 2:
-                    continue
-                if has_bbox and isinstance(coords[0], (int, float)) and isinstance(coords[1], (int, float)):
-                    lon_f, lat_f = float(coords[0]), float(coords[1])
-                    if not (bbox[0] <= lon_f <= bbox[2] and bbox[1] <= lat_f <= bbox[3]):
-                        continue
-                cats = [c.get("title", "") for c in (ev.get("categories") or [])]
-                features.append({
-                    "type": "Feature",
-                    "id": ev.get("id"),
-                    "geometry": {"type": g.get("type", "Point"), "coordinates": coords},
-                    "properties": {"title": ev.get("title"), "category": ", ".join(cats), "date": g.get("date"), "source": "nasa_eonet", "layer_type": ", ".join(cats) or "event"},
-                })
-                labels.append(str(ev.get("title", ""))[:16])
-                values.append(float(g.get("magnitudeValue") or 1.0))
-            fc = {"type": "FeatureCollection", "features": features}
-            return NodeResult(
-                status="success",
-                outputs={
-                    "data": {
-                        "geojson": fc,
-                        "chart": {"label": "NASA EONET Magnitude", "labels": labels or ["Events"], "values": values or [len(features)]},
-                        "metrics": {"active_disasters": len(features)},
-                    },
-                    "dedup_key": f"eonet:{features[0]['id'] if features else 'none'}",
-                    "source": source,
-                },
-                preview={"type": "geojson", "geojson": fc},
-                metrics={"active_disasters": len(features)},
-                summary=f"NASA EONET: {len(features)} live events",
             )
 
         if source == "wikipedia_geo":
@@ -1568,7 +1492,12 @@ class DataStorageNode(BaseNode):
         else:
             ctx.log(f"Data already stored ({content_hash})")
             if config.get("skip_if_duplicate"):
-                return NodeResult(status="failed", error="Duplicate data skipped (no new data).")
+                return NodeResult(
+                    status="skipped",
+                    outputs={"data": data, "storage_path": latest_file, "is_new": False, "hash": content_hash},
+                    metrics={"is_new": False, "total_records": len(seen_hashes)},
+                    summary="Duplicate data skipped (no new data).",
+                )
 
         return NodeResult(
             status="success",
@@ -1582,373 +1511,49 @@ class DataStorageNode(BaseNode):
 # 4. GEOSPATIAL & AI PROCESSING (PYTHON NODE)
 # ============================================================
 DEFAULT_PYTHON_CODE = '''def run(inputs, config, ctx):
-    """Geospatial & AI Python Processing Node (auto-adapts to Weather, Satellite, USGS, OSM)."""
+    """Process upstream inputs and return structured outputs, metrics, and previews."""
     data = inputs.get("data") or inputs.get("input") or {}
-    raster_layer = data.get("raster_layer") if isinstance(data, dict) else None
-    # Chained processing nodes receive the previous node's result wrapper.
-    # Normalize it so every generated node can compose with another node.
+    features = []
+    metrics = {}
+    raster_passthrough = {}
     if isinstance(data, dict) and isinstance(data.get("_caldrexa_datasets"), list):
-        merged_features = []
-        for ds in data["_caldrexa_datasets"]:
-            if not isinstance(ds, dict):
-                continue
-            if not raster_layer and ds.get("raster_layer"):
-                raster_layer = ds.get("raster_layer")
-            ds_geo = ds.get("geojson") if isinstance(ds.get("geojson"), dict) else ds
-            api_payload = ds.get("body") if isinstance(ds.get("body"), dict) else (ds.get("json") if isinstance(ds.get("json"), dict) else ds)
-            if isinstance(ds_geo, dict) and isinstance(ds_geo.get("features"), list):
-                merged_features.extend(ds_geo["features"])
-            elif isinstance(api_payload, dict) and isinstance(api_payload.get("events"), list):
-                for ev in api_payload["events"]:
-                    if isinstance(ev, dict):
-                        geoms = ev.get("geometry") or []
-                        g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
-                        if g0 and g0.get("type") and g0.get("coordinates"):
-                            merged_features.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
-            elif isinstance(api_payload, dict) and isinstance(api_payload.get("states"), list):
-                for st in api_payload["states"]:
-                    if isinstance(st, (list, tuple)) and len(st) >= 7:
-                        lon, lat = st[5], st[6]
-                        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                            callsign = str(st[1] or st[0] or "flight").strip()
-                            merged_features.append({
-                                "type": "Feature",
-                                "id": str(st[0] or callsign),
-                                "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
-                                "properties": {
-                                    "icao24": st[0],
-                                    "callsign": callsign,
-                                    "origin_country": st[2] if len(st) > 2 else "",
-                                    "altitude_m": st[7] if len(st) > 7 else None,
-                                    "on_ground": st[8] if len(st) > 8 else None,
-                                    "velocity_ms": st[9] if len(st) > 9 else None,
-                                    "heading_deg": st[10] if len(st) > 10 else None,
-                                    "source": "opensky_network",
-                                },
-                            })
-            elif isinstance(api_payload, dict):
-                lat, lon = api_payload.get("latitude"), api_payload.get("longitude")
-                props = {k: v for k, v in api_payload.items() if not isinstance(v, (dict, list))}
-                if isinstance(api_payload.get("current_weather"), dict):
-                    props.update(api_payload["current_weather"])
-                props.setdefault("source", ds.get("url") or "api_request")
-                geom = {"type": "Point", "coordinates": [float(lon), float(lat)]} if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) else None
-                merged_features.append({"type": "Feature", "geometry": geom, "properties": props})
-        data = {"type": "FeatureCollection", "features": merged_features}
-    elif isinstance(data, dict) and isinstance(data.get("geojson"), dict):
-        data = data["geojson"]
-    elif isinstance(data, dict) and isinstance(data.get("states"), list):
-        opensky_feats = []
-        for st in data["states"]:
-            if isinstance(st, (list, tuple)) and len(st) >= 7:
-                lon, lat = st[5], st[6]
-                if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                    callsign = str(st[1] or st[0] or "flight").strip()
-                    opensky_feats.append({
-                        "type": "Feature",
-                        "id": str(st[0] or callsign),
-                        "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
-                        "properties": {
-                            "icao24": st[0],
-                            "callsign": callsign,
-                            "origin_country": st[2] if len(st) > 2 else "",
-                            "altitude_m": st[7] if len(st) > 7 else None,
-                            "on_ground": st[8] if len(st) > 8 else None,
-                            "velocity_ms": st[9] if len(st) > 9 else None,
-                            "heading_deg": st[10] if len(st) > 10 else None,
-                            "source": "opensky_network",
-                        },
-                    })
-        data = {"type": "FeatureCollection", "features": opensky_feats}
-    features = data.get("features", []) if isinstance(data, dict) else []
-    ctx.log(f"Processing {len(features)} spatial features...")
-
-    first_props = features[0].get("properties", {}) if features and isinstance(features[0], dict) else {}
-
-    # Source-aware multi-criteria decision analysis. This operates only on
-    # numeric attributes actually present in the incoming vector/features;
-    # it never invents suitability values. Criteria can be supplied as
-    # {"field": {"weight": 0.5, "direction": "benefit|cost"}}.
-    if str(config.get("analysis") or "").lower() in ("mcdm", "mcda", "suitability"):
-        criteria_cfg = config.get("criteria") if isinstance(config.get("criteria"), dict) else {}
-        # Derive real geometric/attribute metrics for vector features that only carry string tags (e.g. OSM/KMZ)
-        for f in features:
-            if not isinstance(f, dict):
-                continue
-            props = f.setdefault("properties", {})
-            geom = f.get("geometry") or {}
-            coords = geom.get("coordinates")
-            pts = []
-            def _collect(c):
-                if isinstance(c, list) and len(c) >= 2 and isinstance(c[0], (int, float)) and isinstance(c[1], (int, float)):
-                    pts.append((float(c[0]), float(c[1])))
-                elif isinstance(c, list):
-                    for sub in c:
-                        _collect(sub)
-            _collect(coords)
-            if pts:
-                props.setdefault("vertex_count", len(pts))
-                lons = [pt[0] for pt in pts]
-                lats = [pt[1] for pt in pts]
-                span_km = (((max(lons) - min(lons)) * 111.0) ** 2 + ((max(lats) - min(lats)) * 111.0) ** 2) ** 0.5
-                props.setdefault("spatial_span_km", round(span_km, 4))
-            props.setdefault("attribute_count", len(props))
-        numeric_fields = []
-        for key in sorted({str(k) for f in features if isinstance(f, dict) for k, v in (f.get("properties") or {}).items() if isinstance(v, (int, float)) and not isinstance(v, bool)}):
-            if key not in {"latitude", "longitude"}:
-                numeric_fields.append(key)
-        selected = [k for k in criteria_cfg if k in numeric_fields] if criteria_cfg else numeric_fields
-        selected = selected[:20]
-        if not selected:
-            return {"outputs": {"result": {"geojson": data, "chart_type": "bar", "chart": {"label": "MCDM score", "labels": [], "values": []}, "table": [], "metrics": {"feature_count": len(features), "criteria_count": 0, "mcdm_status": "waiting_for_numeric_criteria"}}}, "preview": {"type": "geojson", "geojson": data}, "metrics": {"feature_count": len(features), "criteria_count": 0, "mcdm_status": "waiting_for_numeric_criteria"}, "summary": "MCDM requires numeric criteria in the verified input data."}
-        ranges = {}
-        for field in selected:
-            vals = [float((f.get("properties") or {}).get(field)) for f in features if isinstance(f, dict) and isinstance((f.get("properties") or {}).get(field), (int, float))]
-            ranges[field] = (min(vals), max(vals)) if vals else (0.0, 0.0)
-        ranked = []
-        for index, feature in enumerate(features):
-            item = dict(feature)
-            props = dict(item.get("properties") or {})
-            contributions = {}
-            total = 0.0
-            weight_total = 0.0
-            for field in selected:
-                value = props.get(field)
-                if not isinstance(value, (int, float)):
-                    continue
-                lo, hi = ranges[field]
-                norm = 0.5 if hi == lo else (float(value) - lo) / (hi - lo)
-                rule = criteria_cfg.get(field) if isinstance(criteria_cfg.get(field), dict) else {}
-                if str(rule.get("direction") or "benefit").lower() == "cost": norm = 1.0 - norm
-                weight = float(rule.get("weight", 1.0) or 1.0)
-                contributions[field] = round(norm * weight, 6)
-                total += norm * weight
-                weight_total += weight
-            score = total / weight_total if weight_total else 0.0
-            props["mcdm_score"] = round(score, 6)
-            props["mcdm_rank"] = 0
-            props["mcdm_criteria"] = contributions
-            item["properties"] = props
-            ranked.append(item)
-        ranked.sort(key=lambda f: float((f.get("properties") or {}).get("mcdm_score", 0.0)), reverse=True)
-        for rank, feature in enumerate(ranked, 1): feature.setdefault("properties", {})["mcdm_rank"] = rank
-        out = dict(data) if isinstance(data, dict) else {"type": "FeatureCollection"}
-        out["features"] = ranked
-        scores = [float((f.get("properties") or {}).get("mcdm_score", 0.0)) for f in ranked]
-        metrics = {"feature_count": len(ranked), "criteria_count": len(selected), "top_score": round(max(scores), 6) if scores else None, "mcdm_status": "ranked_real_attributes"}
-        return {"outputs": {"result": {"geojson": out, "chart_type": "bar", "chart": {"label": "MCDM suitability score", "labels": [str((f.get("properties") or {}).get("mcdm_rank")) for f in ranked[:20]], "values": scores[:20]}, "table": [(f.get("properties") or {}) for f in ranked[:20]], "metrics": metrics, "raster_layer": raster_layer}}, "preview": {"type": "geojson", "geojson": out, "raster_layer": raster_layer}, "metrics": metrics, "summary": f"MCDM ranked {len(ranked)} features across {len(selected)} verified numeric criteria."}
-
-    # 1. Open-Meteo Weather Data
-    if first_props.get("source") == "open_meteo" and first_props.get("temperatures"):
-        times = [t.split("T")[-1] for t in first_props.get("times", [])]
-        temps = [float(x) for x in first_props.get("temperatures", []) if x is not None]
-        rain = [float(x) for x in first_props.get("rain", []) if x is not None]
-        wind = [float(x) for x in first_props.get("wind_speed", []) if x is not None]
-        weather_codes = first_props.get("weather_codes", [])
-        cur_temp = temps[0] if temps else None
-        max_temp = max(temps) if temps else None
-        min_temp = min(temps) if temps else None
-        total_rain = round(sum(rain), 2) if rain else None
-        rows = [{"Time": t, "Temp (°C)": tp, "Rain (mm)": rn, "Wind (km/h)": ws, "Weather code": wc} for t, tp, rn, ws, wc in zip(times, temps, rain, wind or [None] * len(times), weather_codes or [None] * len(times))]
-        metrics = {
-            "current_temp_c": first_props.get("latest_temp_c", cur_temp),
-            "max_temp_c": max_temp,
-            "min_temp_c": min_temp,
-            "current_rain_mm": first_props.get("latest_rain_mm"),
-            "total_rain_mm": total_rain,
-            "wind_speed_kmh": first_props.get("latest_wind_speed_kmh", wind[0] if wind else None),
-            "wind_gusts_kmh": first_props.get("latest_wind_gusts_kmh"),
-            "weather_code": first_props.get("weather_code"),
-            "weather_condition": first_props.get("weather_condition"),
-            "humidity_pct": first_props.get("current_humidity_pct"),
-            "feature_count": len(features),
-        }
-        return {
-            "outputs": {
-                "result": {
-                    "geojson": data,
-                    "chart_type": "line",
-                    "chart": {"label": "Temperature (°C)", "labels": times, "values": temps, "series": [{"label": "Temperature (°C)", "values": temps}, {"label": "Wind (km/h)", "values": wind}]},
-                    "table": rows,
-                    "metrics": metrics,
-                }
-            },
-            "preview": {"type": "geojson", "geojson": data},
-            "metrics": metrics,
-            "summary": f"Weather: {cur_temp if cur_temp is not None else 'No temperature data'}°C",
-        }
-
-    # 2. USGS Earthquake Feed
-    if features and "mag" in first_props:
-        measured = []
-        rows = []
-        for feature in features:
-            props = feature.get("properties", {}) if isinstance(feature, dict) else {}
-            magnitude = props.get("mag")
-            try:
-                magnitude = float(magnitude) if magnitude is not None else None
-            except (TypeError, ValueError):
-                magnitude = None
-            rows.append({"Place": props.get("place"), "Magnitude": magnitude})
-            if magnitude is not None:
-                measured.append((str(props.get("place") or feature.get("id") or "Earthquake")[:18], magnitude))
-        mags = [magnitude for _, magnitude in measured]
-        labels = [label for label, _ in measured]
-        metrics = {
-            "events_count": len(features),
-            "max_magnitude": max(mags) if mags else None,
-            "feature_count": len(features),
-        }
-        return {
-            "outputs": {
-                "result": {
-                    "geojson": data,
-                    "chart_type": "bar",
-                    "chart": {"label": "Magnitude", "labels": labels, "values": mags},
-                    "table": rows,
-                    "metrics": metrics,
-                }
-            },
-            "preview": {"type": "geojson", "geojson": data},
-            "metrics": metrics,
-            "summary": f"USGS: {len(features)} events" + (f" (Max M{max(mags)})" if mags else ""),
-        }
-
-    # 2.5. Generic HTTP / REST API JSON (NASA EONET, Open-Meteo AQI, CoinGecko, etc.)
-    raw_body = data.get("body") if isinstance(data, dict) and isinstance(data.get("body"), (dict, list)) else data
-    if not features and isinstance(raw_body, dict):
-        if isinstance(raw_body.get("events"), list):
-            ev_features = []
-            cat_counts = {}
-            rows = []
-            for ev in raw_body.get("events", [])[:25]:
-                if not isinstance(ev, dict):
-                    continue
-                cats = [c.get("title") for c in (ev.get("categories") or []) if isinstance(c, dict) and c.get("title")]
-                cat = cats[0] if cats else "Event"
-                cat_counts[cat] = cat_counts.get(cat, 0) + 1
-                geoms = ev.get("geometry") or []
-                g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else {}
-                coords = g0.get("coordinates")
-                if isinstance(coords, list) and len(coords) >= 2 and isinstance(coords[0], (int, float)):
-                    ev_features.append({
-                        "type": "Feature",
-                        "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]},
-                        "properties": {"title": ev.get("title"), "category": cat, "date": g0.get("date"), "id": ev.get("id")},
-                    })
-                rows.append({"Title": ev.get("title"), "Category": cat, "Date": g0.get("date")})
-            fc = {"type": "FeatureCollection", "features": ev_features}
-            metrics = {"events_count": len(rows), "mapped_features": len(ev_features), "feature_count": len(ev_features)}
-            return {
-                "outputs": {"result": {"geojson": fc, "chart_type": "bar", "chart": {"label": "Events by Category", "labels": list(cat_counts.keys()), "values": list(cat_counts.values())}, "table": rows[:15], "metrics": metrics}},
-                "preview": {"type": "geojson", "geojson": fc},
-                "metrics": metrics,
-                "summary": f"API Events: {len(rows)} total ({len(ev_features)} mapped)",
-            }
-        if isinstance(raw_body.get("hourly"), dict) and isinstance(raw_body["hourly"].get("time"), list):
-            hourly = raw_body["hourly"]
-            times = [str(t).split("T")[-1] for t in hourly.get("time", [])[:24]]
-            series_key = next((k for k, v in hourly.items() if k != "time" and isinstance(v, list) and v), None)
-            vals = [float(x) if x is not None else 0.0 for x in (hourly.get(series_key) or [])[:len(times)]]
-            lat = raw_body.get("latitude", 0.0)
-            lon = raw_body.get("longitude", 0.0)
-            fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": {"metric": series_key, "latest": vals[-1] if vals else None}}]}
-            metrics = {"latest_value": vals[-1] if vals else None, "max_value": max(vals) if vals else None, "feature_count": 1}
-            return {
-                "outputs": {"result": {"geojson": fc, "chart_type": "line", "chart": {"label": str(series_key or "Value"), "labels": times, "values": vals}, "table": [{"time": t, str(series_key): v} for t, v in zip(times, vals)], "metrics": metrics}},
-                "preview": {"type": "geojson", "geojson": fc},
-                "metrics": metrics,
-                "summary": f"Hourly API: {series_key}={vals[-1] if vals else 'N/A'}",
-            }
-        flat_metrics = {}
-        labels = []
-        values = []
-        for k, v in raw_body.items():
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                flat_metrics[k] = v
-                labels.append(str(k))
-                values.append(float(v))
-            elif isinstance(v, dict):
-                for sk, sv in v.items():
-                    if isinstance(sv, (int, float)) and not isinstance(sv, bool):
-                        flat_metrics[f"{k}_{sk}"] = sv
-                        labels.append(f"{k}.{sk}")
-                        values.append(float(sv))
-        if flat_metrics:
-            flat_metrics["feature_count"] = len(flat_metrics)
-            return {
-                "outputs": {"result": {"geojson": {"type": "FeatureCollection", "features": []}, "chart_type": "bar", "chart": {"label": "API Metrics", "labels": labels[:12], "values": values[:12]}, "table": [flat_metrics], "metrics": flat_metrics}},
-                "preview": None,
-                "metrics": flat_metrics,
-                "summary": f"API Metrics: {len(flat_metrics)} fields",
-            }
-
-    # 2b. OpenSky Live Flights
-    if first_props.get("source") == "opensky_network" and features:
-        rows = [f.get("properties", {}) for f in features[:50] if isinstance(f, dict)]
-        alts = [float(r["altitude_m"]) for r in rows if isinstance(r.get("altitude_m"), (int, float))]
-        vels = [float(r["velocity_ms"]) for r in rows if isinstance(r.get("velocity_ms"), (int, float))]
-        airborne = sum(1 for f in features if isinstance(f, dict) and not (f.get("properties") or {}).get("on_ground"))
-        chart_pairs = [(str(r.get("callsign") or "flight")[:10], float(r["altitude_m"])) for r in rows[:20] if isinstance(r.get("altitude_m"), (int, float))]
-        metrics = {
-            "total_flights": len(features),
-            "airborne_flights": airborne,
-            "avg_altitude_m": round(sum(alts) / len(alts), 1) if alts else None,
-            "max_altitude_m": round(max(alts), 1) if alts else None,
-            "avg_velocity_ms": round(sum(vels) / len(vels), 1) if vels else None,
-            "feature_count": len(features),
-        }
-        return {
-            "outputs": {
-                "result": {
-                    "geojson": data,
-                    "chart_type": "bar",
-                    "chart": {"label": "Flight Altitude (m)", "labels": [p[0] for p in chart_pairs], "values": [p[1] for p in chart_pairs]},
-                    "table": rows,
-                    "metrics": metrics,
-                }
-            },
-            "preview": {"type": "geojson", "geojson": data},
-            "metrics": metrics,
-            "summary": f"Tracked {len(features)} live flights ({airborne} airborne)",
-        }
-
-    # 3. Satellite STAC / OSM / General GeoJSON
-    cloud_items = []
-    for index, feature in enumerate(features):
-        if not isinstance(feature, dict):
-            continue
-        props = feature.get("properties", {})
-        value = props.get("cloud_cover")
-        try:
-            value = float(value) if value is not None else None
-        except (TypeError, ValueError):
-            value = None
-        if value is not None:
-            label = props.get("id") or props.get("name") or feature.get("id") or f"Item {index + 1}"
-            cloud_items.append((str(label)[:14], value))
-    clouds = [value for _, value in cloud_items]
-    chart_labels = [label for label, _ in cloud_items]
-    chart_values = clouds
-    rows = [f.get("properties", {}) for f in features[:15] if isinstance(f, dict)]
-    metrics = {"feature_count": len(features)}
-    if clouds:
-        metrics["avg_cloud_pct"] = round(sum(clouds) / len(clouds), 2)
-
+        datasets = data["_caldrexa_datasets"]
+        per_source = {}
+        for ds in datasets:
+            if isinstance(ds, dict):
+                ds_feats = ds.get("features") or (ds.get("geojson") or {}).get("features") or []
+                for feat in ds_feats:
+                    if isinstance(feat, dict):
+                        features.append(feat)
+                        src = str((feat.get("properties") or {}).get("source") or "").strip()
+                        if src:
+                            key = f"{src}_feature_count"
+                            per_source[key] = per_source.get(key, 0) + 1
+        metrics["dataset_count"] = len(datasets)
+        metrics["feature_count"] = len(features)
+        metrics.update(per_source)
+    elif isinstance(data, dict):
+        geo = data.get("geojson") if isinstance(data.get("geojson"), dict) else None
+        raw_feats = data.get("features") if isinstance(data.get("features"), list) else (geo.get("features") if geo and isinstance(geo.get("features"), list) else [])
+        features = [f for f in raw_feats if isinstance(f, dict)]
+        if isinstance(data.get("metrics"), dict):
+            metrics.update(data["metrics"])
+        if features or data.get("type") == "FeatureCollection" or geo is not None:
+            metrics["feature_count"] = len(features)
+        for rk in ("raster_layer", "raster_layers", "downloaded_assets", "raster_assets"):
+            if data.get(rk) is not None:
+                raster_passthrough[rk] = data[rk]
     return {
         "outputs": {
             "result": {
-                "geojson": data if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
-                    "raster_layer": raster_layer,
-                "chart_type": "bar",
-                "chart": {"label": "Value", "labels": chart_labels, "values": chart_values},
-                "table": rows,
+                "geojson": {"type": "FeatureCollection", "features": features},
+                "chart": {"label": "Values", "labels": [], "values": []},
                 "metrics": metrics,
+                **raster_passthrough,
             }
         },
-        "preview": {"type": "geojson", "geojson": data, "raster_layer": raster_layer} if isinstance(data, dict) and data.get("type") == "FeatureCollection" else None,
         "metrics": metrics,
-        "summary": f"Processed {len(features)} features",
+        "summary": f"Processed {len(features)} features.",
     }
 '''
 
@@ -1975,294 +1580,67 @@ class PythonProcessNode(BaseNode):
     ]
 
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
-        import io, math
-        from core.output_capture import capture_thread_output
-        from core.secrets_vault import get_all_secrets_map, resolve_secrets
-        resolved_cfg = resolve_secrets(config)
+        from core.secrets_vault import resolve_secrets
+        from core.code_sandbox import execute_isolated_python, validate_user_code
+
+        resolved_cfg = resolve_secrets(config or {})
         code = resolved_cfg.get("code") or resolved_cfg.get("generated_code") or DEFAULT_PYTHON_CODE
-        stdout_buf = io.StringIO()
-        namespace: Dict[str, Any] = {
-            "__builtins__": __builtins__,
-            "inputs": inputs,
-            "config": resolved_cfg,
-            "secrets": get_all_secrets_map(),
-            "ctx": ctx,
-            "json": json,
-            "math": math,
-            "os": os,
-            "time": time,
-        }
+        allowed_imports = [
+            item.strip()
+            for item in str(resolved_cfg.get("allowed_imports") or "").split(",")
+            if item.strip()
+        ]
+        package_paths = [
+            item.strip()
+            for item in str(resolved_cfg.get("package_paths") or "").split(",")
+            if item.strip()
+        ]
+        scientific_mode = bool(resolved_cfg.get("scientific_mode", False))
+        # Validate with the same allowed_imports profile used at runtime.
+        validate_user_code(
+            code,
+            allowed_imports=allowed_imports or None,
+            scientific_mode=scientific_mode,
+        )
         try:
-            from core.code_sandbox import validate_user_code
-            validate_user_code(code)
-            # Built-in adapters apply only to the stock node. Explicit code,
-            # including main() and scripts without run(), must run as written.
-            use_builtin_adapter = code.strip() == DEFAULT_PYTHON_CODE.strip()
-            if str(resolved_cfg.get("analysis") or "").lower() == "ndvi" and use_builtin_adapter:
-                from core.ndvi_processing import calculate_ndvi
-
-                def _find_verified_raster_dataset(value: Any) -> Optional[Dict[str, Any]]:
-                    """Find the real Sentinel raster payload inside a fan-in value.
-
-                    A processing node can receive several upstream feeds on the
-                    same ``data`` port.  Fan-in deliberately preserves every
-                    value as a list, so an NDVI node must select the payload
-                    that actually contains downloaded raster artifacts instead
-                    of treating the whole list as a dataset or inventing one.
-                    """
-                    if isinstance(value, dict):
-                        raster_assets = value.get("raster_assets")
-                        downloaded_assets = value.get("downloaded_assets")
-                        if isinstance(raster_assets, dict) and raster_assets:
-                            return value
-                        if isinstance(downloaded_assets, list) and downloaded_assets:
-                            keys = {
-                                str(item.get("asset_key") or "").upper()
-                                for item in downloaded_assets
-                                if isinstance(item, dict)
-                            }
-                            if {"B04", "B08"}.issubset(keys):
-                                return value
-                        # Walk wrappers such as {data: ...}, {outputs: ...},
-                        # and legacy custom-node result envelopes.
-                        for child in value.values():
-                            found = _find_verified_raster_dataset(child)
-                            if found is not None:
-                                return found
-                    elif isinstance(value, list):
-                        for child in value:
-                            found = _find_verified_raster_dataset(child)
-                            if found is not None:
-                                return found
-                    return None
-
-                upstream_value = inputs.get("data") or inputs.get("input") or {}
-                upstream = _find_verified_raster_dataset(upstream_value)
-                if upstream is None:
-                    raise ValueError(
-                        "NDVI node received no verified Sentinel raster dataset "
-                        "with downloaded B04 and B08 assets"
-                    )
-                ctx.log("NDVI checkpoint: selected verified Sentinel raster payload from fan-in inputs")
-                ctx.log("NDVI checkpoint: validating local B04, B08 and SCL raster artifacts")
-                result_obj = calculate_ndvi(upstream, resolved_cfg, ctx)
-                raw = {
-                    "outputs": {"result": result_obj},
-                    "preview": {"type": "geojson", "geojson": result_obj.get("geojson"), "raster_layer": result_obj.get("raster_layer")},
-                    "metrics": result_obj.get("metrics", {}),
-                    "summary": f"NDVI calculated from verified Sentinel-2 B04/B08 ({result_obj.get('metrics', {}).get('crs')})",
-                }
-            elif str(resolved_cfg.get("analysis") or "").lower() == "multi_source" and use_builtin_adapter:
-                # Deterministic fan-in adapter. Every chart value and metric
-                # below is derived from an upstream dataset; no placeholder
-                # count or fabricated statistic is introduced.
-                value = inputs.get("data") or inputs.get("input") or {}
-                datasets = value.get("_caldrexa_datasets") if isinstance(value, dict) else None
-                if not isinstance(datasets, list) or not datasets:
-                    datasets = [value]
-                combined_features = []
-                source_counts: Dict[str, int] = {}
-                raw_source_counts: Dict[str, int] = {}
-                rows = []
-                _src_labels = {
-                    "usgs_feeds": "USGS Seismic",
-                    "nasa_eonet": "NASA EONET",
-                    "open_meteo": "Weather",
-                    "open_meteo_aqi": "Air Quality",
-                    "openstreetmap": "OpenStreetMap",
-                }
-                max_mag = None
-                extra_metrics: Dict[str, float] = {}
-                invalid_features = 0
-                duplicate_features = 0
-                seen_feature_keys = set()
-
-                def _valid_geometry(geometry: Any) -> bool:
-                    # Some valid tabular/API observations have no spatial
-                    # geometry but still belong in metrics and records.
-                    if geometry is None:
-                        return True
-                    if not isinstance(geometry, dict) or geometry.get("type") not in {"Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"}:
-                        return False
-                    coords = geometry.get("coordinates")
-                    if coords is None:
-                        return False
-                    def _walk(value: Any) -> bool:
-                        if isinstance(value, (int, float)):
-                            return math.isfinite(float(value))
-                        if isinstance(value, list):
-                            return bool(value) and all(_walk(item) for item in value)
-                        return False
-                    return _walk(coords)
-
-                for dataset in datasets:
-                    if not isinstance(dataset, dict):
-                        continue
-                    geo = dataset.get("geojson") if isinstance(dataset.get("geojson"), dict) else dataset
-                    api_payload = dataset.get("body") if isinstance(dataset.get("body"), dict) else (dataset.get("json") if isinstance(dataset.get("json"), dict) else dataset)
-                    if (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict) and isinstance(api_payload.get("events"), list):
-                        eonet_feats = []
-                        for ev in api_payload["events"]:
-                            if not isinstance(ev, dict):
-                                continue
-                            geoms = ev.get("geometry") or []
-                            g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
-                            if g0 and g0.get("type") and g0.get("coordinates"):
-                                eonet_feats.append({"type": "Feature", "id": ev.get("id"), "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]}, "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"}})
-                        geo = {"type": "FeatureCollection", "features": eonet_feats}
-                    elif (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict) and isinstance(api_payload.get("states"), list):
-                        opensky_feats = []
-                        for st in api_payload["states"]:
-                            if not isinstance(st, (list, tuple)) or len(st) < 7:
-                                continue
-                            lon, lat = st[5], st[6]
-                            if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                                callsign = str(st[1] or st[0] or "flight").strip()
-                                opensky_feats.append({
-                                    "type": "Feature",
-                                    "id": str(st[0] or callsign),
-                                    "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
-                                    "properties": {
-                                        "icao24": st[0],
-                                        "callsign": callsign,
-                                        "origin_country": st[2] if len(st) > 2 else "",
-                                        "altitude_m": st[7] if len(st) > 7 else None,
-                                        "on_ground": st[8] if len(st) > 8 else None,
-                                        "velocity_ms": st[9] if len(st) > 9 else None,
-                                        "heading_deg": st[10] if len(st) > 10 else None,
-                                        "source": "opensky_network",
-                                    },
-                                })
-                        geo = {"type": "FeatureCollection", "features": opensky_feats}
-                    elif (not isinstance(geo, dict) or geo.get("type") != "FeatureCollection") and isinstance(api_payload, dict):
-                        lat = api_payload.get("latitude")
-                        lon = api_payload.get("longitude")
-                        props = {k: v for k, v in api_payload.items() if not isinstance(v, (dict, list))}
-                        if isinstance(api_payload.get("current_weather"), dict):
-                            for ck, cv in api_payload["current_weather"].items():
-                                props[ck] = cv
-                        props.setdefault("source", dataset.get("url") or "api_request")
-                        geom = {"type": "Point", "coordinates": [float(lon), float(lat)]} if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) else None
-                        geo = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": geom, "properties": props}]}
-                    if not isinstance(geo, dict) or geo.get("type") != "FeatureCollection":
-                        continue
-                    features = geo.get("features") or []
-                    source_name = str(dataset.get("source") or "").strip()
-                    if not source_name and features and isinstance(features[0], dict):
-                        source_name = str((features[0].get("properties") or {}).get("source") or "")
-                    if not source_name:
-                        source_name = "dataset"
-                    raw_source_counts[source_name] = raw_source_counts.get(source_name, 0) + len(features)
-                    display_name = _src_labels.get(source_name, source_name.replace("_", " ").title())
-                    source_counts[display_name] = source_counts.get(display_name, 0) + len(features)
-                    clean_features = []
-                    for feat in features:
-                        if not isinstance(feat, dict) or not _valid_geometry(feat.get("geometry")):
-                            invalid_features += 1
-                            continue
-                        p = feat.setdefault("properties", {})
-                        feature_id = feat.get("id") or p.get("id") or p.get("event_id")
-                        geometry_key = json.dumps(feat.get("geometry"), sort_keys=True, separators=(",", ":"))
-                        dedupe_key = (source_name, str(feature_id)) if feature_id else (source_name, geometry_key)
-                        if dedupe_key in seen_feature_keys:
-                            duplicate_features += 1
-                            continue
-                        seen_feature_keys.add(dedupe_key)
-                        clean_features.append(feat)
-                        if isinstance(p, dict):
-                            p.setdefault("source", source_name)
-                            if p.get("mag") is not None:
-                                try:
-                                    m_val = float(p["mag"])
-                                    max_mag = m_val if max_mag is None else max(max_mag, m_val)
-                                except (TypeError, ValueError):
-                                    pass
-                            for mk in ("us_aqi", "pm2_5", "pm10", "max_aqi", "current_temp_c", "current_rain_mm", "wind_speed_kmh"):
-                                if p.get(mk) is not None:
-                                    try:
-                                        extra_metrics[mk] = round(float(p[mk]), 2)
-                                    except (TypeError, ValueError):
-                                        pass
-                    combined_features.extend(clean_features)
-                    rows.extend((f.get("properties") or {}) for f in clean_features[:15])
-                combined_geojson = {"type": "FeatureCollection", "features": combined_features}
-                metrics = {
-                    "dataset_count": len(raw_source_counts),
-                    "feature_count": len(combined_features),
-                    "invalid_features_removed": invalid_features,
-                    "duplicate_features_removed": duplicate_features,
-                    **extra_metrics,
-                    **{f"{key}_feature_count": count for key, count in raw_source_counts.items()},
-                }
-                if max_mag is not None:
-                    metrics["max_magnitude"] = round(max_mag, 2)
-                chart_labels = list(source_counts.keys())
-                chart_values = [source_counts[key] for key in chart_labels]
-                raw = {
-                    "outputs": {"result": {
-                        "geojson": combined_geojson,
-                        "chart_type": "bar",
-                        "chart": {"label": "Events by Source", "labels": chart_labels, "values": chart_values},
-                        "table": rows[:30],
-                        "metrics": metrics,
-                    }},
-                    "preview": {"type": "geojson", "geojson": combined_geojson},
-                    "metrics": metrics,
-                    "summary": f"Combined {len(source_counts)} live source(s): {len(combined_features)} events",
-                }
-            else:
-                # User/LLM code runs in a short-lived child process. The
-                # worker/container remains the OS boundary; this prevents a
-                # node failure or infinite loop from taking down the worker.
-                from core.code_sandbox import execute_isolated_python
-                isolated = execute_isolated_python(
-                    code,
-                    inputs=inputs,
-                    config=resolved_cfg,
-                    timeout_seconds=resolved_cfg.get("timeout_seconds", 20),
-                    work_dir=ctx.work_dir,
-                    allowed_imports=[item.strip() for item in str(resolved_cfg.get("allowed_imports") or "").split(",") if item.strip()],
-                    package_paths=[item.strip() for item in str(resolved_cfg.get("package_paths") or "").split(",") if item.strip()],
-                )
-                for entry in isolated.get("logs", []):
-                    ctx.log(entry.get("message", ""), entry.get("level", "info"))
-                raw = isolated.get("result")
-        finally:
-            printed = stdout_buf.getvalue().strip()
-            if printed:
-                for line in printed.splitlines():
-                    ctx.log(line)
-
-        # Preserve real weather fields even when a previously generated
-        # project still contains an older Python snippet. This is a generic
-        # adapter over the upstream API payload, not synthetic data.
-        weather_data = inputs.get("data") or {}
-        if isinstance(weather_data, dict) and weather_data.get("type") == "FeatureCollection":
-            weather_features = weather_data.get("features") or []
-            weather_props = (weather_features[0].get("properties") or {}) if weather_features else {}
-            if weather_props.get("source") == "open_meteo":
-                weather_metrics = {
-                    "current_temp_c": weather_props.get("latest_temp_c"),
-                    "current_rain_mm": weather_props.get("latest_rain_mm"),
-                    "wind_speed_kmh": weather_props.get("latest_wind_speed_kmh"),
-                    "wind_gusts_kmh": weather_props.get("latest_wind_gusts_kmh"),
-                    "weather_code": weather_props.get("weather_code"),
-                    "weather_condition": weather_props.get("weather_condition"),
-                    "humidity_pct": weather_props.get("current_humidity_pct"),
-                    "apparent_temperature_c": weather_props.get("apparent_temperature_c"),
-                }
-                if isinstance(raw, NodeResult):
-                    result_obj = raw.outputs.get("result") if isinstance(raw.outputs, dict) else None
-                    if isinstance(result_obj, dict):
-                        result_obj.setdefault("geojson", weather_data)
-                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
-                        raw.metrics = {**weather_metrics, **(raw.metrics or {})}
-                elif isinstance(raw, dict):
-                    result_obj = raw.get("outputs", {}).get("result") if isinstance(raw.get("outputs"), dict) else None
-                    if isinstance(result_obj, dict):
-                        result_obj.setdefault("geojson", weather_data)
-                        result_obj["metrics"] = {**weather_metrics, **(result_obj.get("metrics") or {})}
-                    raw["metrics"] = {**weather_metrics, **(raw.get("metrics") or {})}
+            isolated = execute_isolated_python(
+                code,
+                inputs=inputs,
+                config=resolved_cfg,
+                timeout_seconds=resolved_cfg.get("timeout_seconds", 30),
+                work_dir=getattr(ctx, "work_dir", None),
+                allowed_imports=allowed_imports or None,
+                package_paths=package_paths or None,
+                scientific_mode=scientific_mode,
+                user_files=resolved_cfg.get("user_files") if isinstance(resolved_cfg.get("user_files"), list) else None,
+            )
+        except Exception as exc:
+            for entry in getattr(exc, "logs", []) or []:
+                if isinstance(entry, dict):
+                    msg = entry.get("message", "")
+                    lvl = entry.get("level", "info")
+                else:
+                    msg = str(entry)
+                    lvl = "info"
+                try:
+                    ctx.log(msg, lvl)
+                except TypeError:
+                    ctx.log(msg)
+            err_type = getattr(exc, "error_type", "")
+            if err_type:
+                try:
+                    ctx.log(f"{err_type}: {exc}", "error")
+                except TypeError:
+                    ctx.log(f"{err_type}: {exc}")
+            raise
+        for entry in isolated.get("logs", []):
+            msg = entry.get("message", "")
+            lvl = entry.get("level", "info")
+            try:
+                ctx.log(msg, lvl)
+            except TypeError:
+                ctx.log(msg)
+        raw = isolated.get("result")
 
         if isinstance(raw, NodeResult):
             return raw
@@ -2277,9 +1655,12 @@ class PythonProcessNode(BaseNode):
             )
         if not isinstance(raw, dict):
             raw = {"value": raw}
-        if printed and "stdout" not in raw:
-            raw["stdout"] = printed
-        return NodeResult(status="success", outputs={"result": raw}, metrics=raw.get("metrics", {}), summary="Python processing completed")
+        return NodeResult(
+            status="success",
+            outputs={"result": raw},
+            metrics=raw.get("metrics", {}) if isinstance(raw.get("metrics"), dict) else {},
+            summary="Python processing completed",
+        )
 
 
 _DASHBOARD_THEMES = {
@@ -2504,12 +1885,6 @@ def _build_instant_manual_dashboard(
         const el = document.getElementById('coord-readout');
         if (el) el.textContent = `Lat ${{e.latlng.lat.toFixed(4)}}, Lon ${{e.latlng.lng.toFixed(4)}}`;
       }});
-      const isAirportDash = /delhi|igi|indira gandhi/i.test(document.title || '') && /aircraft|airplane|helicopter|airport|sam\s*3/i.test(document.title || '');
-      let bufferLayer = null;
-      if (isAirportDash) {{
-        bufferLayer = L.circle([{_map_center[0]}, {_map_center[1]}], {{ radius: 6000, color: '#38bdf8', weight: 2, dashArray: '6 4', fillColor: '#38bdf8', fillOpacity: 0.08 }}).addTo(map);
-        bufferLayer.bindPopup('Historical Civilian Airport • 6 km Radius Buffer');
-      }}
       geoLayer = L.geoJSON(null, {{
         style: (feature) => {{
           const gtype = feature && feature.geometry ? feature.geometry.type : '';
@@ -2759,7 +2134,11 @@ class OutputDashboardNode(BaseNode):
                     return {"type": "FeatureCollection", "features": merged_feats}
             return None
 
-        project_id = str(config.get("project_id") or "").strip()
+        project_id = str(
+            config.get("project_id")
+            or (ctx.metadata or {}).get("project_id")
+            or (f"run_{ctx.run_id}" if getattr(ctx, "run_id", None) else "")
+        ).strip()
         if not project_id:
             return NodeResult(status="failed", error="Dashboard project_id must be assigned by the workflow infrastructure.")
         geojson = res.get("geojson") or (res if res.get("type") == "FeatureCollection" else None)
@@ -2770,31 +2149,22 @@ class OutputDashboardNode(BaseNode):
         metrics = dict(res.get("metrics") or {})
         chart = res.get("chart") if isinstance(res.get("chart"), dict) else None
 
-        # Enrich metrics and chart automatically for AQI / OSM multi-geometry feeds
+        # Derive structural geometry counts generically for any FeatureCollection
         if isinstance(geojson, dict):
             feats = geojson.get("features", []) or []
-            p0 = (feats[0].get("properties") or {}) if feats and isinstance(feats[0], dict) else {}
-            if p0.get("source") == "open_meteo_aqi":
-                if "us_aqi" not in metrics and p0.get("us_aqi") is not None:
-                    metrics["us_aqi"] = p0.get("us_aqi")
-                if "pm2_5" not in metrics and p0.get("pm2_5") is not None:
-                    metrics["pm2_5"] = p0.get("pm2_5")
-                if not chart and isinstance(p0.get("us_aqi_series"), list):
-                    chart = {"label": "US AQI", "labels": p0.get("times") or [], "values": p0.get("us_aqi_series") or []}
-            else:
-                poly_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon"))
-                line_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("LineString", "MultiLineString"))
-                pt_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") == "Point")
-                if poly_cnt or line_cnt:
-                    metrics.setdefault("polygons", poly_cnt)
-                    metrics.setdefault("lines", line_cnt)
-                    metrics.setdefault("points", pt_cnt)
-                    if not chart:
-                        chart = {
-                            "label": "Geometry Types",
-                            "labels": ["Polygons", "Lines", "Points"],
-                            "values": [poly_cnt, line_cnt, pt_cnt],
-                        }
+            poly_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("Polygon", "MultiPolygon"))
+            line_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") in ("LineString", "MultiLineString"))
+            pt_cnt = sum(1 for f in feats if (f.get("geometry") or {}).get("type") == "Point")
+            if poly_cnt or line_cnt:
+                metrics.setdefault("polygons", poly_cnt)
+                metrics.setdefault("lines", line_cnt)
+                metrics.setdefault("points", pt_cnt)
+                if not chart:
+                    chart = {
+                        "label": "Geometry Types",
+                        "labels": ["Polygons", "Lines", "Points"],
+                        "values": [poly_cnt, line_cnt, pt_cnt],
+                    }
             if "features" not in metrics:
                 metrics["features"] = len(feats)
 
@@ -2897,20 +2267,26 @@ class OutputDashboardNode(BaseNode):
                         workflow_prompt = workflow_flow.get("prompt") or title
                     except (OSError, ValueError):
                         pass
-                    import concurrent.futures
-                    _dash_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-                    _fut = _dash_pool.submit(
-                        synthesize_project_dashboard,
-                        project_id=project_id,
-                        title=title,
-                        prompt=workflow_prompt,
-                        sample_data=snapshot,
-                        flow=workflow_flow,
-                    )
-                    try:
-                        _fut.result(timeout=25)
-                    finally:
-                        _dash_pool.shutdown(wait=False, cancel_futures=True)
+                    import threading
+                    _dash_box: Dict[str, Any] = {}
+                    def _run_dash_synth() -> None:
+                        try:
+                            _dash_box["res"] = synthesize_project_dashboard(
+                                project_id=project_id,
+                                title=title,
+                                prompt=workflow_prompt,
+                                sample_data=snapshot,
+                                flow=workflow_flow,
+                            )
+                        except Exception as _exc:
+                            _dash_box["err"] = _exc
+                    _dash_thread = threading.Thread(target=_run_dash_synth, daemon=True)
+                    _dash_thread.start()
+                    _dash_thread.join(timeout=25)
+                    if _dash_thread.is_alive():
+                        raise TimeoutError("AI dashboard synthesis timed out after 25s")
+                    if "err" in _dash_box:
+                        raise _dash_box["err"]
                 except Exception as exc:
                     # Keep the pipeline usable when the AI gateway is offline;
                     # the validated live-data builder remains the safe fallback.
@@ -3023,6 +2399,8 @@ class AlertNode(BaseNode):
             pass
 
     def _send_webhook(self, webhook_url: str, text: str, payload: Dict[str, Any]) -> None:
+        from core.api_client import validate_url
+        validate_url(webhook_url)
         body = {"content": text, "text": text, **payload} if ("discord.com" in webhook_url or "hooks.slack.com" in webhook_url) else payload
         req = urllib.request.Request(
             webhook_url,
@@ -3144,47 +2522,6 @@ class HttpRequestNode(BaseNode):
             return None
         if payload.get("type") == "FeatureCollection" and isinstance(payload.get("features"), list):
             return payload
-
-        # 1. OpenSky Network states array
-        if isinstance(payload.get("states"), list):
-            feats = []
-            for st in payload["states"][:1000]:
-                if isinstance(st, (list, tuple)) and len(st) >= 7:
-                    lon, lat = st[5], st[6]
-                    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
-                        callsign = str(st[1] or st[0] or "flight").strip()
-                        feats.append({
-                            "type": "Feature",
-                            "id": str(st[0] or callsign),
-                            "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
-                            "properties": {
-                                "icao24": st[0],
-                                "callsign": callsign,
-                                "origin_country": st[2] if len(st) > 2 else "",
-                                "altitude_m": st[7] if len(st) > 7 else None,
-                                "on_ground": st[8] if len(st) > 8 else None,
-                                "velocity_ms": st[9] if len(st) > 9 else None,
-                                "heading_deg": st[10] if len(st) > 10 else None,
-                                "source": "opensky_network",
-                            },
-                        })
-            return {"type": "FeatureCollection", "features": feats} if feats else None
-
-        # 2. NASA EONET events
-        if isinstance(payload.get("events"), list):
-            feats = []
-            for ev in payload["events"][:1000]:
-                if isinstance(ev, dict):
-                    geoms = ev.get("geometry") or []
-                    g0 = geoms[-1] if geoms and isinstance(geoms[-1], dict) else None
-                    if g0 and g0.get("type") and g0.get("coordinates"):
-                        feats.append({
-                            "type": "Feature",
-                            "id": ev.get("id"),
-                            "geometry": {"type": g0["type"], "coordinates": g0["coordinates"]},
-                            "properties": {"id": ev.get("id"), "title": ev.get("title"), "source": "nasa_eonet"},
-                        })
-            return {"type": "FeatureCollection", "features": feats} if feats else None
 
         def _extract_lat_lon(rec: Dict[str, Any]) -> Optional[tuple]:
             lat_keys = ("latitude", "lat", "lat_deg")
@@ -3424,7 +2761,7 @@ class ReplicateSam3Node(BaseNode):
     outputs = [NodePort(name="result", port_type=PortType.JSON)]
     config_schema = [
         NodeConfigField(name="image_url", label="Public image URL (optional)", field_type="text", default=""),
-        NodeConfigField(name="prompt", label="Segmentation prompt", field_type="text", default="Passenger airplane viewed from above."),
+        NodeConfigField(name="prompt", label="Segmentation prompt", field_type="text", default=""),
         NodeConfigField(name="threshold", label="Threshold", field_type="number", default=0.5),
         NodeConfigField(name="mask_only", label="Mask only", field_type="boolean", default=False),
         NodeConfigField(name="return_zip", label="Return individual masks ZIP", field_type="boolean", default=True),
@@ -3605,6 +2942,8 @@ class ReplicateSam3Node(BaseNode):
 
     @staticmethod
     def _download_artifact(url: str, path: str, ctx: ExecutionContext, max_bytes: int = 256 * 1024 * 1024) -> int:
+        from core.api_client import validate_url
+        validate_url(url)
         request = urllib.request.Request(url, headers={"User-Agent": "Caldrexa/2.0 SAM3 artifact downloader"})
         total = 0
         with urllib.request.urlopen(request, timeout=60) as response, open(path, "wb") as output:
@@ -3731,21 +3070,16 @@ class ReplicateSam3Node(BaseNode):
         if not image:
             raise ValueError("SAM 3 requires a real image URL or a downloaded upstream image asset; metadata alone is not an image.")
         threshold = max(0.0, min(1.0, float(cfg.get("threshold", 0.5))))
-        raw_prompt = str(cfg.get("prompt") or "Passenger airplane viewed from above.")
-        p_low = raw_prompt.lower()
-        sub_prompts: List[Tuple[str, str]] = []
-        if ("airplane" in p_low or "plane" in p_low) and "helicopter" in p_low:
-            sub_prompts = [("airplane", "airplane"), ("helicopter", "helicopter")]
-            threshold = min(threshold, 0.28)
-        elif "helicopter" in p_low:
-            sub_prompts = [("helicopter", raw_prompt)]
-        elif "airplane" in p_low or "aircraft" in p_low or "plane" in p_low:
-            sub_prompts = [("airplane", raw_prompt)]
-        elif any(k in p_low for k in ("ship", "vessel", "cargo", "boat")):
-            sub_prompts = [("vessel", "ship")]
-            threshold = min(threshold, 0.28)
+        # Remove preset/hardcoded domain keywords: prompt and labels come solely from config.
+        raw_prompt = str(cfg.get("prompt") or "").strip()
+        if not raw_prompt:
+            raise ValueError("Replicate SAM3 requires an explicit segmentation prompt in node config.")
+        custom_labels = cfg.get("labels")
+        if isinstance(custom_labels, list) and custom_labels:
+            sub_prompts = [(str(lbl).strip().lower().replace(" ", "_"), str(lbl).strip()) for lbl in custom_labels if str(lbl).strip()]
         else:
-            sub_prompts = [("object", raw_prompt)]
+            primary_label = re.sub(r"[^a-z0-9]+", "_", raw_prompt.lower()).strip("_")[:32] or "object"
+            sub_prompts = [(primary_label, raw_prompt)]
 
         project_id = str(ctx.metadata.get("project_id") or "").strip()
         if not project_id:
@@ -3855,11 +3189,10 @@ class ReplicateSam3Node(BaseNode):
                 cls_mask_tif = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_{cls_label}_t{tidx}_mask.tif")
                 cls_georef = self._georeference_masks(cls_masks, tile_src, cls_mask_tif, cls_prompt)
                 for feat in cls_georef["geojson"].get("features", []):
-                    feat.setdefault("properties", {})["aircraft_type"] = cls_label
+                    feat.setdefault("properties", {})["label"] = cls_label
                     feat["properties"]["layer_type"] = cls_label
                     all_features.append(feat)
-                if len(tile_inputs) == 1:
-                    all_mask_files.extend(cls_masks)
+                all_mask_files.extend(cls_masks)
                 last_prediction_id = prediction_id
                 last_status = status
                 last_output_url = output_url
@@ -3870,9 +3203,31 @@ class ReplicateSam3Node(BaseNode):
         output_url = last_output_url
         mask_path = os.path.join(processed_dir, f"{prediction_id or int(time.time())}_mask.tif")
         try:
-            georef = self._georeference_masks(all_mask_files, source_raster, mask_path, raw_prompt)
-            georef["geojson"]["features"] = all_features
-            georef["polygon_count"] = len(all_features)
+            if len(tile_inputs) > 1 and all_features:
+                # Rasterize merged georeferenced polygons across the full source raster extent
+                import numpy as np
+                import rasterio
+                from rasterio.features import rasterize
+                with rasterio.open(src_path_str) as src_ds:
+                    meta = src_ds.meta.copy()
+                    out_shape = (src_ds.height, src_ds.width)
+                    out_transform = src_ds.transform
+                    src_crs = str(src_ds.crs)
+                shapes = [(f["geometry"], 1) for f in all_features if isinstance(f.get("geometry"), dict)]
+                mask_arr = rasterize(shapes, out_shape=out_shape, transform=out_transform, fill=0, dtype="uint8") if shapes else np.zeros(out_shape, dtype="uint8")
+                meta.update({"driver": "GTiff", "count": 1, "dtype": "uint8", "nodata": 0, "compress": "deflate", "tiled": True})
+                with rasterio.open(mask_path, "w", **meta) as dst:
+                    dst.write(mask_arr, 1)
+                georef = {
+                    "geojson": {"type": "FeatureCollection", "features": all_features},
+                    "mask_count": len(all_mask_files),
+                    "polygon_count": len(all_features),
+                    "source_crs": src_crs,
+                }
+            else:
+                georef = self._georeference_masks(all_mask_files, source_raster, mask_path, raw_prompt)
+                georef["geojson"]["features"] = all_features
+                georef["polygon_count"] = len(all_features)
         finally:
             for d_path in cleanup_dirs:
                 shutil.rmtree(d_path, ignore_errors=True)
@@ -3897,8 +3252,10 @@ class ReplicateSam3Node(BaseNode):
             if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("tile_url")):
                 source_layer = dict(candidate)
                 source_layer["overlay_role"] = "source_imagery"
-        airplane_count = sum(1 for f in all_features if f.get("properties", {}).get("aircraft_type") == "airplane")
-        helicopter_count = sum(1 for f in all_features if f.get("properties", {}).get("aircraft_type") == "helicopter")
+        label_counts: Dict[str, int] = {}
+        for f in all_features:
+            lbl = str((f.get("properties") or {}).get("label") or "object")
+            label_counts[lbl] = label_counts.get(lbl, 0) + 1
         detected_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         acq_date = (source_layer or {}).get("acquisition_date") or time.strftime("%Y-%m-%d")
         result = {
@@ -3914,8 +3271,7 @@ class ReplicateSam3Node(BaseNode):
             "raster_layers": [layer for layer in (source_layer, mask_layer) if layer],
             "mask_count": georef["mask_count"],
             "polygon_count": georef["polygon_count"],
-            "airplane_count": airplane_count,
-            "helicopter_count": helicopter_count,
+            "label_counts": label_counts,
             "detected_at": detected_at,
             "acquisition_date": acq_date,
             "source_crs": georef["source_crs"],
@@ -3924,18 +3280,26 @@ class ReplicateSam3Node(BaseNode):
         return NodeResult(
             outputs={"result": result},
             preview={"type": "geojson", "geojson": georef["geojson"], "raster_layer": mask_layer, "source_raster_layer": source_layer},
-            metrics={"real_data": True, "prediction_status": status, "prediction_id": prediction_id, "airplane_count": airplane_count, "helicopter_count": helicopter_count, "mask_count": georef["mask_count"], "polygon_count": georef["polygon_count"], "acquisition_date": acq_date, "detected_at": detected_at, "source_crs": georef["source_crs"]},
-            summary=f"Replicate SAM 3 completed: {airplane_count} airplanes, {helicopter_count} helicopters ({georef['polygon_count']} polygons)",
+            metrics={
+                "real_data": True,
+                "prediction_status": status,
+                "prediction_id": prediction_id,
+                "mask_count": georef["mask_count"],
+                "polygon_count": georef["polygon_count"],
+                "label_counts": label_counts,
+                "acquisition_date": acq_date,
+                "detected_at": detected_at,
+                "source_crs": georef["source_crs"],
+            },
+            summary=f"Replicate SAM 3 completed: {georef['polygon_count']} segmented polygons across {len(label_counts)} label(s)",
         )
 # ============================================================
-# 8. CONDITIONAL IF / ELSE ROUTER NODE
+# 8. CONDITIONAL IF / ELSE, SWITCH ROUTER & MERGE NODES
 # ============================================================
 CONDITION_PRESETS: Dict[str, str] = {
-    "Risk Score >= 0.70": "float(metrics.get('score', metrics.get('peak_breach_risk', 0))) >= 0.7",
-    "Items Fetched > 0": "int(metrics.get('items_fetched', metrics.get('earthquakes', metrics.get('active_disasters', 0)))) > 0",
-    "Temperature >= 35 C": "float(metrics.get('temp_c', 0)) >= 35",
-    "Rain >= 10 mm": "float(metrics.get('rain_mm', 0)) >= 10",
-    "Air Quality AQI >= 150": "float(metrics.get('us_aqi', 0)) >= 150",
+    "Custom expression": "True",
+    "Non-empty metrics": "len(metrics) > 0",
+    "Metric value > 0": "float(metrics.get('value', 0)) > 0",
 }
 
 
@@ -3944,7 +3308,7 @@ class ConditionBranchNode(BaseNode):
     node_type = "condition_if"
     title = "Condition / Router (If)"
     category = "process"
-    description = "Pick a preset condition or write a Python expression to route to true_out or false_out."
+    description = "Evaluate a safe Python expression to route to true_out or false_out."
     icon = "git-branch"
     worker_tag = "default"
     inputs = [
@@ -3957,12 +3321,12 @@ class ConditionBranchNode(BaseNode):
     config_schema = [
         NodeConfigField(
             name="preset",
-            label="Condition Preset (No Typing)",
+            label="Condition Preset",
             field_type="select",
-            default="Risk Score >= 0.70",
-            options=["Custom expression"] + list(CONDITION_PRESETS.keys()),
+            default="Custom expression",
+            options=list(CONDITION_PRESETS.keys()),
         ),
-        NodeConfigField(name="expression", label="Custom Python Condition", field_type="text", default="float(metrics.get('score', 0)) >= 0.7"),
+        NodeConfigField(name="expression", label="Custom Python Condition", field_type="text", default="True"),
     ]
 
     @staticmethod
@@ -3970,7 +3334,7 @@ class ConditionBranchNode(BaseNode):
         tree = ast.parse(expr, mode="eval")
         allowed_funcs = {"float", "int", "str", "len", "max", "min", "abs", "bool"}
         for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.Pow)):
                 raise ValueError(f"Unsupported syntax in condition expression: {type(node).__name__}")
             if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
                 raise ValueError("Dunder attribute access is forbidden in condition expressions.")
@@ -3984,13 +3348,174 @@ class ConditionBranchNode(BaseNode):
     def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
         data = inputs.get("data") or inputs.get("result") or {}
         metrics = data.get("metrics", {}) if isinstance(data, dict) else {}
-        expr = CONDITION_PRESETS.get(config.get("preset")) or (config.get("expression") or "True").strip()
+        preset = config.get("preset")
+        expr = (config.get("expression") or "").strip() if preset in (None, "", "Custom expression") else CONDITION_PRESETS.get(preset, "True")
+        expr = expr or "True"
         self._validate_condition_expr(expr)
         env = {"data": data, "metrics": metrics, "inputs": inputs}
         passed = bool(eval(compile(expr, "<condition>", "eval"), {"__builtins__": {"float": float, "int": int, "str": str, "len": len, "max": max, "min": min, "abs": abs, "bool": bool}}, env))
         ctx.log(f"Condition `{expr}` -> {passed}")
         outputs = {"true_out": data} if passed else {"false_out": data}
         return NodeResult(status="success", outputs=outputs, metrics={"condition_passed": 1 if passed else 0}, summary=f"Condition: {passed}")
+
+
+@register_node
+class SwitchRouterNode(BaseNode):
+    node_type = "switch_router"
+    title = "Switch Router"
+    category = "control"
+    description = "Multi-way conditional router emitting data to the first matching case_N port or default_out."
+    icon = "split"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Input payload to route"),
+    ]
+    outputs = [
+        NodePort(name="case_0", port_type=PortType.ANY, required=False, description="Branch 0 when rules[0] matches"),
+        NodePort(name="case_1", port_type=PortType.ANY, required=False, description="Branch 1 when rules[1] matches"),
+        NodePort(name="case_2", port_type=PortType.ANY, required=False, description="Branch 2 when rules[2] matches"),
+        NodePort(name="case_3", port_type=PortType.ANY, required=False, description="Branch 3 when rules[3] matches"),
+        NodePort(name="default_out", port_type=PortType.ANY, required=False, description="Fallback branch when no rule matches"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="rules",
+            label="Routing Rules (JSON list of {expression, output})",
+            field_type="json",
+            default=[],
+            description="Ordered list of safe boolean expressions mapped to output port names (case_0..case_3).",
+        ),
+        NodeConfigField(name="route_all_matches", label="Route to all matching branches", field_type="boolean", default=False),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        data = inputs.get("data") or inputs.get("result") or {}
+        metrics = data.get("metrics", {}) if isinstance(data, dict) else {}
+        rules = config.get("rules") or []
+        if isinstance(rules, str):
+            rules = json.loads(rules)
+        route_all = bool(config.get("route_all_matches", False))
+        outputs: Dict[str, Any] = {}
+        matched_ports: List[str] = []
+        safe_builtins = {"float": float, "int": int, "str": str, "len": len, "max": max, "min": min, "abs": abs, "bool": bool}
+        env = {"data": data, "metrics": metrics, "inputs": inputs}
+        for idx, rule in enumerate(rules):
+            if not isinstance(rule, dict):
+                continue
+            expr = str(rule.get("expression") or "").strip()
+            port = str(rule.get("output") or f"case_{idx}").strip()
+            if not expr:
+                continue
+            ConditionBranchNode._validate_condition_expr(expr)
+            if bool(eval(compile(expr, "<switch_rule>", "eval"), {"__builtins__": safe_builtins}, env)):
+                outputs[port] = data
+                matched_ports.append(port)
+                if not route_all:
+                    break
+        if not outputs:
+            outputs["default_out"] = data
+            matched_ports.append("default_out")
+        ctx.log(f"Switch routed to: {', '.join(matched_ports)}")
+        return NodeResult(
+            status="success",
+            outputs=outputs,
+            metrics={"matched_branches": len(matched_ports)},
+            summary=f"Routed to {', '.join(matched_ports)}",
+        )
+
+
+@register_node
+class MergeNode(BaseNode):
+    node_type = "merge"
+    title = "Merge Inputs"
+    category = "control"
+    description = "Explicit fan-in node supporting append, combine_by_key, zip, wait_all, and wait_any modes."
+    icon = "git-merge"
+    worker_tag = "default"
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Primary fan-in input"),
+        NodePort(name="input_a", port_type=PortType.ANY, required=False, description="Optional branch A input"),
+        NodePort(name="input_b", port_type=PortType.ANY, required=False, description="Optional branch B input"),
+    ]
+    outputs = [
+        NodePort(name="merged", port_type=PortType.ANY, description="Merged dataset or record list"),
+    ]
+    config_schema = [
+        NodeConfigField(
+            name="mode",
+            label="Merge Mode",
+            field_type="select",
+            default="append",
+            options=["append", "combine_by_key", "zip", "wait_all", "wait_any"],
+        ),
+        NodeConfigField(name="join_key", label="Join Key (for combine_by_key)", field_type="text", default="id"),
+    ]
+
+    def run(self, inputs: Dict[str, Any], config: Dict[str, Any], ctx: ExecutionContext) -> NodeResult:
+        mode = str(config.get("mode") or "append").strip().lower()
+        join_key = str(config.get("join_key") or "id").strip()
+        sources: List[Any] = []
+        for k in ("data", "input_a", "input_b"):
+            val = inputs.get(k)
+            if val is None:
+                continue
+            if isinstance(val, dict) and isinstance(val.get("_caldrexa_datasets"), list):
+                sources.extend(val["_caldrexa_datasets"])
+            else:
+                sources.append(val)
+
+        if mode == "wait_any":
+            chosen = next((s for s in sources if s is not None), {})
+            return NodeResult(status="success", outputs={"merged": chosen}, metrics={"source_count": len(sources)}, summary=f"Merge (wait_any): {len(sources)} source(s)")
+
+        if mode == "combine_by_key":
+            index: Dict[str, Dict[str, Any]] = {}
+            for src in sources:
+                rows = src.get("features") if isinstance(src, dict) and isinstance(src.get("features"), list) else (src if isinstance(src, list) else [src])
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    key_src = row.get("properties") if isinstance(row.get("properties"), dict) else row
+                    kval = key_src.get(join_key)
+                    if kval is None:
+                        continue
+                    sk = str(kval)
+                    index.setdefault(sk, {}).update(row)
+            merged_list = list(index.values())
+            return NodeResult(
+                status="success",
+                outputs={"merged": merged_list},
+                metrics={"source_count": len(sources), "record_count": len(merged_list)},
+                summary=f"Merge (combine_by_key={join_key}): {len(merged_list)} record(s)",
+            )
+
+        if mode == "zip":
+            lists = [s if isinstance(s, list) else [s] for s in sources]
+            zipped = [list(group) for group in zip(*lists)] if lists else []
+            return NodeResult(
+                status="success",
+                outputs={"merged": zipped},
+                metrics={"source_count": len(sources), "record_count": len(zipped)},
+                summary=f"Merge (zip): {len(zipped)} tuple(s)",
+            )
+
+        # append / wait_all
+        features: List[Any] = []
+        all_fc = bool(sources) and all(isinstance(s, dict) and s.get("type") == "FeatureCollection" for s in sources)
+        if all_fc:
+            for s in sources:
+                features.extend(s.get("features") or [])
+            merged_obj: Any = {"type": "FeatureCollection", "features": features}
+            count = len(features)
+        else:
+            merged_obj = {"datasets": sources, "count": len(sources)}
+            count = len(sources)
+        return NodeResult(
+            status="success",
+            outputs={"merged": merged_obj},
+            metrics={"source_count": len(sources), "record_count": count},
+            summary=f"Merge ({mode}): {len(sources)} source(s), {count} item(s)",
+        )
 
 
 # ============================================================

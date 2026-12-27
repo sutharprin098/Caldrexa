@@ -205,13 +205,13 @@ class CICE:
                     capture_output=True, text=True, timeout=3, check=True,
                     **hidden_process_kwargs(),
                 )
-                rows = []
+                gpu_rows = []
                 for line in completed.stdout.splitlines():
                     values = [item.strip() for item in line.split(",")]
                     if len(values) == 3:
-                        rows.append({"utilization_percent": float(values[0]), "memory_used_mb": float(values[1]), "memory_total_mb": float(values[2])})
-                if rows:
-                    gpu = {"available": True, "devices": rows}
+                        gpu_rows.append({"utilization_percent": float(values[0]), "memory_used_mb": float(values[1]), "memory_total_mb": float(values[2])})
+                if gpu_rows:
+                    gpu = {"available": True, "devices": gpu_rows}
             except (OSError, subprocess.SubprocessError, ValueError):
                 pass
         worker_info = self.job_store.worker_health()

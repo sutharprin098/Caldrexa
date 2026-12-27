@@ -754,6 +754,6 @@ def update_project_dashboard(project_id: str, instruction: str) -> Dict[str, Any
         use_llm=False,
         builder_cfg=updated_spec,
     )
-    res["ai_generated"] = True
+    res["ai_generated"] = False
     res["updated"] = True
     return res

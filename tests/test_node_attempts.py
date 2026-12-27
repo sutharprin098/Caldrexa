@@ -21,6 +21,7 @@ def test_node_attempt_budget(kind, tries, expected, monkeypatch, tmp_path):
             data["generated_code"] = "result = {}"
             monkeypatch.setattr(engine.compiler, "execute_custom_code", run)
         else:
+            data["gas_agent"] = "spatial_analysis_agent"
             monkeypatch.setattr("core.gas_bridge.CaldrexaGasBridge", lambda: Mock(execute_gas_task=run))
     result = engine.execute_graph([{"id": "one", "type": kind, "data": data}], [], {"work_dir": str(tmp_path)})
     assert result["status"] == expected

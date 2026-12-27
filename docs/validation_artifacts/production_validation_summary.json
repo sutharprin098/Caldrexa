@@ -1,0 +1,122 @@
+{
+  "timestamp_utc": "2026-12-27T11:57:26Z",
+  "benchmarks": {
+    "unseen_100_prompts": {
+      "ok": true,
+      "total_prompts": 100,
+      "valid_structured_responses": 97,
+      "pass_rate_pct": 97.0,
+      "ambiguous_prompts_clarified": "8/8",
+      "avg_latency_s": 8.614,
+      "p95_latency_s": 91.878,
+      "wall_seconds": 194.53,
+      "artifact": "D:\\Caldrexa\\docs\\validation_artifacts\\100_prompts_results.json"
+    },
+    "edits_30_sequential": {
+      "ok": true,
+      "edits_applied": 30,
+      "total_revisions_recorded": 31,
+      "preservation_violations": 0,
+      "undo_ok": true,
+      "redo_ok": true,
+      "rollback_to_initial_ok": true
+    },
+    "workflow_30_nodes": {
+      "ok": true,
+      "node_count": 30,
+      "edge_count": 37,
+      "completed": 26,
+      "skipped_branches": 4,
+      "elapsed_seconds": 6.328,
+      "status": "success"
+    },
+    "verigeo_scientific_accuracy": {
+      "ok": true,
+      "overall_accuracy_pct": 99.82,
+      "domains": {
+        "spectral_index_ndvi": {
+          "accuracy_pct": 100.0,
+          "r2": 1.0,
+          "rmse": 0.0
+        },
+        "dem_unit_repair": {
+          "accuracy_pct": 100.0,
+          "rmse": 0.0
+        },
+        "spatial_stats_gwr": {
+          "accuracy_pct": 99.905,
+          "moran_I": 0.900027,
+          "moran_p": 0.005,
+          "hotspots_fdr": 5
+        },
+        "vector_defect_detection": {
+          "accuracy_pct": 100.0
+        },
+        "spatial_ml_verification": {
+          "accuracy_pct": 99.0,
+          "macro_f1": 0.98,
+          "mean_iou": 0.960784
+        },
+        "verigeo_runtime_repair": {
+          "accuracy_pct": 100.0
+        }
+      }
+    },
+    "cog_windowed_streaming": {
+      "ok": true,
+      "collection": "cop-dem-glo-30",
+      "item_id": "Copernicus_DSM_COG_10_N28_00_E077_00_DEM",
+      "window_shape": [
+        180,
+        180
+      ],
+      "bytes_estimated_window": 129600,
+      "bytes_native_window": 129600,
+      "source_size_bytes": 41679883,
+      "bytes_avoided_pct": 99.69,
+      "first_read_s": 7.558,
+      "cached_read_s": 0.064,
+      "cache_hit_on_repeat": true,
+      "peak_rss_mb": 107.29
+    },
+    "playwright_browser_e2e": {
+      "ok": true,
+      "url": "http://127.0.0.1:62429/dashboard",
+      "http_status": 200,
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "local_failures": [],
+      "rendered_widgets": {
+        "title": "Caldrexa Production Dashboard",
+        "body_length": 75,
+        "has_map": false,
+        "map_box": null,
+        "canvas_count": 1,
+        "visible_canvases": 1,
+        "svg_count": 0,
+        "table_count": 0,
+        "kpi_cards": 2
+      },
+      "data_fidelity": {
+        "checked": 2,
+        "matched": 2,
+        "missing": [],
+        "bad_tokens": []
+      },
+      "screenshot_path": "D:\\Caldrexa\\docs\\validation_artifacts\\browser_e2e_screenshot.png",
+      "elapsed_seconds": 3.485
+    },
+    "stress_security_soak": {
+      "ok": true,
+      "ssrf_metadata_blocked": true,
+      "sandbox_escape_blocked": true,
+      "soak_cycles": 50,
+      "soak_failures": 0,
+      "soak_wall_seconds": 15.33,
+      "rss_start_mb": 196.82,
+      "rss_end_mb": 196.85,
+      "rss_delta_mb": 0.04
+    }
+  }
+}

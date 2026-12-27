@@ -156,17 +156,25 @@ class AlgorithmArchitectAgent(BaseSwarmAgent):
 
     def process_task(self, task_description: str, context: Dict[str, Any]) -> Dict[str, Any]:
         self.status = "compiling_algorithms"
-        flow = self.compiler.synthesize_flow(task_description)
+        sources = (context.get("scout") or {}).get("sources") or []
+        enriched_task = task_description
+        if sources:
+            verified_urls = [s.get("url") for s in sources[:3] if s.get("url")]
+            if verified_urls:
+                enriched_task = f"{task_description}\nDiscovered verified endpoints: {', '.join(verified_urls)}"
+        flow = self.compiler.synthesize_flow(enriched_task)
         self.status = "idle"
         return {
             "status": "success",
             "agent": self.name,
             "synthesized_nodes_count": len(flow.get("nodes", [])),
             "flow": flow,
-            "summary": f"Synthesized {len(flow.get('nodes', []))} dynamic execution nodes with zero hardcoding."
+            "summary": f"Synthesized {len(flow.get('nodes', []))} dynamic execution nodes from verified context."
         }
 
 class DynamicAgentSpawner:
+    """Tracks task-scoped capability roles without fabricating simulated outputs."""
+
     def __init__(self):
         self.custom_agent_counter = 0
 
@@ -181,19 +189,18 @@ class DynamicAgentSpawner:
                     agent_id=aid,
                     name=aname,
                     role=f"Dedicated {dneed} Operator",
-                    expertise=f"Autonomous operator synthesized dynamically for: {tctx}"
+                    expertise=f"Task-scoped capability role for: {tctx}"
                 )
                 self.domain_need = dneed
 
             def process_task(self, task_description: str, context: Dict[str, Any]) -> Dict[str, Any]:
-                self.status = "executing_custom_logic"
-                time.sleep(0.1)
                 self.status = "idle"
                 return {
-                    "status": "success",
+                    "status": "planned",
                     "agent": self.name,
                     "specialization": self.domain_need,
-                    "summary": f"Dynamically resolved custom mission objective: {self.domain_need}."
+                    "sources_inspected": len(context.get("sources") or []),
+                    "summary": f"Assigned capability role '{self.domain_need}' for autonomous planning."
                 }
 
         return DynamicallyCreatedAgent(agent_id, name, domain_need, task_context)
@@ -221,7 +228,7 @@ class CaldrexaMultiAgentSwarmCoordinator:
                 "role": self.scout_agent.role,
                 "expertise": self.scout_agent.expertise,
                 "status": self.scout_agent.status,
-                "type": "core_swam_scout"
+                "type": "core_swarm_scout"
             },
             {
                 "id": self.spatial_agent.agent_id,
@@ -290,24 +297,18 @@ class CaldrexaMultiAgentSwarmCoordinator:
         specialist_role = None
         if scout_res.get("sources"):
             first_src = scout_res["sources"][0]
-            src_domain = str(first_src.get("domain", "sensor")).capitalize()
+            src_domain = str(first_src.get("domain", "data")).capitalize()
             src_fmt = str(first_src.get("format", "stream"))
-            specialist_role = f"{src_domain} ({src_fmt}) Specialist"
-        elif any(w in p_lower for w in ["drone", "uav", "orthomosaic"]):
-            specialist_role = "Drone Aerial Telemetry Streamer"
-        elif any(w in p_lower for w in ["pixxel", "hyperspectral"]):
-            specialist_role = "Pixxel Spacecraft Decoder"
-        elif any(w in p_lower for w in ["weather", "meteo", "climate"]):
-            specialist_role = "Meteorological Radar Analyst"
-        elif any(w in p_lower for w in ["ndma", "disaster", "flood", "fire", "alert"]):
-            specialist_role = "Emergency Ops Webhook Dispatcher"
+            specialist_role = f"{src_domain} ({src_fmt}) Integrator"
         else:
-            tokens = [w.capitalize() for w in p_lower.split() if len(w) > 3 and w not in ["with", "from", "data", "pipe", "node", "connect", "make", "create"]]
-            kw = tokens[0] if tokens else "Telemetry"
-            specialist_role = f"{kw} Stream Integrator"
+            specialist_role = "Autonomous Geospatial Planner"
 
         dyn_agent = self.spawner.spawn_specialized_agent(specialist_role, user_prompt)
         self.dynamic_agents[dyn_agent.agent_id] = dyn_agent
+        # Keep dynamic_agents bounded.
+        if len(self.dynamic_agents) > 50:
+            oldest_key = next(iter(self.dynamic_agents))
+            self.dynamic_agents.pop(oldest_key, None)
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="caldrexa-agents") as pool:
             spatial_future = pool.submit(self.spatial_agent.process_task, user_prompt, {"sources": scout_res.get("sources", [])})
             specialist_future = pool.submit(dyn_agent.process_task, user_prompt, {"sources": scout_res.get("sources", [])})

@@ -16,7 +16,7 @@ def test_active_provider_controls_chat_connection_and_model_list(monkeypatch):
     monkeypatch.setattr(ai_providers, "chat", chat)
     messages = [{"role": "user", "content": "Hi"}]
     assert router.chat_completion(messages, model="openai:test-model") == "OK"
-    chat.assert_called_once_with("openai", messages, model="test-model", max_tokens=2000)
+    chat.assert_called_once_with("openai", messages, model="test-model", max_tokens=2000, temperature=0.2)
     assert router.test_connection()["provider"] == "gemini"
     assert chat.call_args.args[0] == "gemini"
     assert [row["id"] for row in router.fetch_available_models()] == ai_providers.PROVIDERS["gemini"]["models"]

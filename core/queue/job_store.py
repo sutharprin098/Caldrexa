@@ -517,19 +517,29 @@ class JobStore:
             return True
 
     def resume_paused_run(self, run_id: str) -> bool:
-        """Resume a run paused by the control plane without a wait token."""
+        """Resume a run paused by the control plane without stranding dependent jobs."""
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (run_id,)).fetchone()
             if not row or row["status"] != "paused":
                 return False
-            paused = conn.execute("SELECT job_id, dependencies_json FROM jobs WHERE run_id = ? AND status = 'paused'", (run_id,)).fetchall()
+            completed_rows = conn.execute(
+                "SELECT node_id FROM jobs WHERE run_id = ? AND status = 'completed'",
+                (run_id,),
+            ).fetchall()
+            completed_ids = {str(r["node_id"]) for r in completed_rows}
+            paused = conn.execute(
+                "SELECT job_id, dependencies_json FROM jobs WHERE run_id = ? AND status = 'paused'",
+                (run_id,),
+            ).fetchall()
             for job in paused:
                 try:
                     dependencies = json.loads(job["dependencies_json"] or "[]")
                 except json.JSONDecodeError:
                     dependencies = []
-                if not dependencies:
+                if not dependencies or all(str(dep) in completed_ids for dep in dependencies):
                     conn.execute("UPDATE jobs SET status = 'queued' WHERE job_id = ?", (job["job_id"],))
+                else:
+                    conn.execute("UPDATE jobs SET status = 'pending' WHERE job_id = ?", (job["job_id"],))
             conn.execute("UPDATE pipeline_runs SET status = 'running', finished_at = NULL WHERE run_id = ?", (run_id,))
             return True
 

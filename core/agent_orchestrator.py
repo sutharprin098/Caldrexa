@@ -183,7 +183,7 @@ class MultiAgentOrchestrator:
         trace.append({
             "agent": "connector_agent",
             "status": "done",
-            "detail": f"Configured live connectors in src/connectors.py ({custom_api_url or 'Open-Meteo + USGS'})."
+            "detail": f"Configured explicit connector module in src/connectors.py ({custom_api_url or 'none specified'})."
         })
 
         # 3. Model & Sandbox Code Agent
@@ -223,9 +223,6 @@ class MultiAgentOrchestrator:
         }
 
     def _build_pipeline_module(self, objective: str, custom_api_url: Optional[str]) -> str:
-        # Project generation is capability-driven. The orchestrator emits a
-        # neutral executable shell when no model plan is available; it never
-        # turns domain words into fabricated formulas, locations, or samples.
         safe_obj = json.dumps(objective)
         safe_api = json.dumps(custom_api_url or "")
         return f'''"""Generated workflow shell; configure registered nodes for: {objective[:120]}"""
@@ -238,112 +235,6 @@ CUSTOM_API_URL = {safe_api}
 def run_step(inputs=None):
     inputs = inputs if isinstance(inputs, dict) else {{}}
     return {{"objective": OBJECTIVE, "inputs": inputs, "endpoint": CUSTOM_API_URL, "timestamp": time.time(), "status": "configured"}}
-'''
-
-        # Kept below as a source-compatibility reference for projects that
-        # imported the old private helper; new calls return above.
-        obj_lower = objective.lower()
-
-        if any(w in obj_lower for w in ["lst", "landsat", "ndbi", "thermal", "urban", "heat"]):
-            return f'''"""Auto-synthesized Landsat LST & NDBI pipeline for: {objective[:80]}"""
-import math
-import time
-
-
-OBJECTIVE = {safe_obj}
-CUSTOM_API_URL = {safe_api}
-
-
-def compute_lst_celsius(dn_b10: float, emissivity: float = 0.965) -> float:
-    """Compute Land Surface Temperature (°C) from Landsat 8/9 Collection-2 ST_B10."""
-    bt_kelvin = 0.00341802 * dn_b10 + 149.0
-    lst_k = bt_kelvin / (1.0 + (10.895 * bt_kelvin / 14388.0) * math.log(emissivity))
-    return round(lst_k - 273.15, 2)
-
-
-def compute_ndbi(swir1: float, nir: float) -> float:
-    """Compute Normalized Difference Built-up Index: (SWIR1 - NIR) / (SWIR1 + NIR)."""
-    denom = swir1 + nir
-    if denom == 0:
-        return 0.0
-    return round((swir1 - nir) / denom, 4)
-
-
-def run_step(inputs=None):
-    inputs = inputs or {{}}
-    dn_b10 = float(inputs.get("dn_b10", 47850.0))
-    swir1 = float(inputs.get("swir1", 0.29))
-    nir = float(inputs.get("nir", 0.19))
-    lst_c = compute_lst_celsius(dn_b10)
-    ndbi = compute_ndbi(swir1, nir)
-    return {{
-        "objective": OBJECTIVE,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "lst_celsius": lst_c,
-        "ndbi": ndbi,
-        "hotspot_flag": lst_c >= 38.0 and ndbi >= 0.15,
-        "status": "ok"
-    }}
-'''
-
-        if any(w in obj_lower for w in ["glof", "glacial", "bnn", "moraine", "chandra", "gepang"]):
-            return f'''"""Auto-synthesized GLOF hydrological & guardrail pipeline for: {objective[:80]}"""
-import math
-import time
-
-
-OBJECTIVE = {safe_obj}
-CUSTOM_API_URL = {safe_api}
-
-
-def compute_linear_reservoir_inflow(rain_mm: float, melt_mm: float, area_km2: float, prev_q: float = 0.0) -> float:
-    """Linear-reservoir hydrological routing (C_rain=0.75, C_melt=0.85)."""
-    q_inst = 0.001 * (0.75 * rain_mm + 0.85 * melt_mm) * (area_km2 * 1e6) / 86400.0
-    return round(0.75 * q_inst + 0.25 * prev_q, 4)
-
-
-def run_step(inputs=None):
-    inputs = inputs or {{}}
-    rain = float(inputs.get("rain_mm", 12.6))
-    melt = float(inputs.get("melt_mm", 3.16))
-    area = float(inputs.get("area_km2", 31.8))
-    pga_g = float(inputs.get("pga_g", 0.0007))
-    q_in = compute_linear_reservoir_inflow(rain, melt, area)
-    seismic_gate_active = pga_g <= 0.004
-    return {{
-        "objective": OBJECTIVE,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "routed_inflow_m3s": q_in,
-        "pga_g": pga_g,
-        "zero_shaking_gate_active": seismic_gate_active,
-        "status": "ok"
-    }}
-'''
-
-        return f'''"""Auto-synthesized project pipeline for: {objective[:80]}"""
-import time
-
-
-OBJECTIVE = {safe_obj}
-CUSTOM_API_URL = {safe_api}
-
-
-def compute_normalized_index(band_a: float, band_b: float) -> float:
-    denom = band_a + band_b
-    return round((band_a - band_b) / denom, 4) if denom != 0 else 0.0
-
-
-def run_step(inputs=None):
-    inputs = inputs or {{}}
-    a = float(inputs.get("band_a", 0.72))
-    b = float(inputs.get("band_b", 0.18))
-    idx_val = compute_normalized_index(a, b)
-    return {{
-        "objective": OBJECTIVE,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "index_value": idx_val,
-        "status": "ok"
-    }}
 '''
 
     def _build_connector_module(self, custom_api_url: Optional[str]) -> str:
@@ -373,7 +264,6 @@ def get_connector_manifest():
         safe_obj = json.dumps(objective)
         return f'''"""Pure-NumPy / Python sandbox model trainer & inference."""
 import math
-import random
 
 
 OBJECTIVE = {safe_obj}
@@ -397,7 +287,6 @@ def mc_dropout_predict(features, passes: int = 50, seed: int = 42):
         safe_name = json.dumps(project_name)
         safe_obj = json.dumps(objective)
         safe_path = json.dumps(project_path)
-        obj_lower = objective.lower()
 
         # This legacy swarm page is also used by the local agent endpoint. It
         # must remain data-bound: an objective is not evidence, so do not turn
@@ -716,54 +605,6 @@ class TestProjectPipeline(unittest.TestCase):
     def test_connector_manifest_is_explicit(self):
         manifest = get_connector_manifest()
         self.assertIn("status", manifest)
-
-if __name__ == "__main__":
-    unittest.main()
-'''
-        obj_lower = objective.lower()
-        if any(w in obj_lower for w in ["lst", "landsat", "ndbi", "thermal", "urban", "heat"]):
-            step_test = '''    def test_pipeline_step_runs(self):
-        res = run_step({"dn_b10": 47850.0, "swir1": 0.29, "nir": 0.19})
-        self.assertEqual(res["status"], "ok")
-        self.assertGreater(res["lst_celsius"], 20.0)
-        self.assertGreater(res["ndbi"], 0.1)
-        self.assertTrue(res["hotspot_flag"])'''
-        elif any(w in obj_lower for w in ["glof", "glacial", "bnn", "moraine", "chandra", "gepang"]):
-            step_test = '''    def test_pipeline_step_runs(self):
-        res = run_step({"rain_mm": 10.0, "melt_mm": 2.0, "area_km2": 30.0, "pga_g": 0.001})
-        self.assertEqual(res["status"], "ok")
-        self.assertTrue(res["zero_shaking_gate_active"])
-        self.assertGreater(res["routed_inflow_m3s"], 0.0)'''
-        else:
-            step_test = '''    def test_pipeline_step_runs(self):
-        res = run_step({"band_a": 0.72, "band_b": 0.18})
-        self.assertEqual(res["status"], "ok")
-        self.assertGreater(res["index_value"], 0.0)'''
-
-        return f'''import os
-import sys
-import unittest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.pipeline import run_step
-from src.connectors import get_connector_manifest
-from models.trainer import train_lightweight_model, mc_dropout_predict
-
-
-class TestProjectPipeline(unittest.TestCase):
-{step_test}
-
-    def test_connector_manifest(self):
-        manifest = get_connector_manifest()
-        self.assertIn("open_meteo", manifest)
-        self.assertIn("usgs_comcat", manifest)
-
-    def test_model_training_and_mc_dropout(self):
-        trained = train_lightweight_model(epochs=3)
-        self.assertEqual(trained["status"], "not_configured")
-        with self.assertRaises(NotImplementedError):
-            mc_dropout_predict([0.4, 0.6, 0.5], passes=25)
-
 
 if __name__ == "__main__":
     unittest.main()

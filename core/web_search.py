@@ -29,51 +29,10 @@ _USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 )
 
-_GREETINGS = {
-    "hi", "hii", "hello", "helo", "hey", "namaste", "good morning",
-    "good evening", "kaise ho", "kya haal", "test", "ping", "thanks",
-    "thank you", "ok", "okay",
-}
-
-_SEARCH_TRIGGERS = (
-    "search online",
-    "web search",
-    "online search",
-    "search karo",
-    "search on web",
-    "google",
-    "look up",
-    "lookup",
-    "find online",
-    "internet",
-    "latest",
-    "current",
-    "today",
-    "news",
-    "weather",
-    "price of",
-    "live ",
-    "recent ",
-    "2025",
-    "2026",
-    "taaza",
-    "aaj ka",
-    "online batao",
-    "who is",
-    "what is the",
-    "when is",
-    "where is",
-)
-
-
 def should_search_web(prompt: str) -> bool:
-    """Return True when the user prompt likely needs live/online web data."""
-    text = (prompt or "").strip().lower()
-    if not text or text in _GREETINGS:
-        return False
-    if text.startswith("search ") or " search " in text:
-        return True
-    return any(trigger in text for trigger in _SEARCH_TRIGGERS)
+    """Deprecated keyword gate kept for backwards compatibility; callers should invoke search_web as an LLM tool."""
+    _ = prompt
+    return False
 
 
 def _get_tavily_key() -> str:

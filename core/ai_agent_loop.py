@@ -139,7 +139,9 @@ def validate_workflow_against_catalog(
     # the intentional escape hatch for transformation and custom nodes.
     by_id = {str(n.get("id")): n for n in nodes or []}
     for e in edges or []:
-        src_node, tgt_node = by_id.get(str(e.get("source"))), by_id.get(str(e.get("target")))
+        edge_src = str(e.get("source") or "").strip()
+        edge_tgt = str(e.get("target") or "").strip()
+        src_node, tgt_node = by_id.get(edge_src), by_id.get(edge_tgt)
         if not src_node or not tgt_node:
             continue
         src_schema = catalog.get(src_node.get("type"), {})
@@ -154,14 +156,19 @@ def validate_workflow_against_catalog(
             src_type = str(src_def.get("port_type", "any")).lower().split(".")[-1]
             tgt_type = str(tgt_def.get("port_type", "any")).lower().split(".")[-1]
             if src_type != tgt_type and "any" not in {src_type, tgt_type}:
-                errors.append(f"Edge '{src}->{tgt}' is incompatible: {src_port} ({src_type}) -> {tgt_port} ({tgt_type}).")
+                errors.append(
+                    f"Edge '{edge_src}->{edge_tgt}' is incompatible: {src_port} ({src_type}) -> {tgt_port} ({tgt_type})."
+                )
 
-    # Required ports must be wired. This catches a model that generated valid
-    # node types but forgot the data dependency between them.
-    incoming_ports = {
-        str(edge.get("target")): {edge.get("targetHandle") or edge.get("target_port") or "input" for edge in edges or []}
-        for edge in edges or []
-    }
+    # Required ports must be wired. Build per-target sets accurately so ports
+    # on one node never leak into another node's validation.
+    incoming_ports: Dict[str, set] = {}
+    for edge in edges or []:
+        tgt_id = str(edge.get("target") or "").strip()
+        if not tgt_id:
+            continue
+        port_name = edge.get("targetHandle") or edge.get("target_port") or "input"
+        incoming_ports.setdefault(tgt_id, set()).add(port_name)
     for node in nodes or []:
         node_id = str(node.get("id"))
         node_type = node.get("type") or (node.get("data") or {}).get("node_type")
