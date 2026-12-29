@@ -736,7 +736,9 @@
       <div class="flex-1 overflow-y-auto p-2 space-y-2" id="coreNodesCatalogList">
         <div class="p-3 text-[11px] text-[#71717A] font-mono">Loading catalog...</div>
       </div>
-      <div class="p-2 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center gap-1.5 font-mono text-[10px]">
+      <div class="p-2 border-t border-[#E4E4E7] dark:border-[#27272A] flex items-center gap-1 font-mono text-[10px]">
+        <button id="btnToolbarUndo" onclick="projectUndo()" title="Undo workflow change (Ctrl+Z)" class="px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">Undo</button>
+        <button id="btnToolbarRedo" onclick="projectRedo()" title="Redo workflow change (Ctrl+Shift+Z)" class="px-2 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">Redo</button>
         <button onclick="exportWorkflowJson()" class="flex-1 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">Export</button>
         <label class="flex-1 py-1.5 text-center rounded-lg border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] cursor-pointer">
           Import<input type="file" accept=".json" class="hidden" onchange="importWorkflowJson(this)" />
@@ -857,14 +859,7 @@
                     onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendAiPrompt(); }"></textarea>
           <div class="flex items-center justify-between gap-1.5 pt-1.5 mt-1 border-t border-[#F4F4F5] dark:border-[#27272A]">
             <div class="flex items-center gap-1.5 flex-nowrap">
-              <div class="inline-flex p-0.5 rounded-full bg-[#F4F4F5] dark:bg-[#09090B] border border-[#E4E4E7] dark:border-[#27272A] flex-shrink-0">
-                <button type="button" id="btnModeAction" onclick="setChatMode('action')" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer">
-                  Action
-                </button>
-                <button type="button" id="btnModeAsk" onclick="setChatMode('ask')" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer">
-                  Ask
-                </button>
-              </div>
+              <span class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] text-[10px] font-mono text-[#71717A] whitespace-nowrap" title="Understands questions, workflow changes, execution, and repair">Autonomous</span>
               <button type="button" onclick="document.getElementById('chatFileInput').click()" class="px-2 py-0.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#09090B] hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] text-[#52525B] dark:text-[#A1A1AA] text-[11px] font-mono whitespace-nowrap flex items-center gap-1 transition cursor-pointer flex-shrink-0" title="Attach a document or image">
                 <i data-lucide="paperclip" class="w-3 h-3"></i>
                 <span>Attach</span>
@@ -1234,9 +1229,15 @@
       const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
       const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
+      if (t === 'local_data') return { color: '#0EA5E9', label: 'LOCAL FILE' };
       if (t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') return { color: '#18181B', label: 'DATA / API' };
+      if (t === 'switch_router') return { color: '#8B5CF6', label: 'ROUTER' };
+      if (t === 'merge') return { color: '#06B6D4', label: 'MERGE' };
+      if (t === 'loop') return { color: '#F59E0B', label: 'LOOP' };
+      if (t === 'subworkflow') return { color: '#6366F1', label: 'SUBFLOW' };
+      if (t === 'human_approval' || t === 'wait') return { color: '#EC4899', label: 'CONTROL' };
       if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
-      if (t === 'ai_prompt' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
+      if (t === 'ai_prompt' || t === 'replicate_sam3' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
       if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
       if (t === 'supabase_database') return { color: '#3ECF8E', label: 'SUPABASE' };
       if (t === 'output_dashboard' || c === 'output') return { color: '#F472B6', label: 'DASHBOARD' };
@@ -1252,8 +1253,13 @@
         if (cfg.schedule_interval && cfg.schedule_interval !== 'none (manual)') return `${cfg.schedule_interval.replace(/_/g, ' ')}`;
         return `${cfg.mode || 'manual'} trigger`;
       }
+      if (nt === 'local_data') return `${(cfg.file_path || 'upload file').split(/[\\/]/).pop()}`;
       if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
       if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
+      if (nt === 'switch_router') return `route by ${cfg.field || 'value'}`;
+      if (nt === 'merge') return `merge (${cfg.mode || 'combine'})`;
+      if (nt === 'loop') return `batch (${cfg.items_field || 'features'})`;
+      if (nt === 'subworkflow') return `flow ${cfg.project_id || cfg.workflow_id || 'subworkflow'}`;
       if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
       if (nt === 'supabase_database') return `SQL / API • ${cfg.supabase_project_ref || 'project ref required'}`;
       if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
@@ -1579,7 +1585,7 @@
       const container = document.getElementById('coreNodesCatalogList');
       if (!container) return;
       try {
-        const resp = await fetch(`${API_BASE}/api/nodes/catalog`);
+        const resp = await fetch(`${API_BASE}/api/nodes/catalog?include_extended=true`);
         const data = await resp.json();
         coreNodesCatalog = data.nodes || [];
         window.sourceDatasetsMap = data.source_datasets || {};
@@ -1587,7 +1593,7 @@
           container.innerHTML = `<div class="p-3 text-[11px] text-[#71717A] font-mono">No nodes registered.</div>`;
           return;
         }
-        const visibleCatalog = coreNodesCatalog.filter(n => n.node_type !== 'replicate_sam3');
+        const visibleCatalog = coreNodesCatalog;
         container.innerHTML = visibleCatalog.map(n => {
           const th = getBlockTheme(n.node_type, n.category);
           return `
@@ -2637,407 +2643,6 @@
       switchInspectorView(out ? 'preview' : 'config');
     }
 
-    function _legacyOpenNodeModal_unused(nodeId) {
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return;
-      activeStudioNode = node;
-
-      const d = node.data || {};
-      const role = (d.role || '').toLowerCase();
-      const cat = (d.category || '').toLowerCase();
-
-      document.getElementById('modalTitle').innerText = d.title || node.id;
-      document.getElementById('modalSubtitle').innerText = `ID: ${node.id} \u2022 Role: ${d.role || d.category || 'Step'}`;
-      document.getElementById('modalTypeBadge').innerText = d.category || 'Autonomous Node';
-      document.getElementById('modalIconBox').style.backgroundColor = d.category_color || '#FF6D5A';
-
-      // Dynamic Node-Specific UI Controls (Only relevant fields per node type)
-      const paramsContainer = document.getElementById('nodeParamsContainer');
-      let dynamicSpecificControls = '';
-
-      if (d.endpoint_url || role.includes('api') || role.includes('stream') || role.includes('telemetry') || role.includes('fetch') || cat.includes('api')) {
-        // API / Stream Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-sky-600 dark:text-sky-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="radio" class="w-3.5 h-3.5"></i> Live API Stream / Endpoint URL
-              </label>
-              <input type="text" id="modalInputUrl" value="${d.endpoint_url || ''}" placeholder="https://api.open-meteo.com/v1/forecast or http://stream.local"
-                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500 font-mono">
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Auth Type</label>
-                <select id="modalInputAuthType" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500">
-                  <option value="none" ${(!d.auth_type || d.auth_type==='none')?'selected':''}>No Auth (Public)</option>
-                  <option value="bearer" ${d.auth_type==='bearer'?'selected':''}>Bearer Token</option>
-                  <option value="api_key" ${d.auth_type==='api_key'?'selected':''}>API Key (Header)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Token / Key</label>
-                <input type="password" id="modalInputApiKey" value="${d.api_key || ''}" placeholder="API Key / Token..." class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-sky-500 font-mono">
-              </div>
-            </div>
-            <button onclick="saveNodeApiConfig('${node.id}')" class="w-full py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition">
-              <i data-lucide="check" class="w-3.5 h-3.5"></i> Apply to Node & Regenerate Script
-            </button>
-          </div>
-        `;
-      } else if (role.includes('model') || role.includes('neural') || role.includes('train') || role.includes('detect') || cat.includes('model') || cat.includes('ai')) {
-        // AI Model / Vision Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="brain" class="w-3.5 h-3.5"></i> AI Neural Architecture
-              </label>
-              <select id="modalInputArch" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500">
-                <option value="custom_cnn">Caldrexa Deep Residual CNN</option>
-                <option value="rf">Random Forest Pixel Classifier</option>
-              </select>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Confidence Threshold</label>
-                <input type="number" step="0.05" min="0.1" max="0.99" value="0.50" id="modalInputConf" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500 font-mono">
-              </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Execution Device</label>
-                <select id="modalInputDevice" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-purple-500">
-                  <option value="cuda">Local CUDA GPU</option>
-                  <option value="cpu">CPU Parallel</option>
-                </select>
-              </div>
-            </div>
-            <button onclick="saveNodeAiModelConfig('${node.id}')" class="w-full py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition">
-              <i data-lucide="cpu" class="w-3.5 h-3.5"></i> Update Model Parameters
-            </button>
-          </div>
-        `;
-      } else if (role.includes('email') || role.includes('mail') || role.includes('smtp') || cat.includes('email')) {
-        // Email Dispatch Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-red-600 dark:text-red-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="mail" class="w-3.5 h-3.5"></i> Recipient Email Address
-              </label>
-              <input type="email" id="modalInputEmail" value="analyst@disaster-response.gov.in" placeholder="recipient@domain.com"
-                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-red-500 font-mono">
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Email Subject</label>
-              <input type="text" id="modalInputSubject" value="[HIGH ALERT] Satellite Anomaly & Burn Boundary Detected"
-                     class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-red-500">
-            </div>
-            <div class="p-2 rounded-lg bg-red-50/50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 flex items-center justify-between">
-              <span class="text-[11px] font-medium text-red-800 dark:text-red-300">Attach GeoJSON / GeoTIFF</span>
-              <input type="checkbox" checked class="rounded text-red-600 focus:ring-red-500">
-            </div>
-          </div>
-        `;
-      } else if (role.includes('mcdm') || role.includes('analytic hierarchy') || role.includes('ahp') || role.includes('multicriteria')) {
-        // Multi-Criteria Decision Making (MCDM / AHP) Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="scale" class="w-3.5 h-3.5"></i> MCDM / Multi-Criteria Method
-              </label>
-              <select id="modalInputMcdmMethod" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500">
-                <option value="ahp">Analytical Hierarchy Process (AHP)</option>
-                <option value="topsis">TOPSIS Hazard Ranking</option>
-                <option value="wlc">Weighted Linear Combination (WLC)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Layer Criteria Weights (Slope, Aspect, NDVI, Elevation)</label>
-              <input type="text" value="0.35, 0.25, 0.25, 0.15" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500 font-mono">
-            </div>
-            <div class="p-2 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
-              <span class="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">Consistency Ratio (CR &lt; 0.10)</span>
-              <span class="text-xs font-bold text-emerald-600 font-mono">0.042 (Valid)</span>
-            </div>
-          </div>
-        `;
-      } else if (role.includes('trigger') || role.includes('cron') || role.includes('watch') || cat.includes('trigger')) {
-        // Trigger / Schedule Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="clock" class="w-3.5 h-3.5"></i> Trigger Interval & Mode
-              </label>
-              <select id="modalInputInterval" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-amber-500">
-                <option value="20s">Continuous Interval (Every 20 Seconds)</option>
-                <option value="1m">Periodic Watcher (Every 1 Minute)</option>
-                <option value="5m">Scheduled Run (Every 5 Minutes)</option>
-                <option value="cron">Custom Cron</option>
-              </select>
-            </div>
-            <div class="flex items-center justify-between p-2 rounded-lg bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-              <span class="text-[11px] font-semibold text-amber-800 dark:text-amber-300">Trigger Status</span>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-white">Active</span>
-            </div>
-          </div>
-        `;
-      } else if (role.includes('alert') || role.includes('action') || role.includes('notify') || cat.includes('action')) {
-        // Alert / Notification Node UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase mb-1 flex items-center gap-1">
-                <i data-lucide="bell" class="w-3.5 h-3.5"></i> Emergency Alert Channel
-              </label>
-              <select id="modalInputChannel" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-rose-500">
-                <option value="webhook">HTTP Webhook (JSON POST)</option>
-                <option value="slack">Slack / Discord Notification</option>
-                <option value="geojson">Export GeoJSON Alert Layer</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Trigger Condition</label>
-              <input type="text" id="modalInputCondition" value="severity == 'HIGH' or anomaly_score > 0.8" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-rose-500 font-mono">
-            </div>
-          </div>
-        `;
-      } else {
-        // General Dynamic Step UI
-        dynamicSpecificControls = `
-          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 space-y-1">
-            <p class="font-semibold text-slate-700 dark:text-slate-300">Autonomous Step Configuration</p>
-            <p>Configured dynamically for this step. View or edit Python code in the right panel.</p>
-          </div>
-        `;
-      }
-
-      paramsContainer.innerHTML = `
-        <div>
-          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Step Name</label>
-          <input type="text" id="modalInputTitle" value="${d.title || ''}" onchange="updateNodeTitle('${node.id}', this.value)" class="w-full p-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:border-[#FF6D5A]">
-        </div>
-        <div>
-          <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Execution Role</label>
-          <input type="text" value="${d.role || ''}" readonly class="w-full p-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400">
-        </div>
-        ${dynamicSpecificControls}
-      `;
-
-      // Python Code Preview
-      document.getElementById('nodeCodePreview').value = d.generated_code || '# Code synthesized autonomously by Caldrexa Engine.\n';
-
-      // Inspector Data
-      switchInspectorTab(inspectorCurrentTab);
-
-      document.getElementById('nodeModal').classList.remove('hidden');
-      lucide.createIcons();
-    }
-
-    function saveNodeAiModelConfig(nodeId) {
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return;
-      const arch = document.getElementById('modalInputArch').value;
-      const conf = document.getElementById('modalInputConf').value;
-      const dev = document.getElementById('modalInputDevice').value;
-      node.data.model_arch = arch;
-      node.data.confidence = parseFloat(conf);
-      node.data.device = dev;
-      node.data.config = {
-        ...(node.data.config || {}),
-        model_arch: arch,
-        confidence_threshold: parseFloat(conf),
-        device: dev
-      };
-      node.parameters = { ...(node.parameters || {}), ...(node.data.config || {}) };
-      // Saving model parameters must never manufacture detections or a fake
-      // successful inference. Preserve executable code supplied by the user
-      // or compiler; otherwise expose an explicit unconfigured state that the
-      // backend can report instead of pretending to have run a model.
-      if (!node.data.generated_code && !node.data.config.code) {
-        node.data.generated_code = `def run(inputs, config, ctx):
-    ctx.log("AI model parameters saved; no inference provider is configured.")
-    return {"outputs": {"result": {"inference_status": "not_configured", "model_arch": "${arch}", "confidence_threshold": ${conf}, "device": "${dev}"}}}
-`;
-        node.data.config.code = node.data.generated_code;
-      }
-      document.getElementById('nodeCodePreview').value = node.data.generated_code;
-      persistCurrentFlow();
-      showToast("Model parameters saved for " + (node.data.title || nodeId));
-    }
-
-    let isModalFullscreen = false;
-
-    function toggleNodeModalFullscreen() {
-      const modalWrapper = document.getElementById('nodeModal');
-      const modalCard = document.getElementById('nodeModalCard');
-      const icon = document.getElementById('modalFullscreenIcon');
-      const text = document.getElementById('modalFullscreenText');
-      isModalFullscreen = !isModalFullscreen;
-
-      if (isModalFullscreen) {
-        modalWrapper.classList.remove('p-4');
-        modalWrapper.classList.add('p-0');
-        modalCard.classList.remove('max-w-4xl', 'rounded-2xl', 'h-[85vh]');
-        modalCard.classList.add('max-w-none', 'rounded-none', 'w-full', 'h-full');
-        icon.setAttribute('data-lucide', 'minimize-2');
-        text.innerText = 'Exit Fullscreen';
-      } else {
-        modalWrapper.classList.add('p-4');
-        modalWrapper.classList.remove('p-0');
-        modalCard.classList.add('max-w-4xl', 'rounded-2xl', 'h-[85vh]');
-        modalCard.classList.remove('max-w-none', 'rounded-none', 'w-full', 'h-full');
-        icon.setAttribute('data-lucide', 'maximize-2');
-        text.innerText = 'Fullscreen';
-      }
-      lucide.createIcons();
-    }
-
-    function closeNodeModal() {
-      if (isModalFullscreen) {
-        toggleNodeModalFullscreen();
-      }
-      document.getElementById('nodeModal').classList.add('hidden');
-    }
-
-    function updateNodeTitle(nodeId, newTitle) {
-      const node = nodes.find(n => n.id === nodeId);
-      if (node && newTitle.trim()) {
-        node.data.title = newTitle.trim();
-        renderCanvasGraph();
-      }
-    }
-
-    let inspectorMapInstance = null;
-
-    function switchInspectorTab(tab) {
-      inspectorCurrentTab = tab;
-      const tabInput = document.getElementById('tabBtn_inspector_input');
-      const tabOutput = document.getElementById('tabBtn_inspector_output');
-      const tabSpatial = document.getElementById('tabBtn_inspector_spatial');
-      const jsonView = document.getElementById('inspectorJsonView');
-      const spatialView = document.getElementById('inspectorSpatialView');
-
-      [tabInput, tabOutput, tabSpatial].forEach(b => {
-        b.className = "px-3 py-2.5 font-bold text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center gap-1.5";
-      });
-
-      if (tab === 'spatial') {
-        tabSpatial.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-sky-500 text-sky-500 flex items-center gap-1.5";
-        jsonView.classList.add('hidden');
-        spatialView.classList.remove('hidden');
-
-        // Initialize/update the inspector from the selected node's real
-        // execution payload. Never manufacture a Delhi bbox, raster, polygon,
-        // scene id, confidence score, or area when a node has no output.
-        setTimeout(() => {
-          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
-          const raw = exec ? (exec.output || {}) : {};
-          const output = Array.isArray(raw) ? (raw[0]?.json || {}) : raw;
-          const result = output?.outputs?.result || output?.result || output?.outputs?.data || output?.data || output || {};
-          const geojson = result?.geojson || output?.preview?.geojson || null;
-          const raster = result?.raster_layer || output?.raster_layer || output?.preview?.raster_layer || null;
-          const rasterItems = Array.isArray(result?.raster_layers) && result.raster_layers.length
-            ? result.raster_layers
-            : (raster ? [raster] : []);
-          const nodeConfig = activeStudioNode?.data?.config || {};
-
-          if (!inspectorMapInstance) {
-            inspectorMapInstance = L.map('inspectorLeafletMap').setView([20, 0], 2);
-            inspectorMapInstance._caldrexaBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-              maxZoom: 19,
-              attribution: 'Esri World Street'
-            }).addTo(inspectorMapInstance);
-          } else {
-            inspectorMapInstance.invalidateSize();
-          }
-
-          // Clear previous real output layers, keeping only the basemap.
-          inspectorMapInstance.eachLayer(layer => {
-            if (layer instanceof L.GeoJSON || layer instanceof L.ImageOverlay || layer instanceof L.TileLayer && layer !== inspectorMapInstance._caldrexaBaseLayer) {
-              inspectorMapInstance.removeLayer(layer);
-            }
-          });
-          const layers = [];
-          if (geojson && geojson.type === 'FeatureCollection') {
-            const layer = L.geoJSON(geojson, {
-              style: { color: '#0EA5E9', weight: 2, fillColor: '#0EA5E9', fillOpacity: 0.22 },
-              pointToLayer: (feature, latlng) => L.circleMarker(latlng, { radius: 6, color: '#0EA5E9', fillColor: '#0EA5E9', fillOpacity: 0.7, weight: 2 }),
-              onEachFeature: (feature, child) => child.bindPopup(`<pre class="text-[10px] max-w-xs overflow-auto">${escapeInspectorText(JSON.stringify(feature.properties || {}, null, 2))}</pre>`)
-            }).addTo(inspectorMapInstance);
-            layers.push(layer);
-          }
-          rasterItems.forEach((item, index) => {
-            if (item && item.url && Array.isArray(item.bounds)) {
-              const defaultOpacity = item.overlay_role === 'segmentation_mask' ? 0.72 : (index === 0 && rasterItems.length > 1 ? 0.55 : 0.82);
-              layers.push(L.imageOverlay(item.url, item.bounds, { opacity: Number(item.opacity ?? defaultOpacity), interactive: true }).addTo(inspectorMapInstance));
-            } else if (item && item.tile_url) {
-              layers.push(L.tileLayer(item.tile_url, { opacity: Number(item.opacity ?? 0.82), maxZoom: 20 }).addTo(inspectorMapInstance));
-            }
-          });
-          if (layers.length) {
-            const group = L.featureGroup(layers);
-            try { inspectorMapInstance.fitBounds(group.getBounds(), { padding: [12, 12], maxZoom: 16 }); } catch (_) {}
-          } else {
-            const bbox = String(nodeConfig.bbox || '').split(',').map(Number);
-            if (bbox.length === 4 && bbox.every(Number.isFinite)) {
-              inspectorMapInstance.fitBounds([[bbox[1], bbox[0]], [bbox[3], bbox[2]]], { padding: [12, 12], maxZoom: 14 });
-            } else {
-              inspectorMapInstance.setView([20, 0], 2);
-            }
-          }
-        }, 150);
-
-      } else {
-        spatialView.classList.add('hidden');
-        jsonView.classList.remove('hidden');
-
-        if (tab === 'input') {
-          tabInput.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-[#FF6D5A] text-[#FF6D5A] flex items-center gap-1.5";
-          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
-          const inputData = exec ? exec.input : [{ json: { status: "READY", source: "upstream_node", payload: "Awaiting execution" } }];
-          jsonView.innerText = JSON.stringify(inputData, null, 2);
-        } else {
-          tabOutput.className = "px-3 py-2.5 font-bold text-xs border-b-2 border-[#FF6D5A] text-[#FF6D5A] flex items-center gap-1.5";
-          const exec = nodeExecutionData[activeStudioNode ? activeStudioNode.id : ''];
-          const outputData = exec ? exec.output : [{ json: { status: "IDLE", summary: "Click 'Test Step' to execute and inspect" } }];
-          jsonView.innerText = JSON.stringify(outputData, null, 2);
-        }
-      }
-    }
-
-    async function testCurrentNodeStep() {
-      if (!activeStudioNode) return;
-      const btn = document.getElementById('btnTestStep');
-      btn.innerText = "Testing...";
-      try {
-        const resp = await fetch(`${API_BASE}/api/execute/test-step`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            node: activeStudioNode,
-            input_data: { test_mode: true, timestamp: Date.now() }
-          })
-        });
-        const res = await resp.json();
-        nodeExecutionData[activeStudioNode.id] = {
-          input: { test_mode: true },
-          output: [{ json: res.output }],
-          duration: res.duration_ms
-        };
-        updateNodeCardPreview(activeStudioNode.id, res.output, res.duration_ms);
-        syncNodeToSupabase(activeStudioNode.id, (activeStudioNode.data && activeStudioNode.data.title) || activeStudioNode.id, 'success', res.output, res.duration_ms);
-        switchInspectorTab('output');
-        showToast(`Tested step in ${res.duration_ms}ms.`);
-      } catch (e) {
-        showToast("Failed to test step: " + e.message, true, 3200);
-      } finally {
-        btn.innerHTML = `<i data-lucide="play" class="w-3 h-3 fill-current"></i><span>Test Step</span>`;
-        lucide.createIcons();
-      }
-    }
-
     // AI CO-PILOT CHAT
     let chatHistory = [];
     let selectedChatModel = '';
@@ -3104,24 +2709,11 @@
       sendAiPrompt();
     }
 
-    let chatMode = 'action';
+    // One autonomous chat handles questions, workflow edits, execution, and repair.
+    let chatMode = 'agent';
     let chatAttachments = [];
 
-    function setChatMode(mode) {
-      chatMode = mode === 'ask' ? 'ask' : 'action';
-      const btnAction = document.getElementById('btnModeAction');
-      const btnAsk = document.getElementById('btnModeAsk');
-      const hint = document.getElementById('chatModeHint');
-      const activeCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap bg-white dark:bg-[#27272A] text-[#18181B] dark:text-white shadow-xs transition cursor-pointer';
-      const idleCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-medium whitespace-nowrap text-[#71717A] hover:text-[#18181B] dark:hover:text-white transition cursor-pointer';
-      if (btnAction && btnAsk) {
-        btnAction.className = chatMode === 'action' ? activeCls : idleCls;
-        btnAsk.className = chatMode === 'ask' ? activeCls : idleCls;
-      }
-      if (hint) {
-        hint.innerText = chatMode === 'ask' ? 'Answers without editing canvas' : 'Builds & runs workflows';
-      }
-    }
+    function setChatMode(_mode) { chatMode = 'agent'; }
 
     function renderChatAttachments() {
       const box = document.getElementById('chatAttachmentChips');
@@ -3350,6 +2942,37 @@
           if (data.auto_execute) {
             setTimeout(() => executeWorkflow(), 350);
           }
+        } else if (data.action === 'agent_run') {
+          const newPid = data.project_id || currentProjectId;
+          if (newPid) {
+            currentProjectId = newPid;
+            if (window.location.protocol !== 'file:') {
+              window.history.pushState({}, '', `/${newPid}`);
+            }
+            refreshProjectSwitcher();
+          }
+          if (data.flow && Array.isArray(data.flow.nodes) && data.flow.nodes.length) {
+            nodes = data.flow.nodes;
+            edges = data.flow.edges || [];
+            workflowTitle = data.flow.flow_title || `Workspace • ${newPid}`;
+            const titleEl = document.getElementById('workflowTitleDisplay');
+            if (titleEl) titleEl.innerText = workflowTitle;
+            renderCanvasGraph();
+            if (nodes.some(n => (n.type || n.data?.node_type) === 'output_dashboard')) {
+              showProjectDashboardButton(newPid);
+            }
+          }
+          appendChatMessage('bot', `
+            <div class="space-y-2">
+              <div class="flex items-center justify-between text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                <span>✓ Autonomous Agent (${data.steps_taken || (data.trace || []).length || 1} steps • ${totalSec}s)</span>
+                ${newPid ? `<a href="/${newPid}/dashboard" target="_blank" class="underline font-semibold">Dashboard ↗</a>` : ''}
+              </div>
+              <p class="leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line">${data.reply || 'Autonomous task completed.'}</p>
+              ${nodes.length ? `<button onclick="executeWorkflow()" class="w-full py-1.5 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono font-medium text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"><i data-lucide="play" class="w-3 h-3 fill-current"></i> Execute Workflow Now</button>` : ''}
+            </div>
+          `);
+          lucide.createIcons();
         } else if (data.action === 'add_node' && data.node) {
           nodes.push(data.node);
           if (nodes.length > 1) {
@@ -3515,95 +3138,6 @@
     }
 
 
-
-    // IN-BOX API & SENSOR CONFIGURATION FOR ANY NODE
-    async function saveNodeApiConfig(nodeId) {
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return;
-      const url = document.getElementById('modalInputUrl').value.trim();
-      const authType = document.getElementById('modalInputAuthType').value;
-      const key = document.getElementById('modalInputApiKey').value.trim();
-
-      node.data.endpoint_url = url;
-      node.data.auth_type = authType;
-      const secretName = `NODE_API_${String(nodeId).replace(/[^A-Za-z0-9_]/g, '_').toUpperCase()}`;
-      if (key) {
-        const secretResp = await fetch(`${API_BASE}/api/secrets`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: secretName, value: key })
-        });
-        if (!secretResp.ok) throw new Error('Could not save API key to the encrypted vault');
-      }
-
-      if (url) {
-        node.data.category = "API / Telemetry Stream";
-        node.data.category_color = "#0284C7";
-        node.data.generated_code = `# Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
-
-import os
-import sys
-import time
-import json
-import urllib.request
-
-def execute_node(input_data=None, user_files=None, config=None):
-    url = "${url}"
-    headers = {"User-Agent": "CaldrexaAutonomousOS/2.0"}
-    ${key ? (authType === 'bearer' ? 'headers["Authorization"] = f"Bearer ' + key + '"' : 'headers["X-API-Key"] = "' + key + '"') : ''}
-    
-    results = {
-        "role": "${node.data.role || 'API Stream Ingestion'}",
-        "endpoint": url,
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "status": "success",
-        "metrics": {}
-    }
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as response:
-            raw = response.read().decode('utf-8')
-            try:
-                data = json.loads(raw)
-            except Exception:
-                data = {"raw_preview": raw[:500]}
-            results["data"] = data
-            results["summary"] = f"Polled live API: {url}"
-            results["metrics"]["bytes_received"] = len(raw)
-            results["metrics"]["http_status"] = response.status
-    except Exception as e:
-        results["status"] = "failed"
-        results["error"] = str(e)
-        results["data"] = {"error": str(e)}
-        results["summary"] = f"Live API request failed: {url}"
-        
-    return results
-
-if __name__ == '__main__':
-    print(execute_node())
-`;
-      }
-      // Do not persist an API key inside generated Python. Keep the editable
-      // node config as the source of truth; the backend vault protects
-      // sensitive fields when the flow is saved.
-      node.data.config = {
-        ...(node.data.config || {}),
-        endpoint_url: url,
-        auth_type: authType,
-        secret_name: secretName,
-        api_key: ''
-      };
-      node.parameters = { ...(node.parameters || {}), ...(node.data.config || {}) };
-      node.data.generated_code = `def run(inputs, config, ctx):
-    ctx.log("Configure this endpoint as an API Request node for live execution.")
-    return {"outputs": {"result": {"status": "not_configured", "endpoint": config.get("endpoint_url", "")}}}
-`;
-      document.getElementById('nodeCodePreview').value = node.data.generated_code;
-      renderCanvasGraph();
-      persistCurrentFlow();
-      showToast("Updated API and parameters for " + (node.data.title || nodeId));
-    }
 
     // FREE LLM API INTEGRATION
     function toggleOpenRouterSettings() {
@@ -5007,35 +4541,54 @@ if __name__ == '__main__':
     </div>
   </div>
   <script>
+    function _resolveActiveWorkspaceProjectId() {
+      if (typeof currentProjectId !== 'undefined' && currentProjectId) return currentProjectId;
+      if (typeof workspaceSlug !== 'undefined' && workspaceSlug) return workspaceSlug;
+      return 'default';
+    }
     async function projectUndo() {
-      const pid = typeof activeProjectId !== 'undefined' && activeProjectId ? activeProjectId : 'default';
+      const pid = _resolveActiveWorkspaceProjectId();
       try {
         const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/undo`, { method: 'POST' });
         const d = await r.json();
         if (d.status === 'success' && d.flow) {
           nodes = d.flow.nodes || [];
           edges = d.flow.edges || [];
+          if (d.flow.flow_title) {
+            workflowTitle = d.flow.flow_title;
+            const titleEl = document.getElementById('workflowTitleDisplay');
+            if (titleEl) titleEl.innerText = workflowTitle;
+          }
           renderCanvasGraph();
           showToast(`Reverted to ${d.restored_rev_id}`);
+          return d;
         } else {
           showToast(d.message || 'Nothing to undo');
+          return d;
         }
-      } catch (e) { showToast('Undo failed: ' + e.message); }
+      } catch (e) { showToast('Undo failed: ' + e.message); return { status: 'error', message: e.message }; }
     }
     async function projectRedo() {
-      const pid = typeof activeProjectId !== 'undefined' && activeProjectId ? activeProjectId : 'default';
+      const pid = _resolveActiveWorkspaceProjectId();
       try {
         const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/redo`, { method: 'POST' });
         const d = await r.json();
         if (d.status === 'success' && d.flow) {
           nodes = d.flow.nodes || [];
           edges = d.flow.edges || [];
+          if (d.flow.flow_title) {
+            workflowTitle = d.flow.flow_title;
+            const titleEl = document.getElementById('workflowTitleDisplay');
+            if (titleEl) titleEl.innerText = workflowTitle;
+          }
           renderCanvasGraph();
           showToast(`Restored ${d.restored_rev_id}`);
+          return d;
         } else {
           showToast(d.message || 'Nothing to redo');
+          return d;
         }
-      } catch (e) { showToast('Redo failed: ' + e.message); }
+      } catch (e) { showToast('Redo failed: ' + e.message); return { status: 'error', message: e.message }; }
     }
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes((e.target?.tagName || '').toUpperCase())) {

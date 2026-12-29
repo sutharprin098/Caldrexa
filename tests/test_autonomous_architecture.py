@@ -18,10 +18,10 @@ from core.visualization_registry import VisualizationRegistry
 def test_registry_exposes_control_and_execution_metadata():
     catalog = get_compact_node_catalog()
     by_type = {item["node_type"]: item for item in catalog}
-    assert {"wait", "human_approval", "loop"}.issubset(by_type)
-    assert "capabilities" in by_type["loop"]
-    assert "execution_requirements" in by_type["loop"]
-    assert any(port["name"] == "item" for port in by_type["loop"]["outputs"])
+    assert set(by_type) == {"trigger", "data", "processing", "logic", "storage", "output"}
+    assert {"wait", "loop", "merge", "branching"}.issubset(set(by_type["logic"]["capabilities"]))
+    assert "execution_requirements" in by_type["logic"]
+    assert any(port["name"] == "item" for port in by_type["logic"]["outputs"])
 
 
 def test_data_source_has_no_geographic_or_provider_default():
@@ -156,7 +156,7 @@ def test_boundary_request_can_build_a_real_boundary_workflow_without_ai_provider
     monkeypatch.setattr(DynamicCompilerEngine, "_native_agent_enabled", staticmethod(lambda: False))
     with patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""):
         flow = DynamicCompilerEngine().synthesize_flow("Add Pakistan boundary")
-    source = next(node for node in flow["nodes"] if node["type"] == "data_source")
+    source = next(node for node in flow["nodes"] if node["type"] == "data")
     assert source["data"]["config"]["collection"] == "boundary"
     assert source["data"]["config"]["place_name"] == "Pakistan"
     assert source["data"]["config"]["bbox"] == ""
@@ -167,7 +167,7 @@ def test_multiple_add_actions_create_multiple_registered_nodes_and_valid_edges(m
     source = [{"id": "source", "type": "data_source", "data": {"title": "Source", "node_type": "data_source", "config": {"source": "x", "collection": "y", "bbox": "1,2,3,4"}}}]
     result = DynamicCompilerEngine().modify_flow(source, [], "Add a new alert node and a Python processing step")
     assert result["status"] == "success"
-    assert {node["type"] for node in result["nodes"]} >= {"data_source", "alert", "python_process"}
+    assert {node["type"] for node in result["nodes"]} >= {"data", "output", "processing"}
     assert all(edge["source"] in {node["id"] for node in result["nodes"]} and edge["target"] in {node["id"] for node in result["nodes"]} for edge in result["edges"])
 
 

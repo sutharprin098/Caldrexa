@@ -107,7 +107,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None), \
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             flow = DynamicCompilerEngine().synthesize_flow("Load local building data/storage/openstreetmap_latest.geojson and show a dashboard")
-        local = [node for node in flow["nodes"] if node["type"] == "local_data"]
+        local = [node for node in flow["nodes"] if node["type"] == "data" and node["data"]["config"].get("adapter") == "local"]
         self.assertEqual(len(local), 1)
         self.assertEqual(local[0]["data"]["config"]["file_path"], "data/storage/openstreetmap_latest.geojson")
         self.assertFalse(any(node.get("data", {}).get("config", {}).get("source") == "openstreetmap" for node in flow["nodes"]))
@@ -138,13 +138,13 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             }
             with patch.object(compiler, "_ai_plan_open_request", return_value=mock_plan):
                 flow = compiler.synthesize_flow("Monitor NDVI in Delhi and alert when mean NDVI is below 0.25")
-            alert = next(node for node in flow["nodes"] if node["type"] == "alert")
+            alert = next(node for node in flow["nodes"] if node["type"] == "output" and node["data"]["config"].get("output_mode") == "alert")
             self.assertEqual({k: alert["data"]["config"][k] for k in ("condition", "metric_key", "threshold")},
                              {"condition": "lt", "metric_key": "mean_ndvi", "threshold": 0.25})
             nodes = [{"id": "p", "type": "python_process", "data": {"title": "NDVI", "config": {}}}]
             edited = compiler.modify_flow(nodes, [], "Add an alert when mean NDVI is at least 0.25")
-            alert = next(node for node in edited["nodes"] if node["type"] == "alert")
-            self.assertEqual(alert["type"], "alert")
+            alert = next(node for node in edited["nodes"] if node["type"] == "output" and node["data"]["config"].get("output_mode") == "alert")
+            self.assertEqual(alert["type"], "output")
 
     def test_alert_comparisons_respect_inclusive_boundaries(self):
         from core.nodes.pipeline_nodes import AlertNode
@@ -189,7 +189,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             flow = DynamicCompilerEngine().synthesize_flow("Monitor earthquakes in Delhi and if max_magnitude <= 4.5 then alert")
-        cond_node = next((node for node in flow["nodes"] if node["type"] == "condition_if"), None)
+        cond_node = next((node for node in flow["nodes"] if node["type"] == "logic" and node["data"]["config"].get("operation") == "condition"), None)
         self.assertIsNotNone(cond_node)
         config = cond_node["data"]["config"]
         ctx = ExecutionContext("job", "run", "node", os.getcwd())
@@ -248,7 +248,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
                     pass
                 run = store.get_run_status(run_id)
             self.assertEqual(run["status"], "completed")
-            local_job = next(job for job in run["jobs"] if job["node_type"] == "local_data")
+            local_job = next(job for job in run["jobs"] if job["node_type"] == "data")
             self.assertEqual(local_job["status"], "completed")
             self.assertEqual(local_job["result"]["outputs"]["data"]["geojson"]["features"][0]["properties"]["name"], "observed")
 
@@ -277,7 +277,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             flow = DynamicCompilerEngine().synthesize_flow("Fetch Delhi weather, analyze it, wait for human approval, then show dashboard")
         node_types = [node["type"] for node in flow["nodes"]]
         self.assertNotIn("human_approval", node_types)
-        self.assertIn("output_dashboard", node_types)
+        self.assertIn("output", node_types)
 
     def test_repeated_ai_edit_does_not_add_approval_gate(self):
         compiler = DynamicCompilerEngine()
@@ -407,7 +407,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
         with patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
             edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.")
-        ai_node = next(node for node in edited["nodes"] if node["type"] == "ai_prompt")
+        ai_node = next(node for node in edited["nodes"] if node["type"] == "processing" and node["data"]["config"].get("engine") == "ai_llm")
         self.assertIn("top 3 at-risk hospitals", ai_node["data"]["config"]["user_prompt"])
         self.assertEqual({(edge["source"], edge["target"]) for edge in edited["edges"]},
                          {("python", ai_node["id"]), (ai_node["id"], "dashboard")})
@@ -438,7 +438,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["action"], "synthesize_flow")
-        ai_node = next(node for node in data["flow"]["nodes"] if node["type"] == "ai_prompt")
+        ai_node = next(node for node in data["flow"]["nodes"] if node["type"] == "processing" and node["data"]["config"].get("engine") == "ai_llm")
         self.assertEqual({(edge["source"], edge["target"]) for edge in data["flow"]["edges"]},
                          {("python", ai_node["id"]), (ai_node["id"], "dashboard")})
 
@@ -478,13 +478,13 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
             flow = DynamicCompilerEngine().synthesize_flow(prompt)
 
-        sources = [node for node in flow["nodes"] if node["type"] == "data_source"]
+        sources = [node for node in flow["nodes"] if node["type"] == "data"]
         self.assertEqual({node["data"]["config"]["source"] for node in sources}, {"open_meteo", "usgs_feeds"})
         weather = next(node for node in sources if node["data"]["config"]["source"] == "open_meteo")
         usgs = next(node for node in sources if node["data"]["config"]["source"] == "usgs_feeds")
         self.assertIn("77.10,28.50", weather["data"]["config"]["bbox"])
         self.assertIn("85.20,27.60", usgs["data"]["config"]["bbox"])
-        python_node = next(node for node in flow["nodes"] if node["type"] == "python_process")
+        python_node = next(node for node in flow["nodes"] if node["type"] == "processing")
         self.assertEqual(
             {edge["source"] for edge in flow["edges"] if edge["target"] == python_node["id"]},
             {weather["id"], usgs["id"]},
@@ -532,7 +532,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
 
         NodeRegistry.load_builtins()
         catalog = {entry["node_type"]: entry for entry in NodeRegistry.get_catalog(include_extended=True)}
-        self.assertIn("replicate_sam3", catalog)
+        self.assertNotIn("replicate_sam3", catalog)
+        self.assertIn("external_model", catalog["processing"]["capabilities"])
         # Verify offline compiler does not synthesize hardcoded airport/aircraft templates.
         with patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=None):
@@ -657,8 +658,9 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         from core.nodes.pipeline_nodes import ReplicateSam3Node
         from backend.server import app
 
+        from core.nodes.engines import ExternalModelEngine
         with patch("core.secrets_vault.get_secret", return_value="r8_test_token"), \
-                patch.object(ReplicateSam3Node, "_request", return_value={"id": "acct_1", "username": "tester"}):
+                patch.object(ExternalModelEngine, "request_replicate", return_value={"id": "acct_1", "username": "tester"}):
             response = TestClient(app).post("/api/replicate/test")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "connected")
@@ -691,7 +693,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"a": {"main": [[{"node": "b", "type": "main", "index": 0}]]}},
         )
         self.assertEqual(nodes[0]["type"], "trigger")
-        self.assertEqual(nodes[1]["type"], "http_request")
+        self.assertEqual(nodes[1]["type"], "data")
+        self.assertEqual(nodes[1]["data"]["config"]["adapter"], "api")
         self.assertEqual(edges[0]["source"], "a")
         self.assertEqual(edges[0]["target"], "b")
         self.assertEqual(

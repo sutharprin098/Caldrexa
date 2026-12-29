@@ -210,7 +210,8 @@ class AOIReader:
     # ------------------------------------------------------------ reading
     def read_window(self, href: str, aoi_bounds_wgs84: Sequence[float], *, band: int = 1,
                     target_resolution_m: Optional[float] = None, resampling: str = "nearest",
-                    out_path: Optional[str | Path] = None, _grid: Optional[dict] = None) -> ReadResult:
+                    out_path: Optional[str | Path] = None, budget_approved: bool = False,
+                    _grid: Optional[dict] = None) -> ReadResult:
         """Read the AOI window of `band` from a local or remote raster.
 
         `aoi_bounds_wgs84` = (west, south, east, north).  The window is the AOI
@@ -240,11 +241,12 @@ class AOIReader:
             return res
 
         cur = href
+        from core.data_lake import ResourceBudgetExceeded
         for attempt in (0, 1):
             try:
-                res = self._read_uncached(cur, bounds, band, target_resolution_m, resampling, _grid)
+                res = self._read_uncached(cur, bounds, band, target_resolution_m, resampling, _grid, budget_approved=budget_approved)
                 break
-            except CogReadError:
+            except (CogReadError, ResourceBudgetExceeded):
                 raise
             except Exception as e:
                 if attempt == 0 and self.sign_fn and _is_403(e):
@@ -305,7 +307,8 @@ class AOIReader:
             cache_hit=True, path=str(path), nodata=nodata, href=strip_query(href))
 
     def _read_uncached(self, href: str, bounds, band: int, target_res: Optional[float], resampling: str,
-                       grid: Optional[dict]):
+                       grid: Optional[dict], budget_approved: bool = False):
+        from core.data_lake import ResourceBudgetExceeded, _budget_limits
         rs = _RESAMPLING[resampling]
         env = rasterio.Env(**GDAL_ENV)
         with env:
@@ -324,7 +327,22 @@ class AOIReader:
                 meta = {"tags": src.tags(), "band_tags": src.tags(band),
                         "description": src.descriptions[band - 1], "scale": src.scales[band - 1],
                         "offset": src.offsets[band - 1]}
+                limits = _budget_limits()
+                itemsize = np.dtype(src.dtypes[band - 1]).itemsize
                 if grid is not None:
+                    gh, gw = int(grid["shape"][0]), int(grid["shape"][1])
+                    gpixels = gh * gw
+                    gbytes = gpixels * itemsize
+                    if not budget_approved and gpixels > limits["max_pixels"]:
+                        raise ResourceBudgetExceeded(
+                            f"Requested COG grid ({gpixels} pixels) exceeds pixel budget ({limits['max_pixels']} pixels); explicit approval required.",
+                            {"requested_pixels": gpixels, "limit_pixels": limits["max_pixels"], "budget": "pixel_count"},
+                        )
+                    if not budget_approved and gbytes > limits["max_download_bytes"]:
+                        raise ResourceBudgetExceeded(
+                            f"Requested COG grid ({gbytes} bytes) exceeds download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                            {"requested_bytes": gbytes, "limit_bytes": limits["max_download_bytes"], "budget": "download_bytes"},
+                        )
                     return self._read_on_grid(src, band, rs, grid, nat_res, nodata, meta)
                 if src.crs is None:
                     raise CogReadError("raster has no CRS", href)
@@ -343,6 +361,18 @@ class AOIReader:
                 if target_res and target_res > nat_res * 1.0001:
                     f = target_res / nat_res
                     out_shape = (max(1, round(win.height / f)), max(1, round(win.width / f)))
+                req_pixels = int(out_shape[0]) * int(out_shape[1])
+                req_bytes = req_pixels * itemsize
+                if not budget_approved and req_pixels > limits["max_pixels"]:
+                    raise ResourceBudgetExceeded(
+                        f"Requested COG window ({req_pixels} pixels) exceeds pixel budget ({limits['max_pixels']} pixels); explicit approval required.",
+                        {"requested_pixels": req_pixels, "limit_pixels": limits["max_pixels"], "budget": "pixel_count"},
+                    )
+                if not budget_approved and req_bytes > limits["max_download_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Requested COG window ({req_bytes} bytes) exceeds download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": req_bytes, "limit_bytes": limits["max_download_bytes"], "budget": "download_bytes"},
+                    )
                 arr = src.read(band, window=win, out_shape=out_shape, masked=True, resampling=rs)
                 wt = src.window_transform(win)
                 transform = wt * Affine.scale(win.width / out_shape[1], win.height / out_shape[0])

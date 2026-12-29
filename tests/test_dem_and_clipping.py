@@ -60,7 +60,7 @@ class TestPureAIDrivenWorkflow(unittest.TestCase):
         trigger = next(n for n in flow["nodes"] if n["type"] == "trigger")
         self.assertEqual(trigger["data"]["config"]["mode"], "manual")
 
-        data_nodes = [n for n in flow["nodes"] if n["type"] == "data_source"]
+        data_nodes = [n for n in flow["nodes"] if n["type"] == "data"]
         self.assertEqual(len(data_nodes), 2)
 
         elev = next(n for n in data_nodes if n["data"]["title"] == "Elevation Data")
@@ -74,7 +74,7 @@ class TestPureAIDrivenWorkflow(unittest.TestCase):
         self.assertEqual(water["data"]["config"]["asset_keys"], "B03,B08,SCL")
         self.assertTrue(water["data"]["config"]["clip_to_bbox"])
 
-        py_node = next(n for n in flow["nodes"] if n["type"] == "python_process")
+        py_node = next(n for n in flow["nodes"] if n["type"] == "processing")
         self.assertEqual(py_node["data"]["title"], "Flood Risk Analyzer")
 
     def test_ndvi_prompt_is_not_blocked_from_ai_python_synthesis(self):
@@ -111,7 +111,7 @@ class TestPureAIDrivenWorkflow(unittest.TestCase):
              patch.object(dashboard_synthesizer, "synthesize_project_dashboard", return_value={}):
             flow = DynamicCompilerEngine().synthesize_flow("Compute NDVI vegetation health for Islamabad")
 
-        py_node = next(n for n in flow["nodes"] if n["type"] == "python_process")
+        py_node = next(n for n in flow["nodes"] if n["type"] == "processing")
         self.assertEqual(py_node["data"]["title"], "AI NDVI Processor")
         self.assertIn("def run(inputs, config, ctx):", py_node["data"]["config"]["code"])
         self.assertNotIn("analysis", py_node["data"]["config"])

@@ -35,7 +35,7 @@ def test_agent_plan_uses_catalog_and_returns_valid_graph():
     result = agent.plan("show results")
     assert result["status"] == "ready"
     assert result["validation"]["valid"]
-    assert {n["type"] for n in result["nodes"]} == {"trigger", "output_dashboard"}
+    assert {n["type"] for n in result["nodes"]} == {"trigger", "output"}
 
 
 def test_execute_with_repair_stops_repeated_same_error():
@@ -48,7 +48,7 @@ def test_execute_with_repair_stops_repeated_same_error():
     repair = Mock(return_value=_graph())
     result = agent.execute_with_repair(_graph(), repair=repair, max_repairs=3)
     assert result["status"] == "failed"
-    assert len(result["history"]) == 2
+    assert len(result["history"]) == 1
     repair.assert_called_once()
 
 

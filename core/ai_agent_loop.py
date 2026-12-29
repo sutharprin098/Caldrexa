@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 from core.data_source_registry import DataSourceRegistry, get_supported_data_sources_map
 from core.nodes.base import NodeRegistry
-from core.workflow_model import normalize_workflow
+from core.workflow_model import normalize_edges, normalize_workflow
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +70,7 @@ def validate_workflow_against_catalog(
 ) -> Dict[str, Any]:
     """Validate workflow nodes and edges against the 6 universal core nodes (+ custom nodes) and capability contracts."""
     NodeRegistry.load_builtins()
+    raw_edges = normalize_edges(edges or [])
     norm_nodes, norm_edges = normalize_workflow(nodes or [], edges or [])
     catalog = {e["node_type"]: e for e in NodeRegistry.get_catalog(include_extended=True, include_custom=True)}
     ds_registry = DataSourceRegistry()
@@ -125,7 +126,10 @@ def validate_workflow_against_catalog(
                 if port and port != "input" and port not in known_inputs:
                     errors.append(f"Node '{nid}' has no input port '{port}'.")
 
-    for e in norm_edges:
+    # normalize_workflow drops stale endpoints for execution safety. Validate
+    # the original normalized edge list first so callers receive an actionable
+    # dangling-edge error instead of silently losing an invalid connection.
+    for e in raw_edges:
         src = str(e.get("source") or "").strip()
         tgt = str(e.get("target") or "").strip()
         if src not in node_ids or tgt not in node_ids:

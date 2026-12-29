@@ -114,3 +114,7 @@ class CaldrexaGasBridge:
             "agent_path": agent_file,
             "summary": f"GAS Agent '{agent_id}' dispatched with instructions: {instructions}"
         }
+
+    def dispatch_to_agent(self, agent_id: str, instructions: str, parameters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Unified alias used by `/api/gas/invoke` and MCP GAS dispatch."""
+        return self.execute_gas_task(agent_id=agent_id, instructions=instructions, parameters=parameters)

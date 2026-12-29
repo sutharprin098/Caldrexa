@@ -144,7 +144,7 @@ class TestRealSatelliteAssetDownload(unittest.TestCase):
 
         with patch.object(DataSourceNode, "_http_json", return_value=stac_response), \
              patch("core.data_lake.list_manifests", return_value=[]), \
-             patch("core.data_lake.download_asset", side_effect=manifests) as download, \
+             patch("core.data_lake.download_asset_window", side_effect=manifests) as download, \
              patch("core.data_lake.mosaic_raster_assets", return_value=mosaic) as make_mosaic, \
              patch.object(DataSourceNode, "_raster_layer_from_download", side_effect=[{"filename": "a.tif"}, {"filename": "b.tif"}, {"filename": "boundary-mosaic.tif"}]):
             result = DataSourceNode().run({}, {

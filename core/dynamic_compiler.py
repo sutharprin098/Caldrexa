@@ -11,7 +11,7 @@ import json
 import hashlib
 import logging
 import urllib.parse
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -1403,7 +1403,12 @@ class DynamicCompilerEngine:
                     return 3 * len(tokens & identity) + len(tokens & details)
 
                 ranked = sorted(catalog, key=_schema_score, reverse=True)
-                explicit_spec = _resolve_requested_universal_spec(subject_text)
+                # Resolve compound additions from their first requested clause,
+                # then let the clause loop below add the remaining requested
+                # capabilities. A whole sentence containing both "alert" and
+                # "Python" used to select Processing twice and drop the alert.
+                primary_clause = re.split(r"\band\b", subject_text, maxsplit=1, flags=re.I)[0].strip()
+                explicit_spec = _resolve_requested_universal_spec(primary_clause or subject_text)
                 if explicit_spec:
                     schema, preset_cfg, custom_title = explicit_spec
                 else:
@@ -1460,7 +1465,8 @@ class DynamicCompilerEngine:
                         for out_edge in outgoing:
                             edges.append({"id": f"edge_{node_id}_{out_edge['target']}", "source": node_id, "target": out_edge["target"], "sourceHandle": new_out_port, "targetHandle": out_edge.get("targetHandle") or "data"})
                     else:
-                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": "data" if after_type in {"data", "storage"} else "result", "targetHandle": "data"})
+                        source_port = "data" if after_type in {"data", "storage"} else ("output" if after_type == "output" else "result")
+                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": source_port, "targetHandle": "data"})
                 else:
                     downstream = next((item for item in nodes[:-1] if str(item.get("type") or item.get("data", {}).get("node_type")) in {"processing", "output"}), None)
                     if downstream and new_type == "data":
@@ -1489,7 +1495,8 @@ class DynamicCompilerEngine:
                         if extra_type != "data":
                             prior = nodes[-2]
                             prior_type = str(prior.get("type") or prior.get("data", {}).get("node_type"))
-                            edges.append({"id": f"edge_{prior['id']}_{extra_id}", "source": prior["id"], "target": extra_id, "sourceHandle": "data" if prior_type in {"data", "storage"} else "result", "targetHandle": "data"})
+                            prior_port = "data" if prior_type in {"data", "storage"} else ("output" if prior_type == "output" else "result")
+                            edges.append({"id": f"edge_{prior['id']}_{extra_id}", "source": prior["id"], "target": extra_id, "sourceHandle": prior_port, "targetHandle": "data"})
                         affected.append(extra_id); changes.append(f"added registered {extra_type} as {extra_id}")
                         break
         elif action in {"update", "modify", "move", "resize"}:

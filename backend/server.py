@@ -462,7 +462,10 @@ def execute_test_step(req: TestStepRequest):
         node_type = node_data.get("node_type") or node.get("type")
         from core.nodes.base import ExecutionContext, NodeRegistry
         import core.nodes.pipeline_nodes  # ensure nodes are registered
-        base_node_cls = NodeRegistry._nodes.get(node_type) if node_type else None
+        # Resolve legacy node identifiers through the canonical migration map.
+        # The UI catalog stays limited to six nodes while old projects and
+        # one-node test runs still execute through the universal implementation.
+        base_node_cls = NodeRegistry.get(node_type) if node_type else None
         if base_node_cls is not None:
             base_node = base_node_cls()
             ctx = ExecutionContext(

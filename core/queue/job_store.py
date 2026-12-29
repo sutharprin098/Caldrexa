@@ -607,14 +607,16 @@ class JobStore:
                 )
 
     def fail_job(self, job_id: str, error: str) -> None:
+        from core.log_redaction import redact_log_message
         now = time.time()
+        safe_error = redact_log_message(error)
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT run_id FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
             run_row = conn.execute("SELECT status FROM pipeline_runs WHERE run_id = ?", (row["run_id"],)).fetchone() if row else None
             run_cancelled = bool(run_row and run_row["status"] == "cancelled")
             conn.execute(
                 "UPDATE jobs SET status = ?, error = ?, finished_at = ? WHERE job_id = ?",
-                ("cancelled" if run_cancelled else "failed", error, now, job_id),
+                ("cancelled" if run_cancelled else "failed", safe_error, now, job_id),
             )
             if row and not run_cancelled:
                 conn.execute(

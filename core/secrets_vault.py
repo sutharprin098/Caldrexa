@@ -261,3 +261,37 @@ def resolve_secrets(obj: Any) -> Any:
     if isinstance(obj, list):
         return [resolve_secrets(v) for v in obj]
     return obj
+
+
+_TOKEN_PATTERNS = [
+    re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
+    re.compile(r"\b(?:sk|pk|sb|sbp|r8|ghp|AIza)[A-Za-z0-9_\-]{12,}\b"),
+    re.compile(r"([?&](?:api_key|apikey|token|access_token|key|secret|sig)=)[^&\s]+", re.IGNORECASE),
+]
+
+
+def redact_secrets(obj: Any) -> Any:
+    """Scrub all stored secrets, sensitive env values, and token patterns from logs, prompts, or responses."""
+    if isinstance(obj, str):
+        out = obj
+        for val in get_all_secrets_map().values():
+            if isinstance(val, str) and len(val) >= 6 and val in out:
+                out = out.replace(val, "[REDACTED]")
+        for k, v in os.environ.items():
+            if v and len(v) >= 8 and any(s in k.upper() for s in ("KEY", "TOKEN", "SECRET", "PASSWORD")):
+                if v in out:
+                    out = out.replace(v, "[REDACTED]")
+        for pat in _TOKEN_PATTERNS:
+            if pat.groups >= 1:
+                out = pat.sub(r"\1[REDACTED]", out)
+            else:
+                out = pat.sub("[REDACTED]", out)
+        return out
+    if isinstance(obj, dict):
+        return {
+            k: ("[REDACTED]" if any(s in str(k).lower() for s in ("api_key", "secret", "token", "password")) else redact_secrets(v))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [redact_secrets(v) for v in obj]
+    return obj

@@ -55,7 +55,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         NodeRegistry.load_builtins()
         catalog = NodeRegistry.get_catalog()
         node_types = {n["node_type"] for n in catalog}
-        expected = {"trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert", "supabase_database"}
+        expected = {"trigger", "data", "processing", "logic", "storage", "output"}
         self.assertEqual(node_types, expected)
         self.assertNotIn("wait", node_types)
         self.assertNotIn("resume", node_types)
@@ -103,9 +103,9 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertTrue(plan["warnings"])
 
     def test_geospatial_catalog_resolves_intent_to_real_source_contract(self):
-        rows = search_catalog("data_source")
+        rows = search_catalog("satellite")
         self.assertGreaterEqual(len(rows), 1)
-        self.assertTrue(any(r.get("node_type") == "data_source" for r in rows))
+        self.assertTrue(any(r.get("node_type") == "data" for r in rows))
         self.assertEqual(search_catalog("not-a-real-dataset"), [])
 
     def test_local_raster_runs_through_downstream_python_and_dashboard(self):
@@ -270,11 +270,11 @@ class TestCoreNodeArchitecture(unittest.TestCase):
             self.assertEqual(flow.get("dashboard_url"), f"/{pid}/dashboard")
             self.assertGreaterEqual(len(flow["flow_title"].split()), 2)
             types = [n["type"] for n in flow["nodes"]]
-            self.assertEqual(types, ["trigger", "data_source", "data_storage", "python_process", "output_dashboard", "alert"])
+            self.assertEqual(types, ["trigger", "data", "storage", "processing", "output", "output"])
             data_node = flow["nodes"][1]
             self.assertEqual(data_node["data"]["config"]["source"], "open_meteo")
 
-            # 2. Minimal prompt -> ONLY trigger + data_source (no storage, no dashboard, no alert)
+            # 2. Minimal prompt -> ONLY trigger + universal Data (no storage, dashboard, or alert)
             min_plan = {
                 "title": "Mumbai Weather Fetch Live Data",
                 "location_name": "Mumbai",
@@ -293,7 +293,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
                  patch.object(compiler, "_research_online_context", return_value=""), \
                  patch.object(compiler, "_ai_plan_open_request", return_value=min_plan):
                 min_flow = compiler.synthesize_flow("Fetch Mumbai weather")
-            self.assertEqual([n["type"] for n in min_flow["nodes"]], ["trigger", "data_source"])
+            self.assertEqual([n["type"] for n in min_flow["nodes"]], ["trigger", "data"])
             self.assertIsNone(min_flow.get("dashboard_url"))
 
             from fastapi.testclient import TestClient
@@ -333,12 +333,15 @@ class TestCoreNodeArchitecture(unittest.TestCase):
              patch.object(compiler, "_generate_supabase_sql", return_value="CREATE TABLE IF NOT EXISTS delhi_weather (id serial PRIMARY KEY, payload jsonb);"):
             flow = compiler.synthesize_flow("Create a Delhi weather SQL table in Supabase and publish the dashboard on Render")
         types = [node["type"] for node in flow["nodes"]]
-        self.assertEqual(types, ["trigger", "data_source", "supabase_database", "output_dashboard"])
-        supabase = next(node for node in flow["nodes"] if node["type"] == "supabase_database")
+        self.assertEqual(types, ["trigger", "data", "storage", "output"])
+        supabase = next(node for node in flow["nodes"] if node["type"] == "storage")
         self.assertIn("create table", supabase["data"]["config"]["sql"].lower())
-        self.assertEqual(set(supabase["data"]["config"]), {"supabase_access_token", "supabase_project_ref", "sql"})
+        self.assertEqual(supabase["data"]["config"]["backend"], "database")
+        self.assertEqual(supabase["data"]["config"]["db_provider"], "supabase")
+        self.assertEqual(supabase["data"]["config"]["supabase_project_ref"], "")
+        self.assertIn("sql", supabase["data"]["config"])
         self.assertNotIn("vercel_deploy", types)
-        dashboard = next(node for node in flow["nodes"] if node["type"] == "output_dashboard")
+        dashboard = next(node for node in flow["nodes"] if node["type"] == "output")
         self.assertEqual(flow["edges"][-1]["target"], dashboard["id"])
 
     def test_repeated_chat_edits_modify_existing_nodes_in_place(self):
@@ -385,7 +388,8 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         from unittest.mock import patch
         from core.memory_store import MemoryStore
         from core.nodes.base import ExecutionContext
-        from core.nodes.pipeline_nodes import AlertNode
+        from core.nodes.engines import AlertDeliveryEngine
+        from core.nodes.pipeline_nodes import OutputNode
 
         mem_db = os.path.join(self.tmp_dir.name, "mem.db")
         ms = MemoryStore(db_path=mem_db)
@@ -395,14 +399,15 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertIn("Mumbai", ctx_str)
         self.assertEqual(len(ms.get_chat_history()), 1)
 
-        alert_node = AlertNode()
+        alert_node = OutputNode()
         ctx = ExecutionContext(job_id="j1", run_id="r1", node_id="n_alert", work_dir=self.work_dir)
-        with patch.object(alert_node, "_send_gmail") as mock_gmail, \
-             patch.object(alert_node, "_send_telegram") as mock_tg, \
-             patch.object(alert_node, "_send_webhook") as mock_wh:
+        with patch.object(AlertDeliveryEngine, "send_gmail") as mock_gmail, \
+             patch.object(AlertDeliveryEngine, "send_telegram") as mock_tg, \
+             patch.object(AlertDeliveryEngine, "send_webhook") as mock_wh:
             res = alert_node.run(
                 {"result": {"metrics": {"feature_count": 3}}},
                 {
+                    "output_mode": "alert",
                     "condition": "gt",
                     "metric_key": "feature_count",
                     "threshold": 0,

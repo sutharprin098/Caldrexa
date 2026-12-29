@@ -99,10 +99,15 @@ class VerificationReport:
         return self
 
     def to_dict(self) -> Dict[str, Any]:
+        sci_verified = bool(self.profile.get("scientifically_verified", False))
+        acc_status = self.profile.get("accuracy_status") or ("structural_checks_only" if self.ok and not sci_verified else ("verified_against_ground_truth" if sci_verified else "verification_failed"))
         return _jsonable({
             "subject": self.subject,
             "kind": self.kind,
             "ok": self.ok,
+            "scientifically_verified": sci_verified,
+            "structural_checks_only": bool(self.ok and not sci_verified),
+            "accuracy_status": acc_status,
             "n_errors": len(self.errors),
             "n_warnings": len(self.warnings),
             "findings": [f.to_dict() for f in self.findings],

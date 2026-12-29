@@ -254,9 +254,11 @@ class CaldrexaWorker:
                         node_id, result_dict.get("outputs"), context_meta=ctx.metadata
                     )
                     result_dict["outputs"] = verified_outputs
+                    sci_ver = bool((vg_report.profile or {}).get("scientifically_verified", False))
                     result_dict["verigeo_verification"] = {
                         "ok": vg_report.ok,
-                        "scientifically_verified": bool((vg_report.profile or {}).get("scientifically_verified", False)),
+                        "scientifically_verified": sci_ver,
+                        "structural_checks_only": bool(vg_report.ok and not sci_ver),
                         "accuracy_status": (vg_report.profile or {}).get("accuracy_status", "structural_checks_only"),
                         "error_count": len(vg_report.errors),
                         "warning_count": len(vg_report.warnings),

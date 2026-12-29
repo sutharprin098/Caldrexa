@@ -313,3 +313,87 @@ def rollback(project_id: str, rev_id: str) -> Dict[str, Any]:
             "flow": new_snap.get("flow"),
             "dashboard_spec": new_snap.get("dashboard_spec"),
         }
+
+
+def ensure_baseline_revision(
+    project_id: str,
+    flow: Optional[Dict[str, Any]] = None,
+    actor: str = "system",
+    summary: str = "Baseline workflow snapshot",
+) -> Optional[Dict[str, Any]]:
+    """Record an initial baseline revision if none exists yet and flow has content."""
+    pid = sanitize_project_id(project_id)
+    idx = _load_index(pid)
+    if idx.get("head_rev_id"):
+        return None
+    if not isinstance(flow, dict) or not (flow.get("nodes") or flow.get("edges")):
+        return None
+    return commit_revision(
+        project_id=pid,
+        flow=flow,
+        actor=actor,
+        prompt="",
+        summary=summary,
+    )
+
+
+def commit_if_flow_changed(
+    project_id: str,
+    flow: Dict[str, Any],
+    actor: str = "user",
+    prompt: str = "",
+    summary: str = "Saved workflow changes",
+) -> Optional[Dict[str, Any]]:
+    """Commit a revision only when the workflow graph changed relative to head_rev_id."""
+    if not isinstance(flow, dict):
+        return None
+    pid = sanitize_project_id(project_id)
+    idx = _load_index(pid)
+    head_id = idx.get("head_rev_id")
+    if not head_id:
+        if not (flow.get("nodes") or flow.get("edges")):
+            return None
+        return commit_revision(pid, flow=flow, actor=actor, prompt=prompt, summary=summary)
+    head_snap = get_revision(pid, head_id) or {}
+    head_flow = head_snap.get("flow") or {}
+    old_sig = json.dumps({"nodes": head_flow.get("nodes") or [], "edges": head_flow.get("edges") or []}, sort_keys=True, default=str)
+    new_sig = json.dumps({"nodes": flow.get("nodes") or [], "edges": flow.get("edges") or []}, sort_keys=True, default=str)
+    if old_sig == new_sig:
+        return None
+    return commit_revision(pid, flow=flow, actor=actor, prompt=prompt, summary=summary)
+
+
+class VersionStore:
+    """Object-oriented facade over per-project revision history operations."""
+
+    def save_revision(
+        self,
+        project_id: str,
+        flow: Optional[Dict[str, Any]] = None,
+        source: str = "agent",
+        message: str = "",
+        summary: str = "",
+        dashboard_spec: Optional[Dict[str, Any]] = None,
+        dashboard_html: Optional[str] = None,
+        designer_layout: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        return commit_revision(
+            project_id=project_id,
+            flow=flow,
+            dashboard_spec=dashboard_spec,
+            dashboard_html=dashboard_html,
+            designer_layout=designer_layout,
+            actor=source or "agent",
+            prompt=message,
+            summary=summary or message or f"Revision ({source or 'agent'})",
+        )
+
+    commit_revision = staticmethod(commit_revision)
+    ensure_baseline_revision = staticmethod(ensure_baseline_revision)
+    commit_if_flow_changed = staticmethod(commit_if_flow_changed)
+    list_revisions = staticmethod(list_revisions)
+    get_revision = staticmethod(get_revision)
+    diff_revisions = staticmethod(diff_revisions)
+    undo = staticmethod(undo)
+    redo = staticmethod(redo)
+    rollback = staticmethod(rollback)

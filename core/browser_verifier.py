@@ -48,7 +48,26 @@ class BrowserDashboardVerifier:
                     )
                     resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                     http_status = resp.status if resp else None
-                    page.wait_for_timeout(1200)
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=5000)
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(800)
+                    if expected_metrics and isinstance(expected_metrics, dict):
+                        probe_vals = [
+                            str(v)
+                            for v in expected_metrics.values()
+                            if v is not None and not isinstance(v, (dict, list))
+                        ]
+                        if probe_vals:
+                            try:
+                                page.wait_for_function(
+                                    "(vals) => vals.some(v => (document.body.innerText || '').includes(v))",
+                                    arg=probe_vals,
+                                    timeout=4000,
+                                )
+                            except Exception:
+                                pass
 
                     body_text = (page.inner_text("body") or "").strip()
                     rendered_widgets = page.evaluate(

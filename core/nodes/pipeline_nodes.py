@@ -2131,13 +2131,22 @@ class ProcessingNode(BaseNode):
             for entry in getattr(exc, "logs", []) or []:
                 msg = entry.get("message", "") if isinstance(entry, dict) else str(entry)
                 lvl = entry.get("level", "info") if isinstance(entry, dict) else "info"
-                ctx.log(msg, lvl)
+                try:
+                    ctx.log(msg, lvl)
+                except TypeError:
+                    ctx.log(msg)
             err_type = getattr(exc, "error_type", "")
             if err_type:
-                ctx.log(f"{err_type}: {exc}", "error")
+                try:
+                    ctx.log(f"{err_type}: {exc}", "error")
+                except TypeError:
+                    ctx.log(f"{err_type}: {exc}")
             raise
         for entry in isolated.get("logs", []):
-            ctx.log(entry.get("message", ""), entry.get("level", "info"))
+            try:
+                ctx.log(entry.get("message", ""), entry.get("level", "info"))
+            except TypeError:
+                ctx.log(entry.get("message", ""))
         raw = isolated.get("result")
 
         if isinstance(raw, NodeResult):
@@ -3078,3 +3087,161 @@ class OutputNode(BaseNode):
             metrics=snapshot.get("metrics") or {},
             summary=summary,
         )
+
+
+# Compatibility exports for applications that imported pre-unification classes
+# directly. They are deliberately not registered: workflow_model normalizes
+# persisted legacy types and the Studio catalog only exposes six core nodes.
+class DataSourceNode(DataNode):
+    """Deprecated direct-call adapter for migrated Data node workflows."""
+
+    @staticmethod
+    def _parse_bbox(inputs, config):
+        from core.data_source_registry import parse_and_validate_bbox
+
+        bbox = parse_and_validate_bbox((config or {}).get("bbox")) if (config or {}).get("bbox") else None
+        if bbox is None:
+            bbox, error = DataSourceRegistry.resolve_available_bbox(inputs or {}, config or {})
+            if error:
+                raise ValueError(error)
+        if bbox is None and (config or {}).get("require_explicit_bbox"):
+            raise ValueError("An explicit bounding box is required unless an upstream input provides one.")
+        return bbox
+
+
+class LocalDataRasterNode(DataNode):
+    """Deprecated direct-call adapter for the local Data adapter."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"adapter": "local", **(config or {})}, ctx)
+
+
+class HttpRequestNode(DataNode):
+    """Deprecated direct-call adapter for the API Data adapter."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"adapter": "api", **(config or {})}, ctx)
+
+
+class SupabaseDatabaseNode(StorageNode):
+    """Deprecated direct-call adapter for database Storage."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"backend": "database", "db_provider": "supabase", **(config or {})}, ctx)
+
+
+class PythonProcessNode(ProcessingNode):
+    """Deprecated direct-call adapter for Python Processing."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"engine": "python", **(config or {})}, ctx)
+
+
+class AiPromptNode(ProcessingNode):
+    """Deprecated import adapter; not part of the node registry or Studio catalog."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"engine": "ai_llm", **(config or {})}, ctx)
+
+
+ConditionNode = LogicNode
+SwitchNode = LogicNode
+
+
+class ConditionBranchNode(LogicNode):
+    """Deprecated direct-call adapter for condition behavior."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"operation": "condition", **(config or {})}, ctx)
+
+
+class LoopNode(LogicNode):
+    """Deprecated direct-call adapter for bounded loop behavior."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"operation": "loop", **(config or {})}, ctx)
+
+
+class MergeNode(LogicNode):
+    """Deprecated direct-call adapter for merge behavior."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"operation": "merge", **(config or {})}, ctx)
+
+
+class WaitNode(LogicNode):
+    """Deprecated import adapter for direct wait-node callers."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"operation": "wait", **(config or {})}, ctx)
+
+
+class HumanApprovalNode(WaitNode):
+    """Deprecated import adapter for direct approval-node callers."""
+
+
+OutputDashboardNode = OutputNode
+
+
+class DataStorageNode(StorageNode):
+    """Deprecated direct-call adapter for local storage behavior."""
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"backend": "local", **(config or {})}, ctx)
+
+
+class AlertNode(OutputNode):
+    """Deprecated direct-call adapter for Output alert behavior."""
+
+    @staticmethod
+    def _send_gmail(*args, **kwargs):
+        return AlertDeliveryEngine.send_gmail(*args, **kwargs)
+
+    @staticmethod
+    def _send_telegram(*args, **kwargs):
+        return AlertDeliveryEngine.send_telegram(*args, **kwargs)
+
+    @staticmethod
+    def _send_webhook(*args, **kwargs):
+        return AlertDeliveryEngine.send_webhook(*args, **kwargs)
+
+    def run(self, inputs, config, ctx):
+        return super().run(inputs, {"output_mode": "alert", **(config or {})}, ctx)
+
+
+class ReplicateSam3Node(ExternalModelEngine):
+    """Deprecated direct-call adapter; never registered or shown in the Studio catalog."""
+
+    @staticmethod
+    def _request(url, token, payload=None, method="GET"):
+        return ExternalModelEngine.request_replicate(url, token, payload, method)
+
+    @classmethod
+    def request_replicate(cls, url, token, payload=None, method="GET"):
+        return cls._request(url, token, payload, method)
+
+    @staticmethod
+    def _download_artifact(url, path, ctx, max_bytes=256 * 1024 * 1024):
+        return ExternalModelEngine.download_artifact(url, path, ctx, max_bytes)
+
+    @classmethod
+    def download_artifact(cls, url, path, ctx, max_bytes=256 * 1024 * 1024):
+        if max_bytes == 256 * 1024 * 1024:
+            return cls._download_artifact(url, path, ctx)
+        return cls._download_artifact(url, path, ctx, max_bytes)
+
+    @staticmethod
+    def _georeference_masks(mask_files, source, output_path, prompt):
+        return ExternalModelEngine.georeference_masks(mask_files, source, output_path, prompt)
+
+    @classmethod
+    def georeference_masks(cls, mask_files, source, output_path, prompt):
+        return cls._georeference_masks(mask_files, source, output_path, prompt)
+
+    @staticmethod
+    def _find_image(value):
+        return ExternalModelEngine.find_image(value)
+
+    @classmethod
+    def find_image(cls, value):
+        return cls._find_image(value)

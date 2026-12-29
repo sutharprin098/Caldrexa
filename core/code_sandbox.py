@@ -153,6 +153,19 @@ safe_builtins["__import__"] = _make_safe_importer()
 blocked_builtins = ["exec", "eval", "compile", "input", "breakpoint", "vars", "globals", "locals"]
 if not scientific_mode:
     blocked_builtins.append("open")
+else:
+    _orig_open = builtins.open
+    _allowed_roots = [p for p in (payload.get("allowed_fs_roots") or []) if p]
+    _blocked_names = {"secrets.vault.json", ".vault.key", ".env", "secrets.json", "credentials.json"}
+    def _safe_open(file, mode="r", *args, **kwargs):
+        import os as _os
+        target = _os.path.realpath(str(file))
+        if _os.path.basename(target).lower() in _blocked_names:
+            raise PermissionError("Access to secret/credential files is blocked in sandbox.")
+        if _allowed_roots and not any(_os.path.commonpath([target, r]) == r for r in _allowed_roots):
+            raise PermissionError("File access outside allowed project/data workspace is blocked in sandbox.")
+        return _orig_open(file, mode, *args, **kwargs)
+    safe_builtins["open"] = _safe_open
 for name in blocked_builtins:
     safe_builtins.pop(name, None)
 
@@ -238,6 +251,10 @@ except Exception as exc:
         k: v for k, v in (config or {}).items()
         if not any(tok in k.lower() for tok in ("secret", "api_key", "token", "password"))
     }
+    allowed_fs_roots = [managed_root, work_root]
+    for uf in (user_files or []):
+        if isinstance(uf, str) and uf.strip():
+            allowed_fs_roots.append(os.path.realpath(os.path.dirname(uf) if os.path.isfile(uf) else uf))
     payload = json.dumps(
         {
             "source": str(source),
@@ -246,6 +263,7 @@ except Exception as exc:
             "user_files": user_files or [],
             "allowed_imports": sorted(_allowed_imports(allowed_imports, scientific_mode=scientific_mode)),
             "package_paths": safe_paths,
+            "allowed_fs_roots": allowed_fs_roots,
             "scientific_mode": bool(scientific_mode),
         },
         default=str,
@@ -309,11 +327,13 @@ except Exception as exc:
         result = json.loads(json_line)
     except json.JSONDecodeError as exc:
         raise RuntimeError("Isolated workflow returned invalid JSON") from exc
+    from core.secrets_vault import redact_secrets
     if not result.get("ok"):
         raise IsolatedExecutionError(
-            result.get("error") or "Isolated workflow failed",
-            logs=result.get("logs") or [],
+            redact_secrets(result.get("error") or "Isolated workflow failed"),
+            logs=redact_secrets(result.get("logs") or []),
             error_type=str(result.get("error_type") or ""),
-            remote_traceback=str(result.get("traceback") or ""),
+            remote_traceback=redact_secrets(str(result.get("traceback") or "")),
         )
+    result["logs"] = redact_secrets(result.get("logs") or [])
     return result

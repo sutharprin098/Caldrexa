@@ -52,7 +52,14 @@ class CaldrexaPipelineExecutor:
                 rt = str((raw_n or {}).get("type") or ((raw_n or {}).get("data") or {}).get("node_type") or "")
                 mapped = LEGACY_NODE_TYPE_MAP.get(rt, rt)
                 if NodeRegistry.get(mapped) is None:
-                    raise RuntimeError(f"Unregistered node type '{rt}' cannot execute in autonomous mode.")
+                    message = f"Unregistered node type '{rt}' cannot execute in autonomous mode."
+                    return {
+                        "status": "failed",
+                        "error": message,
+                        "results": {},
+                        "logs": [{"node_id": str((raw_n or {}).get("id") or ""), "status": "failed", "error": message}],
+                        "duration_ms": 0.0,
+                    }
 
         nodes, edges = normalize_workflow(nodes, edges, context.get("connections"))
         JobStore.validate_pipeline(nodes, edges)

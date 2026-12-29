@@ -266,13 +266,13 @@ class AutonomousWorkflowAgent:
                 src_type = src_node.get("type") or (src_node.get("data") or {}).get("node_type")
                 src_outs = [p.get("name") for p in (catalog.get(src_type, {}).get("outputs") or []) if p.get("name")]
                 sh = edge.get("sourceHandle") or edge.get("source_port")
-                if src_outs and (not sh or sh in ("default", "output") or sh not in src_outs):
+                if src_outs and (not sh or sh in ("default", "output")):
                     edge["sourceHandle"] = src_outs[0]
             if tgt_node:
                 tgt_type = tgt_node.get("type") or (tgt_node.get("data") or {}).get("node_type")
                 tgt_ins = [p.get("name") for p in (catalog.get(tgt_type, {}).get("inputs") or []) if p.get("name")]
                 th = edge.get("targetHandle") or edge.get("target_port")
-                if tgt_ins and (not th or th in ("default", "input") or th not in tgt_ins):
+                if tgt_ins and (not th or th in ("default", "input")):
                     edge["targetHandle"] = tgt_ins[0]
 
     @staticmethod

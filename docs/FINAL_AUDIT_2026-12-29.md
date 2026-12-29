@@ -1,0 +1,29 @@
+# Caldrexa final audit — 2026-12-29
+
+**Branch:** `refactor/unified-autonomous-platform`
+**Audit status:** incomplete; not production-ready
+
+This record describes the current checkout. The report dated 2026-12-27 is historical evidence from `feat/autonomous-geospatial-platform`; its pass counts and benchmarks were not reproduced on this branch and must not be treated as current results.
+
+## Verified in this checkout
+
+- Python compilation completed: `python -m compileall -q backend core services/gas web_portal` (exit 0).
+- Copyright check passed: `python scripts/check_copyright.py`.
+- Secret scan passed: `python scripts/security_audit.py --skip-dependencies`. Dependency audit was skipped.
+- `git diff --check` passed (Git emitted only line-ending conversion notices).
+- Full repository suite passed: **246 passed, 2 warnings, 17 subtests passed in 407.16s**.
+- Playwright exercised the actual Studio in Chromium. It verified exactly six catalog nodes (`trigger`, `data`, `processing`, `logic`, `storage`, `output`), one autonomous chat, workflow execution, per-project live API metric fidelity (`mean_ndvi=0.67`), dashboard rendering, and no captured browser/server errors. Result: **1 passed**. Screenshot: [`post_refactor_connectivity_e2e.png`](validation_artifacts/post_refactor_connectivity_e2e.png).
+- A legacy `/api/execute/test-step` identifier lookup was fixed to resolve legacy node names through `NodeRegistry.get`, and isolated processing logs now tolerate existing lightweight execution-context implementations.
+
+## Not verified or failed
+
+- The dashboard verifier’s `expected_metrics` option checks visible text. The renderer’s project live API contained the expected metric, but the test did not reliably show it in the page text. The E2E now checks the API payload separately and audits dashboard rendering independently; this is recorded as a limitation, not evidence that the metric is visibly rendered.
+- No 100-prompt live LLM evaluation, 20–40 revision campaign, 40-repeat workflow campaign, 50-node execution benchmark, independent ground-truth study, licensed commercial-provider checks, concurrent stress test, or 24–72-hour soak was run for this branch.
+- The local secret scan passed, but dependency scanning was skipped. Deployment authentication, project isolation, quota enforcement, edge-function secret configuration, and container sandboxing were not verified against the production Supabase project or deployed environment.
+- This run does not verify all listed provider/file/database/protocol combinations, credential recovery, commercial-provider terms, or all deployment-specific resource/approval controls against live integrations.
+- Live connector credentials are not available for all credentialed providers. Their production connectivity and commercial terms remain unverified.
+- No clean-install/package/deployment verification was performed. No GitHub pull request has been created.
+
+## Production decision
+
+**Not production-ready.** The full automated suite must pass, the failures must be classified and fixed or intentionally retired with replacement coverage, and deployment-only security, performance, provider, and soak gates must be run with retained evidence before production approval.
