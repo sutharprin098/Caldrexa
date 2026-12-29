@@ -454,7 +454,7 @@ def _llm_write_dashboard_html(
         cfg = n.get("data", {}).get("config", {}) or {}
         if cfg.get("bbox") and not bbox:
             bbox = cfg["bbox"]
-        if (n.get("type") or n.get("data", {}).get("node_type")) == "data_source":
+        if (n.get("type") or n.get("data", {}).get("node_type")) in {"data", "data_source"}:
             sources.append(n.get("data", {}).get("title") or cfg.get("source", "data"))
 
     sample_hint = ""
@@ -587,7 +587,7 @@ def synthesize_project_dashboard(
     clean_prompt = (prompt or "").split("\n\nUploaded attachments:")[0].strip()
     cfg = dict(builder_cfg or {})
     for n in (flow or {}).get("nodes", []) or []:
-        if (n.get("type") or n.get("data", {}).get("node_type")) == "output_dashboard":
+        if (n.get("type") or n.get("data", {}).get("node_type")) in {"output", "output_dashboard"}:
             ncfg = n.get("data", {}).get("config", {}) or {}
             if ncfg.get("theme") and not cfg.get("theme"):
                 cfg["theme"] = ncfg["theme"]

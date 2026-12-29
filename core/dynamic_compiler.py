@@ -140,10 +140,10 @@ class DynamicCompilerEngine:
             if not os.path.exists(p):
                 continue
             try:
-                from core.nodes.pipeline_nodes import LocalDataRasterNode
+                from core.nodes.pipeline_nodes import DataNode
                 from core.nodes.base import ExecutionContext
                 ctx = ExecutionContext(run_id="aoi_probe", job_id="aoi_probe", node_id="aoi_probe", work_dir=".")
-                res = LocalDataRasterNode().run({}, {"file_path": p}, ctx)
+                res = DataNode().run({}, {"adapter": "local", "file_path": p}, ctx)
                 if res.status == "success":
                     d = res.outputs.get("data") or {}
                     rl = d.get("raster_layer") or {}
@@ -447,12 +447,14 @@ class DynamicCompilerEngine:
         title = str(plan.get("title") or plan.get("intent") or "Caldrexa Workflow")[:120]
         for node in nodes:
             node_type = node.get("type") or node.get("data", {}).get("node_type")
-            if node_type != "output_dashboard":
-                continue
             cfg = node.setdefault("data", {}).setdefault("config", {})
-            # Project identity is infrastructure-owned; the model may choose
-            # a title, but it cannot redirect the generated dashboard.
+            if node_type != "output":
+                continue
+            out_mode = str(cfg.get("output_mode") or "dashboard")
             cfg["project_id"] = project_id
+            node.setdefault("parameters", {}).update(cfg)
+            if out_mode not in {"dashboard", "dashboard_and_alert"}:
+                continue
             cfg.setdefault("title", title)
             node.setdefault("parameters", {}).update(cfg)
             dashboard_url = f"/{cfg['project_id']}/dashboard"
@@ -465,8 +467,6 @@ class DynamicCompilerEngine:
                     use_llm=True,
                 )
             except Exception as exc:
-                # A dashboard renderer is an output consumer, not evidence of
-                # workflow success. Keep the graph and report the real issue.
                 plan.setdefault("warnings", []).append(f"Dashboard generation failed: {exc}")
             break
         execution_plan = build_execution_plan(nodes, edges, prompt=prompt, mode="ai")
@@ -556,6 +556,14 @@ class DynamicCompilerEngine:
         if not ai_plan:
             raise RuntimeError("AI workflow planner is unavailable and no explicit, verifiable input was supplied for deterministic fallback.")
 
+        planned_src = str(ai_plan.get("source_type") or "").strip()
+        if not planned_src:
+            raise RuntimeError("AI planner did not select a verified data source")
+        planned_col = str(ai_plan.get("collection") or "").strip()
+        from core.data_source_registry import DataSourceRegistry
+        cap_info = DataSourceRegistry().get_capability(planned_src, planned_col)
+        cap_spatial_mode = str((cap_info or {}).get("spatial_mode") or "")
+
         planned_bbox = str(ai_plan.get("bbox") or "").strip()
         if explicit_bbox:
             resolved_bbox = explicit_bbox
@@ -565,17 +573,14 @@ class DynamicCompilerEngine:
             resolved_bbox = planned_bbox
         elif research_bbox:
             resolved_bbox = research_bbox
-        elif not bool(ai_plan.get("requires_location")):
+        elif cap_spatial_mode in {"global_or_bbox", "none", "place_or_bbox"} or planned_src in {"local_files", "http_api", "api", "database"} or not bool(ai_plan.get("requires_location")):
             resolved_bbox = ""
         else:
             raise InvalidBoundingBox("No verified analysis area was returned. Provide a city, coordinates, boundary file, or bounding box.")
 
-        planned_src = str(ai_plan.get("source_type") or "").strip()
-        if not planned_src:
-            raise RuntimeError("AI planner did not select a verified data source")
         sel = {
             "source": planned_src,
-            "collection": str(ai_plan.get("collection") or "").strip(),
+            "collection": planned_col,
             "bbox": resolved_bbox,
         }
         title = ai_plan.get("title") or self._generate_project_title(prompt)
@@ -727,10 +732,10 @@ class DynamicCompilerEngine:
             nid = f"node_2_{idx+1}" if idx > 0 else "node_2"
             y_off = 180 if len(unique_sources) == 1 else (70 + idx * 170)
             if s_item["source"] == "local_files" and s_item.get("file_path"):
-                nodes.append({"id": nid, "type": "local_data", "position": {"x": base_data_x, "y": y_off},
-                              "data": {"title": s_item["label"], "node_type": "local_data", "category": "input",
+                nodes.append({"id": nid, "type": "data", "position": {"x": base_data_x, "y": y_off},
+                              "data": {"title": s_item["label"], "node_type": "data", "category": "data",
                                        "worker_tag": "gis", "icon": "hard-drive",
-                                       "config": {"file_path": s_item["file_path"], "data_type": "auto"}}})
+                                       "config": {"adapter": "local", "file_path": s_item["file_path"], "data_type": "auto"}}})
                 if trigger_id:
                     edges.append({"id": f"edge_{trigger_id}_{nid}", "source": trigger_id, "target": nid, "sourceHandle": "event", "targetHandle": "event"})
                 data_node_ids.append(nid)
@@ -741,11 +746,12 @@ class DynamicCompilerEngine:
             if dl_assets is None:
                 dl_assets = False
             node_cfg: Dict[str, Any] = {
+                "adapter": "catalog",
                 "source": s_item["source"],
                 "bbox": source_bbox,
                 "place_name": resolved_place,
                 "collection": s_item["collection"],
-                "limit": 100 if s_item.get("source") == "openstreetmap" else 5,
+                "limit": 100 if s_item.get("source") == "openstreetmap" else 20,
                 "download_assets": bool(dl_assets),
                 "clip_to_bbox": bool(s_item.get("clip_to_bbox", True)),
                 "max_downloads": "all",
@@ -758,12 +764,12 @@ class DynamicCompilerEngine:
                 node_cfg["required_asset_keys"] = s_item["required_asset_keys"]
             nodes.append({
                 "id": nid,
-                "type": "data_source",
+                "type": "data",
                 "position": {"x": base_data_x, "y": y_off},
                 "data": {
                     "title": s_item["label"],
-                    "node_type": "data_source",
-                    "category": "input",
+                    "node_type": "data",
+                    "category": "data",
                     "worker_tag": "gis",
                     "icon": "database",
                     "config": node_cfg,
@@ -774,27 +780,23 @@ class DynamicCompilerEngine:
             data_node_ids.append(nid)
             data_node_ports[nid] = "data"
 
-        # Explicit third-party endpoints become ordinary, editable workflow
-        # nodes. Credentials remain references to the vault; the compiler
-        # never copies tokens from the prompt into generated workflow JSON.
         for idx, api_url in enumerate(explicit_api_urls, start=1):
-            parsed_url = urllib.parse.urlparse(api_url)
             api_url = self._protect_api_url(api_url)
             parsed_url = urllib.parse.urlparse(api_url)
             host = parsed_url.hostname or "external-api"
             nid = f"node_api_{idx}"
             nodes.append({
                 "id": nid,
-                "type": "api_request",
+                "type": "data",
                 "position": {"x": base_data_x, "y": 70 + ((len(unique_sources) + idx - 1) * 170)},
                 "data": {
                     "title": f"API • {host}",
-                    "node_type": "api_request",
+                    "node_type": "data",
                     "category": "data",
                     "worker_tag": "default",
                     "icon": "globe",
                     "config": {
-                        "api_preset": "Custom URL (use Endpoint URL)",
+                        "adapter": "api",
                         "method": "GET",
                         "url": api_url,
                         "headers_json": "{}",
@@ -811,39 +813,56 @@ class DynamicCompilerEngine:
                 },
             })
             if trigger_id:
-                edges.append({"id": f"edge_{trigger_id}_{nid}", "source": trigger_id, "target": nid, "sourceHandle": "event", "targetHandle": "data"})
+                edges.append({"id": f"edge_{trigger_id}_{nid}", "source": trigger_id, "target": nid, "sourceHandle": "event", "targetHandle": "event"})
             data_node_ids.append(nid)
-            data_node_ports[nid] = "result"
+            data_node_ports[nid] = "data"
         x_pos = base_data_x + 250
         if not data_node_ids:
             raise RuntimeError("The plan produced no executable input node; provide a verified source or explicit API URL.")
         last_id, last_port = data_node_ids[0], data_node_ports.get(data_node_ids[0], "data")
 
         if want_local_storage:
-            _add_node("node_3", "data_storage", "Data Storage Local", "process", "default", "hard-drive", {"collection": sel["source"], "skip_if_duplicate": False})
+            _add_node("node_3", "storage", "Local Storage", "storage", "default", "hard-drive", {"backend": "local", "collection": sel["source"], "skip_if_duplicate": False})
             for d_id in data_node_ids:
                 edges.append({"id": f"edge_{d_id}_node_3", "source": d_id, "target": "node_3", "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             last_id, last_port = "node_3", "data"
 
-        # Node 3 is reserved only when the user explicitly requested local
-        # storage.  Otherwise keep the generated graph contiguous so the UI
-        # does not show an unexplained missing node number.
         next_processing_node = 4 if want_local_storage else 3
         if want_python:
-            py_title = str(ai_plan.get("python_title") or "Geospatial & AI Python").strip()[:60]
-            python_config: Dict[str, Any] = {"code": py_code}
+            py_title = str(ai_plan.get("python_title") or "Geospatial & AI Processing").strip()[:60]
+            python_config: Dict[str, Any] = {"engine": "python", "code": py_code}
             if mcdm_request and isinstance(ai_plan.get("mcdm_criteria"), dict):
                 python_config.update({"analysis": "mcdm", "project_id": project_id, "criteria": ai_plan["mcdm_criteria"]})
             elif len(unique_sources) > 1 or wants_combine:
                 python_config.update({"analysis": "multi_source", "project_id": project_id, "source_count": len(unique_sources)})
             python_id = f"node_{next_processing_node}"
-            _add_node(python_id, "python_process", py_title, "process", "default", "code-2", python_config, extra={"generated_code": py_code})
+            _add_node(python_id, "processing", py_title, "process", "default", "cpu", python_config, extra={"generated_code": py_code})
             if not want_local_storage:
                 for d_id in data_node_ids:
                     edges.append({"id": f"edge_{d_id}_{python_id}", "source": d_id, "target": python_id, "sourceHandle": data_node_ports.get(d_id, "data"), "targetHandle": "data"})
             else:
                 edges.append({"id": f"edge_{last_id}_{python_id}", "source": last_id, "target": python_id, "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = python_id, "result"
+            next_processing_node += 1
+
+        if bool(ai_plan.get("needs_sam3")) and str(ai_plan.get("sam3_target") or "").strip():
+            sam_id = f"node_{next_processing_node}"
+            _add_node(
+                sam_id,
+                "processing",
+                f"Vision Model • {str(ai_plan['sam3_target']).strip()[:28]}",
+                "process",
+                "default",
+                "cpu",
+                {
+                    "engine": "external_model",
+                    "model_provider": "replicate",
+                    "prompt": str(ai_plan["sam3_target"]).strip(),
+                    "threshold": 0.5,
+                },
+            )
+            edges.append({"id": f"edge_{last_id}_{sam_id}", "source": last_id, "target": sam_id, "sourceHandle": last_port, "targetHandle": "data"})
+            last_id, last_port = sam_id, "result"
             next_processing_node += 1
 
         p_low = prompt.lower()
@@ -871,7 +890,7 @@ class DynamicCompilerEngine:
                 cond_expr = "bool(metrics)"
             else:
                 raise InvalidWorkflowCondition("Cannot determine the requested branch condition; specify a metric and numeric comparison.")
-            _add_node(cond_id, "condition_if", "Condition / Router (If)", "process", "default", "git-branch", {"preset": "Custom expression", "expression": cond_expr})
+            _add_node(cond_id, "logic", "Condition (If)", "control", "default", "git-branch", {"operation": "condition", "preset": "Custom expression", "expression": cond_expr})
             edges.append({"id": f"edge_{last_id}_{cond_id}", "source": last_id, "target": cond_id, "sourceHandle": last_port, "targetHandle": "data"})
             last_id, last_port = cond_id, "true_out"
             next_processing_node += 1
@@ -880,12 +899,13 @@ class DynamicCompilerEngine:
             ai_id = f"node_{next_processing_node}"
             _add_node(
                 ai_id,
-                "ai_prompt",
-                "AI / LLM Agent",
+                "processing",
+                "AI / LLM Reasoning",
                 "process",
                 "default",
-                "sparkles",
+                "cpu",
                 {
+                    "engine": "ai_llm",
                     "output_mode": "text",
                     "system_prompt": "You are Caldrexa AI Analyst. Summarize key findings and recommended actions concisely.",
                     "user_prompt": f"User goal: {prompt}\n\nData:\n{{{{input}}}}",
@@ -902,29 +922,28 @@ class DynamicCompilerEngine:
         next_cloud_node = next_processing_node
         if want_supabase:
             supabase_id = f"node_{next_cloud_node}"
-            _add_node(supabase_id, "supabase_database", "Supabase SQL / API", "data", "cloud", "database", {
+            _add_node(supabase_id, "storage", "Database Storage (Supabase)", "storage", "default", "hard-drive", {
+                "backend": "database",
+                "db_provider": "supabase",
                 "supabase_access_token": "",
                 "supabase_project_ref": "",
                 "sql": supabase_sql,
             })
             edges.append({"id": f"edge_{last_id}_{supabase_id}", "source": last_id, "target": supabase_id, "sourceHandle": last_port, "targetHandle": "data"})
-            last_id, last_port = supabase_id, "result"
+            last_id, last_port = supabase_id, "data"
             next_cloud_node += 1
 
+        upstream_for_outputs_id, upstream_for_outputs_port = last_id, last_port
         if want_dashboard:
             from core.dashboard_synthesizer import infer_dashboard_theme
             planned_theme = str((ai_plan or {}).get("theme") or "").strip()
             dashboard_theme = infer_dashboard_theme(prompt) or (
                 planned_theme if planned_theme in ("light_clean", "dark_ops", "navy_pro", "amber_tactical", "emerald_forest") else "dark_ops"
             )
-            # The dashboard node chooses a visualization from the actual
-            # result schema. A model-provided choice is only a hint; prompt
-            # keyword matching is intentionally not used here.
             chart_type = str((ai_plan or {}).get("chart_type") or "auto").strip().lower()
             dashboard_id = f"node_{next_cloud_node}"
-            _add_node(dashboard_id, "output_dashboard", "Output Dashboard", "output", "default", "layout-dashboard", {"project_id": project_id, "title": title, "chart_type": chart_type, "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
-            edges.append({"id": f"edge_{last_id}_{dashboard_id}", "source": last_id, "target": dashboard_id, "sourceHandle": last_port, "targetHandle": "result"})
-            last_id, last_port = dashboard_id, "dashboard"
+            _add_node(dashboard_id, "output", "Live Dashboard", "output", "default", "layout-dashboard", {"output_mode": "dashboard", "project_id": project_id, "title": title, "chart_type": chart_type, "theme": dashboard_theme}, y_pos=60 if want_alert else 180)
+            edges.append({"id": f"edge_{upstream_for_outputs_id}_{dashboard_id}", "source": upstream_for_outputs_id, "target": dashboard_id, "sourceHandle": upstream_for_outputs_port, "targetHandle": "data"})
             next_cloud_node += 1
 
         if want_alert:
@@ -935,9 +954,8 @@ class DynamicCompilerEngine:
             parsed_alert = self._parse_alert_threshold(prompt, ai_plan.get("output_schema") or ai_plan.get("metrics_schema"))
             if parsed_alert:
                 alert_config = parsed_alert
-            _add_node(alert_id, "alert", "Alert", "output", "default", "bell-ring", {"project_id": project_id, **alert_config, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
-            edges.append({"id": f"edge_{last_id}_{alert_id}", "source": last_id, "target": alert_id, "sourceHandle": last_port, "targetHandle": "result"})
-            last_id, last_port = alert_id, "alert"
+            _add_node(alert_id, "output", "Alert", "output", "default", "bell-ring", {"output_mode": "alert", "project_id": project_id, **alert_config, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
+            edges.append({"id": f"edge_{upstream_for_outputs_id}_{alert_id}", "source": upstream_for_outputs_id, "target": alert_id, "sourceHandle": upstream_for_outputs_port, "targetHandle": "data"})
             next_cloud_node += 1
 
         proj_dir = get_project_dir(project_id)
@@ -1048,7 +1066,7 @@ class DynamicCompilerEngine:
                 logger.warning("AI graph edit did not satisfy %s invariants; using schema action fallback", action)
                 return self._schema_action_modify_flow(current_nodes or [], current_edges or [], instruction, progress_cb)
             edited["action_result"] = operation
-            dashboard = next((n for n in nodes if str(n.get("type") or n.get("data", {}).get("node_type") or "").lower() == "output_dashboard"), None)
+            dashboard = next((n for n in nodes if str(n.get("type") or n.get("data", {}).get("node_type") or "").lower() == "output" and str((n.get("data") or {}).get("config", {}).get("output_mode") or "dashboard") in {"dashboard", "dashboard_and_alert"}), None)
             project_id = (dashboard or {}).get("data", {}).get("config", {}).get("project_id") if dashboard else None
             if project_id and any(token in inst_low for token in ("dashboard", "layout", "theme", "chart", "map", "panel", "widget")):
                 from core.dashboard_synthesizer import update_project_dashboard
@@ -1109,8 +1127,9 @@ class DynamicCompilerEngine:
         data = node.get("data") if isinstance(node.get("data"), dict) else {}
         cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
         return " ".join(str(value or "") for value in (
-            node.get("id"), node.get("type"), data.get("title"), data.get("node_type"),
+            node.get("id"), node.get("type"), node.get("originalType"), data.get("title"), data.get("node_type"),
             data.get("description"), data.get("capabilities"), cfg.get("source"), cfg.get("collection"),
+            cfg.get("adapter"), cfg.get("engine"), cfg.get("operation"), cfg.get("backend"), cfg.get("output_mode"),
         )).lower()
 
     @classmethod
@@ -1310,7 +1329,7 @@ class DynamicCompilerEngine:
                 result = self._graph_operation_result(original_nodes, original_edges, original_nodes, original_edges, action, text, status="needs_review", error="A real display layer requires a verified geometry, file, or endpoint.")
                 return {"status": "needs_review", "nodes": original_nodes, "edges": original_edges, "summary": "Nothing was displayed: provide a verified geometry, file, or endpoint.", "action_result": result}
             if action == "add" and re.search(r"\b(dashboard|chart|graph|visualization|widget|panel)\b", low, re.I):
-                dashboard = next((node for node in nodes if str(node.get("type") or node.get("data", {}).get("node_type")) == "output_dashboard"), None)
+                dashboard = next((node for node in nodes if str(node.get("type") or node.get("data", {}).get("node_type")) == "output" and str((node.get("data") or {}).get("config", {}).get("output_mode") or "dashboard") in {"dashboard", "dashboard_and_alert"}), None)
                 if dashboard:
                     cfg = dashboard.setdefault("data", {}).setdefault("config", {})
                     components = cfg.setdefault("visualization_components", [])
@@ -1332,30 +1351,64 @@ class DynamicCompilerEngine:
             boundary = re.search(r"(?:add|create|show|display|lagao|jodo|banao)\s+(?P<place>.+?)\s+(?:boundary|border|polygon|सीमा)", text, re.I) or re.search(r"(?P<place>[A-Za-z][A-Za-z .'-]{2,})\s+(?:boundary|border|polygon)", text, re.I)
             if boundary:
                 place = re.sub(r"\s+(?:ki|ka|ke|kī|kā|ke)\s*$", "", boundary.group("place"), flags=re.I).strip(" ,.!?")
-                schema = next((item for item in catalog if item.get("node_type") == "data_source"), None)
+                schema = next((item for item in catalog if item.get("node_type") == "data"), None)
                 if not schema:
-                    return {"status": "needs_review", "nodes": nodes, "edges": edges, "summary": "No registered data-source capability can provide a boundary layer.", "action_result": self._graph_operation_result(original_nodes, original_edges, nodes, edges, action, text, status="needs_review", error="Boundary capability is unavailable.")}
+                    return {"status": "needs_review", "nodes": nodes, "edges": edges, "summary": "No registered data capability can provide a boundary layer.", "action_result": self._graph_operation_result(original_nodes, original_edges, nodes, edges, action, text, status="needs_review", error="Boundary capability is unavailable.")}
                 node_id = f"boundary_{re.sub(r'[^a-z0-9]+', '_', place.lower()).strip('_') or 'layer'}"
                 used = {str(node.get("id")) for node in nodes}; base = node_id; index = 2
                 while node_id in used:
                     node_id = f"{base}_{index}"; index += 1
-                node = {"id": node_id, "type": "data_source", "position": {"x": 240 + len(nodes) * 220, "y": 180}, "data": {"title": f"Boundary • {place}", "node_type": "data_source", "category": schema.get("category", "input"), "worker_tag": schema.get("worker_tag", "gis"), "icon": schema.get("icon", "database"), "config": {"source": "openstreetmap", "collection": "boundary", "place_name": place, "bbox": "", "limit": 5, "clip_to_bbox": False}}}
+                node = {"id": node_id, "type": "data", "position": {"x": 240 + len(nodes) * 220, "y": 180}, "data": {"title": f"Boundary • {place}", "node_type": "data", "category": schema.get("category", "data"), "worker_tag": schema.get("worker_tag", "gis"), "icon": schema.get("icon", "database"), "config": {"adapter": "catalog", "source": "openstreetmap", "collection": "boundary", "place_name": place, "bbox": "", "limit": 5, "clip_to_bbox": False}}}
                 nodes.append(node); affected.append(node_id); changes.append(f"added boundary layer for {place}")
             else:
-                # Match a requested capability against the runtime schema and
-                # always append a new node for ADD; never repurpose a node.
-                # Strip anchor ("after X") and goal ("to Y") clauses before scoring
-                # so the anchor's own title doesn't hijack node-type selection.
                 subject_text = re.sub(r"\b(?:after|before)\s+.+?(?=\s+\bto\b|\s+\band\b|$)", " ", low, flags=re.I)
                 subject_text = re.sub(r"\bto\s+.+$", " ", subject_text, flags=re.I)
-                stop_tokens = {"add", "create", "insert", "new", "another", "node", "step", "component", "source", "data", "the", "and", "a", "an", "to", "with"}
+                stop_tokens = {"add", "create", "insert", "new", "another", "node", "step", "component", "source", "the", "and", "a", "an", "to", "with"}
                 tokens = {token for token in re.findall(r"[a-z0-9_]+", subject_text) if len(token) > 1 and token not in stop_tokens}
+
+                def _resolve_requested_universal_spec(clause_txt: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any], str]]:
+                    cl = clause_txt.lower()
+                    cat_map = {item["node_type"]: item for item in catalog}
+                    if re.search(r"\b(ai_prompt|ai prompt|llm|summarize|summary)\b", cl) and "processing" in cat_map:
+                        return cat_map["processing"], {"engine": "ai_llm", "output_mode": "text"}, "AI / LLM Prompt"
+                    if re.search(r"\b(sam3|segmentation|external model)\b", cl) and "processing" in cat_map:
+                        return cat_map["processing"], {"engine": "external_model", "model_provider": "replicate"}, "External Vision Model"
+                    if re.search(r"\b(python|processing|process|script|compute)\b", cl) and "processing" in cat_map:
+                        return cat_map["processing"], {"engine": "python"}, "Processing"
+                    if re.search(r"\b(alert|notification|notify)\b", cl) and "output" in cat_map:
+                        return cat_map["output"], {"output_mode": "alert", "condition": "always"}, "Alert"
+                    if re.search(r"\b(report)\b", cl) and "output" in cat_map:
+                        return cat_map["output"], {"output_mode": "report"}, "Scientific Report"
+                    if re.search(r"\b(export)\b", cl) and "output" in cat_map:
+                        return cat_map["output"], {"output_mode": "export", "export_format": "geojson"}, "Data Export"
+                    if re.search(r"\b(condition|if|branch)\b", cl) and "logic" in cat_map:
+                        return cat_map["logic"], {"operation": "condition", "expression": "True"}, "Condition (If)"
+                    if re.search(r"\b(switch|router)\b", cl) and "logic" in cat_map:
+                        return cat_map["logic"], {"operation": "switch"}, "Switch Router"
+                    if re.search(r"\b(loop|iterate)\b", cl) and "logic" in cat_map:
+                        return cat_map["logic"], {"operation": "loop", "max_iterations": 1000}, "Loop"
+                    if re.search(r"\b(merge)\b", cl) and "logic" in cat_map:
+                        return cat_map["logic"], {"operation": "merge", "mode": "append"}, "Merge"
+                    if re.search(r"\b(storage|store|cache|supabase|database)\b", cl) and "storage" in cat_map:
+                        backend = "database" if re.search(r"\b(supabase|database|sql)\b", cl) else ("cache" if "cache" in cl else "local")
+                        return cat_map["storage"], {"backend": backend}, "Storage"
+                    if re.search(r"\b(data\s+source|api|http|local_data|local file|feed)\b", cl) and "data" in cat_map:
+                        adapter = "api" if re.search(r"\b(api|http)\b", cl) else ("local" if "local" in cl else "catalog")
+                        return cat_map["data"], {"adapter": adapter}, "Data"
+                    return None
+
                 def _schema_score(item: Dict[str, Any]) -> int:
                     identity = set(re.findall(r"[a-z0-9_]+", " ".join(str(item.get(k) or "") for k in ("node_type", "title")).lower()))
                     details = set(re.findall(r"[a-z0-9_]+", " ".join(str(item.get(k) or "") for k in ("description", "capabilities")).lower()))
                     return 3 * len(tokens & identity) + len(tokens & details)
+
                 ranked = sorted(catalog, key=_schema_score, reverse=True)
-                schema = next((item for item in catalog if item.get("node_type") == "data_source"), None) if re.search(r"\bdata\s+source\b", low, re.I) else (ranked[0] if ranked and ranked[0].get("node_type") not in {"trigger", "output_dashboard"} and _schema_score(ranked[0]) > 0 else None)
+                explicit_spec = _resolve_requested_universal_spec(subject_text)
+                if explicit_spec:
+                    schema, preset_cfg, custom_title = explicit_spec
+                else:
+                    schema = ranked[0] if ranked and ranked[0].get("node_type") != "trigger" and _schema_score(ranked[0]) > 0 else None
+                    preset_cfg, custom_title = {}, (schema.get("title") if schema else "")
                 if not schema:
                     return {
                         "status": "needs_review",
@@ -1385,55 +1438,58 @@ class DynamicCompilerEngine:
                 while node_id in used:
                     node_id = f"node_{len(nodes) + suffix}"; suffix += 1
                 cfg = {field.get("name"): field.get("default") for field in schema.get("config_schema", []) if field.get("default") is not None}
-                if schema.get("node_type") == "ai_prompt":
+                cfg.update(preset_cfg)
+                if cfg.get("engine") == "ai_llm":
                     goal_match = re.search(r"\bto\s+(.+)$", text, re.I)
                     if goal_match:
                         cfg["user_prompt"] = goal_match.group(1).strip().rstrip(".")
-                if schema.get("node_type") in {"data_source", "local_data", "api_request", "http_request"}:
-                    sibling = next((item for item in nodes if str(item.get("type") or item.get("data", {}).get("node_type")) == schema.get("node_type")), None)
+                if schema.get("node_type") == "data":
+                    sibling = next((item for item in nodes if str(item.get("type") or item.get("data", {}).get("node_type")) == "data"), None)
                     if sibling:
-                        cfg = copy.deepcopy((sibling.get("data") or {}).get("config") or cfg)
-                nodes.append({"id": node_id, "type": schema.get("node_type"), "position": {"x": 240 + len(nodes) * 220, "y": 180}, "data": {"title": schema.get("title") or schema.get("node_type"), "node_type": schema.get("node_type"), "category": schema.get("category"), "worker_tag": schema.get("worker_tag"), "icon": schema.get("icon"), "config": cfg}})
+                        cfg = {**copy.deepcopy((sibling.get("data") or {}).get("config") or {}), **preset_cfg}
+                nodes.append({"id": node_id, "type": schema.get("node_type"), "position": {"x": 240 + len(nodes) * 220, "y": 180}, "data": {"title": custom_title or schema.get("title") or schema.get("node_type"), "node_type": schema.get("node_type"), "category": schema.get("category"), "worker_tag": schema.get("worker_tag"), "icon": schema.get("icon"), "config": cfg}})
+                new_type = schema.get("node_type")
+                new_out_port = "data" if new_type in {"data", "storage"} else ("output" if new_type == "output" else "result")
                 if after_target:
-                    # Splice the new node into after_target's outgoing edge(s)
-                    # instead of leaving a bypassed edge alongside it.
                     after_id = str(after_target["id"])
                     after_type = str(after_target.get("type") or after_target.get("data", {}).get("node_type"))
                     outgoing = [e for e in edges if str(e.get("source")) == after_id]
                     if outgoing:
                         edges = [e for e in edges if str(e.get("source")) != after_id]
-                        new_in_port = "data"
-                        new_out_port = "result"
-                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": outgoing[0].get("sourceHandle") or ("data" if after_type in {"data_source", "local_data", "api_request", "http_request"} else "result"), "targetHandle": new_in_port})
+                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": outgoing[0].get("sourceHandle") or ("data" if after_type in {"data", "storage"} else "result"), "targetHandle": "data"})
                         for out_edge in outgoing:
-                            edges.append({"id": f"edge_{node_id}_{out_edge['target']}", "source": node_id, "target": out_edge["target"], "sourceHandle": new_out_port, "targetHandle": out_edge.get("targetHandle") or "result"})
+                            edges.append({"id": f"edge_{node_id}_{out_edge['target']}", "source": node_id, "target": out_edge["target"], "sourceHandle": new_out_port, "targetHandle": out_edge.get("targetHandle") or "data"})
                     else:
-                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": "data" if after_type in {"data_source", "local_data", "api_request", "http_request"} else "result", "targetHandle": "data"})
+                        edges.append({"id": f"edge_{after_id}_{node_id}", "source": after_id, "target": node_id, "sourceHandle": "data" if after_type in {"data", "storage"} else "result", "targetHandle": "data"})
                 else:
-                    downstream = next((item for item in nodes[:-1] if str(item.get("type") or item.get("data", {}).get("node_type")) in {"python_process", "output_dashboard", "alert"}), None)
-                    if downstream and schema.get("node_type") in {"data_source", "local_data", "api_request", "http_request"}:
+                    downstream = next((item for item in nodes[:-1] if str(item.get("type") or item.get("data", {}).get("node_type")) in {"processing", "output"}), None)
+                    if downstream and new_type == "data":
                         edges.append({"id": f"edge_{node_id}_{downstream['id']}", "source": node_id, "target": downstream["id"], "sourceHandle": "data", "targetHandle": "data"})
-                    upstream = next((item for item in reversed(nodes[:-1]) if str(item.get("type") or item.get("data", {}).get("node_type")) in {"data_source", "local_data", "api_request", "http_request", "python_process", "condition_if"}), None)
-                    if upstream and schema.get("node_type") not in {"data_source", "local_data", "api_request", "http_request"}:
+                    upstream = next((item for item in reversed(nodes[:-1]) if str(item.get("type") or item.get("data", {}).get("node_type")) in {"data", "storage", "processing", "logic"}), None)
+                    if upstream and new_type != "data":
                         upstream_type = str(upstream.get("type") or upstream.get("data", {}).get("node_type"))
-                        target_handle = "result" if schema.get("node_type") in {"alert", "output_dashboard"} else "data"
-                        edges.append({"id": f"edge_{upstream['id']}_{node_id}", "source": upstream["id"], "target": node_id, "sourceHandle": "data" if upstream_type in {"data_source", "local_data", "api_request", "http_request"} else "result", "targetHandle": target_handle})
-                affected.append(node_id); changes.append(f"added registered {schema.get('node_type')} as {node_id}")
+                        edges.append({"id": f"edge_{upstream['id']}_{node_id}", "source": upstream["id"], "target": node_id, "sourceHandle": "data" if upstream_type in {"data", "storage"} else "result", "targetHandle": "data"})
+                affected.append(node_id); changes.append(f"added registered {new_type} as {node_id}")
                 if re.search(r"\band\b", low, re.I):
-                    selected_type = schema.get("node_type")
-                    for extra in ranked:
-                        extra_type = extra.get("node_type")
-                        extra_text = " ".join(str(extra.get(key) or "") for key in ("node_type", "title", "description", "capabilities")).lower()
-                        extra_score = len(tokens & set(re.findall(r"[a-z0-9_]+", extra_text)))
-                        if extra_type in {selected_type, "trigger", "output_dashboard"} or not extra_score:
+                    clauses_after_and = re.split(r"\band\b", subject_text, flags=re.I)[1:]
+                    for extra_clause in clauses_after_and:
+                        extra_spec = _resolve_requested_universal_spec(extra_clause)
+                        if extra_spec:
+                            extra, extra_preset, extra_title = extra_spec
+                        else:
+                            extra = next((r for r in ranked if r.get("node_type") not in {new_type, "trigger"} and _schema_score(r) > 0), None)
+                            extra_preset, extra_title = {}, (extra.get("title") if extra else "")
+                        if not extra:
                             continue
+                        extra_type = extra.get("node_type")
                         extra_id = f"node_{len(nodes) + 1}"
                         extra_cfg = {field.get("name"): field.get("default") for field in extra.get("config_schema", []) if field.get("default") is not None}
-                        nodes.append({"id": extra_id, "type": extra_type, "position": {"x": 240 + len(nodes) * 220, "y": 260}, "data": {"title": extra.get("title") or extra_type, "node_type": extra_type, "category": extra.get("category"), "worker_tag": extra.get("worker_tag"), "icon": extra.get("icon"), "config": extra_cfg}})
-                        if extra_type not in {"data_source", "local_data", "api_request", "http_request"}:
+                        extra_cfg.update(extra_preset)
+                        nodes.append({"id": extra_id, "type": extra_type, "position": {"x": 240 + len(nodes) * 220, "y": 260}, "data": {"title": extra_title or extra.get("title") or extra_type, "node_type": extra_type, "category": extra.get("category"), "worker_tag": extra.get("worker_tag"), "icon": extra.get("icon"), "config": extra_cfg}})
+                        if extra_type != "data":
                             prior = nodes[-2]
                             prior_type = str(prior.get("type") or prior.get("data", {}).get("node_type"))
-                            edges.append({"id": f"edge_{prior['id']}_{extra_id}", "source": prior["id"], "target": extra_id, "sourceHandle": "data" if prior_type in {"data_source", "local_data", "api_request", "http_request"} else "result", "targetHandle": "result" if extra_type in {"alert", "output_dashboard"} else "data"})
+                            edges.append({"id": f"edge_{prior['id']}_{extra_id}", "source": prior["id"], "target": extra_id, "sourceHandle": "data" if prior_type in {"data", "storage"} else "result", "targetHandle": "data"})
                         affected.append(extra_id); changes.append(f"added registered {extra_type} as {extra_id}")
                         break
         elif action in {"update", "modify", "move", "resize"}:
@@ -1448,6 +1504,7 @@ class DynamicCompilerEngine:
             y_match = re.search(r"\by\s*[:=]\s*(-?\d+(?:\.\d+)?)", text, re.I)
             width_match = re.search(r"\bwidth\s*(?:to|=|:)?\s*(\d+(?:\.\d+)?)", text, re.I)
             height_match = re.search(r"\bheight\s*(?:to|=|:)?\s*(\d+(?:\.\d+)?)", text, re.I)
+            t_type = str(target.get("type") or target.get("data", {}).get("node_type"))
             if action == "move" and (coordinate_match or (x_match and y_match)):
                 x_value = float((coordinate_match or x_match).group(1))
                 y_value = float(coordinate_match.group(2) if coordinate_match else y_match.group(1))
@@ -1460,9 +1517,9 @@ class DynamicCompilerEngine:
                 if height_match:
                     target.setdefault("style", {})["height"] = float(height_match.group(1))
                 changes.append(f"resized {target['id']}")
-            elif threshold_match and str(target.get("type") or target.get("data", {}).get("node_type")) == "alert":
+            elif threshold_match and (t_type == "output" or "threshold" in cfg):
                 cfg["threshold"] = float(threshold_match.group(1)); changes.append(f"updated alert threshold on {target['id']}")
-            elif bbox_match and "bbox" in cfg:
+            elif bbox_match and (t_type == "data" or "bbox" in cfg):
                 cfg["bbox"] = ",".join(bbox_match.group(i) for i in range(1, 5)); changes.append(f"updated bbox on {target['id']}")
             else:
                 return {"status": "needs_review", "nodes": nodes, "edges": edges, "summary": "The requested property was not explicit enough to update safely.", "action_result": self._graph_operation_result(original_nodes, original_edges, nodes, edges, action, text, status="needs_review", error="No schema-safe property change was identified.")}

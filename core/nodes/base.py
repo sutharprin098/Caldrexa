@@ -29,11 +29,12 @@ class NodePort(BaseModel):
 class NodeConfigField(BaseModel):
     name: str
     label: str
-    field_type: str = "text"  # text, password, number, select, file, code, geojson, boolean
+    field_type: str = "text"  # text, password, number, select, file, code, geojson, boolean, json
     default: Any = None
     options: List[str] = Field(default_factory=list)
     placeholder: str = ""
     description: str = ""
+    show_when: Optional[Dict[str, List[str]]] = None
 
 
 class NodeResult(BaseModel):
@@ -43,8 +44,6 @@ class NodeResult(BaseModel):
     metrics: Dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
     error: Optional[str] = None
-    # n8n-style item output is optional at the node boundary. The worker adds
-    # it for legacy nodes so existing implementations remain source-compatible.
     items: List[Dict[str, Any]] = Field(default_factory=list)
     items_by_output: Dict[str, List[Dict[str, Any]]] = Field(default_factory=dict)
 
@@ -115,17 +114,16 @@ def merge_input_values(existing: Any, incoming: Any) -> Any:
 
 
 class BaseNode(ABC):
-    """Standard contract that all Caldrexa nodes must implement."""
+    """Standard contract implemented by the six universal core nodes and custom nodes."""
 
     node_type: str = ""
     title: str = ""
-    category: str = "process"  # "input" | "process" | "ai" | "output"
+    category: str = "process"
     description: str = ""
     icon: str = "box"
     worker_tag: str = "default"
-    type_version: int = 1
-    # Optional metadata consumed by the autonomous planner. Concrete nodes can
-    # extend these lists without changing planner code.
+    type_version: int = 2
+    is_custom: bool = False
     capabilities: List[str] = []
     dependencies: List[str] = []
     execution_requirements: Dict[str, Any] = {}
@@ -153,6 +151,7 @@ class BaseNode(ABC):
             "icon": cls.icon,
             "worker_tag": cls.worker_tag,
             "typeVersion": cls.type_version,
+            "is_custom": bool(cls.is_custom),
             "capabilities": list(cls.capabilities) or [cls.category, cls.node_type],
             "dependencies": list(cls.dependencies),
             "execution_requirements": dict(cls.execution_requirements) or {"worker_tag": cls.worker_tag, "retryable": True},
@@ -161,17 +160,29 @@ class BaseNode(ABC):
             "continueOnFail": False,
             "inputs": [p.model_dump() for p in cls.inputs],
             "outputs": [p.model_dump() for p in cls.outputs],
-            "config_schema": [f.model_dump() for f in cls.config_schema],
+            "config_schema": [f.model_dump(exclude_none=True) for f in cls.config_schema],
         }
 
 
 class NodeRegistry:
-    """Central registry of all BaseNode implementations."""
+    """Central registry of the 6 universal core nodes + dynamic user/AI custom nodes."""
 
     _nodes: Dict[str, Type[BaseNode]] = {}
     CORE_NODE_TYPES = {
-        "trigger", "data_source", "data_storage", "python_process",
-        "output_dashboard", "alert", "supabase_database",
+        "trigger",
+        "data",
+        "processing",
+        "logic",
+        "storage",
+        "output",
+    }
+    CORE_NODE_PRIORITY = {
+        "trigger": 0,
+        "data": 1,
+        "processing": 2,
+        "logic": 3,
+        "storage": 4,
+        "output": 5,
     }
 
     @classmethod
@@ -189,7 +200,9 @@ class NodeRegistry:
 
     @classmethod
     def get(cls, node_type: str) -> Optional[Type[BaseNode]]:
-        return cls._nodes.get(node_type)
+        from core.workflow_model import LEGACY_NODE_TYPE_MAP
+        canonical = LEGACY_NODE_TYPE_MAP.get(str(node_type or "").strip(), str(node_type or "").strip())
+        return cls._nodes.get(canonical)
 
     @classmethod
     def create(cls, node_type: str) -> Optional[BaseNode]:
@@ -197,31 +210,27 @@ class NodeRegistry:
         return node_cls() if node_cls else None
 
     @classmethod
-    def get_catalog(cls, include_extended: bool = False) -> List[Dict[str, Any]]:
-        """Return the stable core-node contract or the full node registry.
-
-        The default preserves the original public core catalog. The studio
-        explicitly requests extended nodes so AI and users can still compose
-        HTTP, conditions, prompts, database, and local-data steps.
-        """
-        classes = cls._nodes.values()
-        if not include_extended:
-            classes = [node_cls for node_cls in classes if node_cls.node_type in cls.CORE_NODE_TYPES]
-        priority = {
-            "trigger": 0, "data_source": 1, "data_storage": 2,
-            "python_process": 3, "output_dashboard": 4, "supabase_database": 5,
-            "alert": 6,
-        }
-        ordered = sorted(classes, key=lambda node_cls: (priority.get(node_cls.node_type, 50), node_cls.title.lower()))
+    def get_catalog(cls, include_extended: bool = True, include_custom: bool = True) -> List[Dict[str, Any]]:
+        """Return the 6 universal core nodes (plus user/AI custom nodes when requested)."""
+        cls.load_builtins()
+        classes = []
+        for node_cls in cls._nodes.values():
+            if node_cls.node_type in cls.CORE_NODE_TYPES:
+                classes.append(node_cls)
+            elif include_custom and include_extended and getattr(node_cls, "is_custom", False):
+                classes.append(node_cls)
+        ordered = sorted(
+            classes,
+            key=lambda nc: (cls.CORE_NODE_PRIORITY.get(nc.node_type, 50), nc.title.lower()),
+        )
         return [node_cls.to_schema() for node_cls in ordered]
 
     @classmethod
     def load_builtins(cls) -> None:
-        """Import built-in architecture so @register_node decorators execute."""
+        """Import the six universal core nodes and any persisted custom nodes."""
         import core.nodes.pipeline_nodes  # noqa: F401
-        # Third-party nodes can be installed without changing the planner.
-        # Imports are opt-in and failures are surfaced to the caller instead
-        # of silently advertising a capability that was not loaded.
+        from core.nodes.custom_registry import load_custom_nodes
+        load_custom_nodes()
         import importlib
         import os
         modules = [m.strip() for m in os.environ.get("CALDREXA_NODE_MODULES", "").split(",") if m.strip()]

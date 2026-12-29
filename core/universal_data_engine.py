@@ -1,0 +1,1177 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
+"""Production-grade Universal Data Integration Engine for Caldrexa AI.
+
+Provides one unified connector & discovery layer behind the single Universal
+`data` node, covering:
+- Satellite, GIS/vector, climate/monitoring, and commercial satellite providers
+- Local formats: GeoTIFF, COG, SHP, GeoJSON, GPKG, KML/KMZ, CSV, NetCDF, HDF5, GeoParquet, LAS/LAZ
+- Databases & Cloud Object Storage: PostgreSQL, PostGIS, MySQL, SQLite, MongoDB, Supabase, AWS S3, Azure Blob, GCS, MinIO
+- Protocols: REST, STAC, WMS, WFS, WCS, WMTS, OGC API, ArcGIS REST, WebSocket, Custom/Private APIs
+- Autonomous discovery, live collection discovery, dynamic schema inspection,
+  scientific band selection, and capability detection.
+"""
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+import logging
+import os
+import re
+import struct
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional, Tuple
+
+from core.api_client import ApiRequestError, request_json, validate_url
+from core.data_source_registry import DataSourceRegistry, parse_and_validate_bbox
+from core.nodes.base import ExecutionContext, NodeResult
+from core.secrets_vault import get_secret, resolve_secrets
+
+logger = logging.getLogger(__name__)
+
+
+def _resolve_credential(config: Dict[str, Any], *secret_keys: str) -> str:
+    """Resolve credential from explicit config field, Secrets Vault, or environment."""
+    for key in secret_keys:
+        val = str(config.get(key) or config.get(key.lower()) or "").strip()
+        if val and not val.startswith("{{"):
+            return val
+    secret_name = str(config.get("secret_name") or "").strip().upper()
+    if secret_name:
+        val = (get_secret(secret_name) or os.environ.get(secret_name) or "").strip()
+        if val:
+            return val
+    for key in secret_keys:
+        val = (get_secret(key) or os.environ.get(key) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _http_get_text(
+    url: str,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 20.0,
+    max_bytes: int = 12 * 1024 * 1024,
+) -> Tuple[int, str, str]:
+    """Bounded SSRF-safe HTTP GET returning `(status_code, content_type, text)`."""
+    validate_url(url)
+    hdrs = {"User-Agent": "CaldrexaUniversalData/3.0"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctype = str(resp.headers.get("Content-Type") or "")
+        raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise RuntimeError(f"Response from {url} exceeded {max_bytes} bytes safety limit.")
+        return int(resp.status), ctype, raw.decode("utf-8", errors="replace")
+
+
+def _http_get_bytes(
+    url: str,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 30.0,
+    max_bytes: int = 35 * 1024 * 1024,
+) -> Tuple[int, str, bytes]:
+    """Bounded SSRF-safe HTTP GET returning `(status_code, content_type, bytes)`."""
+    validate_url(url)
+    hdrs = {"User-Agent": "CaldrexaUniversalData/3.0"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctype = str(resp.headers.get("Content-Type") or "")
+        raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise RuntimeError(f"Binary response from {url} exceeded {max_bytes} bytes safety limit.")
+        return int(resp.status), ctype, raw
+
+
+# ============================================================
+# DYNAMIC SCIENTIFIC BAND SELECTION
+# ============================================================
+
+_SPECTRAL_ROLE_ALIASES: Dict[str, List[str]] = {
+    "red": ["B04", "red", "SR_B4", "B4", "band_4", "b04"],
+    "green": ["B03", "green", "SR_B3", "B3", "band_3", "b03"],
+    "blue": ["B02", "blue", "SR_B2", "B2", "band_2", "b02"],
+    "nir": ["B08", "nir08", "nir", "B8A", "SR_B5", "B5", "band_5", "b08"],
+    "swir1": ["B11", "swir16", "SR_B6", "B6", "swir1"],
+    "swir2": ["B12", "swir22", "SR_B7", "B7", "swir2"],
+    "thermal": ["ST_B10", "lwir11", "B10", "B11", "thermal", "lst"],
+    "scl": ["SCL", "qa_pixel", "QA_PIXEL", "cloud_mask"],
+    "sar_vv": ["vv", "VV", "sigma0_vv"],
+    "sar_vh": ["vh", "VH", "sigma0_vh"],
+    "dem": ["data", "dem", "elevation", "DEM"],
+}
+
+
+def select_bands_dynamically(available_assets: Dict[str, Any], objective: str = "") -> Dict[str, Any]:
+    """Dynamically select scientifically appropriate bands/assets from discovered asset keys."""
+    avail_keys = list((available_assets or {}).keys())
+    lower_map = {k.lower(): k for k in avail_keys}
+
+    def _pick(roles: List[str]) -> Dict[str, str]:
+        chosen: Dict[str, str] = {}
+        for role in roles:
+            for candidate in _SPECTRAL_ROLE_ALIASES.get(role, [role]):
+                if candidate in avail_keys:
+                    chosen[role] = candidate
+                    break
+                if candidate.lower() in lower_map:
+                    chosen[role] = lower_map[candidate.lower()]
+                    break
+        return chosen
+
+    obj = (objective or "").lower()
+    if any(k in obj for k in ("ndvi", "vegetation", "crop", "forest", "biomass", "evi", "savi")):
+        roles = ["red", "nir", "blue", "scl"]
+    elif any(k in obj for k in ("ndwi", "water", "flood", "moisture", "wetland")):
+        roles = ["green", "nir", "swir1", "scl"]
+    elif any(k in obj for k in ("burn", "fire", "nbr", "severity")):
+        roles = ["nir", "swir2", "red", "scl"]
+    elif any(k in obj for k in ("urban", "built", "ndbi")):
+        roles = ["swir1", "nir", "red", "scl"]
+    elif any(k in obj for k in ("thermal", "heat", "temperature", "lst", "uhi")):
+        roles = ["thermal", "red", "nir", "scl"]
+    elif any(k in obj for k in ("sar", "radar", "backscatter", "sentinel-1", "iceye", "capella")):
+        roles = ["sar_vv", "sar_vh"]
+    elif any(k in obj for k in ("dem", "elevation", "slope", "terrain", "watershed", "topography")):
+        roles = ["dem"]
+    else:
+        roles = ["red", "green", "blue", "nir", "dem", "sar_vv"]
+
+    selected = _pick(roles)
+    if not selected and avail_keys:
+        # Pick the first non-thumbnail raster/data asset
+        preferred = [k for k in avail_keys if k.lower() not in {"thumbnail", "rendered_preview", "tilejson", "info"}]
+        if preferred:
+            selected["primary"] = preferred[0]
+    return {
+        "objective": objective or "general",
+        "available_assets": avail_keys,
+        "selected_mapping": selected,
+        "asset_keys": list(dict.fromkeys(selected.values())),
+    }
+
+
+# ============================================================
+# EXTENDED LOCAL FILE LOADERS (NetCDF, HDF5, GeoParquet, LAS/LAZ)
+# ============================================================
+
+def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: ExecutionContext) -> Optional[NodeResult]:
+    """Load NetCDF (.nc/.nc4), HDF5 (.h5/.hdf5/.he5), GeoParquet (.parquet/.geoparquet), or LiDAR (.las/.laz)."""
+    ext = ext.lower()
+
+    # 1. GeoParquet / Parquet
+    if ext in {".geoparquet", ".parquet"}:
+        try:
+            import geopandas as gpd
+            gdf = gpd.read_parquet(fp)
+            if gdf.crs and gdf.crs.to_epsg() != 4326:
+                gdf = gdf.to_crs(epsg=4326)
+            total = len(gdf)
+            gdf_prev = gdf.head(2500)
+            fc = json.loads(gdf_prev.to_json())
+            metrics = {"feature_count": int(total), "columns": len(gdf.columns), "format": "geoparquet"}
+            out = {
+                "type": "FeatureCollection",
+                "features": fc.get("features") or [],
+                "file_path": fp,
+                "geojson": fc,
+                "columns": [str(c) for c in gdf.columns],
+                "crs": "EPSG:4326",
+                "metrics": metrics,
+            }
+            ctx.log(f"Loaded GeoParquet {os.path.basename(fp)} ({total} features)")
+            return NodeResult(
+                status="success",
+                outputs={"data": out},
+                preview={"type": "geojson", "geojson": fc},
+                metrics=metrics,
+                summary=f"GeoParquet: {os.path.basename(fp)} ({total} features)",
+            )
+        except Exception:
+            # Non-spatial Parquet -> fallback to pandas tabular loader
+            return None
+
+    # 2. NetCDF (.nc, .nc4)
+    if ext in {".nc", ".nc4"}:
+        var_requested = str(config.get("variable") or "").strip()
+        ds_info: Dict[str, Any] = {"file_path": fp, "format": "netcdf", "variables": {}, "dimensions": {}, "metrics": {}}
+        try:
+            import xarray as xr
+            with xr.open_dataset(fp) as ds:
+                ds_info["dimensions"] = {str(k): int(v) for k, v in ds.sizes.items()}
+                for vname, da in ds.data_vars.items():
+                    ds_info["variables"][str(vname)] = {
+                        "dims": [str(d) for d in da.dims],
+                        "shape": [int(s) for s in da.shape],
+                        "dtype": str(da.dtype),
+                    }
+                target_var = var_requested if var_requested in ds.data_vars else next(iter(ds.data_vars), None)
+                if target_var is not None:
+                    arr = ds[target_var].values
+                    import numpy as np
+                    valid = arr[np.isfinite(arr)] if np.issubdtype(arr.dtype, np.number) else arr
+                    if len(valid) > 0 and np.issubdtype(arr.dtype, np.number):
+                        ds_info["metrics"] = {
+                            "variable": str(target_var),
+                            "variable_count": len(ds.data_vars),
+                            "min": float(np.min(valid)),
+                            "max": float(np.max(valid)),
+                            "mean": float(np.mean(valid)),
+                        }
+                        ds_info["summary_stats"] = ds_info["metrics"]
+        except Exception:
+            try:
+                from scipy.io import netcdf_file
+                with netcdf_file(fp, "r", mmap=False) as nf:
+                    ds_info["dimensions"] = {str(k): int(v) for k, v in nf.dimensions.items()}
+                    for vname, var in nf.variables.items():
+                        ds_info["variables"][str(vname)] = {"dims": list(var.dimensions), "shape": list(var.shape)}
+                    ds_info["metrics"] = {"variable_count": len(nf.variables)}
+            except Exception:
+                import h5py
+                with h5py.File(fp, "r") as hf:
+                    for k in hf.keys():
+                        obj = hf[k]
+                        ds_info["variables"][str(k)] = {"shape": list(getattr(obj, "shape", [])), "dtype": str(getattr(obj, "dtype", "group"))}
+                    ds_info["metrics"] = {"variable_count": len(ds_info["variables"])}
+        ds_info["metrics"].setdefault("variable_count", len(ds_info["variables"]))
+        ctx.log(f"Loaded NetCDF {os.path.basename(fp)} ({len(ds_info['variables'])} variables)")
+        return NodeResult(
+            status="success",
+            outputs={"data": ds_info},
+            metrics=ds_info["metrics"],
+            summary=f"NetCDF: {os.path.basename(fp)} ({len(ds_info['variables'])} variables)",
+        )
+
+    # 3. HDF5 (.h5, .hdf5, .he5)
+    if ext in {".h5", ".hdf5", ".he5"}:
+        import h5py
+        import numpy as np
+        datasets: Dict[str, Any] = {}
+        first_stats: Dict[str, Any] = {}
+        req_var = str(config.get("variable") or "").strip()
+
+        def _visit(name: str, obj: Any) -> None:
+            if isinstance(obj, h5py.Dataset):
+                datasets[name] = {"shape": [int(s) for s in obj.shape], "dtype": str(obj.dtype)}
+                if (not first_stats or name == req_var) and np.issubdtype(obj.dtype, np.number) and obj.size <= 5_000_000:
+                    arr = obj[()]
+                    valid = arr[np.isfinite(arr)]
+                    if valid.size > 0:
+                        first_stats.update({
+                            "dataset": name,
+                            "min": float(np.min(valid)),
+                            "max": float(np.max(valid)),
+                            "mean": float(np.mean(valid)),
+                        })
+
+        with h5py.File(fp, "r") as hf:
+            hf.visititems(_visit)
+        metrics = {"dataset_count": len(datasets), **first_stats}
+        out = {"file_path": fp, "format": "hdf5", "datasets": datasets, "metrics": metrics}
+        ctx.log(f"Loaded HDF5 {os.path.basename(fp)} ({len(datasets)} datasets)")
+        return NodeResult(
+            status="success",
+            outputs={"data": out},
+            metrics=metrics,
+            summary=f"HDF5: {os.path.basename(fp)} ({len(datasets)} datasets)",
+        )
+
+    # 4. LiDAR (.las, .laz)
+    if ext in {".las", ".laz"}:
+        try:
+            import laspy
+            with laspy.open(fp) as lf:
+                hdr = lf.header
+                n_pts = int(hdr.point_count)
+                bounds = [float(hdr.mins[0]), float(hdr.mins[1]), float(hdr.maxs[0]), float(hdr.maxs[1])]
+                z_min, z_max = float(hdr.mins[2]), float(hdr.maxs[2])
+                sample_las = lf.read_points(min(n_pts, 1000))
+                pts = [
+                    {"x": float(sample_las.x[i]), "y": float(sample_las.y[i]), "z": float(sample_las.z[i])}
+                    for i in range(len(sample_las))
+                ]
+        except ImportError:
+            if ext == ".laz":
+                return NodeResult(
+                    status="failed",
+                    error="LAZ compressed LiDAR requires 'laspy' + 'lazrs' (pip install laspy lazrs). Uncompressed .las works natively.",
+                )
+            # Native binary LAS 1.2–1.4 header + point reader
+            with open(fp, "rb") as f:
+                sig = f.read(4)
+                if sig != b"LASF":
+                    return NodeResult(status="failed", error="Invalid LAS signature (expected 'LASF').")
+                f.seek(96)
+                offset_to_pts, _v_rec, fmt_id, rec_len, legacy_count = struct.unpack("<IIBBH", f.read(12))
+                f.seek(107)
+                legacy_count = struct.unpack("<I", f.read(4))[0]
+                f.seek(131)
+                xs, ys, zs, xo, yo, zo, max_x, min_x, max_y, min_y, max_z, min_z = struct.unpack("<12d", f.read(96))
+                n_pts = legacy_count
+                bounds = [min_x, min_y, max_x, max_y]
+                z_min, z_max = min_z, max_z
+                pts = []
+                f.seek(offset_to_pts)
+                for _ in range(min(n_pts, 500)):
+                    rec = f.read(rec_len)
+                    if len(rec) < 12:
+                        break
+                    xi, yi, zi = struct.unpack("<iii", rec[:12])
+                    pts.append({"x": xi * xs + xo, "y": yi * ys + yo, "z": zi * zs + zo})
+
+        feats = []
+        if -180 <= bounds[0] <= 180 and -90 <= bounds[1] <= 90 and -180 <= bounds[2] <= 180 and -90 <= bounds[3] <= 90:
+            for p in pts[:250]:
+                feats.append({
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [p["x"], p["y"], p["z"]]},
+                    "properties": {"z": p["z"]},
+                })
+        fc = {"type": "FeatureCollection", "features": feats} if feats else None
+        metrics = {"point_count": n_pts, "z_min": round(z_min, 3), "z_max": round(z_max, 3)}
+        out = {
+            "file_path": fp,
+            "format": ext.lstrip("."),
+            "point_count": n_pts,
+            "bounds": bounds,
+            "z_range": [z_min, z_max],
+            "sample_points": pts[:100],
+            "geojson": fc,
+            "metrics": metrics,
+        }
+        ctx.log(f"Loaded LiDAR {os.path.basename(fp)} ({n_pts} points, Z=[{z_min:.2f}, {z_max:.2f}])")
+        return NodeResult(
+            status="success",
+            outputs={"data": out},
+            preview={"type": "geojson", "geojson": fc} if fc else None,
+            metrics=metrics,
+            summary=f"LiDAR: {os.path.basename(fp)} ({n_pts} points)",
+        )
+
+    return None
+
+
+# ============================================================
+# EXTENDED DATABASES & CLOUD OBJECT STORAGE
+# ============================================================
+
+def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
+    """Execute queries against PostgreSQL, PostGIS, MySQL, MongoDB (while SQLite/Supabase are handled cleanly)."""
+    cfg = resolve_secrets(config)
+    provider = str(cfg.get("db_provider") or "sqlite").strip().lower()
+    sql = str(cfg.get("sql") or "").strip()
+
+    if provider in {"postgresql", "postgis"}:
+        conn_str = _resolve_credential(cfg, "POSTGRES_URL", "DATABASE_URL", "POSTGIS_URL")
+        if not conn_str:
+            return NodeResult(status="failed", error="PostgreSQL/PostGIS requires POSTGRES_URL or DATABASE_URL in Secrets Vault.")
+        try:
+            import psycopg2
+            import psycopg2.extras
+        except ImportError:
+            return NodeResult(status="failed", error="Missing driver 'psycopg2'. Install 'psycopg2-binary' in Caldrexa Packages.")
+        with psycopg2.connect(conn_str) as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(sql)
+                rows = [dict(r) for r in cur.fetchmany(2000)] if cur.description else []
+                conn.commit()
+        feats = []
+        for r in rows:
+            for gkey in ("geojson", "geom_geojson", "geometry"):
+                gv = r.get(gkey)
+                if isinstance(gv, str) and gv.strip().startswith("{"):
+                    try:
+                        gv = json.loads(gv)
+                    except Exception:
+                        gv = None
+                if isinstance(gv, dict) and gv.get("type") and gv.get("coordinates"):
+                    props = {k: v for k, v in r.items() if k != gkey and isinstance(v, (str, int, float, bool))}
+                    feats.append({"type": "Feature", "geometry": gv, "properties": props})
+                    break
+        fc = {"type": "FeatureCollection", "features": feats} if feats else None
+        out = {"provider": provider, "rows": rows, "geojson": fc, "metrics": {"row_count": len(rows), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={out_port: out}, preview={"type": "geojson", "geojson": fc} if fc else None, metrics=out["metrics"], summary=f"{provider}: {len(rows)} rows")
+
+    if provider == "mysql":
+        conn_url = _resolve_credential(cfg, "MYSQL_URL", "MYSQL_CONNECTION_STRING")
+        if not conn_url:
+            return NodeResult(status="failed", error="MySQL requires MYSQL_URL (mysql://user:pass@host:port/db) in Secrets Vault.")
+        try:
+            import pymysql
+        except ImportError:
+            return NodeResult(status="failed", error="Missing driver 'pymysql'. Install 'pymysql' in Caldrexa Packages.")
+        parsed = urllib.parse.urlparse(conn_url)
+        conn = pymysql.connect(
+            host=parsed.hostname or "localhost",
+            port=parsed.port or 3306,
+            user=parsed.username or "root",
+            password=parsed.password or "",
+            database=parsed.path.lstrip("/"),
+            cursorclass=pymysql.cursors.DictCursor,
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+                rows = list(cur.fetchmany(2000)) if cur.description else []
+            conn.commit()
+        finally:
+            conn.close()
+        out = {"provider": "mysql", "rows": rows, "metrics": {"row_count": len(rows)}}
+        return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"MySQL: {len(rows)} rows")
+
+    if provider == "mongodb":
+        mongo_uri = _resolve_credential(cfg, "MONGODB_URI", "MONGO_URL")
+        if not mongo_uri:
+            return NodeResult(status="failed", error="MongoDB requires MONGODB_URI in Secrets Vault.")
+        try:
+            import pymongo
+        except ImportError:
+            return NodeResult(status="failed", error="Missing driver 'pymongo'. Install 'pymongo' in Caldrexa Packages.")
+        db_name = str(cfg.get("mongo_database") or urllib.parse.urlparse(mongo_uri).path.lstrip("/") or "caldrexa")
+        coll_name = str(cfg.get("mongo_collection") or "").strip()
+        if not coll_name:
+            return NodeResult(status="failed", error="MongoDB requires 'mongo_collection'.")
+        flt = json.loads(cfg.get("mongo_filter_json") or "{}") if isinstance(cfg.get("mongo_filter_json"), str) else (cfg.get("mongo_filter_json") or {})
+        client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=8000)
+        try:
+            docs = list(client[db_name][coll_name].find(flt).limit(int(cfg.get("limit") or 500)))
+        finally:
+            client.close()
+        for d in docs:
+            if "_id" in d:
+                d["_id"] = str(d["_id"])
+        feats = []
+        for d in docs:
+            g = d.get("geometry") or d.get("location")
+            if isinstance(g, dict) and g.get("type") and g.get("coordinates"):
+                feats.append({"type": "Feature", "geometry": g, "properties": {k: v for k, v in d.items() if k not in {"geometry", "location"} and isinstance(v, (str, int, float, bool))}})
+        fc = {"type": "FeatureCollection", "features": feats} if feats else None
+        out = {"provider": "mongodb", "collection": coll_name, "rows": docs, "geojson": fc, "metrics": {"row_count": len(docs), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={out_port: out}, preview={"type": "geojson", "geojson": fc} if fc else None, metrics=out["metrics"], summary=f"MongoDB: {len(docs)} docs")
+
+    return NodeResult(status="failed", error=f"Unsupported database provider '{provider}'.")
+
+
+def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
+    """List or read objects from AWS S3, MinIO, Google Cloud Storage, or Azure Blob Storage."""
+    cfg = resolve_secrets(config)
+    provider = str(cfg.get("storage_provider") or "aws_s3").strip().lower()
+    bucket = str(cfg.get("bucket") or "").strip()
+    object_key = str(cfg.get("object_key") or "").strip()
+    prefix = str(cfg.get("prefix") or "").strip()
+    if not bucket:
+        return NodeResult(status="failed", error="Cloud Storage adapter requires 'bucket'.")
+
+    if provider in {"aws_s3", "minio"}:
+        try:
+            import boto3
+        except ImportError:
+            return NodeResult(status="failed", error="Missing 'boto3' package for S3/MinIO.")
+        endpoint = str(cfg.get("endpoint_url") or "").strip() or None
+        ak = _resolve_credential(cfg, "MINIO_ACCESS_KEY" if provider == "minio" else "AWS_ACCESS_KEY_ID")
+        sk = _resolve_credential(cfg, "MINIO_SECRET_KEY" if provider == "minio" else "AWS_SECRET_ACCESS_KEY")
+        if provider == "minio" and not endpoint:
+            return NodeResult(status="failed", error="MinIO requires 'endpoint_url'.")
+        if not ak or not sk:
+            need = "MINIO_ACCESS_KEY / MINIO_SECRET_KEY" if provider == "minio" else "AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY"
+            return NodeResult(status="failed", error=f"{provider.upper()} requires {need} in Secrets Vault.")
+        s3 = boto3.client("s3", endpoint_url=endpoint, aws_access_key_id=ak, aws_secret_access_key=sk)
+        if object_key:
+            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
+            s3.download_file(bucket, object_key, dest)
+            out = {"provider": provider, "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded {provider}://{bucket}/{object_key}")
+        resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=int(cfg.get("limit") or 100))
+        objs = [{"key": o["Key"], "size": o["Size"], "last_modified": str(o["LastModified"])} for o in resp.get("Contents", [])]
+        out = {"provider": provider, "bucket": bucket, "objects": objs, "metrics": {"object_count": len(objs)}}
+        return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"{provider.upper()}: {len(objs)} objects in {bucket}")
+
+    if provider == "gcs":
+        try:
+            from google.cloud import storage
+        except ImportError:
+            return NodeResult(status="failed", error="Missing 'google-cloud-storage' package.")
+        creds_json = _resolve_credential(cfg, "GCP_SERVICE_ACCOUNT_JSON", "GOOGLE_APPLICATION_CREDENTIALS")
+        if not creds_json:
+            return NodeResult(status="failed", error="GCS requires GCP_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS in Secrets Vault.")
+        client = storage.Client.from_service_account_info(json.loads(creds_json)) if creds_json.strip().startswith("{") else storage.Client()
+        bkt = client.bucket(bucket)
+        if object_key:
+            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
+            bkt.blob(object_key).download_to_filename(dest)
+            out = {"provider": "gcs", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded gs://{bucket}/{object_key}")
+        blobs = [{"key": b.name, "size": b.size} for b in list(client.list_blobs(bucket, prefix=prefix, max_results=int(cfg.get("limit") or 100)))]
+        out = {"provider": "gcs", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
+        return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"GCS: {len(blobs)} blobs in {bucket}")
+
+    if provider == "azure_blob":
+        try:
+            from azure.storage.blob import BlobServiceClient
+        except ImportError:
+            return NodeResult(status="failed", error="Missing 'azure-storage-blob' driver. Install it in Caldrexa Packages.")
+        conn_str = _resolve_credential(cfg, "AZURE_STORAGE_CONNECTION_STRING")
+        if not conn_str:
+            return NodeResult(status="failed", error="Azure Blob requires AZURE_STORAGE_CONNECTION_STRING in Secrets Vault.")
+        svc = BlobServiceClient.from_connection_string(conn_str)
+        container = svc.get_container_client(bucket)
+        if object_key:
+            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
+            with open(dest, "wb") as f:
+                f.write(container.download_blob(object_key).readall())
+            out = {"provider": "azure_blob", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded azure://{bucket}/{object_key}")
+        blobs = [{"key": b.name, "size": b.size} for b in list(container.list_blobs(name_starts_with=prefix or None))[:100]]
+        out = {"provider": "azure_blob", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
+        return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Azure Blob: {len(blobs)} blobs")
+
+    return NodeResult(status="failed", error=f"Unsupported cloud storage provider '{provider}'.")
+
+
+# ============================================================
+# GEOSPATIAL & STREAMING PROTOCOL CONNECTORS
+# ============================================================
+
+def _parse_ogc_capabilities_layers(xml_text: str) -> List[Dict[str, str]]:
+    layers: List[Dict[str, str]] = []
+    try:
+        root = ET.fromstring(xml_text)
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1]
+            if tag in {"Layer", "FeatureType", "CoverageSummary"}:
+                name_el = next((c for c in elem if c.tag.split("}")[-1] in {"Name", "Identifier", "CoverageId"} and (c.text or "").strip()), None)
+                title_el = next((c for c in elem if c.tag.split("}")[-1] == "Title" and (c.text or "").strip()), None)
+                if name_el is not None:
+                    layers.append({"id": name_el.text.strip(), "title": (title_el.text.strip() if title_el is not None else name_el.text.strip())})
+    except Exception:
+        pass
+    seen = set()
+    uniq = []
+    for lyr in layers:
+        if lyr["id"] not in seen:
+            seen.add(lyr["id"])
+            uniq.append(lyr)
+    return uniq[:100]
+
+
+def run_protocol_connector(protocol: str, url: str, config: Dict[str, Any], ctx: ExecutionContext) -> Optional[NodeResult]:
+    """Handle specialized geospatial/streaming protocols: STAC, WMS, WFS, WCS, WMTS, OGC API, ArcGIS REST, WebSocket."""
+    proto = protocol.lower().strip()
+    if proto in {"rest", "custom_api", "private_server", "auto", ""}:
+        if url.lower().startswith(("ws://", "wss://")):
+            proto = "websocket"
+        else:
+            return None
+
+    limit = max(1, min(int(config.get("limit") or 25), 500))
+    bbox = parse_and_validate_bbox(config.get("bbox")) if config.get("bbox") else None
+
+    if proto == "websocket":
+        try:
+            import websockets
+        except ImportError:
+            return NodeResult(status="failed", error="WebSocket connector requires 'websockets' package.")
+        max_msgs = max(1, min(int(config.get("ws_max_messages") or 5), 50))
+        ws_timeout = max(1.0, min(float(config.get("timeout_seconds") or 8.0), 30.0))
+
+        async def _collect() -> List[Any]:
+            collected = []
+            async with websockets.connect(url, open_timeout=ws_timeout, close_timeout=2.0) as ws:
+                sub = str(config.get("ws_subscribe_message") or "").strip()
+                if sub:
+                    await ws.send(sub)
+                for _ in range(max_msgs):
+                    try:
+                        msg = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
+                        try:
+                            collected.append(json.loads(msg))
+                        except Exception:
+                            collected.append(msg)
+                    except asyncio.TimeoutError:
+                        break
+            return collected
+
+        msgs = asyncio.run(_collect())
+        out = {"protocol": "websocket", "url": url, "messages": msgs, "metrics": {"message_count": len(msgs)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, metrics=out["metrics"], summary=f"WebSocket: {len(msgs)} messages")
+
+    if proto == "stac":
+        base = url.rstrip("/")
+        col = str(config.get("collection") or "").strip()
+        search_url = base if base.endswith("/search") else f"{base}/search"
+        payload: Dict[str, Any] = {"limit": limit}
+        if col:
+            payload["collections"] = [col]
+        if bbox:
+            payload["bbox"] = bbox
+        if config.get("datetime"):
+            payload["datetime"] = str(config["datetime"])
+        res = request_json(search_url, method="POST", body=payload, timeout=20.0)
+        fc = res.get("data") if isinstance(res.get("data"), dict) else {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        out = {"protocol": "stac", "geojson": fc, "features": feats, "metrics": {"feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"STAC: {len(feats)} items")
+
+    if proto == "ogc_api":
+        base = url.rstrip("/")
+        col = str(config.get("collection") or config.get("layer") or "").strip()
+        if col and "/collections/" not in base:
+            target = f"{base}/collections/{urllib.parse.quote(col)}/items?limit={limit}"
+        elif "/items" in base:
+            target = base
+        else:
+            target = f"{base}/collections"
+        if bbox and "/items" in target:
+            target += f"&bbox={','.join(str(x) for x in bbox)}"
+        res = request_json(target, method="GET", timeout=20.0)
+        data = res.get("data") or {}
+        if isinstance(data, dict) and isinstance(data.get("features"), list):
+            out = {"protocol": "ogc_api", "geojson": data, "features": data["features"], "metrics": {"feature_count": len(data["features"])}}
+            return NodeResult(status="success", outputs={"data": out, "result": out}, preview={"type": "geojson", "geojson": data}, metrics=out["metrics"], summary=f"OGC API: {len(data['features'])} features")
+        cols = data.get("collections") or [] if isinstance(data, dict) else []
+        out = {"protocol": "ogc_api", "collections": cols, "metrics": {"collection_count": len(cols)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, metrics=out["metrics"], summary=f"OGC API: {len(cols)} collections")
+
+    if proto == "arcgis_rest":
+        base = url.rstrip("/")
+        if not base.endswith("/query"):
+            meta_url = f"{base}?f=json"
+            meta = request_json(meta_url, method="GET", timeout=15.0).get("data") or {}
+            layer_id = str(config.get("layer") or "").strip()
+            if isinstance(meta.get("layers"), list) and meta["layers"]:
+                chosen_id = layer_id or str(meta["layers"][0].get("id", 0))
+                query_url = f"{base}/{chosen_id}/query"
+            else:
+                query_url = f"{base}/query"
+        else:
+            query_url = base
+        params = {"where": str(config.get("where") or "1=1"), "outFields": "*", "f": "geojson", "resultRecordCount": str(limit)}
+        if bbox:
+            params["geometry"] = ",".join(str(x) for x in bbox)
+            params["geometryType"] = "esriGeometryEnvelope"
+            params["inSR"] = "4326"
+            params["spatialRel"] = "esriSpatialRelIntersects"
+        full_url = f"{query_url}?{urllib.parse.urlencode(params)}"
+        fc = request_json(full_url, method="GET", timeout=25.0).get("data") or {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        out = {"protocol": "arcgis_rest", "geojson": fc, "features": feats, "metrics": {"feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"ArcGIS REST: {len(feats)} features")
+
+    if proto == "wfs":
+        layer = str(config.get("layer") or config.get("collection") or "").strip()
+        if not layer:
+            _, _, xml_txt = _http_get_text(f"{url.split('?')[0]}?service=WFS&request=GetCapabilities")
+            layers = _parse_ogc_capabilities_layers(xml_txt)
+            if not layers:
+                return NodeResult(status="failed", error="WFS GetCapabilities returned no FeatureTypes.")
+            layer = layers[0]["id"]
+        params = {
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+            "typeNames": layer, "outputFormat": "application/json", "count": str(limit),
+        }
+        if bbox:
+            params["bbox"] = f"{','.join(str(x) for x in bbox)},EPSG:4326"
+        fc = request_json(f"{url.split('?')[0]}?{urllib.parse.urlencode(params)}", timeout=25.0).get("data") or {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        out = {"protocol": "wfs", "layer": layer, "geojson": fc, "features": feats, "metrics": {"feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"WFS ({layer}): {len(feats)} features")
+
+    if proto in {"wms", "wcs", "wmts"}:
+        base = url.split("?")[0]
+        svc = proto.upper()
+        _, _, xml_txt = _http_get_text(f"{base}?service={svc}&request=GetCapabilities")
+        layers = _parse_ogc_capabilities_layers(xml_txt)
+        layer = str(config.get("layer") or config.get("collection") or (layers[0]["id"] if layers else "")).strip()
+        if proto == "wms" and bbox and layer:
+            params = {
+                "service": "WMS", "version": "1.1.1", "request": "GetMap",
+                "layers": layer, "bbox": ",".join(str(x) for x in bbox),
+                "srs": "EPSG:4326", "width": "512", "height": "512", "format": "image/png",
+            }
+            _, _, img_bytes = _http_get_bytes(f"{base}?{urllib.parse.urlencode(params)}")
+            dest = os.path.join(ctx.work_dir, f"wms_{re.sub(r'[^a-zA-Z0-9_]', '_', layer)}.png")
+            with open(dest, "wb") as f:
+                f.write(img_bytes)
+            out = {"protocol": "wms", "layer": layer, "layers": layers, "file_path": dest, "bbox": bbox, "metrics": {"layer_count": len(layers), "image_bytes": len(img_bytes)}}
+            return NodeResult(status="success", outputs={"data": out, "result": out}, metrics=out["metrics"], summary=f"WMS GetMap ({layer}): {len(img_bytes)} bytes")
+        if proto == "wcs" and bbox and layer:
+            params = {
+                "service": "WCS", "version": "2.0.1", "request": "GetCoverage",
+                "coverageId": layer, "format": "image/tiff",
+                "subset": [f"Long({bbox[0]},{bbox[2]})", f"Lat({bbox[1]},{bbox[3]})"],
+            }
+            _, _, tif_bytes = _http_get_bytes(f"{base}?{urllib.parse.urlencode(params, doseq=True)}")
+            dest = os.path.join(ctx.work_dir, f"wcs_{re.sub(r'[^a-zA-Z0-9_]', '_', layer)}.tif")
+            with open(dest, "wb") as f:
+                f.write(tif_bytes)
+            out = {"protocol": "wcs", "layer": layer, "layers": layers, "file_path": dest, "bbox": bbox, "metrics": {"layer_count": len(layers), "coverage_bytes": len(tif_bytes)}}
+            return NodeResult(status="success", outputs={"data": out, "result": out}, metrics=out["metrics"], summary=f"WCS Coverage ({layer}): {len(tif_bytes)} bytes")
+        out = {"protocol": proto, "layer": layer, "layers": layers, "metrics": {"layer_count": len(layers)}}
+        return NodeResult(status="success", outputs={"data": out, "result": out}, metrics=out["metrics"], summary=f"{svc} Capabilities: {len(layers)} layers")
+
+    return None
+
+
+# ============================================================
+# EXTENDED CATALOG PROVIDER CONNECTORS
+# ============================================================
+
+def run_extended_catalog_provider(
+    source: str,
+    collection: str,
+    bbox: Optional[List[float]],
+    limit: int,
+    config: Dict[str, Any],
+    ctx: ExecutionContext,
+) -> Optional[NodeResult]:
+    """Execute extended satellite, GIS/vector, climate/monitoring, and commercial satellite connectors."""
+
+    # --- SATELLITE ---
+    if source == "copernicus_dataspace":
+        assert bbox is not None
+        cdse_alias = {
+            "SENTINEL-2": "sentinel-2-l2a",
+            "SENTINEL-1": "sentinel-1-grd",
+            "SENTINEL-3": "sentinel-3-olci-2-lfr-ntc",
+            "SENTINEL-5P": "sentinel-5p-l2-no2-offl",
+        }
+        col = cdse_alias.get(str(collection or "").upper(), collection or "sentinel-2-l2a")
+        payload: Dict[str, Any] = {"bbox": bbox, "limit": limit, "collections": [col]}
+        if config.get("datetime"):
+            payload["datetime"] = str(config["datetime"])
+        res = request_json("https://catalogue.dataspace.copernicus.eu/stac/search", method="POST", body=payload, timeout=25.0)
+        fc = res.get("data") if isinstance(res.get("data"), dict) else {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"scene_count": len(feats), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"Copernicus Data Space: {len(feats)} scenes")
+
+    if source == "nasa_earthdata":
+        params = {"page_size": str(limit)}
+        if collection:
+            params["short_name"] = collection
+        if bbox:
+            params["bounding_box"] = ",".join(str(x) for x in bbox)
+        if config.get("keyword"):
+            params["keyword"] = str(config["keyword"])
+        url = f"https://cmr.earthdata.nasa.gov/search/granules.json?{urllib.parse.urlencode(params)}"
+        data = request_json(url, timeout=25.0).get("data") or {}
+        entries = (data.get("feed") or {}).get("entry") or []
+        feats = []
+        for e in entries:
+            boxes = e.get("boxes") or []
+            geom = None
+            if boxes:
+                parts = [float(x) for x in str(boxes[0]).split()]
+                if len(parts) == 4:
+                    s, w, n, ea = parts
+                    geom = {"type": "Polygon", "coordinates": [[[w, s], [ea, s], [ea, n], [w, n], [w, s]]]}
+            if geom is None:
+                geom = {"type": "Point", "coordinates": [0.0, 0.0]}
+            feats.append({"type": "Feature", "geometry": geom, "properties": {"id": e.get("id"), "title": e.get("title"), "time_start": e.get("time_start"), "source": "nasa_earthdata"}})
+        fc = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "granules": entries, "metrics": {"granule_count": len(entries), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"NASA Earthdata CMR: {len(entries)} granules")
+
+    if source == "opentopography":
+        assert bbox is not None
+        api_key = _resolve_credential(config, "OPENTOPOGRAPHY_API_KEY")
+        if not api_key:
+            return NodeResult(status="failed", error="OPENTOPOGRAPHY_API_KEY is missing. Save it in Secrets Vault to download OpenTopography DEMs.")
+        dem_type = collection or "COP30"
+        params = {
+            "demtype": dem_type,
+            "west": bbox[0], "south": bbox[1], "east": bbox[2], "north": bbox[3],
+            "outputFormat": "GTiff", "API_Key": api_key,
+        }
+        _, _, tif_bytes = _http_get_bytes(f"https://portal.opentopography.org/API/globaldem?{urllib.parse.urlencode(params)}", timeout=45.0)
+        dest = os.path.join(ctx.work_dir, f"opentopo_{dem_type}.tif")
+        with open(dest, "wb") as f:
+            f.write(tif_bytes)
+        from core.nodes.engines import raster_layer_from_download
+        rl = raster_layer_from_download(dest)
+        w, s, e, n = bbox
+        fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}, "properties": {"demtype": dem_type, "file_path": dest}}]}
+        out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "file_path": dest, "raster_layer": rl, "metrics": {"size_bytes": len(tif_bytes), "feature_count": 1}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc, "raster_layer": rl}, metrics=out["metrics"], summary=f"OpenTopography {dem_type}: {len(tif_bytes)} bytes")
+
+    if source == "sentinel_hub":
+        cid = _resolve_credential(config, "SENTINEL_HUB_CLIENT_ID")
+        csec = _resolve_credential(config, "SENTINEL_HUB_CLIENT_SECRET")
+        if not cid or not csec:
+            return NodeResult(status="failed", error="SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET are required in Secrets Vault.")
+        tok_body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": cid, "client_secret": csec}).encode("utf-8")
+        req = urllib.request.Request("https://services.sentinel-hub.com/auth/realms/main/protocol/openid-connect/token", data=tok_body, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            token = json.loads(resp.read().decode("utf-8")).get("access_token")
+        res = request_json("https://services.sentinel-hub.com/api/v1/catalog/1.0.0/search", method="POST", headers={"Authorization": f"Bearer {token}"}, body={"collections": [collection or "sentinel-2-l2a"], "bbox": bbox, "limit": limit})
+        fc = res.get("data") or {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"scene_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"Sentinel Hub: {len(feats)} scenes")
+
+    if source == "usgs_earthexplorer":
+        user = _resolve_credential(config, "USGS_M2M_USERNAME")
+        tok = _resolve_credential(config, "USGS_M2M_TOKEN")
+        if not user or not tok:
+            return NodeResult(status="failed", error="USGS_M2M_USERNAME and USGS_M2M_TOKEN are required in Secrets Vault for USGS EarthExplorer.")
+        login_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/login-token", method="POST", body={"username": user, "token": tok}).get("data") or {}
+        api_key = login_res.get("data")
+        if not api_key:
+            return NodeResult(status="failed", error="USGS EarthExplorer M2M authentication failed.")
+        search_body = {
+            "datasetName": collection or "landsat_ot_c2_l2",
+            "maxResults": limit,
+            "sceneFilter": {"spatialFilter": {"filterType": "mbr", "lowerLeft": {"latitude": bbox[1], "longitude": bbox[0]}, "upperRight": {"latitude": bbox[3], "longitude": bbox[2]}}},
+        }
+        s_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/scene-search", method="POST", headers={"X-Auth-Token": api_key}, body=search_body).get("data") or {}
+        results = (s_res.get("data") or {}).get("results") or []
+        feats = []
+        for item in results:
+            sb = item.get("spatialBounds") or {}
+            coords = sb.get("coordinates")
+            if coords:
+                feats.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": coords}, "properties": {"entityId": item.get("entityId"), "displayId": item.get("displayId")}})
+        fc = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"scene_count": len(results)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"USGS EarthExplorer: {len(results)} scenes")
+
+    # --- GIS & VECTOR ---
+    if source == "overture_maps":
+        cat = request_json("https://stac.overturemaps.org/catalog.json", timeout=20.0).get("data") or {}
+        links = [lk for lk in (cat.get("links") or []) if lk.get("rel") == "child"]
+        col_low = (collection or "").lower()
+        if col_low:
+            links = [lk for lk in links if col_low in str(lk.get("href") or "").lower() or col_low in str(lk.get("title") or "").lower()] or links
+        out = {"catalog": cat.get("id", "Overture Maps"), "collections": links[:limit], "metrics": {"collection_count": len(links)}}
+        return NodeResult(status="success", outputs={"data": out}, metrics=out["metrics"], summary=f"Overture Maps: {len(links)} themes discovered")
+
+    if source == "geoboundaries":
+        iso3 = str(config.get("iso3") or "").strip().upper()
+        if not iso3:
+            place = str(config.get("place_name") or "").strip()
+            if place:
+                # Resolve ISO3 / country code via Nominatim if a place name was given
+                nom = request_json(f"https://nominatim.openstreetmap.org/search?{urllib.parse.urlencode({'q': place, 'format': 'json', 'addressdetails': 1, 'limit': 1})}", timeout=15.0).get("data") or []
+                cc = ((nom[0].get("address") or {}).get("country_code") or "").upper() if isinstance(nom, list) and nom else ""
+                if len(cc) == 2:
+                    rc = request_json(f"https://restcountries.com/v3.1/alpha/{cc}?fields=cca3", timeout=10.0).get("data") or {}
+                    iso3 = str(rc.get("cca3") or "").upper()
+        iso_part = iso3 or "ALL"
+        adm = collection if collection in {"ADM0", "ADM1", "ADM2"} else "ADM0"
+        meta = request_json(f"https://www.geoboundaries.org/api/current/gbOpen/{iso_part}/{adm}/", timeout=20.0).get("data")
+        items = meta if isinstance(meta, list) else ([meta] if isinstance(meta, dict) else [])
+        fc = {"type": "FeatureCollection", "features": []}
+        if iso3 and items and items[0].get("simplifiedGeometryGeoJSON"):
+            gj = request_json(items[0]["simplifiedGeometryGeoJSON"], timeout=25.0).get("data")
+            if isinstance(gj, dict) and gj.get("features"):
+                fc = gj
+        feats = fc.get("features") or []
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "datasets": items[:limit], "metrics": {"feature_count": len(feats), "dataset_count": len(items)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc} if feats else None, metrics=out["metrics"], summary=f"geoBoundaries ({iso_part}/{adm}): {len(feats) or len(items)} records")
+
+    if source == "natural_earth":
+        col_map = {
+            "admin_0_countries": "ne_110m_admin_0_countries.geojson",
+            "populated_places": "ne_110m_populated_places_simple.geojson",
+            "coastline": "ne_110m_coastline.geojson",
+            "rivers_lake_centerlines": "ne_110m_rivers_lake_centerlines.geojson",
+            "lakes": "ne_110m_lakes.geojson",
+        }
+        rel = col_map.get(collection or "admin_0_countries", col_map["admin_0_countries"])
+        url = f"https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/{rel}"
+        fc = request_json(url, timeout=25.0, max_response_bytes=25 * 1024 * 1024).get("data") or {"type": "FeatureCollection", "features": []}
+        feats = (fc.get("features") or [])[:limit]
+        fc_out = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc_out, "metrics": {"feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc_out}, metrics=out["metrics"], summary=f"Natural Earth ({collection or 'admin_0_countries'}): {len(feats)} features")
+
+    if source == "hydrosheds":
+        assert bbox is not None
+        svc_url = "https://services5.arcgis.com/8823532531154829/arcgis/rest/services/HydroBASINS_lev06/FeatureServer/0"
+        return run_protocol_connector("arcgis_rest", svc_url, {**config, "limit": limit}, ctx)
+
+    if source == "worldpop":
+        col = collection if collection in {"pop", "agesex", "urban_change"} else "pop"
+        data = request_json(f"https://www.worldpop.org/rest/data/{col}", timeout=20.0).get("data") or {}
+        records = (data.get("data") or [])[:limit]
+        out = {"datasets": records, "metrics": {"dataset_count": len(records)}}
+        return NodeResult(status="success", outputs={"data": out}, metrics=out["metrics"], summary=f"WorldPop ({col}): {len(records)} datasets")
+
+    if source == "geofabrik":
+        fc = request_json("https://download.geofabrik.de/index-v1.json", timeout=25.0, max_response_bytes=25 * 1024 * 1024).get("data") or {"type": "FeatureCollection", "features": []}
+        feats = fc.get("features") or []
+        place = str(config.get("place_name") or "").strip().lower()
+        if place:
+            feats = [f for f in feats if place in json.dumps(f.get("properties") or {}).lower()]
+        elif collection and collection != "all":
+            feats = [f for f in feats if collection.lower() in str((f.get("properties") or {}).get("id") or "").lower() or collection.lower() in str((f.get("properties") or {}).get("parent") or "").lower()]
+        feats = feats[:limit]
+        fc_out = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc_out, "metrics": {"extract_count": len(feats), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc_out}, metrics=out["metrics"], summary=f"Geofabrik: {len(feats)} extracts")
+
+    # --- CLIMATE & MONITORING ---
+    if source == "nasa_firms":
+        map_key = _resolve_credential(config, "NASA_FIRMS_MAP_KEY")
+        if not map_key:
+            return NodeResult(status="failed", error="NASA_FIRMS_MAP_KEY is missing. Save your free FIRMS MAP_KEY in Secrets Vault.")
+        area = ",".join(str(x) for x in bbox) if bbox else "world"
+        days = max(1, min(int(config.get("days") or 1), 10))
+        src_col = collection or "VIIRS_SNPP_NRT"
+        _, _, csv_txt = _http_get_text(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{map_key}/{src_col}/{area}/{days}", timeout=25.0)
+        reader = csv.DictReader(io.StringIO(csv_txt))
+        feats = []
+        for row in reader:
+            try:
+                lat, lon = float(row["latitude"]), float(row["longitude"])
+                feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": row})
+                if len(feats) >= limit:
+                    break
+            except Exception:
+                continue
+        fc = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"fire_count": len(feats), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"NASA FIRMS ({src_col}): {len(feats)} fire detections")
+
+    if source == "ecmwf":
+        _, _, listing = _http_get_text("https://data.ecmwf.int/forecasts/", timeout=20.0)
+        dates = sorted(set(re.findall(r"(\d{8})/", listing)), reverse=True)[:limit]
+        out = {"provider": "ecmwf", "available_forecast_dates": dates, "base_url": "https://data.ecmwf.int/forecasts/", "metrics": {"date_count": len(dates)}}
+        return NodeResult(status="success", outputs={"data": out}, metrics=out["metrics"], summary=f"ECMWF Open Data: {len(dates)} forecast runs available")
+
+    if source == "noaa":
+        if collection == "point_forecast" and bbox:
+            clat = (bbox[1] + bbox[3]) / 2.0
+            clon = (bbox[0] + bbox[2]) / 2.0
+            pts = request_json(f"https://api.weather.gov/points/{clat:.4f},{clon:.4f}", timeout=20.0).get("data") or {}
+            fc_url = ((pts.get("properties") or {}).get("forecast") or "").strip()
+            forecast = request_json(fc_url, timeout=20.0).get("data") if fc_url else {}
+            out = {"point": pts, "forecast": forecast, "metrics": {"period_count": len(((forecast or {}).get("properties") or {}).get("periods") or [])}}
+            return NodeResult(status="success", outputs={"data": out}, metrics=out["metrics"], summary=f"NOAA Point Forecast: {out['metrics']['period_count']} periods")
+        url = "https://api.weather.gov/alerts/active"
+        if bbox:
+            clat, clon = (bbox[1] + bbox[3]) / 2.0, (bbox[0] + bbox[2]) / 2.0
+            url = f"https://api.weather.gov/alerts/active?point={clat:.4f},{clon:.4f}"
+        fc = request_json(url, timeout=20.0).get("data") or {"type": "FeatureCollection", "features": []}
+        feats = (fc.get("features") or [])[:limit]
+        fc_out = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc_out, "metrics": {"alert_count": len(feats), "feature_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc_out}, metrics=out["metrics"], summary=f"NOAA Active Alerts: {len(feats)} events")
+
+    if source == "openaq":
+        api_key = _resolve_credential(config, "OPENAQ_API_KEY")
+        if not api_key:
+            return NodeResult(status="failed", error="OPENAQ_API_KEY is required for OpenAQ v3 API. Save it in Secrets Vault.")
+        params = {"limit": str(limit)}
+        if bbox:
+            params["bbox"] = ",".join(str(x) for x in bbox)
+        data = request_json(f"https://api.openaq.org/v3/locations?{urllib.parse.urlencode(params)}", headers={"X-API-Key": api_key}, timeout=20.0).get("data") or {}
+        results = data.get("results") or []
+        feats = []
+        for loc in results:
+            c = loc.get("coordinates") or {}
+            if c.get("latitude") is not None and c.get("longitude") is not None:
+                feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [c["longitude"], c["latitude"]]}, "properties": {"id": loc.get("id"), "name": loc.get("name"), "locality": loc.get("locality")}})
+        fc = {"type": "FeatureCollection", "features": feats}
+        out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"station_count": len(feats)}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"OpenAQ: {len(feats)} stations")
+
+    if source == "nasa_power":
+        assert bbox is not None
+        clat = (bbox[1] + bbox[3]) / 2.0
+        clon = (bbox[0] + bbox[2]) / 2.0
+        params_str = str(config.get("parameters") or "T2M,PRECTOTCORR,ALLSKY_SFC_SW_DWN,WS2M")
+        end_d = time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 3))
+        start_d = time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 10))
+        url = (
+            f"https://power.larc.nasa.gov/api/temporal/daily/point?"
+            f"parameters={urllib.parse.quote(params_str)}&community={collection or 'RE'}"
+            f"&longitude={clon:.4f}&latitude={clat:.4f}&start={start_d}&end={end_d}&format=JSON"
+        )
+        data = request_json(url, timeout=25.0).get("data") or {}
+        props_param = (data.get("properties") or {}).get("parameter") or {}
+        first_p = next(iter(props_param.values()), {})
+        dates = sorted(first_p.keys())
+        chart = {"label": next(iter(props_param.keys()), "T2M"), "labels": dates, "values": [first_p[d] for d in dates]} if dates else None
+        fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [clon, clat]}, "properties": {"source": "nasa_power", "parameters": list(props_param.keys())}}]}
+        metrics = {"parameter_count": len(props_param), "day_count": len(dates), "feature_count": 1}
+        out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "parameters": props_param, "chart": chart, "metrics": metrics}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=metrics, summary=f"NASA POWER: {len(props_param)} climate variables ({len(dates)} days)")
+
+    # --- COMMERCIAL SATELLITE PROVIDERS (Credential-gated) ---
+    commercial_specs = {
+        "planet": ("PLANET_API_KEY", "https://api.planet.com/data/v1/quick-search", "POST"),
+        "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "POST"),
+        "airbus": ("AIRBUS_API_KEY", "https://search.foundation.api.oneatlas.airbus.com/api/v2/opensearch", "GET"),
+        "iceye": ("ICEYE_API_KEY", "https://api.iceye.com/catalog/v1/items", "GET"),
+        "capella_space": ("CAPELLA_API_KEY", "https://api.capellaspace.com/catalog/search", "POST"),
+        "blacksky": ("BLACKSKY_API_KEY", "https://api.blacksky.com/v1/catalog/search", "POST"),
+    }
+    if source in commercial_specs:
+        secret_key, endpoint, method = commercial_specs[source]
+        token = _resolve_credential(config, secret_key)
+        if not token:
+            return NodeResult(
+                status="failed",
+                error=f"{secret_key} is required to query commercial provider '{source}'. Add your authorized credential in Secrets Vault.",
+            )
+        headers = {"Authorization": f"api-key {token}" if source == "planet" else f"Bearer {token}"}
+        body = None
+        if method == "POST":
+            if source == "planet":
+                w, s, e, n = bbox
+                body = {
+                    "item_types": [collection or "PSScene"],
+                    "filter": {"type": "GeometryFilter", "field_name": "geometry", "config": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}},
+                }
+            else:
+                body = {"bbox": bbox, "collections": [collection] if collection else None, "limit": limit}
+        res = request_json(endpoint, method=method, headers=headers, body=body, timeout=25.0).get("data") or {}
+        feats = res.get("features") or []
+        fc = {"type": "FeatureCollection", "features": feats[:limit]}
+        out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
+        return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"{source}: {len(fc['features'])} commercial scenes")
+
+    return None
+
+
+# ============================================================
+# AUTONOMOUS DISCOVERY, COLLECTION DISCOVERY & SCHEMA INSPECTION
+# ============================================================
+
+class UniversalDataEngine:
+    """Facade exposing autonomous discovery, collection discovery, schema inspection, band selection, and protocol detection."""
+
+    def __init__(self) -> None:
+        self.registry = DataSourceRegistry()
+
+    def discover_sources(self, intent: str, top_k: int = 6) -> Dict[str, Any]:
+        ranked = self.registry.select_sources_for_intent(intent, top_k=top_k)
+        return {
+            "intent": intent,
+            "recommended_sources": ranked,
+            "total_catalog_providers": len(self.registry.discover_catalog_sources()),
+        }
+
+    def detect_protocol(self, url: str) -> Dict[str, Any]:
+        u = (url or "").strip()
+        low = u.lower()
+        if low.startswith(("ws://", "wss://")):
+            return {"url": u, "protocol": "websocket", "detected": True}
+        if "service=wms" in low:
+            return {"url": u, "protocol": "wms", "detected": True}
+        if "service=wfs" in low:
+            return {"url": u, "protocol": "wfs", "detected": True}
+        if "service=wcs" in low:
+            return {"url": u, "protocol": "wcs", "detected": True}
+        if "service=wmts" in low:
+            return {"url": u, "protocol": "wmts", "detected": True}
+        if "mapserver" in low or "featureserver" in low:
+            return {"url": u, "protocol": "arcgis_rest", "detected": True}
+        try:
+            probe = request_json(u, timeout=10.0, retries=1, max_response_bytes=512 * 1024).get("data")
+            if isinstance(probe, dict):
+                if probe.get("stac_version"):
+                    return {"url": u, "protocol": "stac", "stac_version": probe.get("stac_version"), "detected": True}
+                if isinstance(probe.get("collections"), list) and any(isinstance(lk, dict) and lk.get("rel") in {"self", "data"} for lk in (probe.get("links") or [])):
+                    return {"url": u, "protocol": "ogc_api", "detected": True}
+                if "layers" in probe or "mapName" in probe or "serviceDescription" in probe:
+                    return {"url": u, "protocol": "arcgis_rest", "detected": True}
+        except Exception:
+            pass
+        return {"url": u, "protocol": "rest", "detected": True}
+
+    def discover_collections(self, source_or_url: str, protocol: str = "auto", config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        cfg = dict(config or {})
+        src = (source_or_url or "").strip()
+        cap = self.registry.get_capability(src)
+        if cap:
+            live_cols: List[Any] = list(cap.get("collections") or [])
+            try:
+                if src == "planetary_computer":
+                    d = request_json("https://planetarycomputer.microsoft.com/api/stac/v1/collections", timeout=12.0).get("data") or {}
+                    live_cols = [c.get("id") for c in (d.get("collections") or []) if c.get("id")][:60]
+                elif src == "aws_earth_search":
+                    d = request_json("https://earth-search.aws.element84.com/v1/collections", timeout=12.0).get("data") or {}
+                    live_cols = [c.get("id") for c in (d.get("collections") or []) if c.get("id")][:60]
+                elif src == "copernicus_dataspace":
+                    d = request_json("https://catalogue.dataspace.copernicus.eu/stac/collections", timeout=12.0).get("data") or {}
+                    live_cols = [c.get("id") for c in (d.get("collections") or []) if c.get("id")][:60]
+                elif src == "overture_maps":
+                    d = request_json("https://stac.overturemaps.org/catalog.json", timeout=12.0).get("data") or {}
+                    live_cols = [lk.get("title") or lk.get("href") for lk in (d.get("links") or []) if lk.get("rel") == "child"]
+            except Exception:
+                pass
+            return {"source": src, "collections": live_cols, "spatial_mode": cap.get("spatial_mode"), "credential_status": self.registry.credential_status(src)}
+
+        if src.startswith(("http://", "https://")):
+            proto = protocol if protocol != "auto" else self.detect_protocol(src)["protocol"]
+            if proto in {"stac", "ogc_api"}:
+                base = src.rstrip("/")
+                d = request_json(f"{base}/collections" if not base.endswith("/collections") else base, timeout=15.0).get("data") or {}
+                cols = [c.get("id") for c in (d.get("collections") or []) if c.get("id")]
+                return {"url": src, "protocol": proto, "collections": cols}
+            if proto in {"wms", "wfs", "wcs", "wmts"}:
+                _, _, xml_txt = _http_get_text(f"{src.split('?')[0]}?service={proto.upper()}&request=GetCapabilities", timeout=15.0)
+                return {"url": src, "protocol": proto, "collections": _parse_ogc_capabilities_layers(xml_txt)}
+            if proto == "arcgis_rest":
+                d = request_json(f"{src.rstrip('/')}?f=json", timeout=15.0).get("data") or {}
+                return {"url": src, "protocol": proto, "collections": d.get("layers") or []}
+        return {"source": src, "collections": []}
+
+    def inspect_schema(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        adapter = self.registry.infer_adapter(config)
+        if adapter == "local":
+            fp = str(config.get("file_path") or "").strip()
+            if not fp or not os.path.exists(fp):
+                return {"valid": False, "error": f"File not found: {fp}"}
+            ext = os.path.splitext(fp)[1].lower()
+            if ext in {".tif", ".tiff", ".img", ".jp2", ".vrt"}:
+                from core.raster_renderer import inspect_raster_lightweight
+                info = inspect_raster_lightweight(fp)
+                return {"adapter": "local", "format": "raster", "schema": info["raster_meta"]}
+            if ext in {".geojson", ".json"}:
+                with open(fp, "r", encoding="utf-8") as f:
+                    gj = json.load(f)
+                feats = gj.get("features") or []
+                props = list((feats[0].get("properties") or {}).keys()) if feats else []
+                return {"adapter": "local", "format": "geojson", "feature_count": len(feats), "fields": props}
+            if ext in {".csv", ".tsv"}:
+                with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                    reader = csv.reader(f, delimiter="\t" if ext == ".tsv" else ",")
+                    header = next(reader, [])
+                return {"adapter": "local", "format": ext.lstrip("."), "fields": header}
+            return {"adapter": "local", "format": ext.lstrip("."), "file_path": fp, "size_bytes": os.path.getsize(fp)}
+
+        if adapter == "catalog":
+            src = str(config.get("source") or "").strip()
+            col = str(config.get("collection") or "").strip()
+            cap = self.registry.get_capability(src, col)
+            return {
+                "adapter": "catalog",
+                "source": src,
+                "collection": col,
+                "capability": cap,
+                "credential_status": self.registry.credential_status(src),
+                "validation": self.registry.validate_config(config, strict_runtime=False),
+            }
+
+        if adapter == "api":
+            url = str(config.get("url") or "").strip()
+            det = self.detect_protocol(url) if url else {}
+            return {"adapter": "api", **det, "validation": self.registry.validate_config(config, strict_runtime=False)}
+
+        return {"adapter": adapter, "validation": self.registry.validate_config(config, strict_runtime=False)}

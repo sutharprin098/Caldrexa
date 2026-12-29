@@ -1,30 +1,39 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
-# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
-
-"""Schema-aware AI workflow agent helpers (n8n-style catalog validation + structured actions)."""
+"""Schema-aware AI workflow catalog helpers and generic capability-driven validation."""
 
 from __future__ import annotations
 
 import json
-import re
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List
 
+from core.data_source_registry import DataSourceRegistry, get_supported_data_sources_map
 from core.nodes.base import NodeRegistry
+from core.workflow_model import normalize_workflow
 
 logger = logging.getLogger(__name__)
 
+# Dynamically populated from DataSourceRegistry capability contracts.
+SUPPORTED_DATA_SOURCES: Dict[str, List[str]] = get_supported_data_sources_map()
 
-def get_compact_node_catalog() -> List[Dict[str, Any]]:
-    """Return a compact, LLM-ready node catalog with exact config_schema keys and ports."""
+
+def get_compact_node_catalog(include_custom: bool = True) -> List[Dict[str, Any]]:
+    """Return a compact, LLM-ready node catalog for the 6 universal core nodes (+ custom nodes)."""
     NodeRegistry.load_builtins()
-    catalog = NodeRegistry.get_catalog(include_extended=True)
+    catalog = NodeRegistry.get_catalog(include_extended=True, include_custom=include_custom)
     compact: List[Dict[str, Any]] = []
+
     def _port(port: Dict[str, Any]) -> Dict[str, Any]:
         value = str(port.get("port_type", "any")).lower().split(".")[-1]
-        return {"name": port.get("name"), "port_type": value, "required": bool(port.get("required", True)), "description": port.get("description", "")}
+        return {
+            "name": port.get("name"),
+            "port_type": value,
+            "required": bool(port.get("required", True)),
+            "description": port.get("description", ""),
+        }
 
     for entry in catalog:
         fields = [
@@ -35,6 +44,7 @@ def get_compact_node_catalog() -> List[Dict[str, Any]]:
                 "required": bool(f.get("required", False)),
                 "description": f.get("description", ""),
                 **({"options": f.get("options")} if f.get("options") else {}),
+                **({"show_when": f.get("show_when")} if f.get("show_when") else {}),
             }
             for f in (entry.get("config_schema") or [])
         ]
@@ -42,51 +52,38 @@ def get_compact_node_catalog() -> List[Dict[str, Any]]:
             "node_type": entry.get("node_type"),
             "title": entry.get("title"),
             "category": entry.get("category"),
+            "is_custom": bool(entry.get("is_custom", False)),
             "description": entry.get("description", ""),
             "capabilities": entry.get("capabilities", []),
             "dependencies": entry.get("dependencies", []),
             "execution_requirements": entry.get("execution_requirements", {}),
-            "inputs": [
-                _port(p)
-                for p in (entry.get("inputs") or [])
-            ],
-            "outputs": [
-                _port(p)
-                for p in (entry.get("outputs") or [])
-            ],
+            "inputs": [_port(p) for p in (entry.get("inputs") or [])],
+            "outputs": [_port(p) for p in (entry.get("outputs") or [])],
             "config_fields": fields,
         })
     return compact
-
-
-SUPPORTED_DATA_SOURCES: Dict[str, List[str]] = {
-    "planetary_computer": ["sentinel-2-l2a", "landsat-c2-l2", "sentinel-1-rtc", "cop-dem-glo-30", "cop-dem-glo-90", "nasadem", "esa-worldcover"],
-    "aws_earth_search": ["sentinel-2-l2a", "sentinel-2-l1c", "sentinel-1-grd", "landsat-c2-l2", "cop-dem-glo-30"],
-    "open_meteo": ["forecast", "temperature_rain", "wind_gusts", "humidity_pressure", "soil_moisture", "solar_radiation", "hourly_all"],
-    "open_meteo_aqi": ["us_aqi", "pm2_5", "pm10", "air_quality"],
-    "open_meteo_flood": ["river_discharge", "river_discharge_mean", "river_discharge_max"],
-    "open_meteo_air_quality": ["pm2_5_aqi", "pm10_co_no2", "ozone_so2", "dust_uv_index", "european_aqi"],
-    "usgs_feeds": ["bbox_query", "all_day", "m2.5_day", "m4.5_day", "significant_day", "all_week", "all_month"],
-    "nasa_eonet": ["all", "wildfires", "floods", "severeStorms", "volcanoes", "landslides", "drought"],
-    "openstreetmap": ["amenity", "natural=water", "waterway=river", "landuse=forest", "highway", "building", "boundary", "park"],
-    "esri_world_imagery": ["world_imagery_z17", "world_imagery_z18"],
-    "wikipedia_geo": ["radius_5km", "radius_10km", "radius_25km"],
-    "gee": ["COPERNICUS/S2_SR_HARMONIZED", "COPERNICUS/S1_GRD", "USGS/SRTMGL1_003"],
-    "local_files": ["auto", "geojson", "shapefile_shp", "kmz_kml", "csv_json"],
-}
 
 
 def validate_workflow_against_catalog(
     nodes: List[Dict[str, Any]],
     edges: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Validate AI-generated nodes and edges against registered NodeRegistry schemas."""
+    """Validate workflow nodes and edges against the 6 universal core nodes (+ custom nodes) and capability contracts."""
     NodeRegistry.load_builtins()
-    catalog = {e["node_type"]: e for e in NodeRegistry.get_catalog(include_extended=True)}
+    norm_nodes, norm_edges = normalize_workflow(nodes or [], edges or [])
+    catalog = {e["node_type"]: e for e in NodeRegistry.get_catalog(include_extended=True, include_custom=True)}
+    ds_registry = DataSourceRegistry()
     errors: List[str] = []
     node_ids = set()
 
-    for n in nodes or []:
+    incoming_ports: Dict[str, set] = {}
+    for edge in norm_edges:
+        tgt_id = str(edge.get("target") or "").strip()
+        if tgt_id:
+            port_name = edge.get("targetHandle") or edge.get("target_port") or "input"
+            incoming_ports.setdefault(tgt_id, set()).add(port_name)
+
+    for n in norm_nodes:
         nid = str(n.get("id") or "").strip()
         if not nid:
             errors.append("Every node must have a non-empty 'id'.")
@@ -101,27 +98,26 @@ def validate_workflow_against_catalog(
         if not isinstance(cfg, dict):
             errors.append(f"Node '{nid}' config must be an object.")
             continue
-        if ntype == "data_source":
-            src = str(cfg.get("source") or "").strip()
-            if src not in SUPPORTED_DATA_SOURCES:
-                errors.append(
-                    f"Node '{nid}' (data_source) uses unknown source '{src}'. "
-                    f"Valid sources: {', '.join(SUPPORTED_DATA_SOURCES.keys())}."
-                )
+
+        if ntype == "data":
+            has_upstream = bool(incoming_ports.get(nid))
+            ds_check = ds_registry.validate_config(
+                cfg,
+                inputs={"event": {"bbox": [0.0, 0.0, 1.0, 1.0]}} if has_upstream and not cfg.get("bbox") else None,
+                strict_runtime=False,
+            )
+            for err in ds_check.get("errors") or []:
+                errors.append(f"Node '{nid}' (data): {err}")
+
         for field in (schema.get("config_schema") or []):
             if field.get("required") and not cfg.get(field.get("name")) and field.get("default") is None:
                 errors.append(f"Node '{nid}' ({ntype}) is missing required config '{field.get('name')}'.")
 
-        # Named ports are part of the node contract.  Unknown handles usually
-        # indicate a model hallucination or a stale editor edge.
         known_inputs = {p.get("name") for p in (schema.get("inputs") or [])}
         known_outputs = {p.get("name") for p in (schema.get("outputs") or [])}
-        for edge in edges or []:
+        for edge in norm_edges:
             if str(edge.get("source") or "") == nid:
                 port = edge.get("sourceHandle") or edge.get("source_port")
-                # React Flow's legacy edge shape omitted handles; normalization
-                # represents that omission as output/input.  Keep that
-                # backwards-compatible shorthand while validating named ports.
                 if port and port != "output" and port not in known_outputs:
                     errors.append(f"Node '{nid}' has no output port '{port}'.")
             if str(edge.get("target") or "") == nid:
@@ -129,16 +125,14 @@ def validate_workflow_against_catalog(
                 if port and port != "input" and port not in known_inputs:
                     errors.append(f"Node '{nid}' has no input port '{port}'.")
 
-    for e in edges or []:
+    for e in norm_edges:
         src = str(e.get("source") or "").strip()
         tgt = str(e.get("target") or "").strip()
         if src not in node_ids or tgt not in node_ids:
             errors.append(f"Edge '{src}' -> '{tgt}' references a non-existent node.")
 
-    # Check typed connections when both endpoints expose named ports. ANY is
-    # the intentional escape hatch for transformation and custom nodes.
-    by_id = {str(n.get("id")): n for n in nodes or []}
-    for e in edges or []:
+    by_id = {str(n.get("id")): n for n in norm_nodes}
+    for e in norm_edges:
         edge_src = str(e.get("source") or "").strip()
         edge_tgt = str(e.get("target") or "").strip()
         src_node, tgt_node = by_id.get(edge_src), by_id.get(edge_tgt)
@@ -160,32 +154,25 @@ def validate_workflow_against_catalog(
                     f"Edge '{edge_src}->{edge_tgt}' is incompatible: {src_port} ({src_type}) -> {tgt_port} ({tgt_type})."
                 )
 
-    # Required ports must be wired. Build per-target sets accurately so ports
-    # on one node never leak into another node's validation.
-    incoming_ports: Dict[str, set] = {}
-    for edge in edges or []:
-        tgt_id = str(edge.get("target") or "").strip()
-        if not tgt_id:
-            continue
-        port_name = edge.get("targetHandle") or edge.get("target_port") or "input"
-        incoming_ports.setdefault(tgt_id, set()).add(port_name)
-    for node in nodes or []:
+    for node in norm_nodes:
         node_id = str(node.get("id"))
         node_type = node.get("type") or (node.get("data") or {}).get("node_type")
         schema = catalog.get(node_type, {})
         connected = incoming_ports.get(node_id, set())
-        # Legacy edges without handles bind to the node's sole input port.
-        if "input" in connected and len(schema.get("inputs", []) or []) == 1:
+        if "input" in connected and len(schema.get("inputs", []) or []) >= 1:
             connected = connected | {schema["inputs"][0].get("name")}
+        if node_type == "output" and not (connected & {"data", "result"}):
+            errors.append(f"Node '{node_id}' (output) requires an incoming connection on 'data' or 'result'.")
+            continue
         for port in schema.get("inputs", []) or []:
             if port.get("required", True) and port.get("name") not in connected:
                 errors.append(f"Node '{node_id}' is missing a connection to required input '{port.get('name')}'.")
 
-    return {"valid": len(errors) == 0, "errors": errors}
+    return {"valid": len(errors) == 0, "errors": errors, "nodes": norm_nodes, "edges": norm_edges}
 
 
 def parse_structured_actions(raw_text: str) -> List[Dict[str, Any]]:
-    """Parse <caldrexa-action type="...">...</caldrexa-action> blocks (bolt/dyad style)."""
+    """Parse <caldrexa-action type="...">...</caldrexa-action> blocks."""
     actions: List[Dict[str, Any]] = []
     pattern = re.compile(
         r'<caldrexa-action\s+type="([^"]+)"(?:\s+path="([^"]*)")?\s*>(.*?)</caldrexa-action>',

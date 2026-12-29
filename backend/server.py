@@ -384,6 +384,13 @@ def synthesize_complete_flow(req: SynthesizeRequest):
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
     flow = compiler.synthesize_flow(req.prompt)
     set_active_flow(flow)
+    try:
+        from core.project_store import sanitize_project_id
+        from core.version_store import commit_revision
+        pid = sanitize_project_id(flow.get("project_id") or (req.context or {}).get("project_id") or "default", "default")
+        commit_revision(pid, flow=flow, actor="synthesize_flow", prompt=req.prompt[:300], summary=flow.get("flow_title") or "Synthesized workflow")
+    except Exception:
+        pass
     return flow
 
 @app.post("/api/synthesize/node")
@@ -399,12 +406,24 @@ def synthesize_custom_node(req: SynthesizeRequest):
 
 @app.post("/api/execute/dynamic")
 def execute_dynamic_code(req: DynamicExecutionRequest):
-    return compiler.execute_custom_code(
+    from core.verigeo.runtime import VeriGeoRuntimeMiddleware
+    res = compiler.execute_custom_code(
         python_code=req.code,
         runtime_inputs=req.inputs,
         user_files=req.user_files,
         config=req.config
     )
+    if isinstance(res, dict):
+        repaired_out, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(
+            "dynamic_exec", res.get("result", res)
+        )
+        if "result" in res:
+            res["result"] = repaired_out
+        res["verigeo_verification"] = vr.to_dict()
+        if not vr.ok and str((req.config or {}).get("strict_verigeo") or "").lower() in {"1", "true", "yes"}:
+            res["status"] = "error"
+            res["error"] = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
+    return res
 
 @app.post("/api/execute/pipeline")
 def execute_pipeline(req: PipelineExecutionRequest):
@@ -412,12 +431,16 @@ def execute_pipeline(req: PipelineExecutionRequest):
 
 @app.post("/api/execute/test-step")
 def execute_test_step(req: TestStepRequest):
+    from core.log_redaction import redact_log_message
+    from core.verigeo.runtime import VeriGeoRuntimeMiddleware
     node = req.node
     node_data = node.get("data", {})
     py_code = node_data.get("generated_code")
     config = node_data.get("config", {})
     start = time.time()
     logs: List[str] = []
+    node_id = str(node.get("id") or "test")
+    strict_verigeo = str(config.get("strict_verigeo") or "").lower() in {"1", "true", "yes"}
     try:
         gas_agent_id = node_data.get('gas_agent') or node.get('gas_agent')
         if gas_agent_id or node.get('type') == 'gas_agent' or node_data.get('category') == 'GAS':
@@ -426,12 +449,14 @@ def execute_test_step(req: TestStepRequest):
             aid = gas_agent_id or node_data.get('agent_id') or "spatial_analysis_agent"
             instructions = node_data.get('instructions') or node_data.get('title') or "Execute spatial task"
             gas_res = bridge.execute_gas_task(aid, instructions, config)
+            gas_res, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(node_id, gas_res)
             duration_ms = round((time.time() - start) * 1000, 1)
             return {
-                "status": "success",
+                "status": "error" if (strict_verigeo and not vr.ok) else "success",
                 "duration_ms": duration_ms,
                 "output": gas_res,
-                "error": None
+                "verigeo_verification": vr.to_dict(),
+                "error": ("; ".join(f.message for f in vr.errors) if (strict_verigeo and not vr.ok) else None),
             }
 
         node_type = node_data.get("node_type") or node.get("type")
@@ -443,21 +468,30 @@ def execute_test_step(req: TestStepRequest):
             ctx = ExecutionContext(
                 job_id="test_step",
                 run_id=f"test_{int(time.time())}",
-                node_id=node.get("id", "test"),
+                node_id=node_id,
                 work_dir=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tmp_test"),
-                log_fn=lambda lvl, msg: logs.append(f"[{lvl}] {msg}"),
+                log_fn=lambda lvl, msg: logs.append(redact_log_message(f"[{lvl}] {msg}")),
             )
             node_res = base_node.run(req.input_data or {}, config, ctx)
+            verified_outputs, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(
+                node_id, node_res.outputs
+            )
             duration_ms = round((time.time() - start) * 1000, 1)
+            status_val = node_res.status
+            err_val = node_res.error
+            if strict_verigeo and not vr.ok and status_val in {"success", "completed"}:
+                status_val = "failed"
+                err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
             return {
-                "status": node_res.status,
+                "status": status_val,
                 "duration_ms": duration_ms,
-                "output": node_res.outputs,
+                "output": verified_outputs,
                 "preview": node_res.preview,
                 "metrics": node_res.metrics,
                 "summary": node_res.summary,
+                "verigeo_verification": vr.to_dict(),
                 "logs": logs,
-                "error": node_res.error,
+                "error": redact_log_message(err_val) if err_val else None,
             }
 
         if py_code:
@@ -474,20 +508,29 @@ def execute_test_step(req: TestStepRequest):
                 runtime_inputs=req.input_data or {},
                 config=config
             )
+        verified_out, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(
+            node_id, res.get("result", {})
+        )
         duration_ms = round((time.time() - start) * 1000, 1)
+        status_val = res.get("status", "success")
+        err_val = res.get("error")
+        if strict_verigeo and not vr.ok and status_val in {"success", "completed"}:
+            status_val = "error"
+            err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
         return {
-            "status": res.get("status", "success"),
+            "status": status_val,
             "duration_ms": duration_ms,
-            "output": res.get("result", {}),
-            "error": res.get("error")
+            "output": verified_out,
+            "verigeo_verification": vr.to_dict(),
+            "error": redact_log_message(err_val) if err_val else None,
         }
     except Exception as e:
         import traceback
-        logs.extend(traceback.format_exc().rstrip().splitlines())
+        logs.extend(redact_log_message(line) for line in traceback.format_exc().rstrip().splitlines())
         return {
             "status": "error",
             "duration_ms": round((time.time() - start) * 1000, 1),
-            "error": str(e),
+            "error": redact_log_message(str(e)),
             "output": {},
             "logs": logs,
         }
@@ -561,7 +604,7 @@ async def upload_custom_image(request: Request, file: UploadFile = File(...), no
         "size_bytes": total_size,
         "node_id": node_id,
         "file_path": file_path,
-        "web_url": f"http://127.0.0.1:8765/user_uploads/{safe_name}",
+        "web_url": f"/user_uploads/{safe_name}",
         "message": "Image loaded into Caldrexa Sub-Studio for real-time labeling and model training."
     }
 
@@ -1180,20 +1223,42 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
     # Unified autonomous orchestration path when mode == "agent" (or CALDREXA_UNIFIED_ENGINE=1).
     if mode == "agent":
         from core.autonomous_engine import AutonomousGeospatialEngine
-        from core.project_store import sanitize_project_id
+        from core.project_store import append_project_chat, load_project_flow, sanitize_project_id
+        from core.version_store import ensure_baseline_revision
         agent_pid = sanitize_project_id(req.project_id, "") or f"agent_{int(time.time())}"
-        engine = AutonomousGeospatialEngine(router=openrouter, memory_store=memory_store) if False else AutonomousGeospatialEngine(ai_client=openrouter, memory_store=memory_store)
+        if req.current_nodes:
+            ensure_baseline_revision(
+                agent_pid,
+                flow={"nodes": req.current_nodes, "edges": req.current_edges or []},
+                actor="system",
+                summary="Baseline canvas before autonomous agent task",
+            )
+        engine = AutonomousGeospatialEngine(ai_client=openrouter, memory_store=memory_store)
+
+        def _agent_progress(evt: Dict[str, Any]) -> None:
+            sid = str(evt.get("step") or f"agent_{int(time.time() * 1000)}")
+            st = "done" if evt.get("status") in {"completed", "done", "ok"} else "in_progress"
+            lbl = str(evt.get("message") or evt.get("tool") or sid)
+            _emit(sid, lbl[:120], st, str(evt.get("tool") or ""))
+
         res = engine.run_task(
             project_id=agent_pid,
             user_prompt=f"{prompt}{context_block}" if context_block else prompt,
             history=req.history or [],
+            progress_cb=_agent_progress,
             model=req.model,
         )
+        reply_txt = res.get("reply") or res.get("summary") or "Completed autonomous task."
+        latest_flow = load_project_flow(agent_pid)
+        append_project_chat(agent_pid, "user", compiler.sanitize_prompt_for_storage(prompt))
+        append_project_chat(agent_pid, "assistant", reply_txt, action="agent_run")
         return {
             "status": res.get("status", "completed"),
             "project_id": agent_pid,
-            "reply": res.get("reply") or res.get("summary") or "",
+            "url": f"/{agent_pid}",
+            "reply": reply_txt,
             "action": "agent_run",
+            "flow": latest_flow if (latest_flow and latest_flow.get("nodes")) else None,
             "trace": res.get("trace", []),
             "steps_taken": res.get("steps_taken", 0),
         }
@@ -1748,14 +1813,21 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             flow["execution_plan"]["warnings"].append(count_warning)
             flow["execution_plan"]["status"] = "blocked"
             flow["execution_plan"]["canExecute"] = False
+        try:
+            from core.version_store import commit_revision, ensure_baseline_revision
+            baseline_flow = existing_flow if (existing_flow and existing_flow.get("nodes")) else {"nodes": req.current_nodes or [], "edges": req.current_edges or []}
+            ensure_baseline_revision(flow_pid, flow=baseline_flow, actor="system", summary="Baseline workflow before chat edit")
+        except Exception as _base_exc:
+            logging.getLogger("CaldrexaAPI").debug("Baseline snapshot skipped: %s", _base_exc)
         save_project_flow(flow_pid, flow)
         try:
-            from core.version_store import VersionStore
-            VersionStore().save_revision(
+            from core.version_store import commit_revision
+            commit_revision(
                 project_id=flow_pid,
                 flow=flow,
-                source="chat_edit",
-                message=prompt[:300],
+                actor="chat_edit",
+                prompt=prompt[:300],
+                summary=flow.get("summary") or "Conversational workflow edit",
             )
         except Exception as _ver_exc:
             logging.getLogger("CaldrexaAPI").debug("Version snapshot skipped: %s", _ver_exc)
@@ -1794,6 +1866,17 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
         flow["execution_plan"]["canExecute"] = False
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
     save_project_flow(new_pid, flow)
+    try:
+        from core.version_store import commit_revision
+        commit_revision(
+            project_id=new_pid,
+            flow=flow,
+            actor="chat_create",
+            prompt=prompt[:300],
+            summary=f"Created workflow '{flow.get('flow_title', new_pid)}'",
+        )
+    except Exception as _ver_exc:
+        logging.getLogger("CaldrexaAPI").debug("Initial version snapshot skipped: %s", _ver_exc)
     installed_deps: List[str] = []
     if not synthesis_warnings:
         try:
@@ -1893,13 +1976,13 @@ def save_connections(req: ConnectionsRequest):
 @app.post("/api/connections/test-alert")
 def test_alert_connections():
     from core.nodes.base import ExecutionContext
-    from core.nodes.pipeline_nodes import AlertNode
+    from core.nodes.pipeline_nodes import OutputNode
 
-    node = AlertNode()
+    node = OutputNode()
     ctx = ExecutionContext(run_id=f"test_{int(time.time())}", job_id="ui_test", node_id="alert_test", work_dir=UPLOAD_DIR)
     res = node.run(
         {"result": {"metrics": {"test_metric": 100}}},
-        {"condition": "always", "metric_key": "test_metric", "message": "Test alert from Caldrexa Setup UI"},
+        {"output_mode": "alert", "condition": "always", "metric_key": "test_metric", "message": "Test alert from Caldrexa Setup UI"},
         ctx,
     )
     alert_out = res.outputs.get("alert", {})
@@ -2283,9 +2366,9 @@ class InspectPythonRequest(BaseModel):
 
 
 @app.get("/api/nodes/catalog")
-def get_nodes_catalog():
+def get_nodes_catalog(include_extended: bool = True):
     NodeRegistry.load_builtins()
-    catalog = [n for n in NodeRegistry.get_catalog(include_extended=True) if n.get("node_type") not in {"http_api", "http_request"}]
+    catalog = [n for n in NodeRegistry.get_catalog(include_extended=include_extended) if n.get("node_type") != "http_api"]
     from core.data_source_registry import DataSourceRegistry
     data_sources = DataSourceRegistry().discover()
     return {"nodes": catalog, "count": len(catalog), "data_sources": data_sources, "source_datasets": data_sources}
@@ -2299,6 +2382,38 @@ def get_geospatial_catalog(intent: str = "", provider: str = ""):
     registry = DynamicApiRegistry()
     records = registry.discover(intent).get("registered", [])
     return {"datasets": records, "data_sources": DataSourceRegistry().discover(), "count": len(records), "intent": intent, "provider": provider}
+
+
+@app.get("/api/data/discover")
+def api_discover_data_sources(intent: str = "", top_k: int = 8):
+    """Scientifically rank & discover compatible providers, protocols, DBs, and storage connectors."""
+    from core.universal_data_engine import UniversalDataEngine
+    eng = UniversalDataEngine()
+    if intent.strip():
+        return eng.discover_sources(intent, top_k=top_k)
+    return {"recommended_sources": eng.registry.discover(), "total_catalog_providers": len(eng.registry.discover_catalog_sources())}
+
+
+@app.get("/api/data/collections")
+def api_discover_collections(source_or_url: str, protocol: str = "auto"):
+    """Dynamically query live collections/layers from STAC, OGC API, WMS/WFS/WCS/WMTS, ArcGIS, or catalog sources."""
+    from core.universal_data_engine import UniversalDataEngine
+    return UniversalDataEngine().discover_collections(source_or_url, protocol=protocol)
+
+
+@app.post("/api/data/inspect-schema")
+def api_inspect_data_schema(payload: Dict[str, Any]):
+    """Inspect dynamic schema, CRS, bounds, fields, or capability contract for a universal Data node config."""
+    from core.universal_data_engine import UniversalDataEngine
+    return UniversalDataEngine().inspect_schema(payload)
+
+
+@app.post("/api/data/select-bands")
+def api_select_bands(payload: Dict[str, Any]):
+    """Scientifically select spectral bands/assets from discovered asset keys for an objective."""
+    from core.universal_data_engine import select_bands_dynamically
+    assets = payload.get("available_assets") if isinstance(payload.get("available_assets"), dict) else {}
+    return select_bands_dynamically(assets, str(payload.get("objective") or ""))
 
 
 @app.post("/api/files/upload")
@@ -2502,6 +2617,11 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
 
     save_project_flow(pid, {"flow_title": obj_text or f"Workspace • {pid}", "nodes": healed_nodes, "edges": req.edges})
     if fixes:
+        try:
+            from core.version_store import commit_if_flow_changed
+            commit_if_flow_changed(pid, {"flow_title": obj_text or f"Workspace • {pid}", "nodes": healed_nodes, "edges": req.edges}, actor="auto_fix", summary="; ".join(fixes)[:240])
+        except Exception:
+            pass
         append_project_chat(pid, "assistant", "AI Auto-Healed pipeline: " + "; ".join(fixes), action="auto_fix")
     elif guidance:
         append_project_chat(pid, "assistant", guidance, action="guidance")
@@ -2638,7 +2758,7 @@ def _find_missing_workflow_credentials(nodes: List[Dict[str, Any]]) -> List[str]
 def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
     """Fail before ingestion when a workflow has an unusable model credential."""
     from core.secrets_vault import get_secret, resolve_secrets
-    from core.nodes.pipeline_nodes import ReplicateSam3Node
+    from core.nodes.engines import ExternalModelEngine
 
     missing = _find_missing_workflow_credentials(nodes)
     if missing:
@@ -2649,9 +2769,11 @@ def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
             continue
         data = node.get("data") if isinstance(node.get("data"), dict) else node
         node_type = str(node.get("type") or data.get("node_type") or "").lower()
-        if node_type != "replicate_sam3":
+        cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
+        is_ext_model = (node_type == "replicate_sam3") or (node_type == "processing" and str(cfg.get("engine") or "").lower() == "external_model")
+        if not is_ext_model:
             continue
-        config = resolve_secrets(data.get("config") if isinstance(data, dict) else {})
+        config = resolve_secrets(cfg)
         token_name = str(config.get("replicate_secret_name") or "REPLICATE_API_TOKEN").strip().upper()
         token = (get_secret(token_name) or os.environ.get(token_name) or "").strip()
         if not token:
@@ -2663,7 +2785,7 @@ def _preflight_external_credentials(nodes: List[Dict[str, Any]]) -> None:
                 ),
             )
         try:
-            ReplicateSam3Node._request("https://api.replicate.com/v1/account", token, method="GET")
+            ExternalModelEngine.request_replicate("https://api.replicate.com/v1/account", token, method="GET")
         except RuntimeError as exc:
             raise HTTPException(status_code=502, detail=f"Replicate preflight failed: {exc}") from exc
 
@@ -2901,13 +3023,13 @@ def api_set_secret(req: SecretUpsertRequest):
 def api_test_replicate_connection():
     """Validate the backend-only Replicate credential without running a model."""
     from core.secrets_vault import get_secret
-    from core.nodes.pipeline_nodes import ReplicateSam3Node
+    from core.nodes.engines import ExternalModelEngine
 
     token = (get_secret("REPLICATE_API_TOKEN") or os.environ.get("REPLICATE_API_TOKEN") or "").strip()
     if not token:
         raise HTTPException(status_code=400, detail="REPLICATE_API_TOKEN is not configured in the encrypted vault or environment.")
     try:
-        account = ReplicateSam3Node._request("https://api.replicate.com/v1/account", token, method="GET")
+        account = ExternalModelEngine.request_replicate("https://api.replicate.com/v1/account", token, method="GET")
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {
@@ -3266,7 +3388,7 @@ async def api_run_autonomous_agent(request: Request):
     prompt = str(body.get("prompt") or body.get("message") or "").strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="prompt is required")
-    return AutonomousGeospatialEngine().run_task(
+    return AutonomousGeospatialEngine(ai_client=openrouter, memory_store=memory_store).run_task(
         project_id=project_id,
         user_prompt=prompt,
         history=body.get("history") if isinstance(body.get("history"), list) else None,
@@ -3293,7 +3415,7 @@ async def api_run_autonomous_agent_stream(request: Request):
 
     def _worker() -> None:
         try:
-            res = AutonomousGeospatialEngine().run_task(
+            res = AutonomousGeospatialEngine(ai_client=openrouter, memory_store=memory_store).run_task(
                 project_id=project_id,
                 user_prompt=prompt,
                 history=body.get("history") if isinstance(body.get("history"), list) else None,
@@ -3469,7 +3591,12 @@ def api_get_project_schedule(project_id: str):
 @app.post("/api/projects/{project_id}/flow")
 def api_save_isolated_flow(project_id: str, flow: Dict[str, Any]):
     from core.project_store import save_project_flow
+    from core.version_store import commit_if_flow_changed
     saved = save_project_flow(project_id, flow)
+    try:
+        commit_if_flow_changed(project_id, saved, actor="canvas", summary="Saved workflow from Studio canvas")
+    except Exception:
+        pass
     sched = _extract_project_schedule(saved)
     if sched:
         _schedule_last_run.setdefault(project_id, time.time())
@@ -3480,6 +3607,7 @@ def api_save_isolated_flow(project_id: str, flow: Dict[str, Any]):
 
 @app.post("/api/apps/{project_id}/run")
 def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] = None):
+    from core.ai_workflow_planner import build_execution_plan
     from core.dashboard_synthesizer import get_project_dir
     flow_file = os.path.join(get_project_dir(project_id), "flow.json")
     flow = None
@@ -3492,7 +3620,11 @@ def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] 
     if not flow or not flow.get("nodes"):
         raise HTTPException(status_code=404, detail=f"No flow found for project '{project_id}'")
     _preflight_external_credentials(flow["nodes"])
-    run_id = execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": project_id, "payload": payload or {}})
+    plan = build_execution_plan(flow["nodes"], flow.get("edges", []), None, flow.get("prompt", ""), "app")
+    if plan.get("status") == "blocked":
+        raise HTTPException(status_code=422, detail={"message": "App workflow contains invalid or unregistered nodes", "plan": plan})
+    run_ctx = {"project_id": project_id, "payload": payload or {}, "mode": "app"}
+    run_id = cice.submit(flow["nodes"], flow.get("edges", []), run_ctx) if execution_store is job_store else execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), run_ctx)
     return {"status": "queued", "project_id": project_id, "run_id": run_id}
 
 

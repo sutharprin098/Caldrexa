@@ -127,9 +127,39 @@ class AgentToolRegistry:
         )
         self.register(
             "list_node_catalog",
-            "Inspect all registered Caldrexa workflow node types, ports, and config schemas.",
+            "Inspect the 6 universal Caldrexa core nodes plus any registered custom nodes, ports, and config schemas.",
             {},
             self._list_node_catalog,
+        )
+        self.register(
+            "discover_data_capabilities",
+            "Inspect verified data source capabilities, spatial_mode (global_or_bbox vs bbox_required), required_params, and scientifically ranked providers for an objective.",
+            {"intent": "optional search or scientific objective"},
+            self._discover_data_capabilities,
+        )
+        self.register(
+            "discover_collections",
+            "Dynamically discover collections/layers from a live provider (STAC, OGC, ArcGIS, WMS/WFS/WCS/WMTS, WorldPop, Overture, Copernicus).",
+            {"source_or_url": "provider key or endpoint URL", "protocol": "optional auto|stac|ogc_api|wms|wfs|wcs|wmts|arcgis_rest"},
+            self._discover_collections,
+        )
+        self.register(
+            "inspect_data_schema",
+            "Inspect dynamic schema, fields, geometry, CRS, or bands for any local file, catalog provider, protocol endpoint, database, or cloud bucket.",
+            {"config": "universal Data node config dict", "objective": "optional objective for dynamic band selection"},
+            self._inspect_data_schema,
+        )
+        self.register(
+            "create_custom_node",
+            "Create and register a reusable custom node type backed by sandboxed Python code.",
+            {"node_type": "slug e.g. custom_spectral_index", "title": "display title", "description": "description", "code": "def run(inputs, config, ctx): ...", "scientific_mode": "bool", "config_schema": "optional list of field dicts"},
+            self._create_custom_node,
+        )
+        self.register(
+            "self_heal_workflow",
+            "Diagnose failed workflow nodes using execution errors & upstream output schemas and apply a minimal validated surgical repair.",
+            {"failed_jobs": "list of {node_id, error, logs}", "objective": "optional user objective", "run_id": "optional run_id"},
+            self._self_heal_workflow,
         )
         self.register(
             "inspect_project_state",
@@ -247,6 +277,7 @@ class AgentToolRegistry:
 
     def _fetch_cog_window(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.api_client import validate_url
+        from core.data_lake import ResourceBudgetExceeded
         from core.geoai.cog_io import AOIReader, TransferMeter
         href = str(args.get("href") or "").strip()
         validate_url(href)
@@ -255,14 +286,23 @@ class AgentToolRegistry:
             return {"ok": False, "error": "bbox must be [minx, miny, maxx, maxy] in WGS84."}
         out_dir = get_project_subdir(self.project_id, "rasters")
         reader = AOIReader()
-        with TransferMeter() as meter:
-            res = reader.read_window(
-                href=href,
-                aoi_bounds_wgs84=tuple(float(x) for x in bbox),
-                band=int(args.get("band") or 1),
-                target_resolution_m=float(args["target_resolution_m"]) if args.get("target_resolution_m") else None,
-                out_path=os.path.join(out_dir, f"cog_{abs(hash(href)) % 10**8}.tif"),
-            )
+        try:
+            with TransferMeter() as meter:
+                res = reader.read_window(
+                    href=href,
+                    aoi_bounds_wgs84=tuple(float(x) for x in bbox),
+                    band=int(args.get("band") or 1),
+                    target_resolution_m=float(args["target_resolution_m"]) if args.get("target_resolution_m") else None,
+                    out_path=os.path.join(out_dir, f"cog_{abs(hash(href)) % 10**8}.tif"),
+                    budget_approved=bool(args.get("budget_approved", False)),
+                )
+        except ResourceBudgetExceeded as exc:
+            return {
+                "ok": False,
+                "needs_approval": True,
+                "budget_details": exc.budget_details,
+                "error": str(exc),
+            }
         return {
             "ok": True,
             "path": res.path,
@@ -288,7 +328,61 @@ class AgentToolRegistry:
 
     def _list_node_catalog(self, _args: Dict[str, Any]) -> Dict[str, Any]:
         from core.ai_agent_loop import get_compact_node_catalog
-        return {"ok": True, "nodes": get_compact_node_catalog()}
+        return {"ok": True, "nodes": get_compact_node_catalog(include_custom=True)}
+
+    def _discover_data_capabilities(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.data_source_registry import DataSourceRegistry
+        from core.universal_data_engine import UniversalDataEngine
+        reg = DataSourceRegistry()
+        intent = str(args.get("intent") or "").strip()
+        if intent:
+            return {
+                "ok": True,
+                "recommended": UniversalDataEngine().discover_sources(intent)["recommended_sources"],
+                "capabilities": reg.search(intent),
+            }
+        return {"ok": True, "capabilities": reg.discover()}
+
+    def _discover_collections(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.universal_data_engine import UniversalDataEngine
+        src = str(args.get("source_or_url") or args.get("source") or args.get("url") or "").strip()
+        proto = str(args.get("protocol") or "auto").strip()
+        return {"ok": True, **UniversalDataEngine().discover_collections(src, protocol=proto)}
+
+    def _inspect_data_schema(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.universal_data_engine import UniversalDataEngine, select_bands_dynamically
+        cfg = args.get("config") if isinstance(args.get("config"), dict) else args
+        res = UniversalDataEngine().inspect_schema(cfg)
+        if args.get("available_assets") and isinstance(args.get("available_assets"), dict):
+            res["band_selection"] = select_bands_dynamically(args["available_assets"], str(args.get("objective") or ""))
+        return {"ok": True, **res}
+
+    def _create_custom_node(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.nodes.custom_registry import upsert_custom_node
+        spec = dict(args or {})
+        spec["created_by"] = "autonomous_ai"
+        schema = upsert_custom_node(spec)
+        return {"ok": True, "custom_node": schema}
+
+    def _self_heal_workflow(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.self_healing import AutonomousSelfHealer
+        from core.version_store import commit_if_flow_changed, ensure_baseline_revision
+        flow = load_project_flow(self.project_id) or {"nodes": [], "edges": []}
+        ensure_baseline_revision(self.project_id, flow=flow, actor="system", summary="Baseline before autonomous self-healing")
+        healer = AutonomousSelfHealer()
+        res = healer.diagnose_and_repair(
+            project_id=self.project_id,
+            nodes=flow.get("nodes") or [],
+            edges=flow.get("edges") or [],
+            failed_jobs=args.get("failed_jobs") if isinstance(args.get("failed_jobs"), list) else [],
+            objective=str(args.get("objective") or flow.get("prompt") or ""),
+            run_id=args.get("run_id"),
+        )
+        if res.get("status") == "fixed":
+            updated = {**flow, "nodes": res["nodes"], "edges": res["edges"]}
+            save_project_flow(self.project_id, updated)
+            commit_if_flow_changed(self.project_id, updated, actor="self_healer", summary="; ".join(res.get("fixes") or [])[:200])
+        return {"ok": res.get("status") == "fixed", **res}
 
     def _inspect_project_state(self, _args: Dict[str, Any]) -> Dict[str, Any]:
         from core.version_store import list_revisions
@@ -315,7 +409,9 @@ class AgentToolRegistry:
 
     def _patch_workflow(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.surgical_editor import apply_workflow_patch, commit_surgical_change
+        from core.version_store import ensure_baseline_revision
         flow = load_project_flow(self.project_id) or {"nodes": [], "edges": []}
+        ensure_baseline_revision(self.project_id, flow=flow, actor="system", summary="Baseline workflow before agent patch")
         res = apply_workflow_patch(flow.get("nodes") or [], flow.get("edges") or [], args.get("patch") or {})
         if res.get("status") != "success":
             return {"ok": False, **res}

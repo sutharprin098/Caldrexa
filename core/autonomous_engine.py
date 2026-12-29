@@ -1,34 +1,42 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
-"""Unified Antigravity-style Autonomous Geospatial Agent Engine.
+"""Unified Autonomous AI Orchestration Engine for Caldrexa Studio.
 
-Combines:
-- Dynamic multilingual intent understanding & reasoning (zero keyword routers)
-- Structured task planning
-- Observe-Think-Act tool-calling loop with repetition/budget guards
-- STAC/COG streaming discovery & isolated scientific Python execution
-- Lovable-style surgical workflow/dashboard editing with version snapshots
-- VeriGeo scientific runtime verification + Tier-1/Tier-2 repair-retest
-- Playwright headless Chromium dashboard verification
-- Persistent FTS5 semantic & episodic memory
+Replaces separate Action, Agent, and Ask modes with one intelligent autonomous
+orchestrator sharing a single project context across:
+- Intent understanding (questions, workflow creation, surgical modification,
+  execution, root-cause debugging/self-healing, custom node synthesis,
+  dashboard editing, and publishing)
+- Multi-step tool-calling geospatial agent loop (`AutonomousGeospatialEngine`)
+- Data capability discovery (`DataSourceRegistry`, STAC/COG, API probing, GAS)
+- Six Universal Core Nodes + Dynamic Custom Nodes
+- VeriGeo scientific runtime verification & bounded `AutonomousSelfHealer`
+- Persistent SQLite FTS5 memory & append-only revision history
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import logging
+import os
+import re
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.agent_tools import AgentToolRegistry
 from core.ai_router import AIRouterClient
 from core.memory_store import MemoryStore
 
+logger = logging.getLogger(__name__)
+
 ProgressCallback = Optional[Callable[[Dict[str, Any]], None]]
+StepEmitter = Optional[Callable[[str, str, str, str], None]]
 
 
 class AutonomousGeospatialEngine:
-    """Task-oriented autonomous geospatial development & execution orchestrator."""
+    """Observe-Think-Act autonomous tool-calling geospatial execution engine."""
 
     def __init__(
         self,
@@ -64,7 +72,7 @@ class AutonomousGeospatialEngine:
         if not self.ai.is_configured():
             return {
                 "status": "blocked",
-                "reply": "No AI provider is configured. Configure an API key (e.g., OpenRouter, FreeLLMAPI, OpenAI, Anthropic, Gemini, or Ollama) to run autonomous tasks.",
+                "reply": "No AI provider is configured. Configure an API key (OpenRouter, FreeLLMAPI, OpenAI, Anthropic, Gemini, or Ollama) to run autonomous tasks.",
                 "trace": trace,
                 "elapsed_seconds": round(time.monotonic() - started, 3),
             }
@@ -78,15 +86,16 @@ class AutonomousGeospatialEngine:
             )
 
         sys_prompt = (
-            "You are Caldrexa Autonomous Geospatial Agent.\n"
+            "You are Caldrexa Unified Autonomous Geospatial Agent.\n"
+            "Architecture: Caldrexa workflows use ONLY the 6 Universal Core Nodes (`trigger`, `data`, `processing`, `logic`, `storage`, `output`) plus any custom nodes (`create_custom_node`).\n"
             "Rules:\n"
             "1. Never invent data, coordinates, citations, or fake metrics.\n"
-            "2. For any geospatial task, discover real datasets/APIs/files FIRST, then inspect schemas/CRS/bands.\n"
-            "3. Prefer AOI-windowed COG reads (fetch_cog_window) over full-scene downloads.\n"
-            "4. Preserve unaffected workflow nodes and dashboard components by using patch_workflow.\n"
-            "5. Verify spatial outputs with VeriGeo (verify_scientific_artifact or execute_workflow with verify_verigeo=true) and fix defects before finishing.\n"
-            "6. If essential user information (such as target region, dataset, or threshold) is genuinely missing and cannot be discovered, return status='needs_clarification' with concise targeted questions.\n"
-            "7. Respond naturally in the user's language (supports English, Hindi, Hinglish, Spanish, French, etc.).\n"
+            "2. Check `discover_data_capabilities` / `discover_stac_datasets` / `probe_api_endpoint` first. Global feeds (`spatial_mode='global_or_bbox'`) do NOT require a bbox.\n"
+            "3. Prefer AOI-windowed COG reads (`fetch_cog_window`) over full-scene downloads.\n"
+            "4. Preserve unaffected workflow nodes and user thresholds by using `patch_workflow` or `self_heal_workflow`.\n"
+            "5. Verify spatial outputs with VeriGeo (`verify_scientific_artifact` or `execute_workflow` with `verify_verigeo=true`) and fix defects before finishing.\n"
+            "6. If essential user information is genuinely missing and cannot be discovered, return `status='needs_clarification'` with concise targeted questions.\n"
+            "7. Respond naturally in the user's language.\n"
             + (f"\n{mem_ctx}\n" if mem_ctx else "")
             + (f"\n{lesson_ctx}\n" if lesson_ctx else "")
         )
@@ -132,7 +141,6 @@ class AutonomousGeospatialEngine:
             ok = bool(tool_out.get("ok"))
             _emit({"step": f"tool_{step_idx}", "status": "completed" if ok else "failed", "tool": tool_name, "message": f"{tool_name} -> {'ok' if ok else tool_out.get('error', 'failed')}"})
 
-            # Truncate huge payloads in LLM observation window while preserving structure.
             obs_str = json.dumps(tool_out, default=str)
             if len(obs_str) > 6000:
                 obs_str = obs_str[:6000] + "... [truncated]"
@@ -156,3 +164,98 @@ class AutonomousGeospatialEngine:
             "trace": trace,
             "elapsed_seconds": round(time.monotonic() - started, 3),
         }
+
+
+class UnifiedAutonomousOrchestrator:
+    """Single intelligent chat & agent coordinator for Caldrexa Studio.
+
+    Eliminates separate Action / Agent / Ask modes. Understands whether the user
+    is asking a question, building a workflow, editing an existing graph or
+    dashboard, executing, debugging/repairing a failure, or defining a custom
+    node, and coordinates all internal engines under one shared project state.
+    """
+
+    def __init__(
+        self,
+        ai_client: AIRouterClient,
+        compiler: Any,
+        pipeline_executor: Any,
+        execution_store: Any,
+        memory_store: MemoryStore,
+    ):
+        self.ai = ai_client
+        self.compiler = compiler
+        self.executor = pipeline_executor
+        self.store = execution_store
+        self.memory = memory_store
+        self.agent_loop = AutonomousGeospatialEngine(ai_client=ai_client, memory_store=memory_store)
+
+    def _recent_failed_jobs(self, project_id: Optional[str]) -> Tuple[Optional[str], List[Dict[str, Any]]]:
+        """Inspect JobStore for any failed jobs on the active project's latest run."""
+        if not project_id or self.store is None:
+            return None, []
+        try:
+            with self.store._connect() as conn:
+                rows = conn.execute(
+                    "SELECT run_id, status, context_json FROM pipeline_runs ORDER BY created_at DESC LIMIT 15"
+                ).fetchall()
+            for r in rows:
+                try:
+                    ctx = json.loads(r["context_json"] or "{}")
+                except Exception:
+                    ctx = {}
+                if str(ctx.get("project_id") or "") == str(project_id):
+                    if r["status"] == "failed":
+                        run_state = self.store.get_run_status(r["run_id"]) or {}
+                        failed = [
+                            {
+                                "node_id": j.get("node_id"),
+                                "node_type": j.get("node_type"),
+                                "title": j.get("node_title"),
+                                "error": j.get("error"),
+                                "logs": j.get("logs") or [],
+                            }
+                            for j in (run_state.get("jobs") or [])
+                            if j.get("status") == "failed"
+                        ]
+                        return r["run_id"], failed
+                    break
+        except Exception:
+            pass
+        return None, []
+
+    def synthesize_custom_node_from_prompt(self, prompt: str, model: Optional[str] = None) -> Dict[str, Any]:
+        """Use the configured LLM (or safe deterministic structure) to create & register a reusable custom node."""
+        from core.nodes.custom_registry import DEFAULT_CUSTOM_NODE_CODE, sanitize_custom_node_type, upsert_custom_node
+        from core.structured_ai import parse_json_document
+
+        spec: Dict[str, Any] = {}
+        if self.ai.is_configured():
+            sys_p = (
+                "Design a reusable Caldrexa Custom Node from the user's request. Return ONLY JSON:\n"
+                '{"node_type":"custom_<slug>","title":"Short Title","description":"1-sentence purpose",'
+                '"scientific_mode":true,"config_schema":[{"name":"param","label":"Param","field_type":"number|text|select","default":0}],'
+                '"code":"def run(inputs, config, ctx):\\n    ...\\n    return {\'outputs\': {\'result\': ...}, \'metrics\': {...}, \'summary\': \'...\'}"}\n'
+                "Rules: Use real mathematical/geospatial logic in `code`, never fake coordinates or dummy metrics."
+            )
+            try:
+                raw = self.ai.chat_completion(
+                    [{"role": "system", "content": sys_p}, {"role": "user", "content": prompt}],
+                    model=model,
+                    max_tokens=1600,
+                    temperature=0.1,
+                )
+                parsed = parse_json_document(raw)
+                if isinstance(parsed, dict):
+                    spec = parsed
+            except Exception as exc:
+                logger.warning("AI custom node synthesis fallback: %s", exc)
+
+        words = [w for w in re.findall(r"[A-Za-z0-9]+", prompt) if w.lower() not in {"create", "build", "make", "a", "an", "the", "custom", "node", "for", "to"}][:4]
+        fallback_slug = "_".join(w.lower() for w in words) or "processor"
+        spec.setdefault("node_type", sanitize_custom_node_type(f"custom_{fallback_slug}"))
+        spec.setdefault("title", " ".join(w.title() for w in words) or "Custom Processor")
+        spec.setdefault("description", prompt[:200])
+        spec.setdefault("code", DEFAULT_CUSTOM_NODE_CODE)
+        spec["created_by"] = "autonomous_ai"
+        return upsert_custom_node(spec)

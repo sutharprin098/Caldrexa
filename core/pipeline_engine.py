@@ -38,19 +38,30 @@ class CaldrexaPipelineExecutor:
         from core.secrets_vault import resolve_secrets
         from core.workflow_model import (
             enrich_result_with_items,
-            normalize_edges,
-            normalize_node,
+            normalize_workflow,
             resolve_expression,
         )
 
-        nodes = [normalize_node(node) for node in nodes]
+        # Preserve explicit validation error when an agent/strict caller checks raw unregistered nodes
+        agent_strict = str(context.get("mode", "")).lower() in {"ai", "agent", "autonomous"}
+        if agent_strict:
+            from core.nodes.base import NodeRegistry
+            from core.workflow_model import LEGACY_NODE_TYPE_MAP
+            NodeRegistry.load_builtins()
+            for raw_n in nodes:
+                rt = str((raw_n or {}).get("type") or ((raw_n or {}).get("data") or {}).get("node_type") or "")
+                mapped = LEGACY_NODE_TYPE_MAP.get(rt, rt)
+                if NodeRegistry.get(mapped) is None:
+                    raise RuntimeError(f"Unregistered node type '{rt}' cannot execute in autonomous mode.")
+
+        nodes, edges = normalize_workflow(nodes, edges, context.get("connections"))
         JobStore.validate_pipeline(nodes, edges)
-        edges = normalize_edges(edges)
         context.setdefault("run_id", uuid.uuid4().hex)
         cancel_check = context.get("cancel_check")
         max_retries = max(0, int(context.get("max_retries", 0) or 0))
         max_workers = max(1, min(int(context.get("max_parallel_workers", 4) or 4), 16))
-        verify_verigeo = bool(context.get("verify_verigeo", False))
+        # Scientific verification is mandatory on every pipeline execution path.
+        verify_verigeo = True
 
         node_map = {n["id"]: n for n in nodes}
         node_titles = {
@@ -136,7 +147,9 @@ class CaldrexaPipelineExecutor:
                                     project_id=context.get("project_id"),
                                     run_id=context["run_id"],
                                 )
-                                node_output, vr = verifier.verify_and_repair_node_output(node_id, node_output)
+                                node_output, vr = verifier.verify_and_repair_node_output(
+                                    node_id, node_output, context_meta=context
+                                )
                                 vr_dict = vr.to_dict()
                                 log_entry["verigeo"] = {
                                     "ok": vr.ok,
@@ -144,7 +157,8 @@ class CaldrexaPipelineExecutor:
                                     "warnings": len(vr.warnings),
                                     "repairs": len(vr.repairs),
                                 }
-                                if not vr.ok and context.get("verigeo_strict", False):
+                                strict_cfg = str(node_config.get("strict_verigeo") or "").lower() in {"1", "true", "yes"}
+                                if not vr.ok and (context.get("verigeo_strict", False) or strict_cfg):
                                     raise RuntimeError(
                                         "VeriGeo scientific verification failed: "
                                         + "; ".join(f.message for f in vr.errors[:3])
@@ -212,28 +226,50 @@ class CaldrexaPipelineExecutor:
         if verification_reports:
             execution_result["verigeo_reports"] = verification_reports
 
-        if failed and context.get("auto_repair") and str(context.get("mode", "")).lower() in {"ai", "agent", "autonomous"}:
-            attempts = max(0, min(int(context.get("repair_attempts", 1) or 0), 3))
+        if failed and context.get("auto_repair"):
+            attempts = max(0, min(int(context.get("repair_attempts", 2) or 0), 3))
             if attempts:
                 try:
-                    from core.autonomous_agent import AutonomousWorkflowAgent
-                    error = " | ".join(str(log.get("error")) for log in execution_logs if log.get("status") == "failed") or "workflow execution failed"
-                    edited = AutonomousWorkflowAgent(executor=self).modify(
-                        nodes, edges,
-                        f"Repair this workflow using the actual execution error. Preserve successful work. Error: {error}",
-                        {"execution_result": execution_result, "repair_attempt": 1},
+                    from core.self_healing import AutonomousSelfHealer
+                    failed_jobs = [
+                        {
+                            "node_id": log.get("node_id"),
+                            "error": log.get("error"),
+                            "logs": log.get("logs") or [],
+                        }
+                        for log in execution_logs
+                        if log.get("status") == "failed"
+                    ]
+                    healer = AutonomousSelfHealer()
+                    heal_res = healer.diagnose_and_repair(
+                        project_id=str(context.get("project_id") or "sync"),
+                        nodes=nodes,
+                        edges=edges,
+                        failed_jobs=failed_jobs,
+                        objective=str(context.get("objective") or context.get("prompt") or ""),
+                        inline_results=results,
                     )
-                    repaired_context = dict(context)
-                    repaired_context.update({"auto_repair": False, "repair_attempts": attempts - 1})
-                    repaired = self.execute_graph(edited["nodes"], edited["edges"], repaired_context)
-                    return {
-                        **repaired,
-                        "repair": {
-                            "attempted": True,
-                            "initial": execution_result,
-                            "error": error,
-                            "validation": edited.get("validation"),
-                        },
+                    if heal_res.get("status") == "fixed" and heal_res.get("can_retry"):
+                        repaired_context = dict(context)
+                        repaired_context["repair_attempts"] = attempts - 1
+                        repaired = self.execute_graph(heal_res["nodes"], heal_res["edges"], repaired_context)
+                        return {
+                            **repaired,
+                            "repaired_nodes": heal_res["nodes"],
+                            "repaired_edges": heal_res["edges"],
+                            "repair": {
+                                "attempted": True,
+                                "status": "fixed",
+                                "fixes": heal_res.get("fixes", []),
+                                "root_causes": heal_res.get("root_causes", []),
+                                "initial": execution_result,
+                            },
+                        }
+                    execution_result["repair"] = {
+                        "attempted": True,
+                        "status": heal_res.get("status", "unchanged"),
+                        "root_causes": heal_res.get("root_causes", []),
+                        "guidance": heal_res.get("guidance"),
                     }
                 except Exception as repair_exc:
                     execution_result["repair"] = {"attempted": True, "status": "failed", "error": str(repair_exc)}
@@ -245,23 +281,25 @@ class CaldrexaPipelineExecutor:
         node_title = log_entry["node_title"]
         py_code = node_data.get("generated_code")
         from core.nodes.base import ExecutionContext, NodeRegistry
-        import core.nodes.pipeline_nodes  # register built-ins
+        NodeRegistry.load_builtins()
         node_type = node.get("type") or node_data.get("node_type")
         registered = NodeRegistry.create(node_type) if node_type else None
-        catalog_python = node_type == "python_process" and py_code == node_data.get("config", {}).get("code")
-        if registered is not None and (not py_code or catalog_python):
+        if registered is not None:
             work_dir = context.get("work_dir") or os.path.join(os.getcwd(), "data", "runs")
             os.makedirs(work_dir, exist_ok=True)
+            from core.log_redaction import redact_log_message
+            from core.secrets_vault import resolve_secrets
             ctx = ExecutionContext(
                 job_id=context.get("job_id", "sync"),
                 run_id=context["run_id"],
                 node_id=node_id,
                 work_dir=work_dir,
                 cancel_check=context.get("cancel_check"),
-                log_fn=lambda level, message: log_entry.setdefault("logs", []).append({"level": level, "message": message}),
+                log_fn=lambda level, message: log_entry.setdefault("logs", []).append({"level": level, "message": redact_log_message(message)}),
                 metadata=context,
             )
-            node_res = registered.run(input_data, node_config, ctx)
+            merged_cfg = resolve_secrets({**node_data, **node_config})
+            node_res = registered.run(input_data, merged_cfg, ctx)
             if node_res.status == "waiting":
                 log_entry.update({"summary": node_res.summary, "metrics": node_res.metrics})
                 return {"__caldrexa_waiting__": True, **node_res.outputs}
