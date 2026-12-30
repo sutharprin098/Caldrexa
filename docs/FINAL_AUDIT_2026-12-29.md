@@ -62,7 +62,7 @@ PR #18's GitHub Actions job was not started because the repository owner's accou
 - After adding the gateway contract tests and live validation script, the full repository suite passed: **269 passed, 2 warnings, 17 subtests in 524.49s**. The temporary exact-host allowlist was used for public connector tests and removed at process exit.
 - The local soak was still running at cycle 152, with zero cumulative failures and 58.88 MB RSS in the latest recorded sample. Its observed duration is still well under the required 24-hour minimum.
 - The deployed gateway is not yet wired into Studio/Data Node connector calls. Current Studio sessions use Caldrexa's existing cookie/API authentication and do not forward a Supabase Auth access token to this function. Thus the gateway's Supabase user isolation is verified, while production project isolation and gateway use by autonomous executions remain incomplete.
-- PR #18 now points to `47370d0`. Both `test-and-security` Actions runs for that pushed head again failed before starting any job steps (zero steps and no logs); Vercel deployments passed. This is still no CI test result and needs a rerun after the billing/account block is cleared.
+- PR #18 now points to `bc561ab`. Both `test-and-security` runs for this pushed head failed before starting any job steps (zero steps and no logs); Vercel preview comments and deployment passed. These are no CI test results and need a rerun after the billing/account block is cleared.
 
 ## Production decision
 
