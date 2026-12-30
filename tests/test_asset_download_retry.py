@@ -16,9 +16,9 @@ def test_full_download_refreshes_rejected_sas(tmp_path, monkeypatch):
     response = io.BytesIO(b"raster")
     response.headers = {"Content-Length": "6"}
     denied = urllib.error.HTTPError(url, 403, "Expired SAS", {}, None)
-    with patch.object(data_lake, "_sign_planetary_computer_url", side_effect=[url + "?v=1", url + "?v=2"]) as sign, patch(
-        "urllib.request.urlopen", side_effect=[denied, response]
-    ) as fetch:
+    with patch("core.api_client.validate_url", return_value=None), patch.object(
+        data_lake, "_sign_planetary_computer_url", side_effect=[url + "?v=1", url + "?v=2"]
+    ) as sign, patch("urllib.request.urlopen", side_effect=[denied, response]) as fetch:
         manifest = data_lake.download_asset("test", url)
     assert sign.call_count == 2
     assert [call.args[0].full_url for call in fetch.call_args_list] == [url + "?v=1", url + "?v=2"]
