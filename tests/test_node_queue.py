@@ -490,6 +490,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         self.assertTrue(os.path.exists(pipeline_nodes.LIVE_DASHBOARD_FILE))
         with open(pipeline_nodes.LIVE_DASHBOARD_FILE, "r", encoding="utf-8") as f:
             snap = json.load(f)
+        self.assertEqual(snap["run_id"], run_id, "live dashboard snapshot came from a different workflow run")
         self.assertEqual(snap["title"], "E2E Test Dashboard")
         self.assertEqual(snap["metrics"]["features"], 1)
 
