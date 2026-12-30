@@ -9,6 +9,14 @@ from core.scientific_literature import ScientificLiteratureEngine
 
 
 class TestScientificLiterature(unittest.TestCase):
+    def test_unpaywall_reads_wrapped_api_payload(self):
+        payload = {"data": {"is_oa": True, "oa_status": "gold", "best_oa_location": {"url_for_pdf": "https://repository.example/paper.pdf", "license": "cc-by", "host_type": "repository"}}}
+        with patch("core.scientific_literature.request_json", return_value=payload):
+            result = ScientificLiteratureEngine()._unpaywall("10.1/test", "audit@example.org", 2)
+        self.assertTrue(result["is_open_access"])
+        self.assertEqual(result["oa_status"], "gold")
+        self.assertEqual(result["oa_url"], "https://repository.example/paper.pdf")
+
     def test_results_are_balanced_across_providers_before_limit(self):
         engine = ScientificLiteratureEngine()
         with patch.object(engine, "_search_openalex", return_value=[{"provider": "openalex", "title": f"A{i}"} for i in range(5)]), \

@@ -138,7 +138,8 @@ class ScientificLiteratureEngine:
     def _unpaywall(self, doi: str, email: str, timeout: float) -> Dict[str, Any]:
         try:
             url = f"{self.UNPAYWALL_URL}/{urllib.parse.quote(doi, safe='/')}?{urllib.parse.urlencode({'email': email})}"
-            data = request_json(url, timeout=timeout, retries=1, max_response_bytes=128_000)
+            response = request_json(url, timeout=timeout, retries=1, max_response_bytes=128_000)
+            data = response.get("data") or {}
             best = data.get("best_oa_location") or {}
             return {"is_open_access": bool(data.get("is_oa")), "oa_status": data.get("oa_status"),
                     "oa_url": best.get("url_for_pdf") or best.get("url"), "oa_license": best.get("license"),
