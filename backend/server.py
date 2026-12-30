@@ -2865,7 +2865,8 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"openaq", "planet"}:
+        if source in {"earthdata", "nasa_earthdata", "openaq", "planet"}:
+            source = "earthdata" if source == "nasa_earthdata" else source
             providers.add(source)
     if not providers:
         return run_context
@@ -2880,6 +2881,7 @@ def _bind_workflow_gateway_context(
         if access:
             provider_credentials: Dict[str, str] = {}
             provider_secret_keys = {
+                "earthdata": "NASA_EARTHDATA_TOKEN",
                 "openaq": "OPENAQ_API_KEY",
                 "planet": "PLANET_API_KEY",
             }
@@ -2893,9 +2895,12 @@ def _bind_workflow_gateway_context(
                     config = data.get("config") if isinstance(data.get("config"), dict) else {}
                     params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
                     resolved = resolve_secrets({**config, **params})
-                    if str(resolved.get("source") or "").strip().lower() != provider:
+                    node_source = str(resolved.get("source") or "").strip().lower()
+                    if node_source != provider and not (provider == "earthdata" and node_source == "nasa_earthdata"):
                         continue
                     credential = str(resolved.get(secret_key) or resolved.get(secret_key.lower()) or "").strip()
+                    if provider == "earthdata" and not credential:
+                        credential = str(resolved.get("EARTHDATA_TOKEN") or resolved.get("earthdata_token") or "").strip()
                     if not credential:
                         named_secret = str(resolved.get("secret_name") or "").strip().upper()
                         if named_secret:

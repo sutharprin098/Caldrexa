@@ -829,8 +829,16 @@ def run_extended_catalog_provider(
             params["bounding_box"] = ",".join(str(x) for x in bbox)
         if config.get("keyword"):
             params["keyword"] = str(config["keyword"])
-        url = f"https://cmr.earthdata.nasa.gov/search/granules.json?{urllib.parse.urlencode(params)}"
-        data = request_json(url, timeout=25.0).get("data") or {}
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("NASA Earthdata access requires a signed Supabase gateway session.")
+        if gateway_session:
+            from core.provider_gateway import request_provider
+            data = request_provider(ctx.metadata, "earthdata", "/search/granules.json", query=params)
+        else:
+            url = f"https://cmr.earthdata.nasa.gov/search/granules.json?{urllib.parse.urlencode(params)}"
+            data = request_json(url, timeout=25.0).get("data") or {}
         entries = (data.get("feed") or {}).get("entry") or []
         feats = []
         for e in entries:

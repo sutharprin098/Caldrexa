@@ -24,9 +24,9 @@ const authClient = createClient(supabaseUrl, publicKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-type Route = { origin: string; prefix: string; auth: "platform" | "api_key" | "basic" | "bearer" };
+type Route = { origin: string; prefix: string; auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" };
 const routes: Record<string, Route> = {
-  earthdata: { origin: "https://cmr.earthdata.nasa.gov", prefix: "/search/", auth: "bearer" },
+  earthdata: { origin: "https://cmr.earthdata.nasa.gov", prefix: "/search/", auth: "optional_bearer" },
   openaq: { origin: "https://api.openaq.org", prefix: "/v3/", auth: "api_key" },
   openrouter: { origin: "https://openrouter.ai", prefix: "/api/v1/chat/completions", auth: "platform" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
@@ -255,12 +255,13 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     apiKey = Deno.env.get(envName) ?? "";
   } else {
     const stored = await credentialFor(userId, provider);
-    if (!stored) return json({ error: "user credential is required for this provider" }, 401);
-    apiKey = credentialToken(stored);
+    if (!stored && route.auth !== "optional_bearer") return json({ error: "user credential is required for this provider" }, 401);
+    if (stored) apiKey = credentialToken(stored);
   }
   if (route.auth === "platform" && !apiKey) return json({ error: "platform provider credential is not configured" }, 503);
   if (route.auth === "api_key") outboundHeaders.set("X-API-Key", apiKey);
   if (route.auth === "bearer") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+  if (route.auth === "optional_bearer" && apiKey) outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
   if (route.auth === "platform") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
 

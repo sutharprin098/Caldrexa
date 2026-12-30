@@ -113,6 +113,11 @@ def main() -> int:
                 check("HTTP 400" in str(exc), "worker gateway helper upserts the user's encrypted provider credential then enforces path policy")
             else:
                 raise RuntimeError("Desktop gateway validation failed: provider path traversal was not rejected")
+            earthdata = request_provider(
+                worker_context, "earthdata", "/search/granules.json",
+                query={"page_size": "1", "short_name": "HLSL30"},
+            )
+            check(isinstance(earthdata.get("feed"), dict), "authenticated gateway proxies public NASA Earthdata CMR metadata")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -133,7 +138,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated proxy, and live gateway completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()

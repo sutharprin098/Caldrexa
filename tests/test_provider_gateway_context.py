@@ -123,6 +123,27 @@ def test_planet_commercial_data_node_uses_authenticated_gateway(monkeypatch):
     })]
 
 
+def test_nasa_earthdata_metadata_uses_authenticated_gateway(monkeypatch):
+    calls = []
+
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return {"feed": {"entry": [{"id": "G123", "title": "Granule", "boxes": ["28 77 29 78"]}]}}
+
+    monkeypatch.setattr(provider_gateway, "request_provider", fake_request)
+    ctx = ExecutionContext(
+        run_id="run-earthdata", job_id="job-earthdata", node_id="data-earthdata", work_dir=".",
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    result = run_extended_catalog_provider("nasa_earthdata", "HLSL30", [77.0, 28.0, 78.0, 29.0], 3, {}, ctx)
+
+    assert result is not None and result.status == "success"
+    assert result.metrics["granule_count"] == 1
+    assert calls == [("earthdata", "/search/granules.json", {
+        "query": {"page_size": "3", "short_name": "HLSL30", "bounding_box": "77.0,28.0,78.0,29.0"},
+    })]
+
+
 def test_supabase_commercial_provider_fails_closed_without_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
@@ -156,6 +177,33 @@ def test_pipeline_context_seals_planet_credential_for_gateway(monkeypatch):
     assert context["gateway_session"] == "v1.sealed"
     assert captured["credentials"] == {"planet": "planet-user-secret"}
     assert "planet-user-secret" not in json.dumps(context)
+
+
+def test_pipeline_context_seals_optional_earthdata_credential(monkeypatch):
+    captured = {}
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/jobs/run-pipeline", "raw_path": b"/api/jobs/run-pipeline",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    node = {"id": "data-earth", "type": "data", "data": {"config": {"source": "nasa_earthdata", "secret_name": "NASA_EARTHDATA_TOKEN"}}}
+    with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
+             "NASA_EARTHDATA_TOKEN": "earthdata-user-secret",
+         }.get(name, "")), \
+         patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
+         patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
+             captured.update({"credentials": credentials}) or "v1.sealed"
+         )):
+        context = server._bind_workflow_gateway_context([node], {}, request)
+
+    assert context["gateway_required"] is True
+    assert captured["credentials"] == {"earthdata": "earthdata-user-secret"}
+    assert "earthdata-user-secret" not in json.dumps(context)
 
 
 def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):
