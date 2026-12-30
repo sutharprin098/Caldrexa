@@ -300,7 +300,10 @@ class AgentToolRegistry:
                     band=int(args.get("band") or 1),
                     target_resolution_m=float(args["target_resolution_m"]) if args.get("target_resolution_m") else None,
                     out_path=os.path.join(out_dir, f"cog_{abs(hash(href)) % 10**8}.tif"),
-                    budget_approved=bool(args.get("budget_approved", False)),
+                    # Tool arguments come from the model and are not user consent.
+                    # Keep budget overrides out of the autonomous tool surface;
+                    # explicit approvals need to be carried by a trusted UI/session.
+                    budget_approved=False,
                 )
         except ResourceBudgetExceeded as exc:
             return {

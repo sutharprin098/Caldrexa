@@ -263,7 +263,13 @@ class TestFullConnectivityAudit(unittest.TestCase):
             with patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp, "CALDREXA_MAX_PIXELS": "500"}, clear=False), \
                  patch("core.api_client.validate_url", return_value=None):
                 reg = AgentToolRegistry(project_id="budget_proj")
-                res = reg.execute("fetch_cog_window", {"href": tif_path, "bbox": [77.0, 28.0, 78.0, 29.0]})
+                # A model-supplied flag is not explicit user approval and must
+                # not bypass the configured pixel budget.
+                res = reg.execute("fetch_cog_window", {
+                    "href": tif_path,
+                    "bbox": [77.0, 28.0, 78.0, 29.0],
+                    "budget_approved": True,
+                })
                 self.assertFalse(res["ok"])
                 self.assertTrue(res.get("needs_approval"))
 
