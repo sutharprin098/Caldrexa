@@ -102,6 +102,9 @@ class ScientificLiteratureEngine:
                      "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
                      "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",
                      "abstract": x.get("abstractText") or "", "is_open_access": x.get("isOpenAccess") == "Y",
+                     "abstract_only": x.get("isOpenAccess") != "Y",
+                     "full_text_url": (f"https://www.ebi.ac.uk/europepmc/webservices/rest/{x.get('source')}/{x.get('id')}/fullTextXML"
+                                       if x.get("isOpenAccess") == "Y" and x.get("inEPMC") == "Y" else None),
                      "is_preprint": str(x.get("pubType") or "").lower().find("preprint") >= 0} for x in records if x.get("title")]
         except Exception as exc:
             logger.warning("Europe PMC search failed for %r: %s", query, exc)
@@ -130,6 +133,8 @@ class ScientificLiteratureEngine:
                      "journal": "arXiv preprint", "year": (e.findtext("a:published", default="", namespaces=ns)[:4] or None),
                      "doi": e.findtext("arxiv:doi", default="", namespaces=ns), "url": e.findtext("a:id", default="", namespaces=ns),
                      "abstract": " ".join((e.findtext("a:summary", default="", namespaces=ns)).split()), "is_open_access": True,
+                     "abstract_only": False,
+                     "full_text_url": e.findtext("a:id", default="", namespaces=ns).replace("/abs/", "/pdf/"),
                      "is_preprint": True} for e in root.findall("a:entry", ns)]
         except Exception as exc:
             logger.warning("arXiv search failed for %r: %s", query, exc)
@@ -141,8 +146,10 @@ class ScientificLiteratureEngine:
             response = request_json(url, timeout=timeout, retries=1, max_response_bytes=128_000)
             data = response.get("data") or {}
             best = data.get("best_oa_location") or {}
-            return {"is_open_access": bool(data.get("is_oa")), "oa_status": data.get("oa_status"),
+            is_oa = bool(data.get("is_oa"))
+            return {"is_open_access": is_oa, "abstract_only": not is_oa, "oa_status": data.get("oa_status"),
                     "oa_url": best.get("url_for_pdf") or best.get("url"), "oa_license": best.get("license"),
+                    "full_text_url": best.get("url_for_pdf") or best.get("url"),
                     "oa_host_type": best.get("host_type"), "unpaywall_checked": True}
         except Exception as exc:
             logger.debug("Unpaywall lookup failed for DOI %s: %s", doi, exc)

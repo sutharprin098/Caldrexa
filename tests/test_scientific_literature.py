@@ -16,6 +16,7 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertTrue(result["is_open_access"])
         self.assertEqual(result["oa_status"], "gold")
         self.assertEqual(result["oa_url"], "https://repository.example/paper.pdf")
+        self.assertFalse(result["abstract_only"])
 
     def test_results_are_balanced_across_providers_before_limit(self):
         engine = ScientificLiteratureEngine()
@@ -27,11 +28,13 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertEqual([row["provider"] for row in rows], ["openalex", "crossref", "europe_pmc", "arxiv"])
 
     def test_europe_pmc_normalizes_open_access_metadata(self):
-        payload = {"data": {"resultList": {"result": [{"title": "A paper", "authorString": "A Author", "doi": "10.1/x", "isOpenAccess": "Y", "abstractText": "Methods"}]}}}
+        payload = {"data": {"resultList": {"result": [{"title": "A paper", "authorString": "A Author", "doi": "10.1/x", "isOpenAccess": "Y", "inEPMC": "Y", "source": "PMC", "id": "123", "abstractText": "Methods"}]}}}
         with patch("core.scientific_literature.request_json", return_value=payload):
             rows = ScientificLiteratureEngine()._search_europe_pmc("topic", 5, 2)
         self.assertEqual(rows[0]["provider"], "europe_pmc")
         self.assertTrue(rows[0]["is_open_access"])
+        self.assertFalse(rows[0]["abstract_only"])
+        self.assertTrue(rows[0]["full_text_url"].endswith("/PMC/123/fullTextXML"))
         self.assertEqual(rows[0]["doi"], "10.1/x")
 
     def test_arxiv_atom_normalizes_preprint(self):
