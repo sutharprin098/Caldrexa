@@ -4722,7 +4722,7 @@ def api_google_callback(request: Request, code: str = "", state: str = ""):
         "picture": uinfo.get("picture"),
         "exp": int(time.time()) + 86400 * 7,
     }
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    b64 = _desktop_sign_user(user_obj)
 
     # If initiated by a Desktop .exe, hand off signed session token to 127.0.0.1 callback
     if state and "." in state:
@@ -4743,17 +4743,22 @@ def api_google_callback(request: Request, code: str = "", state: str = ""):
 
 @app.get("/api/auth/broker-callback")
 def api_desktop_broker_callback(token: str = ""):
-    import base64
+    import base64, hashlib, hmac, urllib.parse
     if not token:
         return RedirectResponse(url="/portal?oauth=missing_token")
     try:
-        uinfo = json.loads(base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8"))
+        payload, signature = token.rsplit(".", 1)
+        from core.secrets_vault import get_secret
+        broker_key = (os.environ.get("CALDREXA_AUTH_BROKER_SESSION_SECRET") or get_secret("CALDREXA_AUTH_BROKER_SESSION_SECRET")).strip()
+        if not broker_key or not hmac.compare_digest(signature, hmac.new(broker_key.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]):
+            raise ValueError("invalid broker signature")
+        uinfo = json.loads(base64.urlsafe_b64decode(payload.encode("utf-8")).decode("utf-8"))
         if not uinfo.get("email") or int(uinfo.get("exp", 0)) < int(time.time()):
             return RedirectResponse(url="/portal?oauth=expired")
     except Exception:
         return RedirectResponse(url="/portal?oauth=invalid_token")
     resp = RedirectResponse(url="/portal")
-    resp.set_cookie("caldrexa_user", token, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie("caldrexa_user", _desktop_sign_user(uinfo), httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
 
 
@@ -4843,7 +4848,7 @@ async def api_redeem_desktop_code(request: Request):
             detail="Activation was verified, but this device could not save the sign-in session. Check app-data permissions and try a fresh code.",
         ) from exc
 
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    b64 = _desktop_sign_user(user_obj)
     resp = JSONResponse({"status": "authenticated", "user": user_obj})
     resp.set_cookie("caldrexa_user", b64, httponly=True, samesite="lax", max_age=86400 * 30)
     return resp
@@ -4912,12 +4917,19 @@ def api_supabase_init():
 
 
 def _desktop_cookie_user(request: Request):
-    import base64
+    import base64, hashlib, hmac
     raw = request.cookies.get("caldrexa_user")
-    if raw:
+    if raw and "." in raw:
         try:
-            user = json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
-            if user.get("email") and int(user.get("exp", 0)) > int(time.time()):
+            payload, signature = raw.rsplit(".", 1)
+            from core.secrets_vault import get_secret, set_secret
+            key = get_secret("CALDREXA_DESKTOP_SESSION_SIGNING_KEY")
+            if not key:
+                key = __import__("secrets").token_urlsafe(32)
+                set_secret("CALDREXA_DESKTOP_SESSION_SIGNING_KEY", key)
+            expected = hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+            user = json.loads(base64.urlsafe_b64decode(payload.encode()).decode())
+            if hmac.compare_digest(signature, expected) and user.get("email") and int(user.get("exp", 0)) > int(time.time()):
                 return user
         except Exception:
             pass
@@ -4931,6 +4943,17 @@ def _desktop_cookie_user(request: Request):
     except Exception:
         pass
     return None
+
+
+def _desktop_sign_user(user: dict) -> str:
+    import base64, hashlib, hmac, secrets
+    from core.secrets_vault import get_secret, set_secret
+    key = get_secret("CALDREXA_DESKTOP_SESSION_SIGNING_KEY")
+    if not key:
+        key = secrets.token_urlsafe(32)
+        set_secret("CALDREXA_DESKTOP_SESSION_SIGNING_KEY", key)
+    payload = base64.urlsafe_b64encode(json.dumps(user).encode()).decode().rstrip("=")
+    return payload + "." + hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
 @app.get("/api/account")

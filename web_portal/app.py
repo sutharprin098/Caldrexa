@@ -186,7 +186,8 @@ _FALLBACK_SESSION_SECRET = os.urandom(32).hex()
 
 def _session_secret() -> str:
     return (
-        _get_cfg("SESSION_SECRET")
+        _get_cfg("CALDREXA_AUTH_BROKER_SESSION_SECRET")
+        or _get_cfg("SESSION_SECRET")
         or _get_cfg("GOOGLE_CLIENT_SECRET")
         or _get_cfg("SUPABASE_SERVICE_ROLE_KEY")
         or _FALLBACK_SESSION_SECRET
