@@ -32,6 +32,24 @@ class IsolatedExecutionError(RuntimeError):
         self.remote_traceback = remote_traceback
 
 
+_SENSITIVE_PAYLOAD_FIELDS = ("secret", "api_key", "apikey", "token", "password", "credential", "authorization")
+
+
+def _sandbox_safe_payload(value: Any) -> Any:
+    """Remove credential-shaped fields recursively before code enters the child process."""
+    if isinstance(value, dict):
+        return {
+            str(key): _sandbox_safe_payload(item)
+            for key, item in value.items()
+            if not any(marker in str(key).lower() for marker in _SENSITIVE_PAYLOAD_FIELDS)
+        }
+    if isinstance(value, (list, tuple)):
+        return [_sandbox_safe_payload(item) for item in value]
+    if isinstance(value, str):
+        return value
+    return value
+
+
 _BLOCKED_IMPORTS = {
     "subprocess", "ctypes", "multiprocessing", "socket", "signal",
     "resource", "pickle", "marshal", "shutil", "importlib",
@@ -40,7 +58,10 @@ _BLOCKED_CALLS = {
     "eval", "exec", "compile", "__import__", "breakpoint",
     "getattr", "setattr", "delattr", "vars", "globals", "locals", "type",
 }
-_BLOCKED_OS_CALLS = {"system", "popen", "remove", "unlink", "rmdir", "rename", "replace", "execv", "execl", "spawnl"}
+_BLOCKED_OS_CALLS = {
+    "system", "popen", "remove", "unlink", "rmdir", "rename", "replace",
+    "execv", "execl", "spawnl", "stat", "lstat", "access", "listdir", "scandir", "readlink",
+}
 _SAFE_IMPORTS = {
     "json", "math", "statistics", "datetime", "collections", "re",
     "itertools", "functools", "operator", "decimal", "fractions", "random", "time",
@@ -78,6 +99,11 @@ def validate_user_code(
     except SyntaxError as exc:
         raise CodePolicyError(f"Python code is invalid: {exc.msg}") from exc
     allowed = _allowed_imports(allowed_imports, scientific_mode=scientific_mode)
+    os_aliases = {
+        alias.asname or alias.name.split(".", 1)[0]
+        for item in ast.walk(tree) if isinstance(item, ast.Import)
+        for alias in item.names if alias.name.split(".", 1)[0] == "os"
+    }
     # In scientific_mode, explicitly allow safe scientific os/pathlib usage (still blocking destructive os calls).
     blocked_imports = _BLOCKED_IMPORTS
     for node in ast.walk(tree):
@@ -90,6 +116,8 @@ def validate_user_code(
             root = (node.module or "").split(".", 1)[0]
             if root in blocked_imports or root not in allowed:
                 raise CodePolicyError(f"Import '{root}' is not allowed in isolated workflow code")
+            if root == "os" and any(alias.name in _BLOCKED_OS_CALLS for alias in node.names):
+                raise CodePolicyError("Direct filesystem inspection through os is not allowed in workflow code")
         elif isinstance(node, ast.Attribute):
             if node.attr in _FORBIDDEN_ATTRS:
                 raise CodePolicyError(f"Access to attribute '{node.attr}' is not allowed in isolated workflow code")
@@ -97,8 +125,17 @@ def validate_user_code(
             if isinstance(node.func, ast.Name) and node.func.id in _BLOCKED_CALLS:
                 raise CodePolicyError(f"Call '{node.func.id}' is not allowed in a workflow node")
             if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                if node.func.value.id == "os" and node.func.attr in _BLOCKED_OS_CALLS:
+                if node.func.value.id in os_aliases and node.func.attr in _BLOCKED_OS_CALLS:
                     raise CodePolicyError(f"os.{node.func.attr} is not allowed in workflow node")
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "path"
+                and isinstance(node.func.value.value, ast.Name)
+                and node.func.value.value.id in os_aliases
+                and node.func.attr in {"exists", "isfile", "isdir", "getsize", "getmtime", "getatime", "getctime"}
+            ):
+                raise CodePolicyError("Filesystem metadata inspection through os.path is not allowed in workflow code")
 
 
 def _sanitized_env(work_dir: Optional[str] = None) -> Dict[str, str]:
@@ -110,9 +147,21 @@ def _sanitized_env(work_dir: Optional[str] = None) -> Dict[str, str]:
     env = {k: os.environ[k] for k in keep_keys if k in os.environ}
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONNOUSERSITE"] = "0"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     if work_dir:
         env["CALDREXA_PROJECT_DIR"] = str(work_dir)
+        env["TEMP"] = str(work_dir)
+        env["TMP"] = str(work_dir)
     return env
+
+
+def _bounded_limit(value: Optional[int], env_name: str, default: int, minimum: int, maximum: int) -> int:
+    raw: Any = value if value is not None else os.environ.get(env_name, "")
+    try:
+        number = int(raw) if str(raw).strip() else default
+    except (TypeError, ValueError):
+        number = default
+    return max(minimum, min(number, maximum))
 
 
 def execute_isolated_python(
@@ -122,6 +171,9 @@ def execute_isolated_python(
     user_files: Optional[list] = None,
     timeout_seconds: float = 20.0,
     work_dir: Optional[str] = None,
+    memory_limit_mb: Optional[int] = None,
+    cpu_limit_seconds: Optional[int] = None,
+    output_limit_bytes: Optional[int] = None,
     allowed_imports: Optional[list] = None,
     package_paths: Optional[list] = None,
     scientific_mode: bool = False,
@@ -130,11 +182,137 @@ def execute_isolated_python(
     """Execute custom node code in a short-lived isolated subprocess with sanitized env and sentinel framing."""
     validate_user_code(source, allowed_imports=allowed_imports, scientific_mode=scientific_mode)
     timeout = max(1.0, min(float(timeout_seconds or 20), 300.0))
+    memory_limit_mb = _bounded_limit(memory_limit_mb, "CALDREXA_SANDBOX_MEMORY_MB", 2048, 128, 8192)
+    cpu_limit_seconds = _bounded_limit(cpu_limit_seconds, "CALDREXA_SANDBOX_CPU_SECONDS", 120, 1, 300)
+    output_limit_bytes = _bounded_limit(output_limit_bytes, "CALDREXA_SANDBOX_OUTPUT_BYTES", 8_388_608, 65_536, 67_108_864)
     wrapper = r'''import builtins, inspect, json, sys, traceback
 SENTINEL = "__CALDREXA_RESULT_JSON__:"
 payload = json.loads(sys.stdin.read())
 allowed = set(payload.get("allowed_imports") or [])
 scientific_mode = bool(payload.get("scientific_mode"))
+import os as _os
+import pathlib as _pathlib
+project_roots = [_os.path.realpath(p) for p in (payload.get("allowed_fs_roots") or []) if p]
+package_roots = [_os.path.realpath(p) for p in sys.path if p and _os.path.isdir(p)]
+read_roots = project_roots + package_roots
+blocked_names = {"secrets.vault.json", ".vault.key", ".env", "secrets.json", "credentials.json"}
+
+def _inside(path, roots):
+    try:
+        target = _os.path.realpath(_os.fsdecode(_os.fspath(path)))
+    except (TypeError, ValueError, OSError):
+        return False
+    for root in roots:
+        try:
+            if _os.path.commonpath([target, root]) == root:
+                return True
+        except (ValueError, OSError):
+            pass
+    return False
+
+def _check_file_path(path, *, write=False):
+    if isinstance(path, int):
+        raise PermissionError("Access through inherited file descriptors is blocked in sandbox.")
+    try:
+        target = _os.path.realpath(_os.fsdecode(_os.fspath(path)))
+    except (TypeError, ValueError, OSError):
+        raise PermissionError("Unrecognized filesystem path is blocked in sandbox.")
+    components = {part.lower() for part in target.replace("\\", "/").split("/")}
+    if components & blocked_names:
+        raise PermissionError("Access to secret/credential files is blocked in sandbox.")
+    roots = project_roots if write else read_roots
+    if not _inside(target, roots):
+        raise PermissionError("File access outside allowed project/data workspace is blocked in sandbox.")
+
+def _audit(event, args):
+    if event.startswith("socket."):
+        raise PermissionError("Network access is blocked in isolated workflow code.")
+    if event in {"subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.exec"}:
+        raise PermissionError("Process creation is blocked in isolated workflow code.")
+    if event == "open":
+        path = args[0] if args else None
+        mode = str(args[1] or "") if len(args) > 1 else ""
+        flags = args[2] if len(args) > 2 else 0
+        write = any(flag in mode for flag in "wax+")
+        try:
+            write = write or bool(flags & (_os.O_WRONLY | _os.O_RDWR | _os.O_CREAT | _os.O_TRUNC | _os.O_APPEND))
+        except (TypeError, AttributeError):
+            pass
+        _check_file_path(path, write=write)
+    elif event in {"os.listdir", "os.scandir", "os.stat", "os.lstat", "os.access", "os.readlink"} and args:
+        _check_file_path(args[0])
+    elif event in {"os.remove", "os.unlink", "os.rmdir", "os.mkdir", "os.chmod", "os.chown", "os.truncate"} and args:
+        _check_file_path(args[0], write=True)
+    elif event in {"os.rename", "os.replace", "os.link", "os.symlink"}:
+        for path in args[:2]:
+            _check_file_path(path, write=True)
+
+sys.addaudithook(_audit)
+_path_read_methods = {
+    "open", "read_bytes", "read_text", "stat", "lstat", "exists", "is_file", "is_dir",
+    "iterdir", "glob", "rglob", "resolve", "samefile",
+}
+_path_write_methods = {
+    "write_bytes", "write_text", "mkdir", "touch", "unlink", "rename", "replace", "rmdir",
+    "chmod", "symlink_to", "hardlink_to",
+}
+for _method_name in _path_read_methods | _path_write_methods:
+    _original_method = getattr(_pathlib.Path, _method_name, None)
+    if _original_method is None:
+        continue
+    def _guard_path_method(method_name, original):
+        def _guarded(self, *args, **kwargs):
+            writing = method_name in _path_write_methods
+            if method_name == "open":
+                mode = str(args[0] if args else kwargs.get("mode", "r"))
+                writing = any(flag in mode for flag in "wax+")
+            _check_file_path(self, write=writing)
+            if method_name == "samefile" and args:
+                _check_file_path(args[0])
+            if method_name in {"rename", "replace", "symlink_to", "hardlink_to"} and args:
+                _check_file_path(args[0], write=True)
+            return original(self, *args, **kwargs)
+        return _guarded
+    setattr(_pathlib.Path, _method_name, _guard_path_method(_method_name, _original_method))
+
+def _guard_local_resource(value):
+    if not isinstance(value, (str, bytes, _os.PathLike)):
+        return
+    resource = _os.fsdecode(_os.fspath(value)).strip().lower()
+    if "://" in resource or resource.startswith(("/vsi", "vsicurl", "vsis3", "vsigs", "vsiaz", "vsioss")):
+        raise PermissionError("Network access is blocked in isolated workflow code; retrieve remote data through a Data Node.")
+
+def _harden_module(root, module):
+    guarded = {
+        "rasterio": {"open": (0, "fp")},
+        "fiona": {"open": (0, "fp")},
+        "geopandas": {"read_file": (0, "filename"), "to_file": (1, "filename")},
+        "pyogrio": {"read_dataframe": (0, "path_or_buffer"), "read_arrow": (0, "path_or_buffer")},
+        "xarray": {"open_dataset": (0, "filename_or_obj"), "open_dataarray": (0, "filename_or_obj"), "open_mfdataset": (0, "paths")},
+    }.get(root, {})
+    for function_name, (position, keyword) in guarded.items():
+        original_function = getattr(module, function_name, None)
+        if not callable(original_function):
+            continue
+        def _wrap(function, arg_position, arg_name):
+            def _local_only(*args, **kwargs):
+                value = args[arg_position] if len(args) > arg_position else kwargs.get(arg_name)
+                if isinstance(value, (list, tuple)):
+                    for item in value:
+                        _guard_local_resource(item)
+                else:
+                    _guard_local_resource(value)
+                return function(*args, **kwargs)
+            return _local_only
+        setattr(module, function_name, _wrap(original_function, position, keyword))
+    if root == "geopandas" and hasattr(module, "GeoDataFrame"):
+        original_to_file = getattr(module.GeoDataFrame, "to_file", None)
+        if callable(original_to_file):
+            def _local_only_to_file(self, filename, *args, **kwargs):
+                _guard_local_resource(filename)
+                return original_to_file(self, filename, *args, **kwargs)
+            module.GeoDataFrame.to_file = _local_only_to_file
+
 for path in payload.get("package_paths") or []:
     if isinstance(path, str) and path and path not in sys.path:
         sys.path.insert(0, path)
@@ -145,7 +323,11 @@ def _make_safe_importer():
         root = str(name).split(".", 1)[0]
         if root not in allowed:
             raise ImportError("Import is not allowed in isolated workflow code: " + root)
-        return _orig(name, globals, locals, fromlist, level)
+        if str(name) == "pyarrow.fs" or (root == "pyarrow" and "fs" in (fromlist or ())):
+            raise ImportError("Remote filesystem access is not allowed in isolated workflow code")
+        module = _orig(name, globals, locals, fromlist, level)
+        _harden_module(root, sys.modules.get(root, module))
+        return module
     return _imp
 
 safe_builtins = dict(builtins.__dict__)
@@ -155,15 +337,8 @@ if not scientific_mode:
     blocked_builtins.append("open")
 else:
     _orig_open = builtins.open
-    _allowed_roots = [p for p in (payload.get("allowed_fs_roots") or []) if p]
-    _blocked_names = {"secrets.vault.json", ".vault.key", ".env", "secrets.json", "credentials.json"}
     def _safe_open(file, mode="r", *args, **kwargs):
-        import os as _os
-        target = _os.path.realpath(str(file))
-        if _os.path.basename(target).lower() in _blocked_names:
-            raise PermissionError("Access to secret/credential files is blocked in sandbox.")
-        if _allowed_roots and not any(_os.path.commonpath([target, r]) == r for r in _allowed_roots):
-            raise PermissionError("File access outside allowed project/data workspace is blocked in sandbox.")
+        _check_file_path(file, write=any(flag in str(mode) for flag in "wax+"))
         return _orig_open(file, mode, *args, **kwargs)
     safe_builtins["open"] = _safe_open
 for name in blocked_builtins:
@@ -247,10 +422,9 @@ except Exception as exc:
         safe_paths.append(candidate)
 
     # Strip secrets from config forwarded into isolated subprocess.
-    sanitized_config = {
-        k: v for k, v in (config or {}).items()
-        if not any(tok in k.lower() for tok in ("secret", "api_key", "token", "password"))
-    }
+    from core.secrets_vault import redact_secrets
+    sanitized_config = redact_secrets(_sandbox_safe_payload(config or {}))
+    sanitized_inputs = redact_secrets(_sandbox_safe_payload(inputs or {}))
     allowed_fs_roots = [managed_root, work_root]
     for uf in (user_files or []):
         if isinstance(uf, str) and uf.strip():
@@ -258,7 +432,7 @@ except Exception as exc:
     payload = json.dumps(
         {
             "source": str(source),
-            "inputs": inputs or {},
+            "inputs": sanitized_inputs,
             "config": sanitized_config,
             "user_files": user_files or [],
             "allowed_imports": sorted(_allowed_imports(allowed_imports, scientific_mode=scientific_mode)),
@@ -284,10 +458,22 @@ except Exception as exc:
     )
     stdout_chunks: List[str] = []
     stderr_chunks: List[str] = []
+    output_limit_exceeded = threading.Event()
 
     def _reader(pipe, dest):
         try:
-            dest.append(pipe.read())
+            chunks: List[str] = []
+            total = 0
+            while True:
+                chunk = pipe.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk.encode("utf-8", "replace"))
+                if total > output_limit_bytes:
+                    output_limit_exceeded.set()
+                    break
+                chunks.append(chunk)
+            dest.append("".join(chunks))
         except Exception:
             pass
 
@@ -303,19 +489,52 @@ except Exception as exc:
         pass
 
     deadline = time.monotonic() + timeout
+    limit_error = ""
+    try:
+        import psutil
+        child_process = psutil.Process(proc.pid)
+    except Exception as exc:
+        proc.kill()
+        proc.wait(timeout=5)
+        raise RuntimeError("Process resource monitoring is unavailable for isolated workflow execution") from exc
     while proc.poll() is None:
         if callable(cancel_check) and cancel_check():
             proc.kill()
             proc.wait(timeout=5)
-            raise RuntimeError("Isolated workflow Python execution was cancelled")
+            limit_error = "Isolated workflow Python execution was cancelled"
+            break
         if time.monotonic() > deadline:
             proc.kill()
             proc.wait(timeout=5)
-            raise TimeoutError(f"Workflow Python exceeded {timeout:g}s timeout")
+            limit_error = f"Workflow Python exceeded {timeout:g}s timeout"
+            break
+        if output_limit_exceeded.is_set():
+            proc.kill()
+            proc.wait(timeout=5)
+            limit_error = f"Workflow Python exceeded the {output_limit_bytes}-byte output limit"
+            break
+        try:
+            memory_bytes = child_process.memory_info().rss
+            cpu = child_process.cpu_times()
+            cpu_seconds = float(cpu.user + cpu.system)
+            if memory_bytes > memory_limit_mb * 1024 * 1024:
+                proc.kill()
+                proc.wait(timeout=5)
+                limit_error = f"Workflow Python exceeded the {memory_limit_mb} MiB memory limit"
+                break
+            if cpu_seconds > cpu_limit_seconds:
+                proc.kill()
+                proc.wait(timeout=5)
+                limit_error = f"Workflow Python exceeded the {cpu_limit_seconds}s CPU limit"
+                break
+        except psutil.NoSuchProcess:
+            break
         time.sleep(0.05)
 
     t_out.join(timeout=2)
     t_err.join(timeout=2)
+    if limit_error:
+        raise RuntimeError(limit_error)
     stdout = "".join(stdout_chunks)
     stderr = "".join(stderr_chunks)
 
