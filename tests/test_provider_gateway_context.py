@@ -122,6 +122,33 @@ def test_supabase_workflow_cannot_bypass_gateway_when_context_is_missing():
         run_extended_catalog_provider("openaq", "locations", None, 25, {}, ctx)
 
 
+def test_copernicus_catalog_uses_authenticated_gateway_in_supabase_mode(monkeypatch):
+    calls = []
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return {"type": "FeatureCollection", "features": [{"id": "scene-1"}]}
+    monkeypatch.setattr("core.provider_gateway.request_provider", fake_request)
+    ctx = ExecutionContext(
+        run_id="run-1", job_id="job-1", node_id="data-1", work_dir=".",
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    result = run_extended_catalog_provider(
+        "copernicus_dataspace", "SENTINEL-2", [77.0, 28.0, 78.0, 29.0], 3, {}, ctx,
+    )
+    assert result is not None and result.status == "success"
+    assert calls == [("copernicus_dataspace", "/stac/search", {
+        "method": "POST",
+        "payload": {"bbox": [77.0, 28.0, 78.0, 29.0], "limit": 3, "collections": ["sentinel-2-l2a"]},
+    })]
+
+
+def test_copernicus_catalog_requires_gateway_when_supabase_enabled(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run-1", job_id="job-1", node_id="data-1", work_dir=".", metadata={})
+    with pytest.raises(RuntimeError, match="signed Supabase gateway session"):
+        run_extended_catalog_provider("copernicus_dataspace", "SENTINEL-2", [77, 28, 78, 29], 2, {}, ctx)
+
+
 def test_planet_commercial_data_node_uses_authenticated_gateway(monkeypatch):
     calls = []
 

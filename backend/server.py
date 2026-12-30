@@ -2865,7 +2865,7 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub", "usgs_earthexplorer"}:
+        if source in {"copernicus_dataspace", "earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub", "usgs_earthexplorer"}:
             source = "earthdata" if source == "nasa_earthdata" else source
             source = "sentinelhub" if source == "sentinel_hub" else source
             source = "usgs_m2m" if source == "usgs_earthexplorer" else source

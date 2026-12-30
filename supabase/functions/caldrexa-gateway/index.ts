@@ -33,6 +33,7 @@ type Route = {
 };
 const routes: Record<string, Route> = {
   earthdata: { origin: "https://cmr.earthdata.nasa.gov", prefix: "/search/", auth: "optional_bearer" },
+  copernicus_dataspace: { origin: "https://catalogue.dataspace.copernicus.eu", prefix: "/stac/", auth: "optional_bearer" },
   openaq: { origin: "https://api.openaq.org", prefix: "/v3/", auth: "api_key" },
   openrouter: { origin: "https://openrouter.ai", prefix: "/api/v1/chat/completions", auth: "platform" },
   nasa_firms: {
@@ -45,7 +46,7 @@ const routes: Record<string, Route> = {
   usgs_m2m: { origin: "https://m2m.cr.usgs.gov", prefix: "/api/api/json/stable/", auth: "usgs_m2m" },
 };
 const credentialProviders = new Set([
-  "airbus", "blacksky", "capella", "copernicus", "earthdata", "iceye",
+  "airbus", "blacksky", "capella", "copernicus", "copernicus_dataspace", "earthdata", "iceye",
   "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub", "usgs_m2m",
 ]);
 

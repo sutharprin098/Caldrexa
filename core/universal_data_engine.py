@@ -815,7 +815,15 @@ def run_extended_catalog_provider(
         payload: Dict[str, Any] = {"bbox": bbox, "limit": limit, "collections": [col]}
         if config.get("datetime"):
             payload["datetime"] = str(config["datetime"])
-        res = request_json("https://catalogue.dataspace.copernicus.eu/stac/search", method="POST", body=payload, timeout=25.0)
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("Copernicus Data Space catalog access requires a signed Supabase gateway session.")
+        if gateway_session:
+            from core.provider_gateway import request_provider
+            res = request_provider(ctx.metadata, "copernicus_dataspace", "/stac/search", method="POST", payload=payload)
+        else:
+            res = request_json("https://catalogue.dataspace.copernicus.eu/stac/search", method="POST", body=payload, timeout=25.0)
         fc = res.get("data") if isinstance(res.get("data"), dict) else {"type": "FeatureCollection", "features": []}
         feats = fc.get("features") or []
         out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"scene_count": len(feats), "feature_count": len(feats)}}
