@@ -1,5 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Exercise sequential conversational revisions in the rendered Studio UI.
 
 This runner uses one browser page and one project for the initial request and

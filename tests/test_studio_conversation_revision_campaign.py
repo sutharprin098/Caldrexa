@@ -1,5 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 from scripts.validate_studio_conversation_revisions import _decode_sse, _revision_prompts
 
 
