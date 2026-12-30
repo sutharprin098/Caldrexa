@@ -88,6 +88,14 @@ class TestDesktopSession(unittest.TestCase):
             response = self.client.get("/api/auth/broker-callback", params={"token": unsigned}, follow_redirects=False)
         self.assertIn("oauth=invalid_token", response.headers["location"])
 
+    def test_auth_status_does_not_report_forged_cookie_user(self):
+        user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
+        forged = base64.urlsafe_b64encode(json.dumps(user).encode()).decode()
+        with self._patch_vault_paths():
+            self.client.cookies.set("caldrexa_user", forged)
+            response = self.client.get("/api/auth/google/status")
+        self.assertIsNone(response.json()["user"])
+
 
 if __name__ == "__main__":
     unittest.main()

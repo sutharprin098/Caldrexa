@@ -4638,14 +4638,7 @@ def _sign_state(raw_b64: str, secret: str) -> str:
 def api_google_auth_status(request: Request):
     cid, csec = _google_oauth_cfg()
     broker_url = _get_auth_broker_url()
-    user = None
-    raw = request.cookies.get("caldrexa_user")
-    if raw:
-        try:
-            import base64
-            user = json.loads(base64.urlsafe_b64decode(raw.encode("utf-8")).decode("utf-8"))
-        except Exception:
-            user = None
+    user = _desktop_cookie_user(request)
     has_local = bool(cid and csec)
     return {
         "configured": has_local or bool(broker_url),
