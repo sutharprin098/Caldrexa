@@ -1,7 +1,7 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
-"""Live scientific literature discovery using OpenAlex and Crossref APIs.
+"""Live scientific literature discovery across open scholarly metadata APIs.
 
 Never returns hardcoded or fabricated citations. When external APIs are
 unreachable, returns an empty list with structured error diagnostics.
@@ -9,6 +9,10 @@ unreachable, returns an empty list with structured error diagnostics.
 from __future__ import annotations
 
 import logging
+import os
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +40,9 @@ class ScientificLiteratureEngine:
 
     OPENALEX_URL = "https://api.openalex.org/works"
     CROSSREF_URL = "https://api.crossref.org/works"
+    EUROPE_PMC_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+    ARXIV_URL = "https://export.arxiv.org/api/query"
+    UNPAYWALL_URL = "https://api.unpaywall.org/v2"
 
     def search_literature(
         self,
@@ -48,10 +55,96 @@ class ScientificLiteratureEngine:
         if not q:
             return []
         limit = max(1, min(int(limit), 25))
-        results = self._search_openalex(q, limit=limit, timeout=timeout)
-        if not results:
-            results = self._search_crossref(q, limit=limit, timeout=timeout)
-        return results
+        by_provider: List[List[Dict[str, Any]]] = []
+        for search in (self._search_openalex, self._search_crossref, self._search_europe_pmc, self._search_arxiv):
+            by_provider.append(search(q, limit=limit, timeout=timeout))
+        results = [row for batch in by_provider for row in batch]
+        unique: Dict[str, Dict[str, Any]] = {}
+        for row in results:
+            doi = str(row.get("doi") or "").lower().strip()
+            key = f"doi:{doi}" if doi else f"title:{' '.join(str(row.get('title') or '').lower().split())}"
+            if key == "title:":
+                continue
+            if key not in unique:
+                unique[key] = row
+            elif not unique[key].get("abstract") and row.get("abstract"):
+                unique[key]["abstract"] = row["abstract"]
+                unique[key]["abstract_provider"] = row.get("provider")
+        # Round-robin providers so the first source cannot consume the entire
+        # result budget; retain deterministic provider priority for ties.
+        rows: List[Dict[str, Any]] = []
+        for index in range(max((len(batch) for batch in by_provider), default=0)):
+            for batch in by_provider:
+                if index < len(batch):
+                    candidate = batch[index]
+                    doi = str(candidate.get("doi") or "").lower().strip()
+                    key = f"doi:{doi}" if doi else f"title:{' '.join(str(candidate.get('title') or '').lower().split())}"
+                    if key in unique and unique[key] is candidate:
+                        rows.append(candidate)
+                        if len(rows) >= limit:
+                            break
+            if len(rows) >= limit:
+                break
+        email = os.environ.get("UNPAYWALL_EMAIL", "").strip()
+        if email:
+            for row in rows:
+                if row.get("doi"):
+                    row.update(self._unpaywall(str(row["doi"]), email, timeout))
+        return rows
+
+    def _search_europe_pmc(self, query: str, limit: int, timeout: float) -> List[Dict[str, Any]]:
+        params = urllib.parse.urlencode({"query": query, "format": "json", "resultType": "core", "pageSize": limit})
+        try:
+            resp = request_json(f"{self.EUROPE_PMC_URL}?{params}", timeout=timeout, retries=1, max_response_bytes=512_000)
+            records = ((resp.get("resultList") or {}).get("result") or [])
+            return [{"provider": "europe_pmc", "title": x.get("title") or "", "authors": x.get("authorString") or "",
+                     "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
+                     "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",
+                     "abstract": x.get("abstractText") or "", "is_open_access": x.get("isOpenAccess") == "Y",
+                     "is_preprint": str(x.get("pubType") or "").lower().find("preprint") >= 0} for x in records if x.get("title")]
+        except Exception as exc:
+            logger.warning("Europe PMC search failed for %r: %s", query, exc)
+            return []
+
+    def _search_arxiv(self, query: str, limit: int, timeout: float) -> List[Dict[str, Any]]:
+        params = urllib.parse.urlencode({"search_query": f"all:{query}", "start": 0, "max_results": limit})
+        try:
+            request = urllib.request.Request(f"{self.ARXIV_URL}?{params}", headers={"User-Agent": "CaldrexaResearchAgent/1.0 (research metadata client)"})
+            xml = ""
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(request, timeout=timeout) as response:
+                        xml = response.read(512_001).decode("utf-8")
+                    break
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 429 or attempt == 2:
+                        raise
+                    time.sleep(min(2 ** attempt, 4))
+            if len(xml.encode("utf-8")) > 512_000:
+                raise ValueError("arXiv response exceeded size limit")
+            ns = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+            root = ET.fromstring(xml)
+            return [{"provider": "arxiv", "title": " ".join((e.findtext("a:title", default="", namespaces=ns)).split()),
+                     "authors": ", ".join(a.findtext("a:name", default="", namespaces=ns) for a in e.findall("a:author", ns)[:8]),
+                     "journal": "arXiv preprint", "year": (e.findtext("a:published", default="", namespaces=ns)[:4] or None),
+                     "doi": e.findtext("arxiv:doi", default="", namespaces=ns), "url": e.findtext("a:id", default="", namespaces=ns),
+                     "abstract": " ".join((e.findtext("a:summary", default="", namespaces=ns)).split()), "is_open_access": True,
+                     "is_preprint": True} for e in root.findall("a:entry", ns)]
+        except Exception as exc:
+            logger.warning("arXiv search failed for %r: %s", query, exc)
+            return []
+
+    def _unpaywall(self, doi: str, email: str, timeout: float) -> Dict[str, Any]:
+        try:
+            url = f"{self.UNPAYWALL_URL}/{urllib.parse.quote(doi, safe='/')}?{urllib.parse.urlencode({'email': email})}"
+            data = request_json(url, timeout=timeout, retries=1, max_response_bytes=128_000)
+            best = data.get("best_oa_location") or {}
+            return {"is_open_access": bool(data.get("is_oa")), "oa_status": data.get("oa_status"),
+                    "oa_url": best.get("url_for_pdf") or best.get("url"), "oa_license": best.get("license"),
+                    "oa_host_type": best.get("host_type"), "unpaywall_checked": True}
+        except Exception as exc:
+            logger.debug("Unpaywall lookup failed for DOI %s: %s", doi, exc)
+            return {"unpaywall_checked": False}
 
     def _search_openalex(self, query: str, limit: int, timeout: float) -> List[Dict[str, Any]]:
         params = urllib.parse.urlencode({"search": query, "per-page": limit})
