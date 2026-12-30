@@ -27,7 +27,7 @@ const authClient = createClient(supabaseUrl, publicKey, {
 type Route = {
   origin: string;
   prefix: string;
-  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key" | "oauth_client";
+  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key" | "oauth_client" | "usgs_m2m";
   queryParam?: string;
   pathMarker?: string;
 };
@@ -42,10 +42,11 @@ const routes: Record<string, Route> = {
   opentopography: { origin: "https://portal.opentopography.org", prefix: "/API/", auth: "query_key", queryParam: "API_Key" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
   sentinelhub: { origin: "https://services.sentinel-hub.com", prefix: "/api/v1/catalog/1.0.0/", auth: "oauth_client" },
+  usgs_m2m: { origin: "https://m2m.cr.usgs.gov", prefix: "/api/api/json/stable/", auth: "usgs_m2m" },
 };
 const credentialProviders = new Set([
   "airbus", "blacksky", "capella", "copernicus", "earthdata", "iceye",
-  "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub",
+  "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub", "usgs_m2m",
 ]);
 
 function boundedInt(name: string, fallback: number, min: number, max: number): number {
@@ -253,7 +254,59 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   let auxiliaryInputBytes = 0;
   let auxiliaryOutputBytes = 0;
   let quotaReserved = false;
-  if (route.auth === "oauth_client") {
+  if (route.auth === "usgs_m2m") {
+    if (path !== "/api/api/json/stable/scene-search" || method !== "POST") {
+      return json({ error: "USGS M2M route is not allowed" }, 400);
+    }
+    const stored = await credentialFor(userId, provider);
+    if (typeof stored !== "string") return json({ error: "user M2M credentials are required for this provider" }, 401);
+    let username = "";
+    let userToken = "";
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        username = typeof record.username === "string" ? record.username : "";
+        userToken = typeof record.token === "string" ? record.token : "";
+      }
+    } catch {
+      return json({ error: "stored M2M credential format is invalid" }, 400);
+    }
+    if (!username || !userToken) return json({ error: "stored M2M credential format is invalid" }, 400);
+    await reserveQuota(userId, provider);
+    quotaReserved = true;
+    const loginPayload = JSON.stringify({ username, token: userToken });
+    auxiliaryInputBytes = new TextEncoder().encode(loginPayload).byteLength;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      let loginResponse: Response;
+      try {
+        loginResponse = await fetch("https://m2m.cr.usgs.gov/api/api/json/stable/login-token", {
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: loginPayload, signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!loginResponse.ok) {
+        await loginResponse.body?.cancel();
+        return json({ error: "USGS M2M authentication failed" }, 502);
+      }
+      const loginBytes = await readBounded(loginResponse.body, 131_072).catch(() => null);
+      if (!loginBytes) return json({ error: "USGS M2M authentication response exceeded 128 KiB" }, 502);
+      auxiliaryOutputBytes = loginBytes.byteLength;
+      const loginPayloadResult: unknown = JSON.parse(new TextDecoder().decode(loginBytes));
+      const data = loginPayloadResult && typeof loginPayloadResult === "object" && !Array.isArray(loginPayloadResult)
+        ? (loginPayloadResult as Record<string, unknown>).data : null;
+      const m2mToken = data && typeof data === "object" && !Array.isArray(data)
+        ? (data as Record<string, unknown>).data : null;
+      if (typeof m2mToken !== "string" || !m2mToken) return json({ error: "USGS M2M authentication returned no session token" }, 502);
+      apiKey = m2mToken;
+    } catch {
+      return json({ error: "USGS M2M authentication failed" }, 502);
+    }
+  } else if (route.auth === "oauth_client") {
     const stored = await credentialFor(userId, provider);
     if (typeof stored !== "string") return json({ error: "user OAuth credentials are required for this provider" }, 401);
     let clientId = "";
@@ -344,6 +397,7 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
   if (route.auth === "platform") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+  if (route.auth === "usgs_m2m") outboundHeaders.set("X-Auth-Token", apiKey);
 
   let upstream: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -364,7 +418,7 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     await new Promise((resolve) => setTimeout(resolve, 250 * (2 ** attempt)));
   }
   if (!upstream) return json({ error: "provider request failed after bounded retries" }, 502);
-  if ((route.auth === "query_key" || route.auth === "path_key") && !upstream.ok) {
+  if ((route.auth === "query_key" || route.auth === "path_key" || route.auth === "usgs_m2m") && !upstream.ok) {
     await upstream.body?.cancel();
     return json({ error: `provider request failed with HTTP ${upstream.status}` }, 502);
   }

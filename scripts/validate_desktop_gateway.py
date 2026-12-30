@@ -145,6 +145,15 @@ def main() -> int:
                 check("HTTP 401" in str(exc) and "user OAuth credentials are required" in str(exc), "Sentinel Hub OAuth route rejects missing per-user credentials")
             else:
                 raise RuntimeError("Desktop gateway validation failed: Sentinel Hub accepted a request without user OAuth credentials")
+            try:
+                request_provider(
+                    worker_context, "usgs_m2m", "/api/api/json/stable/scene-search", method="POST",
+                    payload={"datasetName": "landsat_ot_c2_l2", "maxResults": 1, "sceneFilter": {}},
+                )
+            except RuntimeError as exc:
+                check("HTTP 401" in str(exc) and "user M2M credentials are required" in str(exc), "USGS M2M route rejects missing per-user credentials")
+            else:
+                raise RuntimeError("Desktop gateway validation failed: USGS M2M accepted a request without user credentials")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -165,7 +174,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography, NASA FIRMS, and Sentinel Hub credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography, NASA FIRMS, Sentinel Hub, and USGS M2M credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()

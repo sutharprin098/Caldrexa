@@ -2865,9 +2865,10 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub"}:
+        if source in {"earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub", "usgs_earthexplorer"}:
             source = "earthdata" if source == "nasa_earthdata" else source
             source = "sentinelhub" if source == "sentinel_hub" else source
+            source = "usgs_m2m" if source == "usgs_earthexplorer" else source
             providers.add(source)
     if not providers:
         return run_context
@@ -2933,6 +2934,26 @@ def _bind_workflow_gateway_context(
                         client_secret = (get_secret("SENTINEL_HUB_CLIENT_SECRET") or os.environ.get("SENTINEL_HUB_CLIENT_SECRET") or "").strip()
                     if client_id and client_secret:
                         provider_credentials["sentinelhub"] = json.dumps({"client_id": client_id, "client_secret": client_secret}, separators=(",", ":"))
+                    break
+            if "usgs_m2m" in providers:
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        continue
+                    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+                    config = data.get("config") if isinstance(data.get("config"), dict) else {}
+                    params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+                    resolved = resolve_secrets({**config, **params})
+                    source = str(resolved.get("source") or "").strip().lower()
+                    if source != "usgs_earthexplorer":
+                        continue
+                    username = str(resolved.get("USGS_M2M_USERNAME") or resolved.get("usgs_m2m_username") or "").strip()
+                    user_token = str(resolved.get("USGS_M2M_TOKEN") or resolved.get("usgs_m2m_token") or "").strip()
+                    if not username:
+                        username = (get_secret("USGS_M2M_USERNAME") or os.environ.get("USGS_M2M_USERNAME") or "").strip()
+                    if not user_token:
+                        user_token = (get_secret("USGS_M2M_TOKEN") or os.environ.get("USGS_M2M_TOKEN") or "").strip()
+                    if username and user_token:
+                        provider_credentials["usgs_m2m"] = json.dumps({"username": username, "token": user_token}, separators=(",", ":"))
                     break
             from core.provider_gateway import seal_session
             run_context["gateway_owner"] = owner

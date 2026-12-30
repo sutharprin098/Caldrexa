@@ -917,20 +917,30 @@ def run_extended_catalog_provider(
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"Sentinel Hub: {len(feats)} scenes")
 
     if source == "usgs_earthexplorer":
-        user = _resolve_credential(config, "USGS_M2M_USERNAME")
-        tok = _resolve_credential(config, "USGS_M2M_TOKEN")
-        if not user or not tok:
-            return NodeResult(status="failed", error="USGS_M2M_USERNAME and USGS_M2M_TOKEN are required in Secrets Vault for USGS EarthExplorer.")
-        login_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/login-token", method="POST", body={"username": user, "token": tok}).get("data") or {}
-        api_key = login_res.get("data")
-        if not api_key:
-            return NodeResult(status="failed", error="USGS EarthExplorer M2M authentication failed.")
+        if bbox is None:
+            raise ValueError("USGS EarthExplorer requires an AOI bounding box.")
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("USGS EarthExplorer access requires a signed Supabase gateway session.")
         search_body = {
             "datasetName": collection or "landsat_ot_c2_l2",
             "maxResults": limit,
             "sceneFilter": {"spatialFilter": {"filterType": "mbr", "lowerLeft": {"latitude": bbox[1], "longitude": bbox[0]}, "upperRight": {"latitude": bbox[3], "longitude": bbox[2]}}},
         }
-        s_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/scene-search", method="POST", headers={"X-Auth-Token": api_key}, body=search_body).get("data") or {}
+        if gateway_session:
+            from core.provider_gateway import request_provider
+            s_res = request_provider(ctx.metadata, "usgs_m2m", "/api/api/json/stable/scene-search", method="POST", payload=search_body)
+        else:
+            user = _resolve_credential(config, "USGS_M2M_USERNAME")
+            tok = _resolve_credential(config, "USGS_M2M_TOKEN")
+            if not user or not tok:
+                return NodeResult(status="failed", error="USGS_M2M_USERNAME and USGS_M2M_TOKEN are required in Secrets Vault for USGS EarthExplorer.")
+            login_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/login-token", method="POST", body={"username": user, "token": tok}).get("data") or {}
+            api_key = login_res.get("data")
+            if not api_key:
+                return NodeResult(status="failed", error="USGS EarthExplorer M2M authentication failed.")
+            s_res = request_json("https://m2m.cr.usgs.gov/api/api/json/stable/scene-search", method="POST", headers={"X-Auth-Token": api_key}, body=search_body).get("data") or {}
         results = (s_res.get("data") or {}).get("results") or []
         feats = []
         for item in results:
@@ -1209,6 +1219,8 @@ def run_extended_catalog_provider(
         gateway_session = bool(ctx.metadata.get("gateway_session"))
         if gateway_required and not gateway_session:
             raise RuntimeError(f"Commercial provider '{source}' requires a signed Supabase gateway session.")
+        if gateway_required and source != "planet":
+            raise RuntimeError(f"Commercial provider '{source}' is not enabled on the authenticated gateway yet; direct credential use is disabled.")
         if source == "planet" and gateway_session:
             w, s, e, n = bbox
             body = {
