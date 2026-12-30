@@ -1,6 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential software. Unauthorized copying, modification,
-# or distribution is prohibited without written permission.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Run live Supabase gateway authentication, isolation, encryption, and quota checks.
 
 The script creates one short-lived confirmed test user and always deletes it.

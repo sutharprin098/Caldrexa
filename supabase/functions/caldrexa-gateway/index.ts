@@ -1,6 +1,6 @@
 // Copyright © 2026 Caldrexa. All rights reserved.
-// Proprietary and confidential software. Unauthorized copying, modification,
-// or distribution is prohibited without written permission.
+// Proprietary and confidential software.
+// Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 

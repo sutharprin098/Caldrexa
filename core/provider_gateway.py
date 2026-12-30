@@ -1,6 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential software. Unauthorized copying, modification,
-# or distribution is prohibited without written permission.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Authenticated Supabase provider gateway client for queued workflows."""
 from __future__ import annotations
 

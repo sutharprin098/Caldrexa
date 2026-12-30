@@ -1,6 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
-# Proprietary and confidential software. Unauthorized copying, modification,
-# or distribution is prohibited without written permission.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Exercise the signed desktop Supabase-token handoff and live gateway proxy.
 
 All Supabase values are read from the encrypted local vault. The script creates
