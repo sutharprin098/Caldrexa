@@ -92,11 +92,11 @@ class TestDesktopSession(unittest.TestCase):
 
     def test_signed_broker_token_becomes_verified_desktop_session(self):
         user = {"email": "broker-user@example.com", "name": "Broker User", "exp": int(time.time()) + 3600}
-        payload = base64.urlsafe_b64encode(json.dumps(user).encode()).decode().rstrip("=")
         secret = "shared-test-secret"
-        token = payload + "." + hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
         with self._patch_vault_paths(), patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": secret}), \
              patch.object(server, "_desktop_sb_req", return_value=None):
+            from web_portal.app import _encode_session_cookie
+            token = _encode_session_cookie(user)
             callback = self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
             self.assertEqual(callback.status_code, 307)
             account = self.client.get("/api/account")
@@ -114,4 +114,5 @@ class TestDesktopSession(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
