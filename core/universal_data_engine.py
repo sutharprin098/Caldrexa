@@ -858,17 +858,30 @@ def run_extended_catalog_provider(
 
     if source == "opentopography":
         assert bbox is not None
-        api_key = _resolve_credential(config, "OPENTOPOGRAPHY_API_KEY")
-        if not api_key:
-            return NodeResult(status="failed", error="OPENTOPOGRAPHY_API_KEY is missing. Save it in Secrets Vault to download OpenTopography DEMs.")
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("OpenTopography retrieval requires a signed Supabase gateway session.")
         dem_type = collection or "COP30"
         params = {
             "demtype": dem_type,
             "west": bbox[0], "south": bbox[1], "east": bbox[2], "north": bbox[3],
-            "outputFormat": "GTiff", "API_Key": api_key,
+            "outputFormat": "GTiff",
         }
-        _, _, tif_bytes = _http_get_bytes(f"https://portal.opentopography.org/API/globaldem?{urllib.parse.urlencode(params)}", timeout=45.0)
-        dest = os.path.join(ctx.work_dir, f"opentopo_{dem_type}.tif")
+        if gateway_session:
+            from core.provider_gateway import request_provider_bytes
+            _, _, tif_bytes = request_provider_bytes(
+                ctx.metadata, "opentopography", "/API/globaldem",
+                query={key: str(value) for key, value in params.items()},
+            )
+        else:
+            api_key = _resolve_credential(config, "OPENTOPOGRAPHY_API_KEY")
+            if not api_key:
+                return NodeResult(status="failed", error="OPENTOPOGRAPHY_API_KEY is missing. Save it in Secrets Vault to download OpenTopography DEMs.")
+            params["API_Key"] = api_key
+            _, _, tif_bytes = _http_get_bytes(f"https://portal.opentopography.org/API/globaldem?{urllib.parse.urlencode(params)}", timeout=45.0)
+        safe_dem_type = re.sub(r"[^A-Za-z0-9_-]", "_", str(dem_type))[:64] or "COP30"
+        dest = os.path.join(ctx.work_dir, f"opentopo_{safe_dem_type}.tif")
         with open(dest, "wb") as f:
             f.write(tif_bytes)
         from core.nodes.engines import raster_layer_from_download

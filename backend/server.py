@@ -2865,7 +2865,7 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"earthdata", "nasa_earthdata", "openaq", "planet"}:
+        if source in {"earthdata", "nasa_earthdata", "openaq", "opentopography", "planet"}:
             source = "earthdata" if source == "nasa_earthdata" else source
             providers.add(source)
     if not providers:
@@ -2883,6 +2883,7 @@ def _bind_workflow_gateway_context(
             provider_secret_keys = {
                 "earthdata": "NASA_EARTHDATA_TOKEN",
                 "openaq": "OPENAQ_API_KEY",
+                "opentopography": "OPENTOPOGRAPHY_API_KEY",
                 "planet": "PLANET_API_KEY",
             }
             for provider in providers.intersection(provider_secret_keys):

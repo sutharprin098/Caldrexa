@@ -141,6 +141,42 @@ def _request(url: str, method: str, token: str, payload: Optional[Dict[str, Any]
     return result
 
 
+def _request_raw(url: str, method: str, token: str, payload: Optional[Dict[str, Any]] = None) -> tuple[int, str, bytes]:
+    """Call the gateway when the upstream result is binary or otherwise non-JSON."""
+    base = _secret("SUPABASE_URL").rstrip("/")
+    public_key = _secret("SUPABASE_ANON_KEY") or _secret("SUPABASE_PUBLISHABLE_KEY")
+    if not base or not public_key:
+        raise RuntimeError("Supabase provider gateway is not configured")
+    raw = json.dumps(payload, separators=(",", ":")).encode() if payload is not None else None
+    req = urllib.request.Request(
+        base + url,
+        data=raw,
+        headers={"apikey": public_key, "Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as response:
+            status = response.status
+            content_type = str(response.headers.get("Content-Type") or "")
+            body = response.read(5_242_881)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        content_type = str(exc.headers.get("Content-Type") or "")
+        body = exc.read(5_242_881)
+    except Exception as exc:
+        raise RuntimeError("Provider gateway request failed") from exc
+    if len(body) > 5_242_880:
+        raise RuntimeError("Provider gateway response exceeded the configured limit")
+    if not 200 <= status < 300:
+        try:
+            result = json.loads(body.decode("utf-8"))
+            detail = str(result.get("error") or result.get("detail") or "provider request rejected")[:240]
+        except Exception:
+            detail = body.decode("utf-8", errors="replace")[:240] or "provider request rejected"
+        raise RuntimeError(f"Provider gateway returned HTTP {status}: {detail}")
+    return status, content_type, body
+
+
 def request_provider(
     metadata: Dict[str, Any], provider: str, path: str, *, method: str = "GET",
     query: Optional[Dict[str, str]] = None, payload: Optional[Dict[str, Any]] = None,
@@ -156,6 +192,28 @@ def request_provider(
             "POST", token, {"provider": provider, "credential": credential},
         )
     return _request(
+        "/functions/v1/caldrexa-gateway/proxy",
+        "POST", token,
+        {"provider": provider, "path": path, "method": method, "query": query or {}, "payload": payload},
+    )
+
+
+def request_provider_bytes(
+    metadata: Dict[str, Any], provider: str, path: str, *, method: str = "GET",
+    query: Optional[Dict[str, str]] = None, payload: Optional[Dict[str, Any]] = None,
+    credential: Optional[str] = None,
+) -> tuple[int, str, bytes]:
+    """Proxy bounded binary data while keeping provider credentials in the gateway."""
+    owner = str(metadata.get("gateway_owner") or "").strip().lower()
+    session = _open_session(owner, str(metadata.get("gateway_session") or ""))
+    token = _refresh_if_needed(owner, session, metadata)
+    credential = credential or session.get("provider_credentials", {}).get(provider)
+    if credential:
+        _request(
+            f"/functions/v1/caldrexa-gateway/credentials/{urllib.parse.quote(provider, safe='')}",
+            "POST", token, {"provider": provider, "credential": credential},
+        )
+    return _request_raw(
         "/functions/v1/caldrexa-gateway/proxy",
         "POST", token,
         {"provider": provider, "path": path, "method": method, "query": query or {}, "payload": payload},

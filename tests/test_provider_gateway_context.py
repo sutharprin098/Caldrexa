@@ -65,6 +65,32 @@ def test_gateway_request_upserts_encrypted_provider_key_then_calls_proxy(monkeyp
     ]
 
 
+def test_gateway_binary_request_keeps_opentopography_key_out_of_query(monkeypatch):
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-worker-shared-root-secret")
+    monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "demo-public-key")
+    jwt_payload = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
+    access = f"header.{jwt_payload}.signature"
+    context = {
+        "gateway_owner": "user@example.com",
+        "gateway_session": provider_gateway.seal_session("user@example.com", access, "refresh", {"opentopography": "private-dem-key"}),
+    }
+    calls = []
+    monkeypatch.setattr(provider_gateway, "_request", lambda url, method, token, payload=None: calls.append((url, method, payload)) or {})
+    monkeypatch.setattr(provider_gateway, "_request_raw", lambda url, method, token, payload=None: (200, "image/tiff", b"tiff-data"))
+
+    result = provider_gateway.request_provider_bytes(
+        context, "opentopography", "/API/globaldem",
+        query={"demtype": "COP30", "west": "77.0"},
+    )
+
+    assert result == (200, "image/tiff", b"tiff-data")
+    assert calls == [(
+        "/functions/v1/caldrexa-gateway/credentials/opentopography", "POST",
+        {"provider": "opentopography", "credential": "private-dem-key"},
+    )]
+
+
 def test_openaq_data_node_uses_gateway_context(monkeypatch):
     calls = []
 
@@ -144,6 +170,35 @@ def test_nasa_earthdata_metadata_uses_authenticated_gateway(monkeypatch):
     })]
 
 
+def test_opentopography_binary_download_uses_authenticated_gateway(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return 200, "image/tiff", b"bounded-tiff-bytes"
+
+    monkeypatch.setattr(provider_gateway, "request_provider_bytes", fake_request)
+    monkeypatch.setattr("core.nodes.engines.raster_layer_from_download", lambda path: {"file_path": path})
+    ctx = ExecutionContext(
+        run_id="run-dem", job_id="job-dem", node_id="data-dem", work_dir=str(tmp_path),
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    result = run_extended_catalog_provider("opentopography", "COP30", [77.0, 28.0, 78.0, 29.0], 1, {}, ctx)
+
+    assert result is not None and result.status == "success"
+    assert result.metrics["size_bytes"] == len(b"bounded-tiff-bytes")
+    assert calls == [("opentopography", "/API/globaldem", {"query": {
+        "demtype": "COP30", "west": "77.0", "south": "28.0", "east": "78.0", "north": "29.0", "outputFormat": "GTiff",
+    }})]
+
+
+def test_opentopography_fails_closed_without_supabase_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
+    with pytest.raises(RuntimeError, match="signed Supabase gateway session"):
+        run_extended_catalog_provider("opentopography", "COP30", [77.0, 28.0, 78.0, 29.0], 1, {"OPENTOPOGRAPHY_API_KEY": "private"}, ctx)
+
+
 def test_supabase_commercial_provider_fails_closed_without_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
@@ -204,6 +259,33 @@ def test_pipeline_context_seals_optional_earthdata_credential(monkeypatch):
     assert context["gateway_required"] is True
     assert captured["credentials"] == {"earthdata": "earthdata-user-secret"}
     assert "earthdata-user-secret" not in json.dumps(context)
+
+
+def test_pipeline_context_seals_opentopography_credential(monkeypatch):
+    captured = {}
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/jobs/run-pipeline", "raw_path": b"/api/jobs/run-pipeline",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    node = {"id": "data-dem", "type": "data", "data": {"config": {"source": "opentopography", "secret_name": "OPENTOPOGRAPHY_API_KEY"}}}
+    with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
+             "OPENTOPOGRAPHY_API_KEY": "opentopo-user-secret",
+         }.get(name, "")), \
+         patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
+         patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
+             captured.update({"credentials": credentials}) or "v1.sealed"
+         )):
+        context = server._bind_workflow_gateway_context([node], {}, request)
+
+    assert context["gateway_required"] is True
+    assert captured["credentials"] == {"opentopography": "opentopo-user-secret"}
+    assert "opentopo-user-secret" not in json.dumps(context)
 
 
 def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):

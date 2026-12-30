@@ -24,11 +24,17 @@ const authClient = createClient(supabaseUrl, publicKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-type Route = { origin: string; prefix: string; auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" };
+type Route = {
+  origin: string;
+  prefix: string;
+  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key";
+  queryParam?: string;
+};
 const routes: Record<string, Route> = {
   earthdata: { origin: "https://cmr.earthdata.nasa.gov", prefix: "/search/", auth: "optional_bearer" },
   openaq: { origin: "https://api.openaq.org", prefix: "/v3/", auth: "api_key" },
   openrouter: { origin: "https://openrouter.ai", prefix: "/api/v1/chat/completions", auth: "platform" },
+  opentopography: { origin: "https://portal.opentopography.org", prefix: "/API/", auth: "query_key", queryParam: "API_Key" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
 };
 const credentialProviders = new Set([
@@ -237,18 +243,6 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     }
   }
 
-  await reserveQuota(userId, provider);
-  const outboundHeaders = new Headers({ Accept: "application/json" });
-  let inputBytes = new TextEncoder().encode(upstreamUrl.toString()).byteLength;
-  let outboundBody: string | undefined;
-  if (method === "POST") {
-    if (body.payload === undefined) return json({ error: "payload is required" }, 400);
-    outboundBody = JSON.stringify(body.payload);
-    inputBytes = new TextEncoder().encode(outboundBody).byteLength;
-    if (inputBytes > maxRequestBytes) return json({ error: "provider payload exceeds 1 MiB" }, 413);
-    outboundHeaders.set("Content-Type", "application/json");
-  }
-
   let apiKey = "";
   if (route.auth === "platform") {
     const envName = `${provider.toUpperCase()}_API_KEY`;
@@ -257,6 +251,24 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     const stored = await credentialFor(userId, provider);
     if (!stored && route.auth !== "optional_bearer") return json({ error: "user credential is required for this provider" }, 401);
     if (stored) apiKey = credentialToken(stored);
+  }
+  if (route.auth === "query_key") {
+    if (!apiKey || !route.queryParam) return json({ error: "user credential is required for this provider" }, 401);
+    upstreamUrl.searchParams.set(route.queryParam, apiKey);
+  }
+
+  await reserveQuota(userId, provider);
+  const outboundHeaders = new Headers({
+    Accept: route.auth === "query_key" ? "image/tiff, application/octet-stream, */*" : "application/json",
+  });
+  let inputBytes = new TextEncoder().encode(upstreamUrl.toString()).byteLength;
+  let outboundBody: string | undefined;
+  if (method === "POST") {
+    if (body.payload === undefined) return json({ error: "payload is required" }, 400);
+    outboundBody = JSON.stringify(body.payload);
+    inputBytes = new TextEncoder().encode(outboundBody).byteLength;
+    if (inputBytes > maxRequestBytes) return json({ error: "provider payload exceeds 1 MiB" }, 413);
+    outboundHeaders.set("Content-Type", "application/json");
   }
   if (route.auth === "platform" && !apiKey) return json({ error: "platform provider credential is not configured" }, 503);
   if (route.auth === "api_key") outboundHeaders.set("X-API-Key", apiKey);
@@ -284,6 +296,10 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     await new Promise((resolve) => setTimeout(resolve, 250 * (2 ** attempt)));
   }
   if (!upstream) return json({ error: "provider request failed after bounded retries" }, 502);
+  if (route.auth === "query_key" && !upstream.ok) {
+    await upstream.body?.cancel();
+    return json({ error: `provider request failed with HTTP ${upstream.status}` }, 502);
+  }
   const output = await readBounded(upstream.body, maxResponseBytes).catch(() => null);
   if (!output) return json({ error: "provider response exceeds 5 MiB" }, 502);
   const { error: usageError } = await admin.rpc("record_caldrexa_gateway_bytes", {

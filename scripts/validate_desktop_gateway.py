@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
 from fastapi.testclient import TestClient
 from core import secrets_vault
 from core.secrets_vault import get_secret
-from core.provider_gateway import request_provider, seal_session
+from core.provider_gateway import request_provider, request_provider_bytes, seal_session
 from backend import server
 from web_portal.app import _encode_session_cookie
 
@@ -118,6 +118,15 @@ def main() -> int:
                 query={"page_size": "1", "short_name": "HLSL30"},
             )
             check(isinstance(earthdata.get("feed"), dict), "authenticated gateway proxies public NASA Earthdata CMR metadata")
+            try:
+                request_provider_bytes(
+                    worker_context, "opentopography", "/API/globaldem",
+                    query={"demtype": "COP30", "west": "77", "south": "28", "east": "78", "north": "29", "outputFormat": "GTiff"},
+                )
+            except RuntimeError as exc:
+                check("HTTP 401" in str(exc) and "user credential is required" in str(exc), "OpenTopography binary route rejects missing per-user credentials")
+            else:
+                raise RuntimeError("Desktop gateway validation failed: OpenTopography accepted a request without a user credential")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -138,7 +147,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, and live OpenRouter completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()
