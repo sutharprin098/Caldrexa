@@ -63,12 +63,34 @@ def _protect_api_url(url: str) -> str:
 
 def _public_api_record(api: Dict[str, Any]) -> Dict[str, Any]:
     """Return an API registry row safe for model context and public responses."""
-    return {
+    safe = {
         **{key: value for key, value in api.items() if key not in {"api_key", "url"}},
         "api_key": None,
         "url": _redact_api_url(api.get("url")),
         "verified": bool(api.get("verified_at") or api.get("verified")),
     }
+    credential_values = []
+    if api.get("api_key"):
+        credential_values.append(str(api["api_key"]))
+    try:
+        parts = urllib.parse.urlsplit(str(api.get("url") or ""))
+        credential_values.extend(value for value in (parts.username, parts.password) if value)
+        sensitive = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
+        credential_values.extend(
+            value for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            if key.lower() in sensitive and value and not (value.startswith("{{") and value.endswith("}}"))
+        )
+    except ValueError:
+        pass
+    raw_url = str(api.get("url") or "")
+    for key, value in list(safe.items()):
+        if not isinstance(value, str):
+            continue
+        clean = value.replace(raw_url, safe["url"]) if raw_url else value
+        for secret in credential_values:
+            clean = clean.replace(secret, "[redacted]")
+        safe[key] = clean
+    return safe
 
 
 class DynamicApiRegistry:

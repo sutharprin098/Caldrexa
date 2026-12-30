@@ -17,6 +17,8 @@ def test_registry_search_redacts_legacy_api_keys_and_url_query_values(tmp_path):
         "title": "Verified Weather API",
         "url": "https://api.example.test/weather?api_key=QUERY_SECRET&city=Delhi",
         "api_key": "ROW_SECRET",
+        "description": "Access uses ROW_SECRET at this service",
+        "status": "Probe failed: upstream echoed QUERY_SECRET",
         "verified_at": "2026-01-01T00:00:00Z",
     }])
 
