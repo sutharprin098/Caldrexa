@@ -395,7 +395,11 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
             {"source": "source_b", "target": "alert_b", "sourceHandle": "result", "targetHandle": "data"},
             {"source": "alert_b", "target": "sink_b", "sourceHandle": "result", "targetHandle": "data"},
         ]
-        edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Delete alert nodes")
+        # This test covers the deterministic graph-splicing fallback. Keep an
+        # available live/native LLM from reinterpreting the edit under test.
+        with patch.object(DynamicCompilerEngine, "_native_agent_enabled", return_value=False), \
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
+            edited = DynamicCompilerEngine().modify_flow(nodes, edges, "Delete alert nodes")
         self.assertEqual({(edge["source"], edge["target"]) for edge in edited["edges"]},
                          {("source_a", "sink_a"), ("source_b", "sink_b")})
 
