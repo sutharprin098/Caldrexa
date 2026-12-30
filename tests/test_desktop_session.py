@@ -2,6 +2,7 @@
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 import json
+import base64
 import os
 import tempfile
 import time
@@ -72,6 +73,22 @@ class TestDesktopSession(unittest.TestCase):
         self.assertEqual(logout_response.status_code, 200)
         self.assertFalse(account_response.json()["signed_in"])
 
+    def test_forged_unsigned_desktop_cookie_is_rejected(self):
+        user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
+        forged = base64.urlsafe_b64encode(json.dumps(user).encode()).decode()
+        with self._patch_vault_paths(), patch.object(server, "_desktop_sb_req", return_value=None):
+            self.client.cookies.set("caldrexa_user", forged)
+            response = self.client.get("/api/account")
+        self.assertFalse(response.json()["signed_in"])
+
+    def test_broker_rejects_unsigned_token(self):
+        user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
+        unsigned = base64.urlsafe_b64encode(json.dumps(user).encode()).decode()
+        with patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": "shared-test-secret"}):
+            response = self.client.get("/api/auth/broker-callback", params={"token": unsigned}, follow_redirects=False)
+        self.assertIn("oauth=invalid_token", response.headers["location"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
