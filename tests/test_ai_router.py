@@ -66,3 +66,21 @@ def test_explicit_paid_openrouter_model_is_rejected(monkeypatch):
     else:
         raise AssertionError("paid OpenRouter model should be rejected")
     paid_route.assert_not_called()
+
+
+def test_explicit_free_openrouter_failure_falls_back_only_to_local_provider(monkeypatch):
+    router = AIRouterClient()
+    monkeypatch.setattr("core.ai_router.get_secret", lambda key: None)
+    monkeypatch.setattr(router.freellmapi, "is_configured", lambda: False)
+    monkeypatch.setattr(ai_providers, "openrouter_key", lambda: "configured")
+    monkeypatch.setattr(
+        ai_providers,
+        "openrouter_chat_completion",
+        Mock(side_effect=TimeoutError("free endpoint unavailable")),
+    )
+    monkeypatch.setattr(ai_providers, "local_ollama_model", lambda: "qwen2.5-coder:3b")
+    local = Mock(return_value="local reply")
+    monkeypatch.setattr(ai_providers, "ollama_chat_completion", local)
+
+    assert router.chat_completion([{"role": "user", "content": "hello"}], model="openrouter/free") == "local reply"
+    local.assert_called_once()

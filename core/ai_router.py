@@ -86,9 +86,22 @@ class AIRouterClient:
         if is_openrouter_model:
             if not explicit_free_openrouter:
                 raise RuntimeError("Only explicitly selected free OpenRouter models are allowed.")
-            if not providers.openrouter_key():
-                raise RuntimeError("No OpenRouter key is configured for the explicitly selected free model.")
-            return providers.openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+            if providers.openrouter_key():
+                try:
+                    return providers.openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+                except Exception as exc:
+                    errors.append(f"OpenRouter free model: {exc}")
+            if self.freellmapi.is_configured():
+                try:
+                    return self.freellmapi.chat_completion(messages, max_tokens=max_tokens, temperature=temperature)
+                except Exception as exc:
+                    errors.append(f"FreeLLMAPI: {exc}")
+            if providers.local_ollama_model():
+                try:
+                    return providers.ollama_chat_completion(messages, max_tokens=max_tokens, temperature=temperature)
+                except Exception as exc:
+                    errors.append(f"Ollama: {exc}")
+            raise RuntimeError("; ".join(errors) if errors else "No free AI provider is available.")
         user_prov, user_model = self._resolve_user_provider(model)
         if user_prov:
             try:
