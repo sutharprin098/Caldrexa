@@ -4,6 +4,8 @@
 """Tests for AutonomousGeospatialEngine, AgentToolRegistry security, and FTS5 MemoryStore."""
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from core.agent_tools import AgentToolRegistry
 from core.autonomous_engine import AutonomousGeospatialEngine
 from core.memory_store import MemoryStore
@@ -41,6 +43,28 @@ def test_tool_registry_blocks_traversal_and_secrets():
     assert not r_trav["ok"]
     r_sec = reg.execute("read_workspace_file", {"path": ".env"})
     assert not r_sec["ok"]
+
+
+def test_literature_retrieval_tool_exposes_bounded_text_and_provenance():
+    reg = AgentToolRegistry(project_id="literature_tool_test")
+    paper = {"title": "A verified paper", "doi": "10.1234/example", "is_open_access": True,
+             "abstract_only": False, "full_text_url": "https://example.org/paper", "provider": "europe_pmc"}
+    retrieval = {"status": "retrieved", "text": "x" * 2000, "source_url": paper["full_text_url"],
+                 "license": "cc-by", "provider": "europe_pmc", "doi": paper["doi"], "truncated": False}
+    with patch("core.scientific_literature.ScientificLiteratureEngine.retrieve_open_access_text", return_value=retrieval):
+        result = reg.execute("retrieve_open_access_paper", {"paper": paper, "max_chars": 800})
+    assert result["ok"]
+    assert result["status"] == "retrieved"
+    assert len(result["text"]) == 800
+    assert result["truncated"]
+    assert result["source_url"] == paper["full_text_url"]
+    assert result["license"] == "cc-by"
+
+
+def test_literature_retrieval_tool_rejects_non_paper_input():
+    result = AgentToolRegistry(project_id="literature_tool_test").execute("retrieve_open_access_paper", {"paper": "10.1234/example"})
+    assert result["ok"] is False
+    assert result["status"] == "invalid_input"
 
 
 def test_memory_store_fts_and_episodic_lessons(tmp_path):

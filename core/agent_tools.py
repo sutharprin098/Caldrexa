@@ -115,9 +115,15 @@ class AgentToolRegistry:
         )
         self.register(
             "search_scientific_literature",
-            "Search peer-reviewed literature live from OpenAlex / Crossref.",
+            "Search scholarly literature live across OpenAlex, Crossref, Europe PMC, and arXiv; results distinguish preprints and open-access availability.",
             {"query": "scientific query", "limit": "int"},
             self._search_literature,
+        )
+        self.register(
+            "retrieve_open_access_paper",
+            "Retrieve bounded text from a verified open-access paper returned by search_scientific_literature. Abstract-only and unavailable papers are reported without bypassing access controls.",
+            {"paper": "one paper result object returned by search_scientific_literature", "max_chars": "optional response text cap, default 12000"},
+            self._retrieve_open_access_paper,
         )
         self.register(
             "probe_api_endpoint",
@@ -321,6 +327,18 @@ class AgentToolRegistry:
     def _search_literature(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.scientific_literature import ScientificLiteratureEngine
         return {"ok": True, "papers": ScientificLiteratureEngine().search_literature(str(args.get("query") or ""), limit=int(args.get("limit") or 5))}
+
+    def _retrieve_open_access_paper(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from core.scientific_literature import ScientificLiteratureEngine
+        paper = args.get("paper")
+        if not isinstance(paper, dict):
+            return {"ok": False, "status": "invalid_input", "error": "paper must be a literature result object"}
+        result = ScientificLiteratureEngine().retrieve_open_access_text(paper)
+        max_chars = max(500, min(int(args.get("max_chars") or 12_000), 50_000))
+        if isinstance(result.get("text"), str):
+            result["text"] = result["text"][:max_chars]
+            result["truncated"] = bool(result.get("truncated")) or len(result["text"]) >= max_chars
+        return {"ok": result.get("status") == "retrieved", **result}
 
     def _probe_api(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.api_registry import DynamicApiRegistry
