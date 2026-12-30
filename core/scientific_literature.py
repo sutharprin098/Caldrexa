@@ -96,7 +96,8 @@ class ScientificLiteratureEngine:
         params = urllib.parse.urlencode({"query": query, "format": "json", "resultType": "core", "pageSize": limit})
         try:
             resp = request_json(f"{self.EUROPE_PMC_URL}?{params}", timeout=timeout, retries=1, max_response_bytes=512_000)
-            records = ((resp.get("resultList") or {}).get("result") or [])
+            payload = resp.get("data") or {}
+            records = ((payload.get("resultList") or {}).get("result") or [])
             return [{"provider": "europe_pmc", "title": x.get("title") or "", "authors": x.get("authorString") or "",
                      "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
                      "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",

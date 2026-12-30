@@ -19,7 +19,7 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertEqual([row["provider"] for row in rows], ["openalex", "crossref", "europe_pmc", "arxiv"])
 
     def test_europe_pmc_normalizes_open_access_metadata(self):
-        payload = {"resultList": {"result": [{"title": "A paper", "authorString": "A Author", "doi": "10.1/x", "isOpenAccess": "Y", "abstractText": "Methods"}]}}
+        payload = {"data": {"resultList": {"result": [{"title": "A paper", "authorString": "A Author", "doi": "10.1/x", "isOpenAccess": "Y", "abstractText": "Methods"}]}}}
         with patch("core.scientific_literature.request_json", return_value=payload):
             rows = ScientificLiteratureEngine()._search_europe_pmc("topic", 5, 2)
         self.assertEqual(rows[0]["provider"], "europe_pmc")
