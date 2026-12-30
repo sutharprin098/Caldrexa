@@ -3,6 +3,8 @@
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 import json
 import base64
+import hashlib
+import hmac
 import os
 import tempfile
 import time
@@ -87,6 +89,19 @@ class TestDesktopSession(unittest.TestCase):
         with patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": "shared-test-secret"}):
             response = self.client.get("/api/auth/broker-callback", params={"token": unsigned}, follow_redirects=False)
         self.assertIn("oauth=invalid_token", response.headers["location"])
+
+    def test_signed_broker_token_becomes_verified_desktop_session(self):
+        user = {"email": "broker-user@example.com", "name": "Broker User", "exp": int(time.time()) + 3600}
+        payload = base64.urlsafe_b64encode(json.dumps(user).encode()).decode().rstrip("=")
+        secret = "shared-test-secret"
+        token = payload + "." + hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+        with self._patch_vault_paths(), patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": secret}), \
+             patch.object(server, "_desktop_sb_req", return_value=None):
+            callback = self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
+            self.assertEqual(callback.status_code, 307)
+            account = self.client.get("/api/account")
+        self.assertTrue(account.json()["signed_in"])
+        self.assertEqual(account.json()["user"]["email"], user["email"])
 
     def test_auth_status_does_not_report_forged_cookie_user(self):
         user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
