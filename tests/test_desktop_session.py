@@ -98,10 +98,56 @@ class TestDesktopSession(unittest.TestCase):
             from web_portal.app import _encode_session_cookie
             token = _encode_session_cookie(user)
             callback = self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
-            self.assertEqual(callback.status_code, 307)
+            self.assertEqual(callback.status_code, 200)
+            self.assertIn("access_token", callback.text)
             account = self.client.get("/api/account")
         self.assertTrue(account.json()["signed_in"])
         self.assertEqual(account.json()["user"]["email"], user["email"])
+
+    def test_supabase_tokens_are_bound_to_matching_signed_user(self):
+        import urllib.request
+
+        user = {"email": "broker-user@example.com", "name": "Broker User", "exp": int(time.time()) + 3600}
+        with self._patch_vault_paths(), patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": "shared-test-secret"}), \
+             patch.object(server, "_desktop_sb_req", return_value=None), patch.object(server, "_desktop_sb_cfg", return_value=("https://demo.supabase.co", "anon")):
+            from web_portal.app import _encode_session_cookie
+            token = _encode_session_cookie(user)
+            callback = self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
+
+            class FakeResponse:
+                def __enter__(self): return self
+                def __exit__(self, *args): return False
+                def read(self): return json.dumps({"email": user["email"]}).encode()
+
+            with patch.object(urllib.request, "urlopen", return_value=FakeResponse()):
+                linked = self.client.post("/api/auth/supabase/session", json={"access_token": "user-access", "refresh_token": "user-refresh"})
+            self.assertEqual(linked.status_code, 200, linked.text)
+            self.assertEqual(linked.json()["status"], "linked")
+            from core.secrets_vault import get_secret
+            import hashlib
+            suffix = hashlib.sha256(user["email"].encode()).hexdigest()[:24].upper()
+            self.assertEqual(get_secret(f"CALDREXA_SB_ACCESS_{suffix}"), "user-access")
+            self.assertEqual(get_secret(f"CALDREXA_SB_REFRESH_{suffix}"), "user-refresh")
+
+            with patch.object(urllib.request, "urlopen", return_value=type("FakeResponse", (), {
+                "__enter__": lambda self: self,
+                "__exit__": lambda self, *args: False,
+                "read": lambda self: json.dumps({"email": "attacker@example.com"}).encode(),
+            })()):
+                other = self.client.post("/api/auth/supabase/session", json={"access_token": "other-user"})
+            self.assertEqual(other.status_code, 403)
+
+    def test_provider_gateway_requires_signed_login_and_fixed_provider(self):
+        guest = self.client.post("/api/provider-gateway", json={"provider": "earthdata", "path": "/search/collections"})
+        self.assertEqual(guest.status_code, 401)
+        user = {"email": "broker-user@example.com", "name": "Broker User", "exp": int(time.time()) + 3600}
+        with self._patch_vault_paths(), patch.dict(os.environ, {"CALDREXA_AUTH_BROKER_SESSION_SECRET": "shared-test-secret"}), \
+             patch.object(server, "_desktop_sb_req", return_value=None):
+            from web_portal.app import _encode_session_cookie
+            token = _encode_session_cookie(user)
+            self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
+            denied = self.client.post("/api/provider-gateway", json={"provider": "arbitrary-host", "path": "/"})
+        self.assertEqual(denied.status_code, 400)
 
     def test_auth_status_does_not_report_forged_cookie_user(self):
         user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}

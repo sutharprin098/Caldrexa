@@ -4777,9 +4777,9 @@ def api_google_callback(request: Request, code: str = "", state: str = ""):
     return resp
 
 
-@app.get("/api/auth/broker-callback")
+@app.get("/api/auth/broker-callback", response_class=HTMLResponse)
 def api_desktop_broker_callback(token: str = ""):
-    import base64, hashlib, hmac, urllib.parse
+    import base64, hashlib, hmac
     if not token:
         return RedirectResponse(url="/portal?oauth=missing_token")
     try:
@@ -4793,9 +4793,140 @@ def api_desktop_broker_callback(token: str = ""):
             return RedirectResponse(url="/portal?oauth=expired")
     except Exception:
         return RedirectResponse(url="/portal?oauth=invalid_token")
-    resp = RedirectResponse(url="/portal")
+    resp = HTMLResponse(content=f'''<!doctype html><meta charset="utf-8"><title>Caldrexa sign in</title>
+<p style="font:16px system-ui">Finishing secure sign in…</p><script>
+(async()=>{{try{{const h=new URLSearchParams(location.hash.slice(1));const a=h.get('access_token')||'';const r=h.get('refresh_token')||'';
+if(a){{const x=await fetch('/api/auth/supabase/session',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{access_token:a,refresh_token:r}})}});if(!x.ok)throw Error('session rejected');}}
+history.replaceState(null,'',location.pathname+location.search);location.replace('/portal');
+}}catch(e){{location.replace('/portal?oauth=session_failed');}}}})();</script>''')
+    resp.headers["Cache-Control"] = "no-store"
     resp.set_cookie("caldrexa_user", _desktop_sign_user(uinfo), httponly=True, samesite="lax", max_age=86400 * 7)
     return resp
+
+
+@app.post("/api/auth/supabase/session")
+async def api_desktop_supabase_session(request: Request):
+    """Bind browser-delivered Supabase tokens to the verified local desktop session."""
+    import urllib.request
+    user = _desktop_cookie_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in session required"}, status_code=401)
+    try:
+        raw_body = await request.body()
+        if len(raw_body) > 40_000:
+            return JSONResponse({"detail": "Supabase session payload exceeds limit"}, status_code=413)
+        body = json.loads(raw_body or b"{}")
+    except Exception:
+        body = {}
+    access = str(body.get("access_token") or "").strip()
+    refresh = str(body.get("refresh_token") or "").strip()
+    if not access or len(access) > 16_384 or len(refresh) > 16_384:
+        return JSONResponse({"detail": "Valid Supabase tokens required"}, status_code=400)
+    import hashlib
+    sb_url, sb_key = _desktop_sb_cfg()
+    if not sb_url or not sb_key:
+        return JSONResponse({"detail": "Supabase is not configured"}, status_code=503)
+    try:
+        req = urllib.request.Request(f"{sb_url}/auth/v1/user", headers={"apikey": sb_key, "Authorization": f"Bearer {access}"})
+        with urllib.request.urlopen(req, timeout=12) as response:
+            supabase_user = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return JSONResponse({"detail": "Invalid Supabase token"}, status_code=401)
+    email = str(supabase_user.get("email") or "").strip().lower()
+    if not email or email != str(user.get("email") or "").strip().lower():
+        return JSONResponse({"detail": "Supabase user does not match signed-in account"}, status_code=403)
+    from core.secrets_vault import set_secret
+    key = hashlib.sha256(email.encode("utf-8")).hexdigest()[:24].upper()
+    set_secret(f"CALDREXA_SB_ACCESS_{key}", access)
+    if refresh:
+        set_secret(f"CALDREXA_SB_REFRESH_{key}", refresh)
+    return JSONResponse({"status": "linked"}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/provider-gateway")
+async def api_provider_gateway(request: Request):
+    """Forward a bounded provider request through the authenticated Supabase gateway."""
+    import base64
+    import hashlib
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    user = _desktop_cookie_user(request)
+    if not user:
+        return JSONResponse({"detail": "Sign in required"}, status_code=401)
+    try:
+        if int(request.headers.get("content-length", "0") or 0) > 1_048_576:
+            return JSONResponse({"detail": "Request exceeds gateway limit"}, status_code=413)
+        raw_body = await request.body()
+        if len(raw_body) > 1_048_576:
+            return JSONResponse({"detail": "Request exceeds gateway limit"}, status_code=413)
+        body = json.loads(raw_body or b"{}")
+    except Exception:
+        return JSONResponse({"detail": "JSON object required"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"detail": "JSON object required"}, status_code=400)
+    provider = str(body.get("provider") or "").strip().lower()
+    if provider not in {"earthdata", "openaq", "openrouter", "planet"}:
+        return JSONResponse({"detail": "Provider is not enabled"}, status_code=400)
+    email = str(user.get("email") or "").strip().lower()
+    suffix = hashlib.sha256(email.encode("utf-8")).hexdigest()[:24].upper()
+    from core.secrets_vault import get_secret, set_secret
+    access = get_secret(f"CALDREXA_SB_ACCESS_{suffix}")
+    refresh = get_secret(f"CALDREXA_SB_REFRESH_{suffix}")
+    if not access:
+        return JSONResponse({"detail": "Connect Supabase sign in again to use the provider gateway"}, status_code=401)
+    try:
+        payload = access.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8"))
+        if int(claims.get("exp", 0)) <= int(time.time()) + 45:
+            if not refresh:
+                raise ValueError("refresh token missing")
+            sb_url, _ = _desktop_sb_cfg()
+            from core import secrets_vault
+            anon_key = (os.environ.get("SUPABASE_ANON_KEY") or secrets_vault.get_secret("SUPABASE_ANON_KEY") or "").strip()
+            if not sb_url or not anon_key:
+                raise ValueError("Supabase refresh is not configured")
+            refresh_req = urllib.request.Request(
+                f"{sb_url}/auth/v1/token?grant_type=refresh_token",
+                data=json.dumps({"refresh_token": refresh}).encode("utf-8"),
+                headers={"apikey": anon_key, "Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(refresh_req, timeout=12) as response:
+                tokens = json.loads(response.read().decode("utf-8"))
+            access = str(tokens.get("access_token") or "")
+            refresh = str(tokens.get("refresh_token") or refresh)
+            if not access:
+                raise ValueError("Supabase did not return an access token")
+            set_secret(f"CALDREXA_SB_ACCESS_{suffix}", access)
+            set_secret(f"CALDREXA_SB_REFRESH_{suffix}", refresh)
+    except Exception:
+        return JSONResponse({"detail": "Supabase session expired; sign in again"}, status_code=401)
+    sb_url, _ = _desktop_sb_cfg()
+    from core import secrets_vault
+    anon_key = (os.environ.get("SUPABASE_ANON_KEY") or secrets_vault.get_secret("SUPABASE_ANON_KEY") or "").strip()
+    if not sb_url or not anon_key:
+        return JSONResponse({"detail": "Provider gateway is not configured"}, status_code=503)
+    gateway_req = urllib.request.Request(
+        f"{sb_url}/functions/v1/caldrexa-gateway",
+        data=json.dumps(body, separators=(",", ":")).encode("utf-8"),
+        headers={"apikey": anon_key, "Authorization": f"Bearer {access}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(gateway_req, timeout=30) as response:
+            status, raw = response.status, response.read(5_242_881)
+    except urllib.error.HTTPError as exc:
+        status, raw = exc.code, exc.read(5_242_881)
+    except Exception:
+        return JSONResponse({"detail": "Provider gateway request failed"}, status_code=502)
+    if len(raw) > 5_242_880:
+        return JSONResponse({"detail": "Provider gateway response exceeds limit"}, status_code=502)
+    try:
+        result = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return JSONResponse({"detail": "Provider gateway returned invalid JSON"}, status_code=502)
+    return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/auth/logout")

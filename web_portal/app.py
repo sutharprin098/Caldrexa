@@ -1285,6 +1285,7 @@ def supabase_auth_callback(desktop_redirect: str = ""):
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const query = new URLSearchParams(window.location.search);
     const accessToken = hash.get('access_token') || query.get('access_token') || '';
+    const refreshToken = hash.get('refresh_token') || query.get('refresh_token') || '';
     if (!accessToken) {{
       window.location.replace('/?oauth=failed');
       return;
@@ -1299,7 +1300,13 @@ def supabase_auth_callback(desktop_redirect: str = ""):
       return;
     }}
     const d = await r.json();
-    window.location.replace(d.redirect || '/account');
+    if (d.redirect && {json.dumps(bool(safe_desktop))}) {{
+      const handoff = new URL(d.redirect);
+      handoff.hash = new URLSearchParams({{ access_token: accessToken, refresh_token: refreshToken }}).toString();
+      window.location.replace(handoff.toString());
+    }} else {{
+      window.location.replace(d.redirect || '/account');
+    }}
   }} catch (e) {{
     window.location.replace('/?oauth=failed');
   }}
