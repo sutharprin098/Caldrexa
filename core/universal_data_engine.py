@@ -729,6 +729,53 @@ def run_protocol_connector(protocol: str, url: str, config: Dict[str, Any], ctx:
 # EXTENDED CATALOG PROVIDER CONNECTORS
 # ============================================================
 
+def _select_nasa_power_parameters(objective: str, community: str) -> Tuple[List[str], Dict[str, Dict[str, Any]]]:
+    """Select NASA POWER variables from its live metadata for the stated objective."""
+    objective = str(objective or "").strip()
+    if not objective:
+        raise ValueError("NASA POWER needs a scientific objective or explicit parameter IDs; no default variable set is applied.")
+    community = str(community or "RE").strip().upper()
+    temporal = "DAILY"
+    catalog_url = "https://power.larc.nasa.gov/api/system/manager/parameters?" + urllib.parse.urlencode({
+        "community": community,
+        "temporal": temporal,
+        "metadata": "true",
+        "user": "caldrexa",
+    })
+    raw_catalog = request_json(catalog_url, timeout=20.0, max_response_bytes=8 * 1024 * 1024).get("data") or {}
+    if not isinstance(raw_catalog, dict) or not raw_catalog:
+        raise RuntimeError("NASA POWER returned no parameter metadata for this community and temporal level.")
+
+    stop_words = {"and", "for", "the", "with", "from", "daily", "data", "series", "average", "values", "value", "nasa", "power"}
+    terms = [term.lower() for term in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", objective) if len(term) > 2 and term.lower() not in stop_words]
+    if not terms:
+        raise ValueError("NASA POWER could not derive a parameter search from the scientific objective.")
+
+    selected: Dict[str, Dict[str, Any]] = {}
+    for term in dict.fromkeys(terms):
+        best_key = ""
+        best_score = 0
+        for key, info in raw_catalog.items():
+            if not isinstance(info, dict):
+                continue
+            name = str(info.get("name") or "").lower()
+            aliases = info.get("search_aliases") or ""
+            alias_text = " ".join(str(x) for x in aliases) if isinstance(aliases, list) else str(aliases)
+            definition = str(info.get("definition") or "").lower()
+            if term in name or term in alias_text.lower():
+                score = 5
+            elif term in definition:
+                score = 1
+            else:
+                continue
+            if score > best_score:
+                best_key, best_score = str(key), score
+        if best_key:
+            selected[best_key] = raw_catalog[best_key]
+    if not selected:
+        raise ValueError(f"NASA POWER parameter metadata has no match for objective: {objective[:160]}")
+    return list(selected), selected
+
 def run_extended_catalog_provider(
     source: str,
     collection: str,
@@ -993,12 +1040,59 @@ def run_extended_catalog_provider(
         assert bbox is not None
         clat = (bbox[1] + bbox[3]) / 2.0
         clon = (bbox[0] + bbox[2]) / 2.0
-        params_str = str(config.get("parameters") or "T2M,PRECTOTCORR,ALLSKY_SFC_SW_DWN,WS2M")
-        end_d = time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 3))
-        start_d = time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 10))
+        requested_parameters = config.get("parameters")
+        selection_metadata: Dict[str, Any] = {}
+        if isinstance(requested_parameters, (list, tuple)):
+            parameter_ids = [str(value).strip() for value in requested_parameters if str(value).strip()]
+        elif requested_parameters:
+            parameter_ids = [value.strip() for value in str(requested_parameters).split(",") if value.strip()]
+        else:
+            community = str(config.get("community") or collection or "RE").strip().upper()
+            parameter_ids, selected_metadata = _select_nasa_power_parameters(
+                str(config.get("objective") or config.get("intent") or config.get("query") or ""),
+                community,
+            )
+            selection_metadata = {
+                "objective": str(config.get("objective") or config.get("intent") or config.get("query") or "").strip(),
+                "community": community,
+                "temporal": "DAILY",
+                "method": "live_nasa_power_parameter_metadata",
+                "selected": selected_metadata,
+            }
+        if not parameter_ids:
+            raise ValueError("NASA POWER requires at least one parameter ID or a scientific objective.")
+        if not selection_metadata:
+            selection_metadata = {
+                "method": "explicit_parameter_ids",
+                "selected_ids": parameter_ids,
+            }
+        params_str = ",".join(parameter_ids)
+        community = str(config.get("community") or collection or "RE").strip().upper()
+
+        def _normalize_power_date(value: Any, field: str, fallback: str) -> str:
+            raw = str(value or "").strip()
+            if not raw:
+                return fallback
+            for date_format in ("%Y%m%d", "%Y-%m-%d"):
+                try:
+                    return time.strftime("%Y%m%d", time.strptime(raw, date_format))
+                except ValueError:
+                    pass
+            raise ValueError(f"NASA POWER {field} must be YYYY-MM-DD or YYYYMMDD.")
+
+        end_d = _normalize_power_date(config.get("end") or config.get("end_date"), "end date", time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 3)))
+        start_d = _normalize_power_date(config.get("start") or config.get("start_date"), "start date", time.strftime("%Y%m%d", time.gmtime(time.time() - 86400 * 10)))
+        if start_d > end_d:
+            raise ValueError("NASA POWER start date must not be after the end date.")
+        selection_metadata.update({
+            "community": community,
+            "temporal": "DAILY",
+            "start_date": start_d,
+            "end_date": end_d,
+        })
         url = (
             f"https://power.larc.nasa.gov/api/temporal/daily/point?"
-            f"parameters={urllib.parse.quote(params_str)}&community={collection or 'RE'}"
+            f"parameters={urllib.parse.quote(params_str)}&community={urllib.parse.quote(community)}"
             f"&longitude={clon:.4f}&latitude={clat:.4f}&start={start_d}&end={end_d}&format=JSON"
         )
         data = request_json(url, timeout=25.0).get("data") or {}
@@ -1008,7 +1102,23 @@ def run_extended_catalog_provider(
         chart = {"label": next(iter(props_param.keys()), "T2M"), "labels": dates, "values": [first_p[d] for d in dates]} if dates else None
         fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [clon, clat]}, "properties": {"source": "nasa_power", "parameters": list(props_param.keys())}}]}
         metrics = {"parameter_count": len(props_param), "day_count": len(dates), "feature_count": 1}
-        out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "parameters": props_param, "chart": chart, "metrics": metrics}
+        out = {
+            "type": "FeatureCollection",
+            "features": fc["features"],
+            "geojson": fc,
+            "parameters": props_param,
+            "parameter_selection": selection_metadata,
+            "retrieval_metadata": {
+                "provider": "NASA POWER",
+                "community": community,
+                "temporal": "DAILY",
+                "start_date": start_d,
+                "end_date": end_d,
+                "parameter_ids": parameter_ids,
+            },
+            "chart": chart,
+            "metrics": metrics,
+        }
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=metrics, summary=f"NASA POWER: {len(props_param)} climate variables ({len(dates)} days)")
 
     # --- COMMERCIAL SATELLITE PROVIDERS (Credential-gated) ---

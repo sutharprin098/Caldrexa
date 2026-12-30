@@ -191,9 +191,15 @@ def test_live_open_connectors_and_discovery(tmp_path: Path):
     assert r_glofas.status == "success", r_glofas.error
 
     # 6. NASA POWER solar & climate timeseries
-    r_pwr = node.run({}, {"adapter": "catalog", "source": "nasa_power", "bbox": "77.1,28.5,77.3,28.7"}, ctx)
+    r_pwr = node.run({}, {
+        "adapter": "catalog",
+        "source": "nasa_power",
+        "bbox": "77.1,28.5,77.3,28.7",
+        "objective": "solar irradiance",
+    }, ctx)
     assert r_pwr.status == "success", r_pwr.error
     assert r_pwr.metrics["parameter_count"] >= 1
+    assert r_pwr.outputs["data"]["parameter_selection"]["method"] == "live_nasa_power_parameter_metadata"
 
     # 7. Copernicus Data Space STAC search
     r_cdse = node.run({}, {"adapter": "catalog", "source": "copernicus_dataspace", "collection": "SENTINEL-2", "bbox": "77.1,28.5,77.3,28.7", "limit": 2}, ctx)
@@ -223,6 +229,50 @@ def test_live_open_connectors_and_discovery(tmp_path: Path):
     assert det["protocol"] == "stac"
     cols = eng.discover_collections("aws_earth_search")
     assert "sentinel-2-l2a" in cols["collections"]
+
+
+def test_nasa_power_uses_live_metadata_for_parameter_selection(monkeypatch, tmp_path: Path):
+    calls = []
+
+    def fake_request_json(url, **kwargs):
+        calls.append(url)
+        if "/api/system/manager/parameters?" in url:
+            return {"data": {
+                "T2M": {
+                    "name": "Air Temperature at 2 Meters",
+                    "definition": "Daily average near-surface air temperature.",
+                    "units": "C",
+                },
+                "PRECTOTCORR": {
+                    "name": "Corrected Precipitation",
+                    "definition": "Daily precipitation amount.",
+                    "units": "mm/day",
+                },
+            }}
+        return {"data": {"properties": {"parameter": {"T2M": {"20260101": 11.5}}}}}
+
+    monkeypatch.setattr("core.universal_data_engine.request_json", fake_request_json)
+    node = DataNode()
+    ctx = ExecutionContext(run_id="power", job_id="power", node_id="data", work_dir=str(tmp_path))
+    result = node.run({}, {
+        "adapter": "catalog",
+        "source": "nasa_power",
+        "bbox": "77.1,28.5,77.3,28.7",
+        "objective": "air temperature",
+        "start": "2024-01-01",
+        "end": "2024-01-07",
+    }, ctx)
+
+    assert result.status == "success", result.error
+    assert list(result.outputs["data"]["parameters"]) == ["T2M"]
+    assert result.outputs["data"]["parameter_selection"]["selected"]["T2M"]["units"] == "C"
+    assert result.outputs["data"]["retrieval_metadata"]["start_date"] == "20240101"
+    assert result.outputs["data"]["retrieval_metadata"]["end_date"] == "20240107"
+    assert len(calls) == 2
+    assert "/api/system/manager/parameters?" in calls[0]
+    assert "parameters=T2M" in calls[1]
+    assert "start=20240101" in calls[1]
+    assert "end=20240107" in calls[1]
 
 
 def test_autonomous_tools_and_server_endpoints():
