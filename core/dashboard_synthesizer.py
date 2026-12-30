@@ -594,8 +594,15 @@ def synthesize_project_dashboard(
             if ncfg.get("chart_type") and not cfg.get("chart_type"):
                 cfg["chart_type"] = ncfg["chart_type"]
             break
-    if use_llm:
+    # Full HTML generation already receives the complete user request and
+    # flow. A separate model call to infer theme/layout first duplicates that
+    # work and adds latency; reserve spec inference for the lightweight mode.
+    if use_llm and not full_html_llm:
         cfg = _ai_infer_dashboard_spec(clean_prompt, cfg, sample_data=sample_data)
+    if not cfg.get("theme"):
+        theme_hint = infer_dashboard_theme(clean_prompt)
+        if theme_hint:
+            cfg["theme"] = theme_hint
     cfg.setdefault("layout", "fullscreen_map_overlay")
     if not cfg.get("bbox"):
         for node in (flow or {}).get("nodes", []) or []:
@@ -611,7 +618,7 @@ def synthesize_project_dashboard(
 
     ai_error = None
     html = None
-    if use_llm:
+    if use_llm and full_html_llm:
         try:
             html = _llm_write_dashboard_html(project_id, final_title, clean_prompt, flow=flow, sample_data=sample_data)
         except Exception as exc:
@@ -633,7 +640,10 @@ def synthesize_project_dashboard(
     with open(out_file, "w", encoding="utf-8") as f:
         f.write(html)
 
-    generator_name = "ai_html" if (use_llm and ai_error is None) else ("ai_spec_verified" if use_llm else "verified_live_fallback")
+    generator_name = (
+        "ai_html" if (use_llm and full_html_llm and ai_error is None)
+        else ("ai_spec_verified" if use_llm else "verified_live_fallback")
+    )
     meta = {
         "project_id": project_id,
         "title": final_title,
