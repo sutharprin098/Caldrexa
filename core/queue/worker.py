@@ -110,6 +110,7 @@ class CaldrexaWorker:
             cancel_check=lambda: self._stop_event.is_set() or self.store.is_run_cancelled(run_id),
             metadata=self.store.get_run_context(run_id),
         )
+        gateway_session_before = ctx.metadata.get("gateway_session")
         node_started_at = time.time()
         resource_start = _resource_snapshot()
         heartbeat_stop = threading.Event()
@@ -364,6 +365,11 @@ class CaldrexaWorker:
                 self._wait_before_retry(job, ctx)
 
         finally:
+            if ctx.metadata.get("gateway_session") != gateway_session_before:
+                try:
+                    self.store.update_run_context(run_id, ctx.metadata)
+                except Exception:
+                    logger.exception("Could not persist refreshed encrypted gateway context for run %s", run_id)
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2)
             self.store.heartbeat_worker(self.worker_id, "idle")

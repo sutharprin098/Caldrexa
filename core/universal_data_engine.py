@@ -1035,13 +1035,23 @@ def run_extended_catalog_provider(
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc_out}, metrics=out["metrics"], summary=f"NOAA Active Alerts: {len(feats)} events")
 
     if source == "openaq":
-        api_key = _resolve_credential(config, "OPENAQ_API_KEY")
-        if not api_key:
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        if gateway_required and not gateway_session:
+            raise RuntimeError("OpenAQ access requires a signed Supabase session and provider gateway context.")
+        api_key = _resolve_credential(config, "OPENAQ_API_KEY") if not gateway_session else ""
+        if not api_key and not gateway_session:
             return NodeResult(status="failed", error="OPENAQ_API_KEY is required for OpenAQ v3 API. Save it in Secrets Vault.")
         params = {"limit": str(limit)}
         if bbox:
             params["bbox"] = ",".join(str(x) for x in bbox)
-        data = request_json(f"https://api.openaq.org/v3/locations?{urllib.parse.urlencode(params)}", headers={"X-API-Key": api_key}, timeout=20.0).get("data") or {}
+        if ctx.metadata.get("gateway_session"):
+            from core.provider_gateway import request_provider
+            data = request_provider(
+                ctx.metadata, "openaq", "/v3/locations", query=params, credential=api_key or None,
+            )
+        else:
+            data = request_json(f"https://api.openaq.org/v3/locations?{urllib.parse.urlencode(params)}", headers={"X-API-Key": api_key}, timeout=20.0).get("data") or {}
         results = data.get("results") or []
         feats = []
         for loc in results:

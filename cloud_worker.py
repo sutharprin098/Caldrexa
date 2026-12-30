@@ -36,6 +36,9 @@ def main() -> None:
                 if queue.is_cancelled(remote_run_id):
                     local_store.cancel_run(local_run_id)
                 executor.run_once()
+                local_context = local_store.get_run_context(local_run_id)
+                if local_context.get("gateway_session"):
+                    queue.update_run_context(remote_run_id, local_context)
                 status = local_store.get_run_status(local_run_id)
                 if status is None:
                     raise RuntimeError("Worker could not read its local pipeline status")

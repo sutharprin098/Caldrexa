@@ -38,7 +38,9 @@ class RemoteQueue:
         return f"{self.project_prefix}{project_id}:latest"
 
     def enqueue_pipeline(self, nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], context: Optional[Dict[str, Any]] = None) -> str:
+        from core.secrets_vault import protect_workflow_secrets
         run_id = f"run_{uuid.uuid4().hex[:12]}"
+        nodes = protect_workflow_secrets({"nodes": nodes}).get("nodes", [])
         run_context = dict(context or {})
         project_id = str(run_context.get("project_id") or "").strip()
         payload = {"run_id": run_id, "nodes": nodes, "edges": edges, "context": run_context}
@@ -67,6 +69,17 @@ class RemoteQueue:
         if not self.redis.exists(self._key(run_id)):
             return None
         return {"run_id": run_id, "status": self.redis.hget(self._key(run_id), "status") or "queued", "jobs": []}
+
+    def update_run_context(self, run_id: str, context: Dict[str, Any]) -> bool:
+        """Persist worker-refreshed context; gateway sessions are ciphertext only."""
+        key = self._key(run_id)
+        raw = self.redis.hget(key, "payload")
+        if not raw:
+            return False
+        payload = json.loads(raw)
+        payload["context"] = context if isinstance(context, dict) else {}
+        self.redis.hset(key, mapping={"payload": json.dumps(payload, ensure_ascii=False)})
+        return True
 
     def cancel_run(self, run_id: str) -> bool:
         if not self.redis.exists(self._key(run_id)):

@@ -1,0 +1,154 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software. Unauthorized copying, modification,
+# or distribution is prohibited without written permission.
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import base64
+import time
+from unittest.mock import patch
+
+import pytest
+from starlette.requests import Request
+
+from backend import server
+from core import provider_gateway
+from core.nodes.base import ExecutionContext
+from core.queue import JobStore
+from core.universal_data_engine import run_extended_catalog_provider
+
+
+def test_gateway_run_context_is_authenticated_encrypted_and_bound_to_owner(monkeypatch):
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-worker-shared-root-secret")
+    envelope = provider_gateway.seal_session(
+        "User@Example.com", "opaque-access-token", "opaque-refresh-token", {"openaq": "private-api-key"},
+    )
+
+    assert envelope.startswith("v1.")
+    assert "opaque-access-token" not in envelope
+    assert "opaque-refresh-token" not in envelope
+    assert "private-api-key" not in envelope
+    opened = provider_gateway._open_session("user@example.com", envelope)
+    assert opened == {
+        "access_token": "opaque-access-token",
+        "refresh_token": "opaque-refresh-token",
+        "provider_credentials": {"openaq": "private-api-key"},
+    }
+    with pytest.raises(RuntimeError, match="could not be opened"):
+        provider_gateway._open_session("other@example.com", envelope)
+
+
+def test_gateway_request_upserts_encrypted_provider_key_then_calls_proxy(monkeypatch):
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-worker-shared-root-secret")
+    monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "demo-public-key")
+    jwt_payload = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
+    access = f"header.{jwt_payload}.signature"
+    context = {
+        "gateway_owner": "user@example.com",
+        "gateway_session": provider_gateway.seal_session("user@example.com", access, "refresh", {"openaq": "private-api-key"}),
+    }
+    calls = []
+    monkeypatch.setattr(provider_gateway, "_request", lambda url, method, token, payload=None: calls.append((url, method, payload)) or {})
+
+    provider_gateway.request_provider(context, "openaq", "/v3/locations", query={"limit": "5"})
+
+    assert calls == [
+        ("/functions/v1/caldrexa-gateway/credentials/openaq", "POST", {"provider": "openaq", "credential": "private-api-key"}),
+        ("/functions/v1/caldrexa-gateway/proxy", "POST", {
+            "provider": "openaq", "path": "/v3/locations", "method": "GET", "query": {"limit": "5"}, "payload": None,
+        }),
+    ]
+
+
+def test_openaq_data_node_uses_gateway_context(monkeypatch):
+    calls = []
+
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return {"results": [{"id": 42, "name": "Station", "coordinates": {"latitude": 28.6, "longitude": 77.2}}]}
+
+    monkeypatch.setattr(provider_gateway, "request_provider", fake_request)
+    ctx = ExecutionContext(
+        run_id="run-1", job_id="job-1", node_id="data-1", work_dir=".",
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    result = run_extended_catalog_provider("openaq", "locations", [77.0, 28.4, 77.4, 28.8], 25, {}, ctx)
+
+    assert result is not None and result.status == "success"
+    assert result.metrics["station_count"] == 1
+    assert calls == [("openaq", "/v3/locations", {
+        "query": {"limit": "25", "bbox": "77.0,28.4,77.4,28.8"},
+        "credential": None,
+    })]
+
+
+def test_supabase_workflow_cannot_bypass_gateway_when_context_is_missing():
+    ctx = ExecutionContext(
+        run_id="run-1", job_id="job-1", node_id="data-1", work_dir=".",
+        metadata={"gateway_required": True},
+    )
+    with pytest.raises(RuntimeError, match="signed Supabase session"):
+        run_extended_catalog_provider("openaq", "locations", None, 25, {}, ctx)
+
+
+def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):
+    captured = {}
+
+    class FakeExecutionStore:
+        def enqueue_pipeline(self, nodes, edges, context):
+            captured.update(context)
+            return "run-safe-context"
+
+    fake_store = FakeExecutionStore()
+    node = {"id": "data-1", "type": "data_source", "data": {"config": {
+        "source": "openaq", "OPENAQ_API_KEY": "workflow-specific-provider-key",
+    }}}
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/jobs/run-pipeline", "raw_path": b"/api/jobs/run-pipeline",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
+         patch.object(server, "_require_control_role"), \
+         patch.object(server, "_preflight_external_credentials"), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch.object(server, "execution_store", fake_store), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "stored-user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "stored-user-refresh",
+             "OPENAQ_API_KEY": "stored-provider-key",
+         }.get(name, "")), \
+         patch("core.provider_gateway.seal_session", return_value="v1.sealed-user-context") as seal, \
+         patch("core.ai_workflow_planner.build_execution_plan", return_value={"status": "ready"}):
+        req = server.PipelineExecutionRequest(
+            nodes=[node], edges=[], context={
+                "gateway_owner": "attacker@example.com",
+                "gateway_session": "plaintext-attacker-token",
+                "gateway_required": False,
+            },
+        )
+        result = server.enqueue_pipeline_run(req, request)
+
+    assert result["run_id"] == "run-safe-context"
+    assert captured["gateway_owner"] == "owner@example.com"
+    assert captured["gateway_session"] == "v1.sealed-user-context"
+    assert captured["gateway_required"] is True
+    seal.assert_called_once_with("owner@example.com", "stored-user-access", "stored-user-refresh", {"openaq": "workflow-specific-provider-key"})
+    assert "attacker@example.com" not in json.dumps(captured)
+    assert "plaintext-attacker-token" not in json.dumps(captured)
+    assert "workflow-specific-provider-key" not in json.dumps(captured)
+
+
+def test_local_job_store_persists_refreshed_gateway_ciphertext(tmp_path):
+    store = JobStore(str(tmp_path / "gateway-context.sqlite3"))
+    run_id = store.enqueue_pipeline([{"id": "trigger", "type": "trigger", "data": {"config": {"mode": "manual"}}}], [], {
+        "gateway_owner": "user@example.com", "gateway_session": "v1.old-ciphertext",
+    })
+    assert store.update_run_context(run_id, {
+        "gateway_owner": "user@example.com", "gateway_session": "v1.refreshed-ciphertext",
+    })
+    assert store.get_run_context(run_id)["gateway_session"] == "v1.refreshed-ciphertext"

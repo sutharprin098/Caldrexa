@@ -554,6 +554,16 @@ class JobStore:
         except json.JSONDecodeError:
             return {}
 
+    def update_run_context(self, run_id: str, context: Dict[str, Any]) -> bool:
+        """Persist refreshed encrypted workflow context without exposing tokens."""
+        encoded = json.dumps(context if isinstance(context, dict) else {}, ensure_ascii=False)
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE pipeline_runs SET context_json = ? WHERE run_id = ?",
+                (encoded, run_id),
+            )
+        return cursor.rowcount == 1
+
     def get_upstream_outputs(self, run_id: str, dependency_node_ids: List[str]) -> Dict[str, Dict[str, Any]]:
         if not dependency_node_ids:
             return {}

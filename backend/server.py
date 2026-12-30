@@ -1081,16 +1081,16 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 
 
 @app.post("/api/chat/message")
-def chat_message_handler(req: ChatMessageRequest):
+def chat_message_handler(req: ChatMessageRequest, request: Request):
     _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
-    result = _process_chat_message(req)
+    result = _process_chat_message(req, request=request)
     if isinstance(result, dict) and result.get("reply"):
         _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
     return result
 
 
 @app.post("/api/chat/message/stream")
-async def chat_message_stream_handler(req: ChatMessageRequest):
+async def chat_message_stream_handler(req: ChatMessageRequest, request: Request):
     from fastapi.responses import StreamingResponse
     import asyncio
     import threading
@@ -1105,7 +1105,7 @@ async def chat_message_stream_handler(req: ChatMessageRequest):
     def _worker() -> None:
         try:
             _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
-            result = _process_chat_message(req, progress_cb=_emit_step)
+            result = _process_chat_message(req, progress_cb=_emit_step, request=request)
             if isinstance(result, dict) and result.get("reply"):
                 _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
             loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
@@ -1134,7 +1134,7 @@ async def chat_message_stream_handler(req: ChatMessageRequest):
     )
 
 
-def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
+def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Optional[Request] = None):
     def _emit(step_id: str, label: str, status: str, detail: str = "") -> None:
         if progress_cb:
             try:
@@ -1601,7 +1601,12 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             }
         
         try:
-            run_id = execution_store.enqueue_pipeline(target_nodes, target_edges, {"project_id": req.project_id, "source": "ai_chat"})
+            run_context = _bind_workflow_gateway_context(
+                target_nodes, {"project_id": req.project_id, "source": "ai_chat"}, request,
+            )
+            run_id = execution_store.enqueue_pipeline(target_nodes, target_edges, run_context)
+        except HTTPException:
+            raise
         except ValueError as exc:
             return {
                 "status": "error",
@@ -2804,6 +2809,7 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
         run_context = dict(req.context or {})
         if req.connections:
             run_context["connections"] = req.connections
+        run_context = _bind_workflow_gateway_context(req.nodes, run_context, request)
         from core.ai_workflow_planner import build_execution_plan
         plan = build_execution_plan(
             req.nodes, req.edges, req.connections,
@@ -2821,6 +2827,65 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"status": "queued", "run_id": run_id, "plan": {k: v for k, v in plan.items() if k not in {"nodes", "edges"}}}
+
+
+def _bind_workflow_gateway_context(nodes: List[Dict[str, Any]], context: Dict[str, Any], request: Optional[Request] = None) -> Dict[str, Any]:
+    """Attach encrypted user gateway state to supported queued data sources."""
+    import hashlib
+    run_context = dict(context or {})
+    # Never accept an identity or token envelope from client-controlled context.
+    run_context.pop("gateway_owner", None)
+    run_context.pop("gateway_session", None)
+    run_context.pop("gateway_required", None)
+    uses_openaq = False
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        config = data.get("config") if isinstance(data.get("config"), dict) else {}
+        params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+        if str(config.get("source") or params.get("source") or "").strip().lower() == "openaq":
+            uses_openaq = True
+            break
+    if not uses_openaq:
+        return run_context
+    run_context["gateway_required"] = os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+    signed_user = _desktop_cookie_user(request) if request is not None else None
+    owner = str((signed_user or {}).get("email") or "").strip().lower()
+    if owner:
+        from core.secrets_vault import get_secret, resolve_secrets
+        suffix = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24].upper()
+        access = get_secret(f"CALDREXA_SB_ACCESS_{suffix}")
+        refresh = get_secret(f"CALDREXA_SB_REFRESH_{suffix}")
+        if access:
+            provider_credentials: Dict[str, str] = {}
+            openaq_key = ""
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                data = node.get("data") if isinstance(node.get("data"), dict) else {}
+                config = data.get("config") if isinstance(data.get("config"), dict) else {}
+                params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+                resolved = resolve_secrets({**config, **params})
+                if str(resolved.get("source") or "").strip().lower() != "openaq":
+                    continue
+                openaq_key = str(resolved.get("OPENAQ_API_KEY") or resolved.get("openaq_api_key") or "").strip()
+                if not openaq_key:
+                    named_secret = str(resolved.get("secret_name") or "").strip().upper()
+                    if named_secret:
+                        openaq_key = get_secret(named_secret) or os.environ.get(named_secret, "")
+                if openaq_key:
+                    break
+            if not openaq_key:
+                openaq_key = (get_secret("OPENAQ_API_KEY") or os.environ.get("OPENAQ_API_KEY") or "").strip()
+            if openaq_key:
+                provider_credentials["openaq"] = openaq_key
+            from core.provider_gateway import seal_session
+            run_context["gateway_owner"] = owner
+            run_context["gateway_session"] = seal_session(owner, access, refresh or "", provider_credentials)
+    if run_context["gateway_required"] and not run_context.get("gateway_session"):
+        raise HTTPException(status_code=401, detail="Sign in again to authorize this provider through the Supabase gateway")
+    return run_context
 
 
 @app.get("/api/jobs/run/{run_id}")

@@ -83,12 +83,16 @@ services:
     envVars:
       - key: CALDREXA_WORKER_MODE
         value: "1"
+      - key: AUTH_MODE
+        value: "supabase"
       - key: CALDREXA_QUEUE_URL
         fromService:
           type: keyvalue
           name: caldrexa-queue
           property: connectionString
       - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false

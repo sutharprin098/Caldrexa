@@ -1,6 +1,7 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
+import json
 import os
 import tempfile
 import unittest
@@ -81,6 +82,28 @@ class TestCloudArtifacts(unittest.TestCase):
         latest = queue.get_latest_run_for_project("project-7")
         self.assertEqual(latest["run_id"], run_id)
         self.assertEqual(latest["status"], "queued")
+
+    def test_remote_queue_protects_provider_credentials_before_redis_persistence(self):
+        queue = RemoteQueue.__new__(RemoteQueue)
+        queue.redis = _FakeRedis()
+        nodes = [{"id": "data-1", "type": "data_source", "data": {"config": {"OPENAQ_API_KEY": "private-provider-key"}}}]
+        protected = [{"id": "data-1", "type": "data_source", "data": {"config": {"OPENAQ_API_KEY": "{{OPENAQ_API_KEY}}"}}}]
+        with patch("core.secrets_vault.protect_workflow_secrets", return_value={"nodes": protected}):
+            run_id = queue.enqueue_pipeline(nodes, [], {"project_id": "project-7"})
+        payload = json.loads(queue.redis.hget(queue._key(run_id), "payload"))
+        self.assertNotIn("private-provider-key", json.dumps(payload))
+        self.assertEqual(payload["nodes"], protected)
+
+    def test_remote_queue_persists_refreshed_ciphertext_context(self):
+        queue = RemoteQueue.__new__(RemoteQueue)
+        queue.redis = _FakeRedis()
+        run_id = queue.enqueue_pipeline([], [], {"gateway_owner": "user@example.com", "gateway_session": "v1.old-ciphertext"})
+        self.assertTrue(queue.update_run_context(run_id, {
+            "gateway_owner": "user@example.com", "gateway_session": "v1.refreshed-ciphertext",
+        }))
+        payload = json.loads(queue.redis.hget(queue._key(run_id), "payload"))
+        self.assertEqual(payload["context"]["gateway_session"], "v1.refreshed-ciphertext")
+        self.assertNotIn("access_token", json.dumps(payload))
 
 
 if __name__ == "__main__":

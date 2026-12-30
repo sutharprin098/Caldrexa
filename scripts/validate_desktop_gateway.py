@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 from fastapi.testclient import TestClient
 from core import secrets_vault
 from core.secrets_vault import get_secret
+from core.provider_gateway import request_provider, seal_session
 from backend import server
 from web_portal.app import _encode_session_cookie
 
@@ -102,6 +103,16 @@ def main() -> int:
             check(callback.status_code == 200 and "access_token" in callback.text, "signed broker callback served token-handoff page")
             linked = client.post("/api/auth/supabase/session", json={"broker_token": broker, "access_token": access, "refresh_token": refresh})
             check(linked.status_code == 200, "Supabase token bound to signed Caldrexa user", str(linked.status_code))
+            worker_context = {
+                "gateway_owner": email,
+                "gateway_session": seal_session(email, access, refresh, {"openaq": "temporary-invalid-validation-key"}),
+            }
+            try:
+                request_provider(worker_context, "openaq", "/v3/../auth/v1/user")
+            except RuntimeError as exc:
+                check("HTTP 400" in str(exc), "worker gateway helper upserts the user's encrypted provider credential then enforces path policy")
+            else:
+                raise RuntimeError("Desktop gateway validation failed: provider path traversal was not rejected")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -115,7 +126,7 @@ def main() -> int:
             check(gateway.status_code == 200, "backend forwarded a free-model request through the live gateway", gateway.text[:300])
             payload = gateway.json()
             check(bool(payload.get("choices")), "gateway returned an OpenRouter completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted temporary token storage, authenticated proxy, and live free-model response.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated proxy, and live free-model response.")
         return 0
     finally:
         temp.cleanup()
