@@ -33,11 +33,12 @@ PR #18's GitHub Actions job was not started because the repository owner's accou
 ## Subsequent validation — 2026-12-30
 
 - The complete local suite was rerun after the literature retrieval, desktop session-signing, legacy workflow-removal, and dashboard snapshot diagnostics changes: **262 passed, 2 warnings, 17 subtests passed in 477.13s**. Public connector tests used a temporary exact-host allowlist because this machine's resolver misclassified some public providers; the environment override was removed after the run.
+- After the budget-approval bypass fix, the full suite was run again on commit `1f4a4b8`: **262 passed, 2 warnings, 17 subtests passed in 382.80s**. The temporary allowlist was limited to the public hosts exercised by live connector tests and removed when pytest exited.
 - Focused desktop/portal authentication tests passed (**9 passed**); the signed broker handoff test calls the portal's actual cookie encoder with `CALDREXA_AUTH_BROKER_SESSION_SECRET` and verifies the resulting desktop session.
 - The node-queue module passed (**17 passed, 2 warnings**), including an assertion that the live dashboard snapshot belongs to the current workflow run. The earlier full-suite dashboard title mismatch did not recur in the 262-test run; this single successful rerun does not prove the intermittent issue is impossible.
 - The focused resource-budget audit test passed after removing the model-controlled `budget_approved` override from the autonomous COG tool (**1 passed, 2 warnings**). A model-supplied flag can no longer serve as user consent. A trusted interactive approval and resume flow is still not implemented or verified; exceeding a budget through the autonomous tool remains blocked.
-- The 24-hour local soak was still running at cycle 75, with zero recorded failures and 59.78 MB RSS. At one cycle per minute this is about 75 minutes of evidence, not a completed 24-hour or production soak.
-- Latest Actions runs on PR #18, including both runs for `89cd0fa`, failed before any job step ran (zero steps and no downloadable logs). They provide no CI test result. PR #18 remains open at `89cd0fa`.
+- The 24-hour local soak was still running at cycle 83, with zero recorded failures and 59.80 MB RSS. At one cycle per minute this is about 83 minutes of evidence, not a completed 24-hour or production soak.
+- Latest Actions runs on PR #18, including both runs for `1f4a4b8`, failed before any job step ran (zero steps and no downloadable logs). They provide no CI test result. PR #18 remains open at `1f4a4b8`.
 
 ## Production decision
 
