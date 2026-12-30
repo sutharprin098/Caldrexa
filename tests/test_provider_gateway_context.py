@@ -239,6 +239,22 @@ def test_openrouter_http_route_uses_chat_gateway_in_supabase_mode(monkeypatch):
     assert captured["request"].url.path == "/api/openrouter/chat"
 
 
+def test_openrouter_and_freellmapi_config_routes_report_gateway_mode(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    monkeypatch.setattr(server, "_openrouter_chat_available", lambda request: True)
+    from fastapi.testclient import TestClient
+    client = TestClient(server.app)
+
+    openrouter_response = client.get("/api/openrouter/config")
+    freellmapi_response = client.get("/api/freellmapi/config")
+
+    assert openrouter_response.status_code == 200
+    assert freellmapi_response.status_code == 200
+    assert openrouter_response.json()["mode"] == "supabase_gateway"
+    assert openrouter_response.json()["model"] == "openrouter/free"
+    assert freellmapi_response.json()["provider"] == "freellmapi"
+
+
 def test_local_job_store_persists_refreshed_gateway_ciphertext(tmp_path):
     store = JobStore(str(tmp_path / "gateway-context.sqlite3"))
     run_id = store.enqueue_pipeline([{"id": "trigger", "type": "trigger", "data": {"config": {"mode": "manual"}}}], [], {

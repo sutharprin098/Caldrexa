@@ -134,7 +134,11 @@ def save_project_flow(project_id: str, flow: Dict[str, Any]) -> Dict[str, Any]:
     payload["nodes"] = nodes
     payload["edges"] = edges
     payload["project_id"] = pid
-    _write_json(os.path.join(get_project_root(pid), "flow.json"), payload)
+    # Studio can autosave node edits while an explicit save or chat-driven
+    # workflow revision is also writing this file. Serialize per project so
+    # concurrent atomic replacements cannot collide (notably on Windows).
+    with _project_lock(pid):
+        _write_json(os.path.join(get_project_root(pid), "flow.json"), payload)
     return payload
 
 

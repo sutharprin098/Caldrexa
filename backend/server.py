@@ -933,8 +933,8 @@ def get_openrouter_config(request: Request):
     }
 
 @app.get("/api/freellmapi/config")
-def get_freellmapi_config():
-    return get_openrouter_config() | {"provider": "freellmapi", "base_url": openrouter.freellmapi._base_url()}
+def get_freellmapi_config(request: Request):
+    return get_openrouter_config(request) | {"provider": "freellmapi", "base_url": openrouter.freellmapi._base_url()}
 
 @app.get("/api/freellmapi/models")
 def get_freellmapi_models():
@@ -2914,7 +2914,9 @@ def _openrouter_chat_completion(
 ) -> str:
     """Use the authenticated free-model gateway in Supabase mode; keep local mode unchanged."""
     if os.environ.get("AUTH_MODE", "").strip().lower() != "supabase":
-        return openrouter.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+        return openrouter.chat_completion(
+            messages=messages, model=model, max_tokens=max_tokens, temperature=temperature,
+        )
     context = _bind_workflow_gateway_context([], {}, request, required_providers={"openrouter"})
     requested = str(model or "").strip()
     # The Edge Function independently enforces the free-only policy. Normalize here
