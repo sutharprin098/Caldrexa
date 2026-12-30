@@ -151,6 +151,26 @@ class TestDesktopSession(unittest.TestCase):
             denied = self.client.post("/api/provider-gateway", json={"provider": "arbitrary-host", "path": "/"})
         self.assertEqual(denied.status_code, 400)
 
+    def test_studio_google_login_uses_supabase_portal_broker_when_configured(self):
+        import urllib.parse
+
+        with patch.dict(os.environ, {
+            "AUTH_MODE": "supabase",
+            "CALDREXA_WEB_PORTAL_URL": "https://caldrexa.vercel.app",
+        }), patch.object(server, "_google_oauth_cfg", return_value=("google-client", "google-secret")):
+            client = TestClient(server.app, base_url="https://caldrexa.onrender.com")
+            response = client.get("/api/auth/google/login", follow_redirects=False)
+            status = client.get("/api/auth/google/status")
+        self.assertEqual(response.status_code, 307)
+        target = urllib.parse.urlparse(response.headers["location"])
+        self.assertEqual(target.netloc, "caldrexa.vercel.app")
+        self.assertEqual(target.path, "/api/auth/google/login")
+        self.assertEqual(
+            urllib.parse.parse_qs(target.query)["desktop_redirect"][0],
+            "https://caldrexa.onrender.com/api/auth/broker-callback",
+        )
+        self.assertEqual(status.json()["mode"], "supabase_broker")
+
     def test_auth_status_does_not_report_forged_cookie_user(self):
         user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
         forged = base64.urlsafe_b64encode(json.dumps(user).encode()).decode()

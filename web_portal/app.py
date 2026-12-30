@@ -221,7 +221,9 @@ def _current_user(request: Request):
 def _is_safe_local_callback(url: str) -> bool:
     try:
         u = urllib.parse.urlparse(url)
-        return u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost") and u.path.startswith("/api/auth/broker-callback")
+        local = u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")
+        studio = u.scheme == "https" and u.hostname == "caldrexa.onrender.com" and u.port is None
+        return (local or studio) and u.path == "/api/auth/broker-callback" and not u.username and not u.password
     except Exception:
         return False
 

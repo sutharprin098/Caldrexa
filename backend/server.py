@@ -4663,6 +4663,10 @@ def _get_auth_broker_url() -> str:
     return (os.environ.get("CALDREXA_AUTH_BROKER_URL") or "https://caldrexa.onrender.com").strip().rstrip("/")
 
 
+def _get_web_portal_url() -> str:
+    return (os.environ.get("CALDREXA_WEB_PORTAL_URL") or "https://caldrexa.vercel.app").strip().rstrip("/")
+
+
 def _is_safe_local_callback(url: str) -> bool:
     import urllib.parse
     try:
@@ -4683,9 +4687,10 @@ def api_google_auth_status(request: Request):
     broker_url = _get_auth_broker_url()
     user = _desktop_cookie_user(request)
     has_local = bool(cid and csec)
+    supabase_mode = os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
     return {
-        "configured": has_local or bool(broker_url),
-        "mode": "local_oauth" if has_local else "cloud_broker",
+        "configured": bool(_get_web_portal_url()) if supabase_mode else has_local or bool(broker_url),
+        "mode": "supabase_broker" if supabase_mode else "local_oauth" if has_local else "cloud_broker",
         "broker_url": broker_url,
         "user": user,
     }
@@ -4696,6 +4701,13 @@ def api_google_login(request: Request, desktop_redirect: str = ""):
     import base64, urllib.parse
     cid, csec = _google_oauth_cfg()
     origin = str(request.base_url).rstrip("/")
+
+    if os.environ.get("AUTH_MODE", "").strip().lower() == "supabase":
+        portal_url = _get_web_portal_url()
+        if not portal_url:
+            return RedirectResponse(url="/portal?oauth=not_configured")
+        callback = f"{origin}/api/auth/broker-callback"
+        return RedirectResponse(url=f"{portal_url}/api/auth/google/login?{urllib.parse.urlencode({'desktop_redirect': callback})}")
 
     # Desktop .exe mode: zero client_secret locally -> delegate to Cloud Auth Broker
     if not cid or not csec:

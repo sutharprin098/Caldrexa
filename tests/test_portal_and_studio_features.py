@@ -119,6 +119,9 @@ def test_supabase_desktop_handoff_keeps_broker_token_out_of_callback_url(monkeyp
     assert payload["redirect"] == callback
     assert "?" not in payload["redirect"]
     assert payload["broker_token"].count(".") == 1
+    assert portal._is_safe_local_callback(callback)
+    assert not portal._is_safe_local_callback("https://caldrexa.onrender.com.evil.example/api/auth/broker-callback")
+    assert not portal._is_safe_local_callback("https://caldrexa.onrender.com:8443/api/auth/broker-callback")
 
 
 def test_studio_ai_providers_and_local_access(monkeypatch):

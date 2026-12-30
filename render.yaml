@@ -11,6 +11,12 @@ services:
         value: "8765"
       - key: CALDREXA_API_TOKEN
         sync: false
+      - key: AUTH_MODE
+        value: "supabase"
+      - key: CALDREXA_WEB_PORTAL_URL
+        value: "https://caldrexa.vercel.app"
+      - key: CALDREXA_AUTH_BROKER_SESSION_SECRET
+        sync: false
       - key: CALDREXA_CORS_ORIGINS
         sync: false
       - key: CALDREXA_API_HOST_ALLOWLIST
@@ -39,6 +45,8 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
