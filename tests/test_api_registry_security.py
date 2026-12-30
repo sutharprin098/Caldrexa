@@ -66,3 +66,21 @@ def test_register_api_rejects_userinfo_credentials(tmp_path):
         raise AssertionError("Credentials in URL user-info must be rejected.")
     saved_file = tmp_path / "apis.json"
     assert not saved_file.exists() or "USERINFO_SECRET" not in saved_file.read_text(encoding="utf-8")
+
+
+def test_probe_error_metadata_redacts_url_and_header_credentials(monkeypatch):
+    registry = DynamicApiRegistry()
+
+    def fail_probe(*args, **kwargs):
+        raise RuntimeError("upstream echoed URL_SECRET and HEADER_SECRET")
+
+    monkeypatch.setattr("core.api_client.request_json", fail_probe)
+    result = registry.probe_endpoint(
+        "https://api.example.test/data?token=URL_SECRET",
+        auth_type="bearer",
+        api_key="HEADER_SECRET",
+    )
+
+    assert "URL_SECRET" not in json.dumps(result)
+    assert "HEADER_SECRET" not in json.dumps(result)
+    assert "[redacted]" in result["status"]

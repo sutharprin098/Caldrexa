@@ -165,6 +165,8 @@ class DynamicApiRegistry:
             status_msg = f"Probe failed: {str(e)[:120]}"
             detected_format = "Unavailable"
 
+        status_msg = _public_api_record({"url": url, "api_key": api_key, "status": status_msg})["status"]
+
         return {
             "status": status_msg,
             "format": detected_format,
