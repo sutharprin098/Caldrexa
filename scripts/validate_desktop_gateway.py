@@ -118,6 +118,14 @@ def main() -> int:
                 query={"page_size": "1", "short_name": "HLSL30"},
             )
             check(isinstance(earthdata.get("feed"), dict), "authenticated gateway proxies public NASA Earthdata CMR metadata")
+            copernicus = request_provider(
+                worker_context, "copernicus_dataspace", "/stac/search", method="POST",
+                payload={"bbox": [77.0, 28.0, 78.0, 29.0], "limit": 1, "collections": ["sentinel-2-l2a"]},
+            )
+            check(
+                isinstance(copernicus.get("features"), list),
+                "authenticated gateway proxies Copernicus Data Space STAC search",
+            )
             try:
                 request_provider_bytes(
                     worker_context, "opentopography", "/API/globaldem",
@@ -174,7 +182,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography, NASA FIRMS, Sentinel Hub, and USGS M2M credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata and Copernicus catalog proxies, OpenTopography, NASA FIRMS, Sentinel Hub, and USGS M2M credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()
