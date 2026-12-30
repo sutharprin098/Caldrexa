@@ -10,7 +10,12 @@ from __future__ import annotations
 
 import logging
 import os
+import hashlib
+import json
+import sqlite3
+import threading
 import time
+from contextlib import closing
 import urllib.request
 import xml.etree.ElementTree as ET
 import urllib.parse
@@ -64,6 +69,88 @@ class ScientificLiteratureEngine:
     ARXIV_URL = "https://export.arxiv.org/api/query"
     UNPAYWALL_URL = "https://api.unpaywall.org/v2"
 
+    def __init__(self, project_id: Optional[str] = None, cache_db: Optional[str] = None, cache_ttl_seconds: Optional[int] = None):
+        from core.memory_store import DEFAULT_MEMORY_DB
+        self.project_id = str(project_id or "").strip()[:128]
+        self.cache_db = os.path.abspath(cache_db or DEFAULT_MEMORY_DB)
+        configured_ttl = cache_ttl_seconds if cache_ttl_seconds is not None else os.environ.get("CALDREXA_LITERATURE_CACHE_TTL_SECONDS", "86400")
+        try:
+            ttl = int(configured_ttl)
+        except (TypeError, ValueError):
+            ttl = 86400
+        self.cache_ttl_seconds = max(60, min(ttl, 30 * 86400))
+        self.last_cache_hit = False
+        self._cache_lock = threading.Lock()
+        os.makedirs(os.path.dirname(self.cache_db), exist_ok=True)
+        with self._cache_lock, closing(sqlite3.connect(self.cache_db, timeout=30)) as conn, conn:
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS scientific_literature_cache (
+                    project_id TEXT NOT NULL,
+                    cache_key TEXT NOT NULL,
+                    results_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    expires_at REAL NOT NULL,
+                    PRIMARY KEY (project_id, cache_key)
+                )"""
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_scientific_literature_expiry ON scientific_literature_cache(expires_at)")
+
+    def _cache_key(self, query: str, limit: int) -> str:
+        normalized = " ".join(query.casefold().split())
+        unpaywall_mode = bool(os.environ.get("UNPAYWALL_EMAIL", "").strip())
+        material = f"literature-v1\0{self.project_id}\0{limit}\0{int(unpaywall_mode)}\0{normalized}"
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    def _load_cached(self, query: str, limit: int) -> Optional[List[Dict[str, Any]]]:
+        key = self._cache_key(query, limit)
+        now = time.time()
+        with self._cache_lock, closing(sqlite3.connect(self.cache_db, timeout=30)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout=30000")
+            row = conn.execute(
+                "SELECT results_json, expires_at FROM scientific_literature_cache WHERE project_id = ? AND cache_key = ?",
+                (self.project_id, key),
+            ).fetchone()
+            if not row:
+                return None
+            if float(row["expires_at"]) <= now:
+                conn.execute(
+                    "DELETE FROM scientific_literature_cache WHERE project_id = ? AND cache_key = ?",
+                    (self.project_id, key),
+                )
+                return None
+            try:
+                cached = json.loads(row["results_json"])
+            except (TypeError, json.JSONDecodeError):
+                conn.execute(
+                    "DELETE FROM scientific_literature_cache WHERE project_id = ? AND cache_key = ?",
+                    (self.project_id, key),
+                )
+                return None
+            return cached if isinstance(cached, list) and all(isinstance(item, dict) for item in cached) else None
+
+    def _store_cached(self, query: str, limit: int, results: List[Dict[str, Any]]) -> None:
+        if not results:
+            return
+        key = self._cache_key(query, limit)
+        now = time.time()
+        try:
+            payload = json.dumps(results, ensure_ascii=False, separators=(",", ":"))
+            with self._cache_lock, closing(sqlite3.connect(self.cache_db, timeout=30)) as conn, conn:
+                conn.execute("PRAGMA busy_timeout=30000")
+                conn.execute(
+                    """INSERT INTO scientific_literature_cache(project_id, cache_key, results_json, created_at, expires_at)
+                       VALUES(?, ?, ?, ?, ?)
+                       ON CONFLICT(project_id, cache_key) DO UPDATE SET
+                         results_json=excluded.results_json,
+                         created_at=excluded.created_at,
+                         expires_at=excluded.expires_at""",
+                    (self.project_id, key, payload, now, now + self.cache_ttl_seconds),
+                )
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            logger.warning("Scientific literature cache write failed: %s", exc)
+
     def search_literature(
         self,
         query: str,
@@ -75,6 +162,14 @@ class ScientificLiteratureEngine:
         if not q:
             return []
         limit = max(1, min(int(limit), 25))
+        try:
+            cached = self._load_cached(q, limit)
+            if cached is not None:
+                self.last_cache_hit = True
+                return cached
+        except sqlite3.Error as exc:
+            logger.warning("Scientific literature cache read failed: %s", exc)
+        self.last_cache_hit = False
         by_provider: List[List[Dict[str, Any]]] = []
         for search in (self._search_openalex, self._search_crossref, self._search_europe_pmc, self._search_arxiv):
             by_provider.append(search(q, limit=limit, timeout=timeout))
@@ -86,10 +181,19 @@ class ScientificLiteratureEngine:
             if key == "title:":
                 continue
             if key not in unique:
+                row.setdefault("source_providers", [str(row.get("provider") or "unknown")])
                 unique[key] = row
-            elif not unique[key].get("abstract") and row.get("abstract"):
-                unique[key]["abstract"] = row["abstract"]
-                unique[key]["abstract_provider"] = row.get("provider")
+            else:
+                existing = unique[key]
+                source = str(row.get("provider") or "unknown")
+                sources = existing.setdefault("source_providers", [str(existing.get("provider") or "unknown")])
+                if source not in sources:
+                    sources.append(source)
+                for field in ("abstract", "full_text_url", "oa_url", "oa_license", "is_open_access", "oa_status"):
+                    if not existing.get(field) and row.get(field):
+                        existing[field] = row[field]
+                        if field == "abstract":
+                            existing["abstract_provider"] = source
         # Round-robin providers so the first source cannot consume the entire
         # result budget; retain deterministic provider priority for ties.
         rows: List[Dict[str, Any]] = []
@@ -110,6 +214,10 @@ class ScientificLiteratureEngine:
             for row in rows:
                 if row.get("doi"):
                     row.update(self._unpaywall(str(row["doi"]), email, timeout))
+        for row in rows:
+            row["is_open_access"] = bool(row.get("is_open_access"))
+            row["abstract_only"] = not bool(row["is_open_access"] and (row.get("full_text_url") or row.get("oa_url")))
+        self._store_cached(q, limit, rows)
         return rows
 
     def _search_europe_pmc(self, query: str, limit: int, timeout: float) -> List[Dict[str, Any]]:
@@ -247,6 +355,10 @@ class ScientificLiteratureEngine:
                 ]
                 primary_loc = w.get("primary_location") or {}
                 source = primary_loc.get("source") or {}
+                open_access = w.get("open_access") or {}
+                best_oa = w.get("best_oa_location") or {}
+                is_oa = bool(open_access.get("is_oa") or best_oa)
+                full_text_url = (best_oa.get("pdf_url") or best_oa.get("landing_page_url")) if is_oa else None
                 out.append(
                     {
                         "provider": "openalex",
@@ -258,6 +370,12 @@ class ScientificLiteratureEngine:
                         "url": w.get("doi") or w.get("id") or "",
                         "cited_by_count": w.get("cited_by_count"),
                         "abstract": _reconstruct_abstract(w.get("abstract_inverted_index")),
+                        "is_open_access": is_oa,
+                        "abstract_only": not bool(full_text_url),
+                        "full_text_url": full_text_url,
+                        "oa_url": best_oa.get("landing_page_url") if is_oa else None,
+                        "oa_license": best_oa.get("license") if is_oa else None,
+                        "oa_host_type": best_oa.get("host_type") if is_oa else None,
                     }
                 )
             return [r for r in out if r["title"]]

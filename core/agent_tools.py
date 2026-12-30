@@ -348,7 +348,7 @@ class AgentToolRegistry:
 
     def _search_literature(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.scientific_literature import ScientificLiteratureEngine
-        return {"ok": True, "papers": ScientificLiteratureEngine().search_literature(str(args.get("query") or ""), limit=int(args.get("limit") or 5))}
+        return {"ok": True, "papers": ScientificLiteratureEngine(project_id=self.project_id).search_literature(str(args.get("query") or ""), limit=int(args.get("limit") or 5))}
 
     def _retrieve_open_access_paper(self, args: Dict[str, Any]) -> Dict[str, Any]:
         from core.scientific_literature import ScientificLiteratureEngine

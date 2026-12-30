@@ -64,6 +64,32 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertTrue(rows[0]["full_text_url"].endswith("/PMC/PMC123/fullTextXML"))
         self.assertEqual(rows[0]["doi"], "10.1/x")
 
+    def test_openalex_normalizes_open_access_location(self):
+        payload = {"data": {"results": [{
+            "display_name": "Open methods study", "doi": "https://doi.org/10.1234/open",
+            "open_access": {"is_oa": True},
+            "best_oa_location": {"pdf_url": "https://repo.example/paper.pdf", "landing_page_url": "https://repo.example/paper", "license": "cc-by", "host_type": "repository"},
+        }]}}
+        with patch("core.scientific_literature.request_json", return_value=payload):
+            rows = ScientificLiteratureEngine()._search_openalex("topic", 5, 2)
+        self.assertTrue(rows[0]["is_open_access"])
+        self.assertFalse(rows[0]["abstract_only"])
+        self.assertEqual(rows[0]["full_text_url"], "https://repo.example/paper.pdf")
+        self.assertEqual(rows[0]["oa_url"], "https://repo.example/paper")
+        self.assertEqual(rows[0]["oa_license"], "cc-by")
+
+    def test_duplicate_provider_metadata_is_merged_with_provenance(self):
+        engine = ScientificLiteratureEngine()
+        with patch.object(engine, "_search_openalex", return_value=[{"provider": "openalex", "title": "Shared study", "doi": "10.1/shared"}]), \
+             patch.object(engine, "_search_crossref", return_value=[{"provider": "crossref", "title": "Shared study", "doi": "10.1/shared", "abstract": "Indexed abstract"}]), \
+             patch.object(engine, "_search_europe_pmc", return_value=[]), \
+             patch.object(engine, "_search_arxiv", return_value=[]):
+            rows = engine.search_literature("topic")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["source_providers"], ["openalex", "crossref"])
+        self.assertEqual(rows[0]["abstract"], "Indexed abstract")
+        self.assertEqual(rows[0]["abstract_provider"], "crossref")
+
     def test_arxiv_atom_normalizes_preprint(self):
         xml = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>https://arxiv.org/abs/1234.5678</id><title>Paper title</title><summary>Abstract text</summary><published>2024-01-01T00:00:00Z</published><author><name>A Author</name></author></entry></feed>'''
         class Response:
@@ -88,6 +114,56 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["is_open_access"])
         self.assertTrue(rows[0]["oa_url"].endswith("paper.pdf"))
+
+    def test_verified_metadata_cache_persists_and_is_project_scoped(self):
+        with patch.dict("os.environ", {"UNPAYWALL_EMAIL": ""}):
+            import tempfile
+            with tempfile.TemporaryDirectory() as root:
+                cache_db = f"{root}/literature.sqlite3"
+                first = ScientificLiteratureEngine(project_id="project-a", cache_db=cache_db, cache_ttl_seconds=3600)
+                paper = {"provider": "openalex", "title": "Verified study", "doi": "10.1/cache", "abstract": "Published abstract"}
+                with patch.object(first, "_search_openalex", return_value=[paper]) as openalex, \
+                     patch.object(first, "_search_crossref", return_value=[]), \
+                     patch.object(first, "_search_europe_pmc", return_value=[]), \
+                     patch.object(first, "_search_arxiv", return_value=[]):
+                    initial = first.search_literature("  NDVI   drought ", limit=3)
+                self.assertEqual(initial, [paper])
+                self.assertFalse(first.last_cache_hit)
+                openalex.assert_called_once()
+
+                second = ScientificLiteratureEngine(project_id="project-a", cache_db=cache_db, cache_ttl_seconds=3600)
+                with patch.object(second, "_search_openalex", side_effect=AssertionError("cache miss")), \
+                     patch.object(second, "_search_crossref", side_effect=AssertionError("cache miss")), \
+                     patch.object(second, "_search_europe_pmc", side_effect=AssertionError("cache miss")), \
+                     patch.object(second, "_search_arxiv", side_effect=AssertionError("cache miss")):
+                    cached = second.search_literature("ndvi drought", limit=3)
+                self.assertEqual(cached, [paper])
+                self.assertTrue(second.last_cache_hit)
+
+                other_project = ScientificLiteratureEngine(project_id="project-b", cache_db=cache_db)
+                with patch.object(other_project, "_search_openalex", return_value=[{"provider": "openalex", "title": "Different project"}]), \
+                     patch.object(other_project, "_search_crossref", return_value=[]), \
+                     patch.object(other_project, "_search_europe_pmc", return_value=[]), \
+                     patch.object(other_project, "_search_arxiv", return_value=[]):
+                    isolated = other_project.search_literature("ndvi drought", limit=3)
+                self.assertEqual(isolated[0]["title"], "Different project")
+                self.assertFalse(other_project.last_cache_hit)
+
+    def test_empty_provider_results_are_not_cached(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            engine = ScientificLiteratureEngine(project_id="project", cache_db=f"{root}/literature.sqlite3")
+            with patch.object(engine, "_search_openalex", return_value=[]), \
+                 patch.object(engine, "_search_crossref", return_value=[]), \
+                 patch.object(engine, "_search_europe_pmc", return_value=[]), \
+                 patch.object(engine, "_search_arxiv", return_value=[]):
+                self.assertEqual(engine.search_literature("a query"), [])
+            with patch.object(engine, "_search_openalex", return_value=[{"provider": "openalex", "title": "Recovered"}]), \
+                 patch.object(engine, "_search_crossref", return_value=[]), \
+                 patch.object(engine, "_search_europe_pmc", return_value=[]), \
+                 patch.object(engine, "_search_arxiv", return_value=[]):
+                self.assertEqual(engine.search_literature("a query")[0]["title"], "Recovered")
+            self.assertFalse(engine.last_cache_hit)
 
 
 if __name__ == "__main__":

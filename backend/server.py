@@ -685,11 +685,11 @@ def get_scientific_metrics(project_id: Optional[str] = None):
     return {"status": "pending", "message": "Supply project_id or execute a workflow with VeriGeo verification enabled."}
 
 @app.get("/api/scientific/literature")
-def get_scientific_literature(q: Optional[str] = None, limit: int = 5):
+def get_scientific_literature(q: Optional[str] = None, limit: int = 5, project_id: Optional[str] = None):
     from core.scientific_literature import ScientificLiteratureEngine
     if not q:
         return {"results": [], "message": "Provide a query parameter 'q' to search live OpenAlex/Crossref literature."}
-    return {"results": ScientificLiteratureEngine().search_literature(q, limit=limit)}
+    return {"results": ScientificLiteratureEngine(project_id=project_id).search_literature(q, limit=limit)}
 
 @app.post("/api/scientific/generate-dossier")
 def generate_scientific_dossier(project_id: str = "default"):
@@ -3477,7 +3477,7 @@ def generate_project_report(project_id: str):
     if prompt and any(term in prompt.lower() for term in ("research", "scientific", "literature", "methodology", "study", "paper")):
         try:
             from core.scientific_literature import ScientificLiteratureEngine
-            citations = ScientificLiteratureEngine().search_literature(prompt, limit=8, timeout=8)
+            citations = ScientificLiteratureEngine(project_id=project_id).search_literature(prompt, limit=8, timeout=8)
         except Exception as exc:
             logging.getLogger("CaldrexaAPI").warning("Scientific report literature lookup failed: %s", exc)
     return DynamicReportGenerator().generate_report(
