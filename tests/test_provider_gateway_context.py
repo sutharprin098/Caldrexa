@@ -145,6 +145,100 @@ def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):
     assert "workflow-specific-provider-key" not in json.dumps(captured)
 
 
+def test_chat_gateway_context_is_bound_to_signed_user(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-worker-shared-root-secret")
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/openrouter/chat", "raw_path": b"/api/openrouter/chat",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    with patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "stored-user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "stored-user-refresh",
+         }.get(name, "")), \
+         patch("core.provider_gateway.seal_session", return_value="v1.sealed-user-context") as seal:
+        context = server._bind_workflow_gateway_context(
+            [], {"gateway_owner": "attacker@example.com"}, request, required_providers={"openrouter"},
+        )
+
+    assert context == {
+        "gateway_required": True,
+        "gateway_owner": "owner@example.com",
+        "gateway_session": "v1.sealed-user-context",
+    }
+    seal.assert_called_once_with("owner@example.com", "stored-user-access", "stored-user-refresh", {})
+
+
+def test_supabase_chat_without_signed_session_fails_closed(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/openrouter/chat", "raw_path": b"/api/openrouter/chat",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    with patch.object(server, "_desktop_cookie_user", return_value=None):
+        with pytest.raises(server.HTTPException) as exc:
+            server._bind_workflow_gateway_context([], {}, request, required_providers={"openrouter"})
+    assert exc.value.status_code == 401
+
+
+def test_supabase_chat_uses_free_openrouter_gateway_and_never_direct_client(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/openrouter/chat", "raw_path": b"/api/openrouter/chat",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    captured = {}
+    monkeypatch.setattr(server, "_bind_workflow_gateway_context", lambda *args, **kwargs: {
+        "gateway_owner": "owner@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True,
+    })
+    monkeypatch.setattr("core.provider_gateway.request_provider", lambda context, provider, path, **kwargs: (
+        captured.update({"context": context, "provider": provider, "path": path, **kwargs}) or
+        {"choices": [{"message": {"content": "gateway reply"}}]}
+    ))
+    monkeypatch.setattr(server.openrouter, "chat_completion", lambda *args, **kwargs: pytest.fail("direct OpenRouter call bypassed gateway"))
+
+    reply = server._openrouter_chat_completion(
+        [{"role": "user", "content": "hello"}], model="qwen2.5-coder:3b", max_tokens=900, request=request,
+    )
+
+    assert reply == "gateway reply"
+    assert captured["provider"] == "openrouter"
+    assert captured["path"] == "/api/v1/chat/completions"
+    assert captured["method"] == "POST"
+    assert captured["payload"]["model"] == "openrouter/free"
+    assert captured["payload"]["max_tokens"] == 900
+    assert captured["payload"]["reasoning"] == {"effort": "none"}
+
+
+def test_local_chat_keeps_existing_provider_path(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setattr(server.openrouter, "chat_completion", lambda messages, **kwargs: "local reply")
+    assert server._openrouter_chat_completion([{"role": "user", "content": "hello"}]) == "local reply"
+
+
+def test_openrouter_http_route_uses_chat_gateway_in_supabase_mode(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    captured = {}
+    monkeypatch.setattr(server, "_openrouter_chat_completion", lambda messages, **kwargs: (
+        captured.update({"messages": messages, **kwargs}) or "gateway reply"
+    ))
+    from fastapi.testclient import TestClient
+    response = TestClient(server.app).post("/api/openrouter/chat", json={
+        "messages": [{"role": "user", "content": "hello"}], "model": "openrouter/free", "max_tokens": 50,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "gateway reply"
+    assert captured["model"] == "openrouter/free"
+    assert captured["max_tokens"] == 50
+    assert captured["request"].url.path == "/api/openrouter/chat"
+
+
 def test_local_job_store_persists_refreshed_gateway_ciphertext(tmp_path):
     store = JobStore(str(tmp_path / "gateway-context.sqlite3"))
     run_id = store.enqueue_pipeline([{"id": "trigger", "type": "trigger", "data": {"config": {"mode": "manual"}}}], [], {

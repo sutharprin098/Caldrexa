@@ -902,9 +902,14 @@ def local_fs_write(req: LocalWriteRequest):
 
 
 @app.post("/api/ai/chat")
-def ai_provider_chat(req: AiProviderChatRequest):
+def ai_provider_chat(req: AiProviderChatRequest, request: Request):
     from core.ai_providers import chat
-    try: return {"status": "success", "provider": req.provider, "reply": chat(req.provider, req.messages, req.model, req.max_tokens)}
+    try:
+        provider = req.provider.strip().lower()
+        reply = _openrouter_chat_completion(
+            req.messages, model=req.model, max_tokens=req.max_tokens, request=request,
+        ) if provider == "openrouter" else chat(req.provider, req.messages, req.model, req.max_tokens)
+        return {"status": "success", "provider": req.provider, "reply": reply}
     except Exception as exc: raise HTTPException(status_code=502, detail=str(exc))
 
 @app.get("/api/ai/web-search")
@@ -917,11 +922,13 @@ def ai_web_search(q: str, max_results: int = 5):
     return {"status": "success", "query": query, "results": results}
 
 @app.get("/api/openrouter/config")
-def get_openrouter_config():
+def get_openrouter_config(request: Request):
+    gateway_mode = os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
     return {
-        "configured": openrouter.is_configured(),
+        "configured": _openrouter_chat_available(request),
         "masked_key": openrouter.get_masked_key(),
-        "model": openrouter.model,
+        "model": "openrouter/free" if gateway_mode else openrouter.model,
+        "mode": "supabase_gateway" if gateway_mode else "local_provider",
         "recommended_models": openrouter.RECOMMENDED_MODELS
     }
 
@@ -969,7 +976,16 @@ def save_freellmapi_config(req: OpenRouterConfigRequest):
     }
 
 @app.post("/api/openrouter/test")
-def test_openrouter():
+def test_openrouter(request: Request):
+    if os.environ.get("AUTH_MODE", "").strip().lower() == "supabase":
+        try:
+            reply = _openrouter_chat_completion(
+                [{"role": "user", "content": "Reply with OK only."}],
+                model="openrouter/free", max_tokens=10, request=request,
+            )
+            return {"status": "success", "provider": "OpenRouter gateway", "preview": reply}
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
     return openrouter.test_connection()
 
 @app.post("/api/freellmapi/test")
@@ -977,12 +993,10 @@ def test_freellmapi():
     return openrouter.freellmapi.test_connection()
 
 @app.post("/api/openrouter/chat")
-def chat_with_openrouter(req: OpenRouterChatRequest):
+def chat_with_openrouter(req: OpenRouterChatRequest, request: Request):
     try:
-        reply = openrouter.chat_completion(
-            messages=req.messages,
-            model=req.model,
-            max_tokens=req.max_tokens
+        reply = _openrouter_chat_completion(
+            req.messages, model=req.model, max_tokens=req.max_tokens, request=request,
         )
         return {
             "status": "success",
@@ -1401,7 +1415,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
             except Exception:
                 pass
 
-        if not ans and openrouter.is_configured():
+        if not ans and _openrouter_chat_available(request):
             try:
                 ask_sys = (
                     "You are Caldrexa Assistant. Answer clearly and concisely using any provided attachment details "
@@ -1430,10 +1444,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
                     from core.ai_providers import chat as provider_chat
                     ans = provider_chat(active_prov, chat_msgs, model=active_mod, max_tokens=900 if web_ctx else 700)
                 else:
-                    ans = openrouter.chat_completion(
+                    ans = _openrouter_chat_completion(
                         messages=chat_msgs,
                         model=active_mod or req.model,
                         max_tokens=700 if web_ctx else 500,
+                        request=request,
                     )
             except Exception:
                 ans = None
@@ -1675,7 +1690,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
             reply = format_fallback_reply(web_sources)
         else:
             reply = "I’m ready to help with Caldrexa. Ask a question, or describe the data, map, or workflow you want to create."
-        if openrouter.is_configured():
+        if _openrouter_chat_available(request):
             try:
                 msgs = [{"role": "system", "content": chat_sys}]
                 if req.history:
@@ -1684,10 +1699,11 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
                             msgs.append({"role": h.get("role", "user"), "content": h["content"]})
                 user_msg = prompt + (f"\n\n{web_ctx}" if web_ctx else "")
                 msgs.append({"role": "user", "content": user_msg})
-                reply = openrouter.chat_completion(
+                reply = _openrouter_chat_completion(
                     messages=msgs,
                     model=req.model,
                     max_tokens=1200 if web_ctx else 800,
+                    request=request,
                 )
             except Exception:
                 pass
@@ -2224,7 +2240,7 @@ class SandboxUIRequest(BaseModel):
     all_nodes: Optional[List[Dict[str, Any]]] = None
 
 @app.post("/api/sandbox/generate-ui")
-def generate_sandbox_ui(req: SandboxUIRequest):
+def generate_sandbox_ui(req: SandboxUIRequest, request: Request):
     import re
     import uuid
     node = req.node or {}
@@ -2235,7 +2251,7 @@ def generate_sandbox_ui(req: SandboxUIRequest):
     out_data = req.execution_output or {}
 
     html_content = None
-    if openrouter.is_configured():
+    if _openrouter_chat_available(request):
         try:
             sys_prompt = (
                 "You are an autonomous UI synthesizer. Generate a single, complete, self-contained HTML5 document "
@@ -2250,12 +2266,13 @@ def generate_sandbox_ui(req: SandboxUIRequest):
                 f"Synthesized Python / Formula:\n{py_code[:1800]}\n\n"
                 f"Live Execution Output JSON:\n{json.dumps(out_data, default=str)[:1800]}"
             )
-            raw = openrouter.chat_completion(
+            raw = _openrouter_chat_completion(
                 messages=[
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_prompt}
                 ],
-                max_tokens=2800
+                max_tokens=2800,
+                request=request,
             )
             cleaned = re.sub(r"^```html?\s*|\s*```$", "", (raw or "").strip(), flags=re.IGNORECASE)
             if "<html" in cleaned.lower() and "</html>" in cleaned.lower():
@@ -2829,15 +2846,18 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
     return {"status": "queued", "run_id": run_id, "plan": {k: v for k, v in plan.items() if k not in {"nodes", "edges"}}}
 
 
-def _bind_workflow_gateway_context(nodes: List[Dict[str, Any]], context: Dict[str, Any], request: Optional[Request] = None) -> Dict[str, Any]:
-    """Attach encrypted user gateway state to supported queued data sources."""
+def _bind_workflow_gateway_context(
+    nodes: List[Dict[str, Any]], context: Dict[str, Any], request: Optional[Request] = None,
+    required_providers: Optional[set[str]] = None,
+) -> Dict[str, Any]:
+    """Attach encrypted user gateway state to supported workflow and chat calls."""
     import hashlib
     run_context = dict(context or {})
     # Never accept an identity or token envelope from client-controlled context.
     run_context.pop("gateway_owner", None)
     run_context.pop("gateway_session", None)
     run_context.pop("gateway_required", None)
-    uses_openaq = False
+    providers = {str(value).strip().lower() for value in (required_providers or set())}
     for node in nodes or []:
         if not isinstance(node, dict):
             continue
@@ -2845,9 +2865,8 @@ def _bind_workflow_gateway_context(nodes: List[Dict[str, Any]], context: Dict[st
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         if str(config.get("source") or params.get("source") or "").strip().lower() == "openaq":
-            uses_openaq = True
-            break
-    if not uses_openaq:
+            providers.add("openaq")
+    if not providers:
         return run_context
     run_context["gateway_required"] = os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
     signed_user = _desktop_cookie_user(request) if request is not None else None
@@ -2859,33 +2878,78 @@ def _bind_workflow_gateway_context(nodes: List[Dict[str, Any]], context: Dict[st
         refresh = get_secret(f"CALDREXA_SB_REFRESH_{suffix}")
         if access:
             provider_credentials: Dict[str, str] = {}
-            openaq_key = ""
-            for node in nodes:
-                if not isinstance(node, dict):
-                    continue
-                data = node.get("data") if isinstance(node.get("data"), dict) else {}
-                config = data.get("config") if isinstance(data.get("config"), dict) else {}
-                params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
-                resolved = resolve_secrets({**config, **params})
-                if str(resolved.get("source") or "").strip().lower() != "openaq":
-                    continue
-                openaq_key = str(resolved.get("OPENAQ_API_KEY") or resolved.get("openaq_api_key") or "").strip()
+            if "openaq" in providers:
+                openaq_key = ""
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        continue
+                    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+                    config = data.get("config") if isinstance(data.get("config"), dict) else {}
+                    params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+                    resolved = resolve_secrets({**config, **params})
+                    if str(resolved.get("source") or "").strip().lower() != "openaq":
+                        continue
+                    openaq_key = str(resolved.get("OPENAQ_API_KEY") or resolved.get("openaq_api_key") or "").strip()
+                    if not openaq_key:
+                        named_secret = str(resolved.get("secret_name") or "").strip().upper()
+                        if named_secret:
+                            openaq_key = get_secret(named_secret) or os.environ.get(named_secret, "")
+                    if openaq_key:
+                        break
                 if not openaq_key:
-                    named_secret = str(resolved.get("secret_name") or "").strip().upper()
-                    if named_secret:
-                        openaq_key = get_secret(named_secret) or os.environ.get(named_secret, "")
+                    openaq_key = (get_secret("OPENAQ_API_KEY") or os.environ.get("OPENAQ_API_KEY") or "").strip()
                 if openaq_key:
-                    break
-            if not openaq_key:
-                openaq_key = (get_secret("OPENAQ_API_KEY") or os.environ.get("OPENAQ_API_KEY") or "").strip()
-            if openaq_key:
-                provider_credentials["openaq"] = openaq_key
+                    provider_credentials["openaq"] = openaq_key
             from core.provider_gateway import seal_session
             run_context["gateway_owner"] = owner
             run_context["gateway_session"] = seal_session(owner, access, refresh or "", provider_credentials)
     if run_context["gateway_required"] and not run_context.get("gateway_session"):
         raise HTTPException(status_code=401, detail="Sign in again to authorize this provider through the Supabase gateway")
     return run_context
+
+
+def _openrouter_chat_completion(
+    messages: List[Dict[str, Any]], *, model: Optional[str] = None, max_tokens: int = 2000,
+    temperature: float = 0.2, request: Optional[Request] = None,
+) -> str:
+    """Use the authenticated free-model gateway in Supabase mode; keep local mode unchanged."""
+    if os.environ.get("AUTH_MODE", "").strip().lower() != "supabase":
+        return openrouter.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
+    context = _bind_workflow_gateway_context([], {}, request, required_providers={"openrouter"})
+    requested = str(model or "").strip()
+    # The Edge Function independently enforces the free-only policy. Normalize here
+    # so Studio's local/default model labels do not turn a valid chat into a paid call.
+    free_model = requested if requested == "openrouter/free" or requested.endswith(":free") else "openrouter/free"
+    from core.provider_gateway import request_provider
+    result = request_provider(
+        context, "openrouter", "/api/v1/chat/completions", method="POST",
+        payload={
+            "model": free_model,
+            "messages": messages,
+            "max_tokens": max(1, min(int(max_tokens or 2000), 4096)),
+            "temperature": max(0.0, min(float(temperature), 2.0)),
+            "reasoning": {"effort": "none"},
+        },
+    )
+    choices = result.get("choices") if isinstance(result, dict) else None
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError("OpenRouter gateway returned no completion choices")
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content:
+        raise RuntimeError("OpenRouter gateway returned an empty completion")
+    import re
+    return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+
+
+def _openrouter_chat_available(request: Optional[Request]) -> bool:
+    if openrouter.is_configured():
+        return True
+    return bool(
+        os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        and request is not None
+        and _desktop_cookie_user(request)
+    )
 
 
 @app.get("/api/jobs/run/{run_id}")

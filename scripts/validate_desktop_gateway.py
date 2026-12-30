@@ -126,7 +126,14 @@ def main() -> int:
             check(gateway.status_code == 200, "backend forwarded a free-model request through the live gateway", gateway.text[:300])
             payload = gateway.json()
             check(bool(payload.get("choices")), "gateway returned an OpenRouter completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated proxy, and live free-model response.")
+            with patch.dict(os.environ, {"AUTH_MODE": "supabase"}):
+                studio_chat = client.post("/api/openrouter/chat", json={
+                    "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+                    "model": "openrouter/free", "max_tokens": 16,
+                })
+            check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
+            check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated proxy, and live gateway completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()
