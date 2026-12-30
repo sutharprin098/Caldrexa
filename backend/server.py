@@ -2864,8 +2864,9 @@ def _bind_workflow_gateway_context(
         data = node.get("data") if isinstance(node.get("data"), dict) else {}
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
-        if str(config.get("source") or params.get("source") or "").strip().lower() == "openaq":
-            providers.add("openaq")
+        source = str(config.get("source") or params.get("source") or "").strip().lower()
+        if source in {"openaq", "planet"}:
+            providers.add(source)
     if not providers:
         return run_context
     run_context["gateway_required"] = os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
@@ -2878,8 +2879,13 @@ def _bind_workflow_gateway_context(
         refresh = get_secret(f"CALDREXA_SB_REFRESH_{suffix}")
         if access:
             provider_credentials: Dict[str, str] = {}
-            if "openaq" in providers:
-                openaq_key = ""
+            provider_secret_keys = {
+                "openaq": "OPENAQ_API_KEY",
+                "planet": "PLANET_API_KEY",
+            }
+            for provider in providers.intersection(provider_secret_keys):
+                secret_key = provider_secret_keys[provider]
+                credential = ""
                 for node in nodes:
                     if not isinstance(node, dict):
                         continue
@@ -2887,19 +2893,19 @@ def _bind_workflow_gateway_context(
                     config = data.get("config") if isinstance(data.get("config"), dict) else {}
                     params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
                     resolved = resolve_secrets({**config, **params})
-                    if str(resolved.get("source") or "").strip().lower() != "openaq":
+                    if str(resolved.get("source") or "").strip().lower() != provider:
                         continue
-                    openaq_key = str(resolved.get("OPENAQ_API_KEY") or resolved.get("openaq_api_key") or "").strip()
-                    if not openaq_key:
+                    credential = str(resolved.get(secret_key) or resolved.get(secret_key.lower()) or "").strip()
+                    if not credential:
                         named_secret = str(resolved.get("secret_name") or "").strip().upper()
                         if named_secret:
-                            openaq_key = get_secret(named_secret) or os.environ.get(named_secret, "")
-                    if openaq_key:
+                            credential = get_secret(named_secret) or os.environ.get(named_secret, "")
+                    if credential:
                         break
-                if not openaq_key:
-                    openaq_key = (get_secret("OPENAQ_API_KEY") or os.environ.get("OPENAQ_API_KEY") or "").strip()
-                if openaq_key:
-                    provider_credentials["openaq"] = openaq_key
+                if not credential:
+                    credential = (get_secret(secret_key) or os.environ.get(secret_key) or "").strip()
+                if credential:
+                    provider_credentials[provider] = credential
             from core.provider_gateway import seal_session
             run_context["gateway_owner"] = owner
             run_context["gateway_session"] = seal_session(owner, access, refresh or "", provider_credentials)

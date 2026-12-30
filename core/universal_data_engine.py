@@ -1158,6 +1158,22 @@ def run_extended_catalog_provider(
     }
     if source in commercial_specs:
         secret_key, endpoint, method = commercial_specs[source]
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError(f"Commercial provider '{source}' requires a signed Supabase gateway session.")
+        if source == "planet" and gateway_session:
+            w, s, e, n = bbox
+            body = {
+                "item_types": [collection or "PSScene"],
+                "filter": {"type": "GeometryFilter", "field_name": "geometry", "config": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }},
+            }
+            from core.provider_gateway import request_provider
+            res = request_provider(ctx.metadata, "planet", "/data/v1/quick-search", method="POST", payload=body)
+            feats = res.get("features") or []
+            fc = {"type": "FeatureCollection", "features": feats[:limit]}
+            out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
+            return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"planet: {len(fc['features'])} commercial scenes via authenticated gateway")
         token = _resolve_credential(config, secret_key)
         if not token:
             return NodeResult(
