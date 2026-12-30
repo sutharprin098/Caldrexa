@@ -27,7 +27,7 @@ const authClient = createClient(supabaseUrl, publicKey, {
 type Route = {
   origin: string;
   prefix: string;
-  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key";
+  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key" | "oauth_client";
   queryParam?: string;
   pathMarker?: string;
 };
@@ -41,6 +41,7 @@ const routes: Record<string, Route> = {
   },
   opentopography: { origin: "https://portal.opentopography.org", prefix: "/API/", auth: "query_key", queryParam: "API_Key" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
+  sentinelhub: { origin: "https://services.sentinel-hub.com", prefix: "/api/v1/catalog/1.0.0/", auth: "oauth_client" },
 };
 const credentialProviders = new Set([
   "airbus", "blacksky", "capella", "copernicus", "earthdata", "iceye",
@@ -249,7 +250,61 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   }
 
   let apiKey = "";
-  if (route.auth === "platform") {
+  let auxiliaryInputBytes = 0;
+  let auxiliaryOutputBytes = 0;
+  let quotaReserved = false;
+  if (route.auth === "oauth_client") {
+    const stored = await credentialFor(userId, provider);
+    if (typeof stored !== "string") return json({ error: "user OAuth credentials are required for this provider" }, 401);
+    let clientId = "";
+    let clientSecret = "";
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        clientId = typeof record.client_id === "string" ? record.client_id : "";
+        clientSecret = typeof record.client_secret === "string" ? record.client_secret : "";
+      }
+    } catch {
+      return json({ error: "stored OAuth credential format is invalid" }, 400);
+    }
+    if (!clientId || !clientSecret) return json({ error: "stored OAuth credential format is invalid" }, 400);
+    await reserveQuota(userId, provider);
+    quotaReserved = true;
+    const tokenBody = new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }).toString();
+    auxiliaryInputBytes = new TextEncoder().encode(tokenBody).byteLength;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      let tokenResponse: Response;
+      try {
+        tokenResponse = await fetch("https://services.sentinel-hub.com/auth/realms/main/protocol/openid-connect/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: tokenBody,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!tokenResponse.ok) {
+        await tokenResponse.body?.cancel();
+        return json({ error: "Sentinel Hub OAuth token request failed" }, 502);
+      }
+      const tokenBytes = await readBounded(tokenResponse.body, 32_768).catch(() => null);
+      if (!tokenBytes) return json({ error: "Sentinel Hub OAuth response exceeded 32 KiB" }, 502);
+      auxiliaryOutputBytes = tokenBytes.byteLength;
+      const tokenPayload: unknown = JSON.parse(new TextDecoder().decode(tokenBytes));
+      if (!tokenPayload || typeof tokenPayload !== "object" || Array.isArray(tokenPayload)) {
+        return json({ error: "Sentinel Hub OAuth response was invalid" }, 502);
+      }
+      const accessToken = (tokenPayload as Record<string, unknown>).access_token;
+      if (typeof accessToken !== "string" || !accessToken) return json({ error: "Sentinel Hub OAuth response had no access token" }, 502);
+      apiKey = accessToken;
+    } catch {
+      return json({ error: "Sentinel Hub OAuth token request failed" }, 502);
+    }
+  } else if (route.auth === "platform") {
     const envName = `${provider.toUpperCase()}_API_KEY`;
     apiKey = Deno.env.get(envName) ?? "";
   } else {
@@ -268,7 +323,7 @@ async function proxy(request: Request, userId: string): Promise<Response> {
     upstreamUrl.pathname = upstreamUrl.pathname.replace(`/${route.pathMarker}/`, `/${encodeURIComponent(apiKey)}/`);
   }
 
-  await reserveQuota(userId, provider);
+  if (!quotaReserved) await reserveQuota(userId, provider);
   const outboundHeaders = new Headers({
     Accept: route.auth === "query_key" ? "image/tiff, application/octet-stream, */*"
       : route.auth === "path_key" ? "text/csv, text/plain, */*" : "application/json",
@@ -288,6 +343,7 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   if (route.auth === "optional_bearer" && apiKey) outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
   if (route.auth === "platform") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+  if (route.auth === "oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
 
   let upstream: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -317,8 +373,8 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   const { error: usageError } = await admin.rpc("record_caldrexa_gateway_bytes", {
     p_user_id: userId,
     p_provider: provider,
-    p_input_bytes: inputBytes,
-    p_output_bytes: output.byteLength,
+    p_input_bytes: inputBytes + auxiliaryInputBytes,
+    p_output_bytes: output.byteLength + auxiliaryOutputBytes,
   });
   if (usageError) return json({ error: "gateway usage recording failed" }, 503);
 

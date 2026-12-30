@@ -226,6 +226,37 @@ def test_nasa_firms_fails_closed_without_supabase_gateway(monkeypatch):
         run_extended_catalog_provider("nasa_firms", "VIIRS_SNPP_NRT", None, 5, {"NASA_FIRMS_MAP_KEY": "private"}, ctx)
 
 
+def test_sentinel_hub_catalog_uses_authenticated_gateway(monkeypatch):
+    calls = []
+
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return {"type": "FeatureCollection", "features": [{"id": "scene-1", "assets": {}}]}
+
+    monkeypatch.setattr(provider_gateway, "request_provider", fake_request)
+    ctx = ExecutionContext(
+        run_id="run-sentinel", job_id="job-sentinel", node_id="data-sentinel", work_dir=".",
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    bbox = [77.0, 28.0, 78.0, 29.0]
+    result = run_extended_catalog_provider("sentinel_hub", "sentinel-2-l2a", bbox, 4, {}, ctx)
+
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls == [("sentinelhub", "/api/v1/catalog/1.0.0/search", {
+        "method": "POST", "payload": {"collections": ["sentinel-2-l2a"], "bbox": bbox, "limit": 4},
+    })]
+
+
+def test_sentinel_hub_fails_closed_without_supabase_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
+    with pytest.raises(RuntimeError, match="signed Supabase gateway session"):
+        run_extended_catalog_provider("sentinel_hub", "sentinel-2-l2a", [77, 28, 78, 29], 2, {
+            "SENTINEL_HUB_CLIENT_ID": "private-id", "SENTINEL_HUB_CLIENT_SECRET": "private-secret",
+        }, ctx)
+
+
 def test_supabase_commercial_provider_fails_closed_without_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
@@ -340,6 +371,36 @@ def test_pipeline_context_seals_nasa_firms_credential(monkeypatch):
     assert context["gateway_required"] is True
     assert captured["credentials"] == {"nasa_firms": "firms-user-secret"}
     assert "firms-user-secret" not in json.dumps(context)
+
+
+def test_pipeline_context_seals_sentinel_hub_oauth_pair(monkeypatch):
+    captured = {}
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/jobs/run-pipeline", "raw_path": b"/api/jobs/run-pipeline",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    node = {"id": "data-sentinel", "type": "data", "data": {"config": {"source": "sentinel_hub"}}}
+    with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
+             "SENTINEL_HUB_CLIENT_ID": "sentinel-client-id",
+             "SENTINEL_HUB_CLIENT_SECRET": "sentinel-client-secret",
+         }.get(name, "")), \
+         patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
+         patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
+             captured.update({"credentials": credentials}) or "v1.sealed"
+         )):
+        context = server._bind_workflow_gateway_context([node], {}, request)
+
+    assert context["gateway_required"] is True
+    assert json.loads(captured["credentials"]["sentinelhub"]) == {
+        "client_id": "sentinel-client-id", "client_secret": "sentinel-client-secret",
+    }
+    assert "sentinel-client-secret" not in json.dumps(context)
 
 
 def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):

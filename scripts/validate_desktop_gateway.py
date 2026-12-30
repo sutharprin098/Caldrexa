@@ -136,6 +136,15 @@ def main() -> int:
                 check("HTTP 401" in str(exc) and "user credential is required" in str(exc), "NASA FIRMS path-key route rejects missing per-user credentials")
             else:
                 raise RuntimeError("Desktop gateway validation failed: NASA FIRMS accepted a request without a user credential")
+            try:
+                request_provider(
+                    worker_context, "sentinelhub", "/api/v1/catalog/1.0.0/search", method="POST",
+                    payload={"collections": ["sentinel-2-l2a"], "bbox": [77.0, 28.0, 78.0, 29.0], "limit": 1},
+                )
+            except RuntimeError as exc:
+                check("HTTP 401" in str(exc) and "user OAuth credentials are required" in str(exc), "Sentinel Hub OAuth route rejects missing per-user credentials")
+            else:
+                raise RuntimeError("Desktop gateway validation failed: Sentinel Hub accepted a request without user OAuth credentials")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -156,7 +165,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography and NASA FIRMS credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography, NASA FIRMS, and Sentinel Hub credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()

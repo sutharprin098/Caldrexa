@@ -892,16 +892,26 @@ def run_extended_catalog_provider(
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc, "raster_layer": rl}, metrics=out["metrics"], summary=f"OpenTopography {dem_type}: {len(tif_bytes)} bytes")
 
     if source == "sentinel_hub":
-        cid = _resolve_credential(config, "SENTINEL_HUB_CLIENT_ID")
-        csec = _resolve_credential(config, "SENTINEL_HUB_CLIENT_SECRET")
-        if not cid or not csec:
-            return NodeResult(status="failed", error="SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET are required in Secrets Vault.")
-        tok_body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": cid, "client_secret": csec}).encode("utf-8")
-        req = urllib.request.Request("https://services.sentinel-hub.com/auth/realms/main/protocol/openid-connect/token", data=tok_body, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            token = json.loads(resp.read().decode("utf-8")).get("access_token")
-        res = request_json("https://services.sentinel-hub.com/api/v1/catalog/1.0.0/search", method="POST", headers={"Authorization": f"Bearer {token}"}, body={"collections": [collection or "sentinel-2-l2a"], "bbox": bbox, "limit": limit})
-        fc = res.get("data") or {"type": "FeatureCollection", "features": []}
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("Sentinel Hub access requires a signed Supabase gateway session.")
+        payload = {"collections": [collection or "sentinel-2-l2a"], "bbox": bbox, "limit": limit}
+        if gateway_session:
+            from core.provider_gateway import request_provider
+            fc = request_provider(
+                ctx.metadata, "sentinelhub", "/api/v1/catalog/1.0.0/search", method="POST", payload=payload,
+            )
+        else:
+            cid = _resolve_credential(config, "SENTINEL_HUB_CLIENT_ID")
+            csec = _resolve_credential(config, "SENTINEL_HUB_CLIENT_SECRET")
+            if not cid or not csec:
+                return NodeResult(status="failed", error="SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET are required in Secrets Vault.")
+            tok_body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": cid, "client_secret": csec}).encode("utf-8")
+            req = urllib.request.Request("https://services.sentinel-hub.com/auth/realms/main/protocol/openid-connect/token", data=tok_body, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                token = json.loads(resp.read().decode("utf-8")).get("access_token")
+            fc = request_json("https://services.sentinel-hub.com/api/v1/catalog/1.0.0/search", method="POST", headers={"Authorization": f"Bearer {token}"}, body=payload).get("data") or {"type": "FeatureCollection", "features": []}
         feats = fc.get("features") or []
         out = {"type": "FeatureCollection", "features": feats, "geojson": fc, "metrics": {"scene_count": len(feats)}}
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"Sentinel Hub: {len(feats)} scenes")

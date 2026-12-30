@@ -2865,8 +2865,9 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet"}:
+        if source in {"earthdata", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub"}:
             source = "earthdata" if source == "nasa_earthdata" else source
+            source = "sentinelhub" if source == "sentinel_hub" else source
             providers.add(source)
     if not providers:
         return run_context
@@ -2913,6 +2914,26 @@ def _bind_workflow_gateway_context(
                     credential = (get_secret(secret_key) or os.environ.get(secret_key) or "").strip()
                 if credential:
                     provider_credentials[provider] = credential
+            if "sentinelhub" in providers:
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        continue
+                    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+                    config = data.get("config") if isinstance(data.get("config"), dict) else {}
+                    params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+                    resolved = resolve_secrets({**config, **params})
+                    source = str(resolved.get("source") or "").strip().lower()
+                    if source != "sentinel_hub":
+                        continue
+                    client_id = str(resolved.get("SENTINEL_HUB_CLIENT_ID") or resolved.get("sentinel_hub_client_id") or "").strip()
+                    client_secret = str(resolved.get("SENTINEL_HUB_CLIENT_SECRET") or resolved.get("sentinel_hub_client_secret") or "").strip()
+                    if not client_id:
+                        client_id = (get_secret("SENTINEL_HUB_CLIENT_ID") or os.environ.get("SENTINEL_HUB_CLIENT_ID") or "").strip()
+                    if not client_secret:
+                        client_secret = (get_secret("SENTINEL_HUB_CLIENT_SECRET") or os.environ.get("SENTINEL_HUB_CLIENT_SECRET") or "").strip()
+                    if client_id and client_secret:
+                        provider_credentials["sentinelhub"] = json.dumps({"client_id": client_id, "client_secret": client_secret}, separators=(",", ":"))
+                    break
             from core.provider_gateway import seal_session
             run_context["gateway_owner"] = owner
             run_context["gateway_session"] = seal_session(owner, access, refresh or "", provider_credentials)
