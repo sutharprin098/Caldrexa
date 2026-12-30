@@ -1241,11 +1241,20 @@ class DynamicCompilerEngine:
                         continue
                     ctext_tokens = set(re.findall(r"[a-z0-9_]+", self._node_text(candidate)))
                     # Require exact id/type match OR multi-token match (single token only if it matches title/id directly and length >= 4)
-                    c_type_phrase = str(candidate.get("type") or "").lower().replace("_", " ")
+                    # Workflow normalization maps legacy specialized types
+                    # (for example `alert`) onto universal nodes. Include the
+                    # original type and configured capability in the target
+                    # text so legacy user language still identifies that node.
+                    candidate_data = candidate.get("data") if isinstance(candidate.get("data"), dict) else {}
+                    candidate_config = candidate_data.get("config") if isinstance(candidate_data.get("config"), dict) else {}
+                    c_type_phrases = [str(value or "").lower().replace("_", " ").strip() for value in (
+                        candidate.get("type"), candidate.get("originalType"), candidate_data.get("node_type"),
+                        candidate_config.get("output_mode"), candidate_config.get("engine"), candidate_config.get("operation"),
+                    )]
                     c_title_tokens = set(re.findall(r"[a-z0-9_]+", str((candidate.get("data") or {}).get("title") or "").lower())) - stop
                     if (
                         (cid.lower() in re.findall(r"[a-z0-9_]+", clause_low) and len(cid) >= 3)
-                        or (c_type_phrase and c_type_phrase in clause_low)
+                        or any(phrase and phrase in clause_low for phrase in c_type_phrases)
                         or len(c_tokens & ctext_tokens) >= 2
                         or (len(c_tokens) == 1 and bool(c_tokens & c_title_tokens) and any(len(t) >= 4 for t in c_tokens))
                     ):
