@@ -7,6 +7,7 @@ import os
 import re
 import json
 import time
+import hashlib
 import logging
 import urllib.parse
 from typing import Dict, List, Any, Optional
@@ -15,6 +16,59 @@ logger = logging.getLogger(__name__)
 
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY_FILE = os.path.join(base_dir, "data", "custom_apis.json")
+
+
+def _redact_api_url(url: Any) -> str:
+    """Remove credentials embedded in API URLs before returning them to callers."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or ""))
+        hostname = parts.hostname or ""
+        if parts.port:
+            hostname = f"{hostname}:{parts.port}"
+        sensitive = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
+        query = [
+            (key, "[redacted]" if key.lower() in sensitive else value)
+            for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        ]
+        return urllib.parse.urlunsplit(parts._replace(netloc=hostname, query=urllib.parse.urlencode(query)))
+    except (TypeError, ValueError):
+        return ""
+
+
+def _protect_api_url(url: str) -> str:
+    """Move sensitive query values to the encrypted vault before persistence."""
+    parts = urllib.parse.urlsplit(str(url or ""))
+    if parts.username or parts.password:
+        raise ValueError("Credentials embedded in URL user-info are not accepted; store credentials in the encrypted vault.")
+    sensitive = {"key", "api_key", "apikey", "token", "access_token", "secret", "password", "signature", "sig"}
+    query = []
+    for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() in sensitive and value and not (value.startswith("{{") and value.endswith("}}")):
+            secret_name = "API_URL_" + hashlib.sha256(f"{key}={value}".encode("utf-8")).hexdigest()[:16].upper()
+            try:
+                from core.secrets_vault import set_secret
+                set_secret(secret_name, value)
+            except Exception as exc:
+                raise RuntimeError("Could not protect a credential embedded in the API URL; the URL was not saved.") from exc
+            value = "{{" + secret_name + "}}"
+        query.append((key, value))
+    encoded_query = "&".join(
+        urllib.parse.quote(key, safe="") + "=" + (
+            value if value.startswith("{{") and value.endswith("}}") else urllib.parse.quote(value, safe="")
+        )
+        for key, value in query
+    )
+    return urllib.parse.urlunsplit(parts._replace(query=encoded_query))
+
+
+def _public_api_record(api: Dict[str, Any]) -> Dict[str, Any]:
+    """Return an API registry row safe for model context and public responses."""
+    return {
+        **{key: value for key, value in api.items() if key not in {"api_key", "url"}},
+        "api_key": None,
+        "url": _redact_api_url(api.get("url")),
+        "verified": bool(api.get("verified_at") or api.get("verified")),
+    }
 
 
 class DynamicApiRegistry:
@@ -44,11 +98,7 @@ class DynamicApiRegistry:
     def get_all_apis(self) -> List[Dict[str, Any]]:
         # Never return credentials through a catalog endpoint. Older local
         # registries may still contain api_key from before the vault existed.
-        return [
-            {k: v for k, v in api.items() if k != "api_key"}
-            | {"api_key": None, "verified": bool(api.get("verified_at"))}
-            for api in self._load_apis()
-        ]
+        return [_public_api_record(api) for api in self._load_apis()]
 
     def probe_endpoint(
         self,
@@ -111,12 +161,15 @@ class DynamicApiRegistry:
         description: str = ""
     ) -> Dict[str, Any]:
         apis = self._load_apis()
+        protected_url = _protect_api_url(url)
         # Avoid duplicate URLs
-        existing = next((a for a in apis if a["url"].strip().rstrip("/") == url.strip().rstrip("/")), None)
+        url_signature = _redact_api_url(url).rstrip("/")
+        existing = next((a for a in apis if _redact_api_url(a.get("url")).rstrip("/") == url_signature), None)
         if existing:
             # Update credentials
             existing["title"] = title
             existing["auth_type"] = auth_type
+            existing["url"] = protected_url
             if api_key:
                 secret_name = existing.get("secret_name") or f"API_{existing['api_id']}"
                 from core.secrets_vault import set_secret
@@ -128,7 +181,7 @@ class DynamicApiRegistry:
             if domain and domain != "custom":
                 existing["domain"] = domain
             self._save_apis(apis)
-            return existing
+            return _public_api_record(existing)
 
         probe_res = self.probe_endpoint(url, auth_type, api_key, header_name)
         fmt = format_hint if format_hint != "auto" else probe_res["format"]
@@ -142,7 +195,7 @@ class DynamicApiRegistry:
         new_entry = {
             "api_id": api_id,
             "title": title,
-            "url": url,
+            "url": protected_url,
             "auth_type": auth_type,
             "api_key": None,
             "secret_name": secret_name,
@@ -159,7 +212,7 @@ class DynamicApiRegistry:
 
         apis.append(new_entry)
         self._save_apis(apis)
-        return new_entry
+        return _public_api_record(new_entry)
 
     def delete_api(self, api_id: str) -> bool:
         apis = self._load_apis()
@@ -183,7 +236,7 @@ class DynamicApiRegistry:
             phrase_score = SequenceMatcher(None, " ".join(sorted(q_tokens)), fields).quick_ratio() if q_tokens else 0.0
             score = overlap * 0.8 + phrase_score * 0.2
             if score >= 0.12:
-                ranked.append((score, a))
+                ranked.append((score, _public_api_record(a)))
         ranked.sort(key=lambda item: item[0], reverse=True)
         return [api for _, api in ranked]
 
@@ -203,7 +256,7 @@ class DynamicApiRegistry:
         for url in explicit[:8]:
             probe = self.probe_endpoint(url)
             verified = bool(re.match(r"HTTP 2\d\d\b", str(probe.get("status", ""))))
-            probed.append({"url": url, "verified": verified, "probe": probe})
+            probed.append({"url": _redact_api_url(url), "verified": verified, "probe": probe})
         registered = [api for api in self.get_all_apis() if api.get("verified")]
         ranked = [api for api in self.find_matching_apis(query) if api.get("verified_at")]
         researched = []
@@ -216,7 +269,7 @@ class DynamicApiRegistry:
                         continue
                     probe = self.probe_endpoint(url)
                     verified = bool(re.match(r"HTTP 2\d\d\b", str(probe.get("status", ""))))
-                    researched.append({"url": url, "title": result.get("title", ""), "verified": verified, "probe": probe})
+                    researched.append({"url": _redact_api_url(url), "title": result.get("title", ""), "verified": verified, "probe": probe})
             except Exception as exc:
                 # Search is advisory; an unavailable search backend must not
                 # turn a valid user-provided API into a false success.
