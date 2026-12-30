@@ -108,6 +108,8 @@ def validate_user_code(
     blocked_imports = _BLOCKED_IMPORTS
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
+            if any(alias.name == "PIL.ImageMath" for alias in node.names):
+                raise CodePolicyError("PIL.ImageMath is temporarily blocked because the installed Pillow release has an upstream integer-division vulnerability")
             names = [alias.name.split(".", 1)[0] for alias in node.names]
             blocked = next((name for name in names if name in blocked_imports or name not in allowed), None)
             if blocked:
@@ -116,11 +118,15 @@ def validate_user_code(
             root = (node.module or "").split(".", 1)[0]
             if root in blocked_imports or root not in allowed:
                 raise CodePolicyError(f"Import '{root}' is not allowed in isolated workflow code")
+            if (node.module or "") == "PIL.ImageMath" or (node.module or "").startswith("PIL") and any(alias.name == "ImageMath" for alias in node.names):
+                raise CodePolicyError("PIL.ImageMath is temporarily blocked because the installed Pillow release has an upstream integer-division vulnerability")
             if root == "os" and any(alias.name in _BLOCKED_OS_CALLS for alias in node.names):
                 raise CodePolicyError("Direct filesystem inspection through os is not allowed in workflow code")
         elif isinstance(node, ast.Attribute):
             if node.attr in _FORBIDDEN_ATTRS:
                 raise CodePolicyError(f"Access to attribute '{node.attr}' is not allowed in isolated workflow code")
+            if node.attr == "ImageMath":
+                raise CodePolicyError("PIL.ImageMath is temporarily blocked because the installed Pillow release has an upstream integer-division vulnerability")
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in _BLOCKED_CALLS:
                 raise CodePolicyError(f"Call '{node.func.id}' is not allowed in a workflow node")

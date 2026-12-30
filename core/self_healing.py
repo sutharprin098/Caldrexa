@@ -107,7 +107,7 @@ def _extract_immutable_requirements(nodes: List[Dict[str, Any]]) -> Dict[str, Di
         if not nid or not isinstance(cfg, dict):
             continue
         guard: Dict[str, Any] = {}
-        if ntype == "output" and str(cfg.get("output_mode") or "") in {"alert", "dashboard_and_alert"}:
+        if ntype == "alert" or (ntype == "output" and str(cfg.get("output_mode") or "") in {"alert", "dashboard_and_alert"}):
             if "threshold" in cfg and cfg["threshold"] is not None:
                 guard["threshold"] = float(cfg["threshold"])
             if cfg.get("condition") and cfg.get("condition") != "always":
@@ -310,12 +310,23 @@ class AutonomousSelfHealer:
                 src = str(cfg.get("source") or "").strip()
                 col = str(cfg.get("collection") or "").strip()
                 cap = self.ds_registry.get_capability(src, "") if src else None
-                # Case A: USGS or global-capable source configured with `bbox_query` when no bbox exists (global request!)
-                if src and cap and cap.get("spatial_mode") == "global_or_bbox" and not cfg.get("bbox") and col == "bbox_query":
-                    default_global = str(cap.get("default_collection") or "all_day")
-                    patches_update.append({"id": nid, "config": {"collection": default_global}})
-                    fixes.append(f"Switched '{ntitle}' from regional 'bbox_query' to global feed '{default_global}' (no bbox supplied)")
+                # Case A0: Missing project_id when downloading raster assets into data lake
+                if "project_id is required" in err_msg and project_id and not str(cfg.get("project_id") or "").strip():
+                    patches_update.append({"id": nid, "config": {"project_id": project_id}})
+                    fixes.append(f"Bound Data Source '{ntitle}' to project '{project_id}' for raster download")
                     continue
+                # Case A: Global-capable source failed due to regional sub-collection or invalid sentinel bbox
+                if src and cap and cap.get("spatial_mode") in {"global_or_bbox", "none"}:
+                    if col == "bbox_query" and not cfg.get("bbox"):
+                        default_global = str(cap.get("default_collection") or "all_day")
+                        patches_update.append({"id": nid, "config": {"collection": default_global}})
+                        fixes.append(f"Switched '{ntitle}' from regional 'bbox_query' to global feed '{default_global}' (no bbox supplied)")
+                        continue
+                    if "Invalid bounding box" in err_msg and cfg.get("bbox"):
+                        default_global = str(cap.get("default_collection") or col)
+                        patches_update.append({"id": nid, "config": {"bbox": "", "collection": default_global if col == "bbox_query" else col}})
+                        fixes.append(f"Cleared invalid bbox on global-capable Data Source '{ntitle}'")
+                        continue
                 # Case B: Collection name typo when source has a verified collection list
                 if src and cap and cap.get("collections") and col and col not in cap["collections"]:
                     matched_col = next((c for c in cap["collections"] if col.lower() in c.lower() or c.lower() in col.lower()), None)
@@ -334,8 +345,8 @@ class AutonomousSelfHealer:
                     user_guidance.append(f"Data node '{ntitle}' failed: {err_msg}")
                 continue
 
-            # 5. Output / Alert metric_key mismatch against observed upstream metrics (preserving threshold & operator!)
-            if ntype == "output" and "Alert metric" in err_msg and "is missing from the upstream result" in err_msg:
+            # 5. Alerts / Output metric_key mismatch against observed upstream metrics (preserving threshold & operator!)
+            if ntype in {"output", "alert"} and "Alert metric" in err_msg and "is missing from the upstream result" in err_msg:
                 observed_metric_keys: List[str] = []
                 for us in upstream_schemas.values():
                     if isinstance(us, dict) and isinstance(us.get("metrics"), dict):
@@ -357,7 +368,7 @@ class AutonomousSelfHealer:
                     root_causes.append({"node_id": nid, "category": "alert_metric_key_mismatch", "repaired_key": best_key})
                     continue
                 user_guidance.append(
-                    f"Output alert '{ntitle}' references metric '{cfg.get('metric_key')}', which was not emitted upstream "
+                    f"Alert '{ntitle}' references metric '{cfg.get('metric_key')}', which was not emitted upstream "
                     f"(observed metrics: {observed_metric_keys or 'none'})."
                 )
                 continue
@@ -408,7 +419,7 @@ class AutonomousSelfHealer:
                 try:
                     raw = self.ai.chat_completion(
                         [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
-                        max_tokens=1600,
+                        max_tokens=2400,
                         temperature=0.05,
                     )
                     cleaned = re.sub(r"^```(?:python)?\s*|\s*```$", "", str(raw or "").strip(), flags=re.MULTILINE).strip()
@@ -429,10 +440,10 @@ class AutonomousSelfHealer:
                     )
                 continue
 
-            # 7. Output dashboard missing project_id
-            if ntype == "output" and not str(cfg.get("project_id") or "").strip() and project_id:
+            # 7. Dashboard / Alert missing project_id
+            if ntype in {"output", "alert"} and not str(cfg.get("project_id") or "").strip() and project_id:
                 patches_update.append({"id": nid, "config": {"project_id": project_id}})
-                fixes.append(f"Bound Output node '{ntitle}' to project '{project_id}'")
+                fixes.append(f"Bound {ntype} node '{ntitle}' to project '{project_id}'")
                 root_causes.append({"node_id": nid, "category": "missing_project_binding"})
                 continue
 

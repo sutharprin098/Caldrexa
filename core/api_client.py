@@ -82,8 +82,13 @@ def _allowed_hosts() -> set[str]:
     }
 
 
+_NAT64_WELL_KNOWN_NET = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 def _is_private_address(address: str) -> bool:
     ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip in _NAT64_WELL_KNOWN_NET:
+        ip = ipaddress.IPv4Address(ip.packed[-4:])
     return bool(
         ip.is_private
         or ip.is_loopback

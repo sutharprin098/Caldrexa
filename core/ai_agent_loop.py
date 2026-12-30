@@ -166,7 +166,7 @@ def validate_workflow_against_catalog(
         if "input" in connected and len(schema.get("inputs", []) or []) >= 1:
             connected = connected | {schema["inputs"][0].get("name")}
         if node_type == "output" and not (connected & {"data", "result"}):
-            errors.append(f"Node '{node_id}' (output) requires an incoming connection on 'data' or 'result'.")
+            errors.append(f"Node '{node_id}' ({node_type}) requires an incoming connection on 'data' or 'result'.")
             continue
         for port in schema.get("inputs", []) or []:
             if port.get("required", True) and port.get("name") not in connected:

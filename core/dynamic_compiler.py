@@ -49,7 +49,10 @@ class DynamicCompilerEngine:
         alert_word = re.search(r"\b(?:alert|warn|notify|notification)\b", text)
         after_alert = [match for match in comparisons if alert_word and match.start() > alert_word.start()]
         comparison = after_alert[0] if after_alert else comparisons[-1]
-        metric_text = text[alert_word.end():comparison.start()] if after_alert else text[:comparison.start()]
+        raw_prefix = text[alert_word.end():comparison.start()] if after_alert else text[:comparison.start()]
+        # Isolate the local metric phrase immediately preceding the operator (not the whole paragraph)
+        local_clause = re.split(r"[,;.\n]|\b(?:and|then|with|where|when|if|while|filter|events|items|records|rows|features)\b", raw_prefix)[-1]
+        metric_text = local_clause.strip() or raw_prefix.strip()
         def _metric_keys(value: Any, prefix: str = "") -> List[str]:
             keys: List[str] = []
             if isinstance(value, dict):
@@ -78,12 +81,17 @@ class DynamicCompilerEngine:
             raise InvalidAlertCondition("Cannot verify the alert metric from the available output schema; provide a numeric output field name.")
         from difflib import SequenceMatcher
         wanted = re.sub(r"[^a-z0-9]+", " ", metric_text).strip()
+        stop_metric_words = {"is", "are", "be", "the", "a", "an", "of", "in", "at", "for", "value", "level"}
+        wanted_tokens = {t for t in wanted.split() if len(t) > 1 and t not in stop_metric_words}
         scored = []
         for key in candidates:
             label = re.sub(r"[^a-z0-9]+", " ", key.lower()).strip()
+            label_tokens = {t for t in label.split() if len(t) > 1}
             score = SequenceMatcher(None, wanted, label).ratio() if wanted else 0.0
             if wanted and (wanted in label or label in wanted):
                 score += 0.5
+            elif wanted_tokens and label_tokens and (wanted_tokens & label_tokens):
+                score += 0.45 * (len(wanted_tokens & label_tokens) / max(1, len(wanted_tokens)))
             scored.append((score, key))
         scored.sort(reverse=True)
         if not scored or scored[0][0] < 0.35:
@@ -244,12 +252,27 @@ class DynamicCompilerEngine:
         if not clean:
             return ""
         # 1. Resolve place/city/airport bounding box via OpenStreetMap Nominatim
-        place_match = re.search(
+        # Skip geocoding when the prompt requests global/worldwide scope or matches technical/agency tokens.
+        is_global_scope = bool(
+            re.search(r"\b(global|globally|worldwide|across the world|entire world|planet-wide|all over the world)\b", clean, flags=re.IGNORECASE)
+        )
+        non_place_tokens = {
+            "usgs", "nasa", "noaa", "ecmwf", "copernicus", "sentinel", "landsat", "modis", "viirs",
+            "stac", "dem", "ndvi", "ndwi", "sam3", "global", "worldwide", "earth", "world",
+            "utc", "json", "geojson", "python", "dashboard", "supabase", "openaq", "firms", "eonet",
+        }
+        place_match = None if is_global_scope else re.search(
             r"\b(?:in|at|over|near|for|around)\s+([A-Z][A-Za-z0-9\s\-]{2,45})",
             clean,
         )
         if place_match:
             place_q = place_match.group(1).strip(" .,;:")
+            first_word = place_q.split()[0].lower().rstrip("-0123456789") if place_q.split() else ""
+            if first_word in non_place_tokens or place_q.lower() in non_place_tokens:
+                place_q = ""
+        else:
+            place_q = ""
+        if place_q:
             try:
                 url = f"https://nominatim.openstreetmap.org/search?q={_uparse.quote(place_q)}&format=json&limit=1"
                 req = _ureq.Request(url, headers={"User-Agent": "Caldrexa/2.0 (geospatial-planner)"})
@@ -312,6 +335,7 @@ class DynamicCompilerEngine:
                 "- Set `needs_trigger=false` for one-time/manual requests. Create a trigger only for an explicit schedule, webhook/event, file watch, or recurring polling request. Never emit a placeholder manual trigger.\n"
                 "- When the request implies multiple datasets, return every relevant source in `sources` with accurate `bbox` and `collection`.\n"
                 "- Set `needs_sam3=true` ONLY when the user explicitly asks for visual object detection/segmentation on satellite or aerial imagery (e.g., counting parked planes or ships in imagery), and set `sam3_target` to the object prompt.\n"
+                "- Check `spatial_mode` on the selected data source: when `spatial_mode` is `global_or_bbox` or `none` and the user asks for global/worldwide data or does not name a specific region, set `requires_location=false`, `bbox=\"\"`, and choose a global collection (such as `default_collection`), NEVER `bbox_query` or a fake whole-world bbox.\n"
                 "- Select only a discovered/verified adapter or an explicit HTTPS API. Treat collection, asset keys, and output fields as dynamic metadata returned by that source; never guess them. For an API not present in the registered catalog, research its documentation, verify the endpoint with a real probe, and return the user-supplied or verified URL. Never guess a URL."
             )
             user_msg = f"{prompt}\n\nOnline research:\n{research_context}" if research_context else prompt
@@ -560,23 +584,44 @@ class DynamicCompilerEngine:
         if not planned_src:
             raise RuntimeError("AI planner did not select a verified data source")
         planned_col = str(ai_plan.get("collection") or "").strip()
-        from core.data_source_registry import DataSourceRegistry
-        cap_info = DataSourceRegistry().get_capability(planned_src, planned_col)
+        from core.data_source_registry import DataSourceRegistry, parse_and_validate_bbox, is_global_extent_bbox
+        ds_reg = DataSourceRegistry()
+        base_cap_info = ds_reg.get_capability(planned_src, "")
+        cap_info = ds_reg.get_capability(planned_src, planned_col)
+        base_spatial_mode = str((base_cap_info or {}).get("spatial_mode") or "")
         cap_spatial_mode = str((cap_info or {}).get("spatial_mode") or "")
 
-        planned_bbox = str(ai_plan.get("bbox") or "").strip()
+        planned_bbox_raw = str(ai_plan.get("bbox") or "").strip()
+        parsed_planned_bbox: Optional[List[float]] = None
+        try:
+            parsed_planned_bbox = parse_and_validate_bbox(planned_bbox_raw)
+        except ValueError:
+            parsed_planned_bbox = None
+        if base_spatial_mode in {"global_or_bbox", "none"} and is_global_extent_bbox(parsed_planned_bbox):
+            parsed_planned_bbox = None
+
         if explicit_bbox:
             resolved_bbox = explicit_bbox
         elif local_info["bbox"]:
             resolved_bbox = local_info["bbox"]
-        elif re.fullmatch(r"-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?", planned_bbox):
-            resolved_bbox = planned_bbox
+        elif parsed_planned_bbox is not None:
+            resolved_bbox = ",".join(str(x) for x in parsed_planned_bbox)
         elif research_bbox:
             resolved_bbox = research_bbox
-        elif cap_spatial_mode in {"global_or_bbox", "none", "place_or_bbox"} or planned_src in {"local_files", "http_api", "api", "database"} or not bool(ai_plan.get("requires_location")):
+        elif (
+            cap_spatial_mode in {"global_or_bbox", "none", "place_or_bbox"}
+            or base_spatial_mode in {"global_or_bbox", "none", "place_or_bbox"}
+            or planned_src in {"local_files", "http_api", "api", "database"}
+            or not bool(ai_plan.get("requires_location"))
+        ):
             resolved_bbox = ""
         else:
             raise InvalidBoundingBox("No verified analysis area was returned. Provide a city, coordinates, boundary file, or bounding box.")
+
+        # Ensure global/unbounded queries on global_or_bbox providers resolve to a valid global collection
+        ds_norm = ds_reg.validate_config({"adapter": "catalog", "source": planned_src, "collection": planned_col, "bbox": resolved_bbox}, strict_runtime=False)
+        if ds_norm.get("collection"):
+            planned_col = str(ds_norm["collection"])
 
         sel = {
             "source": planned_src,
@@ -954,7 +999,7 @@ class DynamicCompilerEngine:
             parsed_alert = self._parse_alert_threshold(prompt, ai_plan.get("output_schema") or ai_plan.get("metrics_schema"))
             if parsed_alert:
                 alert_config = parsed_alert
-            _add_node(alert_id, "output", "Alert", "output", "default", "bell-ring", {"output_mode": "alert", "project_id": project_id, **alert_config, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
+            _add_node(alert_id, "output", "Alerts", "output", "default", "bell-ring", {"output_mode": "alert", "project_id": project_id, **alert_config, "message": f"{title}: New data processed"}, y_pos=320 if want_dashboard else 180)
             edges.append({"id": f"edge_{upstream_for_outputs_id}_{alert_id}", "source": upstream_for_outputs_id, "target": alert_id, "sourceHandle": upstream_for_outputs_port, "targetHandle": "data"})
             next_cloud_node += 1
 
@@ -1384,8 +1429,8 @@ class DynamicCompilerEngine:
                         return cat_map["processing"], {"engine": "external_model", "model_provider": "replicate"}, "External Vision Model"
                     if re.search(r"\b(python|processing|process|script|compute)\b", cl) and "processing" in cat_map:
                         return cat_map["processing"], {"engine": "python"}, "Processing"
-                    if re.search(r"\b(alert|notification|notify)\b", cl) and "output" in cat_map:
-                        return cat_map["output"], {"output_mode": "alert", "condition": "always"}, "Alert"
+                    if re.search(r"\b(alert|alerts|notification|notify)\b", cl) and "output" in cat_map:
+                        return cat_map["output"], {"output_mode": "alert", "condition": "always"}, "Alerts"
                     if re.search(r"\b(report)\b", cl) and "output" in cat_map:
                         return cat_map["output"], {"output_mode": "report"}, "Scientific Report"
                     if re.search(r"\b(export)\b", cl) and "output" in cat_map:
@@ -1533,7 +1578,7 @@ class DynamicCompilerEngine:
                 if height_match:
                     target.setdefault("style", {})["height"] = float(height_match.group(1))
                 changes.append(f"resized {target['id']}")
-            elif threshold_match and (t_type == "output" or "threshold" in cfg):
+            elif threshold_match and (t_type in {"output", "alert"} or "threshold" in cfg):
                 cfg["threshold"] = float(threshold_match.group(1)); changes.append(f"updated alert threshold on {target['id']}")
             elif bbox_match and (t_type == "data" or "bbox" in cfg):
                 cfg["bbox"] = ",".join(bbox_match.group(i) for i in range(1, 5)); changes.append(f"updated bbox on {target['id']}")

@@ -22,6 +22,24 @@ BBOX_RE = re.compile(
 )
 
 
+_GLOBAL_SENTINEL_BBOX_TOKENS = {
+    "global", "globally", "world", "worldwide", "earth", "planet",
+    "all", "none", "null", "auto", "n/a", "na", "any",
+}
+
+
+def is_global_extent_bbox(bbox: Optional[List[float]]) -> bool:
+    """Return True when a numeric bbox covers essentially the entire globe."""
+    return bool(
+        bbox
+        and len(bbox) == 4
+        and bbox[0] <= -175.0
+        and bbox[2] >= 175.0
+        and bbox[1] <= -80.0
+        and bbox[3] >= 80.0
+    )
+
+
 def parse_and_validate_bbox(raw: Any) -> Optional[List[float]]:
     """Parse a 4-tuple or comma-separated WGS84 bbox and verify bounds."""
     if raw is None:
@@ -34,7 +52,7 @@ def parse_and_validate_bbox(raw: Any) -> Optional[List[float]]:
             raise ValueError(f"Invalid bounding box coordinates: {raw}") from exc
     else:
         txt = str(raw).strip()
-        if not txt:
+        if not txt or txt.lower() in _GLOBAL_SENTINEL_BBOX_TOKENS:
             return None
         m = BBOX_RE.match(txt)
         if not m:
@@ -1048,8 +1066,9 @@ class DataSourceRegistry:
             }
 
         collection = str(cfg.get("collection") or "").strip()
+        base_cap = self.get_capability(source, "")
         cap = self.get_capability(source, collection)
-        if cap is None:
+        if cap is None or base_cap is None:
             valid_keys = ", ".join(s["source"] for s in self.discover_catalog_sources())
             errors.append(f"Unknown catalog source '{source}'. Verified sources: {valid_keys}.")
             return {
@@ -1065,10 +1084,31 @@ class DataSourceRegistry:
             missing_params.append("collection")
             errors.append(f"Catalog source '{source}' requires a 'collection' (e.g. {', '.join((cap.get('collections') or [])[:4])}).")
 
-        spatial_mode = str(cap.get("spatial_mode") or "bbox_required")
         bbox, bbox_err = self.resolve_available_bbox(inputs, cfg)
         if bbox_err:
             errors.append(bbox_err)
+
+        base_spatial_mode = str(base_cap.get("spatial_mode") or "bbox_required")
+        # Full-planet bounding boxes on global-capable sources map to native global feed scope.
+        if base_spatial_mode in {"global_or_bbox", "none"} and is_global_extent_bbox(bbox):
+            bbox = None
+
+        # Generic capability-driven collection resolution:
+        # When a provider natively supports global queries (`base_spatial_mode == "global_or_bbox"`)
+        # and no regional bbox was supplied, never fail because a regional-only sub-collection override
+        # (whose override sets `spatial_mode == "bbox_required"`) was selected; resolve to the provider's
+        # verified default global collection automatically.
+        spatial_mode = str(cap.get("spatial_mode") or "bbox_required")
+        if (
+            base_spatial_mode == "global_or_bbox"
+            and bbox is None
+            and not str(cfg.get("file_path") or "").strip()
+            and spatial_mode == "bbox_required"
+            and not bool(cfg.get("require_explicit_bbox"))
+        ):
+            collection = str(base_cap.get("default_collection") or "")
+            cap = self.get_capability(source, collection) or base_cap
+            spatial_mode = str(cap.get("spatial_mode") or base_spatial_mode)
 
         if spatial_mode == "bbox_required":
             has_aoi_file = bool(str(cfg.get("file_path") or "").strip())

@@ -171,17 +171,17 @@ class NodeRegistry:
     CORE_NODE_TYPES = {
         "trigger",
         "data",
+        "storage",
         "processing",
         "logic",
-        "storage",
         "output",
     }
     CORE_NODE_PRIORITY = {
         "trigger": 0,
         "data": 1,
-        "processing": 2,
-        "logic": 3,
-        "storage": 4,
+        "storage": 2,
+        "processing": 3,
+        "logic": 4,
         "output": 5,
     }
 
@@ -227,8 +227,19 @@ class NodeRegistry:
 
     @classmethod
     def load_builtins(cls) -> None:
-        """Import the six universal core nodes and any persisted custom nodes."""
-        import core.nodes.pipeline_nodes  # noqa: F401
+        """Import the 6 universal core nodes and any persisted custom nodes."""
+        from core.nodes import pipeline_nodes as _pn
+        cls._nodes.pop("alert", None)
+        for core_cls in (
+            _pn.TriggerNode,
+            _pn.DataNode,
+            _pn.StorageNode,
+            _pn.ProcessingNode,
+            _pn.LogicNode,
+            _pn.OutputNode,
+        ):
+            if core_cls.node_type not in cls._nodes:
+                cls.register(core_cls)
         from core.nodes.custom_registry import load_custom_nodes
         load_custom_nodes()
         import importlib

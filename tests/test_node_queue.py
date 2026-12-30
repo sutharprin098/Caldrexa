@@ -55,7 +55,7 @@ class TestCoreNodeArchitecture(unittest.TestCase):
         NodeRegistry.load_builtins()
         catalog = NodeRegistry.get_catalog()
         node_types = {n["node_type"] for n in catalog}
-        expected = {"trigger", "data", "processing", "logic", "storage", "output"}
+        expected = {"trigger", "data", "storage", "processing", "logic", "output"}
         self.assertEqual(node_types, expected)
         self.assertNotIn("wait", node_types)
         self.assertNotIn("resume", node_types)

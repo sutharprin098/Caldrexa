@@ -88,7 +88,7 @@ class AutonomousGeospatialEngine:
 
         sys_prompt = (
             "You are Caldrexa Unified Autonomous Geospatial Agent.\n"
-            "Architecture: Caldrexa workflows use ONLY the 6 Universal Core Nodes (`trigger`, `data`, `processing`, `logic`, `storage`, `output`) plus any custom nodes (`create_custom_node`).\n"
+            "Architecture: Caldrexa workflows use ONLY the 6 Universal Core Nodes (`trigger`, `data`, `processing`, `logic`, `storage`, `output`) plus any custom nodes (`create_custom_node`). Alerts are an Output mode.\n"
             "Rules:\n"
             "1. Never invent data, coordinates, citations, or fake metrics.\n"
             "2. Check `discover_data_capabilities` / `discover_stac_datasets` / `probe_api_endpoint` first. Global feeds (`spatial_mode='global_or_bbox'`) do NOT require a bbox.\n"

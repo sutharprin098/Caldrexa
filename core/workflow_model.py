@@ -21,18 +21,18 @@ import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-UNIVERSAL_NODE_TYPES = {"trigger", "data", "processing", "logic", "storage", "output"}
+UNIVERSAL_NODE_TYPES = {"trigger", "data", "storage", "processing", "logic", "output"}
 
 SAM3_REPLICATE_MODEL = "mattsays/sam3-image:d73db077226443ba4fafd34e233b3626b552eac2a433f90c7c32a9ac89bd9e72"
 
-# Canonical mapping from every legacy or n8n node identifier to one of the 6 universal core nodes.
+# Canonical mapping from every legacy or n8n node identifier to one of the 6 core nodes.
 LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     # 1. Trigger
     "trigger": "trigger",
     "n8n-nodes-base.webhook": "trigger",
     "n8n-nodes-base.scheduleTrigger": "trigger",
     "n8n-nodes-base.manualTrigger": "trigger",
-    # 2. Data
+    # 2. Data Source
     "data": "data",
     "data_source": "data",
     "local_data": "data",
@@ -40,7 +40,7 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "api_request": "data",
     "http_api": "data",
     "n8n-nodes-base.httpRequest": "data",
-    # 3. Processing
+    # 3. Python & AI Processing
     "processing": "processing",
     "python_process": "processing",
     "custom_python": "processing",
@@ -48,8 +48,9 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "ai_prompt": "processing",
     "replicate_sam3": "processing",
     "gas_agent": "processing",
-    # 4. Logic
+    # 4. Workflow Control
     "logic": "logic",
+    "workflow_control": "logic",
     "condition_if": "logic",
     "n8n-nodes-base.if": "logic",
     "switch_router": "logic",
@@ -60,14 +61,16 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "wait": "logic",
     "human_approval": "logic",
     "subworkflow": "logic",
-    # 5. Storage
+    # 5. Data Storage
     "storage": "storage",
     "data_storage": "storage",
     "supabase_database": "storage",
-    # 6. Output
+    # 6. Dashboard & Alerts
     "output": "output",
+    "dashboard": "output",
     "output_dashboard": "output",
     "alert": "output",
+    "alerts": "output",
 }
 
 
@@ -169,10 +172,11 @@ def migrate_legacy_node_config(raw_type: str, merged_params: Dict[str, Any], dat
             cfg.setdefault("backend", "local")
 
     elif canonical == "output":
-        if rt == "output_dashboard":
-            cfg["output_mode"] = "dashboard"
-        elif rt == "alert":
+        if rt in {"alert", "alerts"}:
             cfg["output_mode"] = "alert"
+            cfg.setdefault("condition", "always")
+        elif rt in {"output_dashboard", "dashboard"}:
+            cfg["output_mode"] = "dashboard"
         else:
             cfg.setdefault("output_mode", "dashboard")
 
@@ -346,6 +350,8 @@ def _harmonize_migrated_edge_ports(nodes: List[Dict[str, Any]], edges: List[Dict
                 sh = "merged" if op == "merge" else "result"
             elif st == "output" and sh in {"default"}:
                 sh = "output"
+            elif st == "alert" and sh in {"default", "result"}:
+                sh = "alert"
             edge["sourceHandle"] = sh
 
         if tgt:
@@ -364,7 +370,7 @@ def _harmonize_migrated_edge_ports(nodes: List[Dict[str, Any]], edges: List[Dict
                     edge["targetHandle"] = "items" if op == "loop" else "data"
                 else:
                     edge["targetHandle"] = th
-            elif tt == "output":
+            elif tt in {"output", "alert"}:
                 edge["targetHandle"] = "result" if th == "result" else "data"
 
 

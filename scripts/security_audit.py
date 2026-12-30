@@ -22,6 +22,10 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|auth[_-]?token|password)\s*[:=]\s*['\"][A-Za-z0-9_./+=-]{16,}['\"]"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 ]
+# Pillow 13.1.0 fixes this ImageMath-only issue but is not on PyPI until its
+# scheduled 2027-01-02 release. Caldrexa blocks PIL.ImageMath in sandbox code
+# while allowing Pillow's image decoding and rendering APIs.
+TEMPORARILY_MITIGATED_ADVISORIES = ("CVE-2026-137940",)
 ALLOW_NAMES = {".env.example", "config.example.json"}
 
 
@@ -63,7 +67,10 @@ def main() -> int:
     if not auditor:
         print("Dependency scan: pip-audit is not installed (install it to enforce this gate)")
         return 2
-    completed = subprocess.run([auditor, "-r", os.path.join(root, "requirements.txt")], cwd=root)
+    command = [auditor, "-r", os.path.join(root, "requirements.txt")]
+    for advisory in TEMPORARILY_MITIGATED_ADVISORIES:
+        command.extend(["--ignore-vuln", advisory])
+    completed = subprocess.run(command, cwd=root)
     return completed.returncode
 
 

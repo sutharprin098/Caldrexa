@@ -801,17 +801,20 @@
           Add blocks from the left palette, connect them, configure each step, and run your pipeline — with no AI dependency required.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5 pointer-events-auto">
-          <button type="button" onclick="addCatalogNodeToCanvas('data_source')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Data Block
+          <button type="button" onclick="addCatalogNodeToCanvas('data')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Data Source
           </button>
-          <button type="button" onclick="addCatalogNodeToCanvas('local_data')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#10B981] text-xs font-mono font-semibold cursor-pointer transition">
-            + Local Data / Raster
+          <button type="button" onclick="addCatalogNodeToCanvas('processing')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Python &amp; AI
           </button>
-          <button type="button" onclick="addCatalogNodeToCanvas('python_process')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Python Block
+          <button type="button" onclick="addCatalogNodeToCanvas('logic')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#10B981] text-xs font-mono font-semibold cursor-pointer transition">
+            + Workflow Control
           </button>
-          <button type="button" onclick="addCatalogNodeToCanvas('output_dashboard')" class="px-3.5 py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] text-xs font-mono font-semibold cursor-pointer transition">
-            + Dashboard Block
+          <button type="button" onclick="addCatalogNodeToCanvas('output')" class="px-3.5 py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] text-xs font-mono font-semibold cursor-pointer transition">
+            + Dashboard
+          </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('output', { output_mode: 'alert', title: 'Alerts' })" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F59E0B] text-xs font-mono font-semibold cursor-pointer transition">
+            + Alerts
           </button>
         </div>
       </div>
@@ -1228,21 +1231,29 @@
     function getBlockTheme(nodeOrType, catFallback = '') {
       const t = String(nodeOrType?.data?.node_type || nodeOrType?.type || nodeOrType || '').toLowerCase();
       const c = String(nodeOrType?.data?.category || catFallback || '').toLowerCase();
-      if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'EVENT' };
-      if (t === 'local_data') return { color: '#0EA5E9', label: 'LOCAL FILE' };
-      if (t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') return { color: '#18181B', label: 'DATA / API' };
-      if (t === 'switch_router') return { color: '#8B5CF6', label: 'ROUTER' };
-      if (t === 'merge') return { color: '#06B6D4', label: 'MERGE' };
-      if (t === 'loop') return { color: '#F59E0B', label: 'LOOP' };
-      if (t === 'subworkflow') return { color: '#6366F1', label: 'SUBFLOW' };
-      if (t === 'human_approval' || t === 'wait') return { color: '#EC4899', label: 'CONTROL' };
-      if (t === 'condition_if' || c.includes('logic')) return { color: '#18181B', label: 'LOGIC' };
-      if (t === 'ai_prompt' || t === 'replicate_sam3' || t.includes('ai')) return { color: '#F472B6', label: 'AI BLOCK' };
-      if (t === 'data_storage' || c.includes('storage')) return { color: '#18181B', label: 'STORAGE' };
-      if (t === 'supabase_database') return { color: '#3ECF8E', label: 'SUPABASE' };
-      if (t === 'output_dashboard' || c === 'output') return { color: '#F472B6', label: 'DASHBOARD' };
-      if (t === 'alert' || c === 'alert') return { color: '#F472B6', label: 'ALERT' };
-      return { color: '#18181B', label: 'PYTHON' };
+      const cfg = nodeOrType?.data?.config || {};
+      if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'TRIGGER' };
+      if (t === 'data' || t === 'local_data' || t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') {
+        if (cfg.adapter === 'local' || t === 'local_data') return { color: '#0EA5E9', label: 'LOCAL DATA' };
+        if (cfg.adapter === 'api' || t === 'http_request' || t === 'api_request') return { color: '#0284C7', label: 'API DATA' };
+        return { color: '#18181B', label: 'DATA SOURCE' };
+      }
+      if (t === 'logic' || t === 'workflow_control' || t === 'condition_if' || t === 'switch_router' || t === 'merge' || t === 'loop' || t === 'wait' || t === 'human_approval' || c.includes('control') || c.includes('logic')) {
+        return { color: '#8B5CF6', label: 'CONTROL' };
+      }
+      if (t === 'storage' || t === 'data_storage' || t === 'supabase_database' || c.includes('storage')) {
+        return { color: '#10B981', label: 'STORAGE' };
+      }
+      if (t === 'alert' || c === 'alert' || (t === 'output' && cfg.output_mode === 'alert')) {
+        return { color: '#F59E0B', label: 'ALERTS' };
+      }
+      if (t === 'output' || t === 'output_dashboard' || c === 'output') {
+        return { color: '#F472B6', label: 'DASHBOARD' };
+      }
+      if (t === 'processing' && (cfg.engine === 'ai_llm' || cfg.engine === 'external_model')) {
+        return { color: '#EC4899', label: 'AI / MODEL' };
+      }
+      return { color: '#18181B', label: 'PYTHON & AI' };
     }
 
     function getBlockSummary(node) {
@@ -1253,18 +1264,32 @@
         if (cfg.schedule_interval && cfg.schedule_interval !== 'none (manual)') return `${cfg.schedule_interval.replace(/_/g, ' ')}`;
         return `${cfg.mode || 'manual'} trigger`;
       }
-      if (nt === 'local_data') return `${(cfg.file_path || 'upload file').split(/[\\/]/).pop()}`;
-      if (nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
-      if (nt === 'condition_if') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
-      if (nt === 'switch_router') return `route by ${cfg.field || 'value'}`;
-      if (nt === 'merge') return `merge (${cfg.mode || 'combine'})`;
-      if (nt === 'loop') return `batch (${cfg.items_field || 'features'})`;
-      if (nt === 'subworkflow') return `flow ${cfg.project_id || cfg.workflow_id || 'subworkflow'}`;
-      if (nt === 'output_dashboard') return `/${cfg.project_id || '001'}/dashboard (${cfg.render_mode || 'instant'})`;
-      if (nt === 'supabase_database') return `SQL / API • ${cfg.supabase_project_ref || 'project ref required'}`;
-      if (nt === 'alert') return `${cfg.metric_key || 'metric'} ${cfg.condition || '>='} ${cfg.threshold ?? 0.7}`;
-      if (nt === 'ai_prompt') return `${String(cfg.user_prompt || 'Prompt AI').slice(0, 28)}`;
-      if (nt === 'data_source') return `${cfg.source || 'planetary_computer'} • ${cfg.collection || 'dataset'}`;
+      if (nt === 'data' || nt === 'data_source' || nt === 'local_data' || nt === 'http_request' || nt === 'api_request') {
+        if (cfg.adapter === 'local' || nt === 'local_data') return `${(cfg.file_path || 'local file').split(/[\\/]/).pop()}`;
+        if (cfg.adapter === 'api' || nt === 'http_request' || nt === 'api_request') return `${cfg.method || 'GET'} ${(cfg.url || '').replace(/^https?:\/\//, '').slice(0, 26)}`;
+        if (cfg.adapter === 'database') return `${cfg.db_provider || 'sqlite'} query`;
+        if (cfg.adapter === 'cloud_storage') return `${cfg.storage_provider || 's3'}://${cfg.bucket || 'bucket'}`;
+        return `${cfg.source || 'catalog'} • ${cfg.collection || 'global/auto'}`;
+      }
+      if (nt === 'logic' || nt === 'condition_if' || nt === 'switch_router' || nt === 'merge' || nt === 'loop') {
+        const op = cfg.operation || (nt === 'condition_if' ? 'condition' : nt);
+        if (op === 'condition') return `if ${String(cfg.expression || 'True').slice(0, 28)}`;
+        if (op === 'switch') return `route by ${cfg.field || 'value'}`;
+        if (op === 'merge') return `merge (${cfg.mode || 'append'})`;
+        if (op === 'loop') return `loop (${cfg.items_field || 'features'})`;
+        return `control • ${op}`;
+      }
+      if (nt === 'storage' || nt === 'data_storage' || nt === 'supabase_database') {
+        return `${cfg.backend || 'local'} storage • ${cfg.collection || cfg.db_provider || 'records'}`;
+      }
+      if (nt === 'alert' || (nt === 'output' && cfg.output_mode === 'alert')) {
+        return `${cfg.metric_key || 'event'} ${cfg.condition || 'always'} ${cfg.condition === 'always' ? '' : (cfg.threshold ?? 0)}`.trim();
+      }
+      if (nt === 'output' || nt === 'output_dashboard') {
+        return `/${cfg.project_id || currentProjectId || 'app'}/dashboard`;
+      }
+      if (nt === 'processing' && cfg.engine === 'ai_llm') return `AI • ${String(cfg.user_prompt || 'Reasoning').slice(0, 26)}`;
+      if (nt === 'processing' && cfg.engine === 'external_model') return `Model • ${String(cfg.prompt || cfg.model_id || 'Vision').slice(0, 24)}`;
       const codeStr = cfg.code || node?.data?.generated_code || '';
       if (codeStr) return `${codeStr.split('\n').length} lines Python`;
       return node?.data?.role || nt || 'Block';
@@ -1610,9 +1635,29 @@
       }
     }
 
-    async function addCatalogNodeToCanvas(nodeType) {
+    async function addCatalogNodeToCanvas(nodeType, presetConfig = null) {
       if (!coreNodesCatalog.length) await loadCoreNodesCatalog();
-      const schema = coreNodesCatalog.find(n => n.node_type === nodeType);
+      const aliasMap = {
+        data_source: ['data', { adapter: 'catalog' }],
+        local_data: ['data', { adapter: 'local' }],
+        http_request: ['data', { adapter: 'api' }],
+        api_request: ['data', { adapter: 'api' }],
+        python_process: ['processing', { engine: 'python' }],
+        ai_prompt: ['processing', { engine: 'ai_llm' }],
+        condition_if: ['logic', { operation: 'condition' }],
+        switch_router: ['logic', { operation: 'switch' }],
+        merge: ['logic', { operation: 'merge' }],
+        loop: ['logic', { operation: 'loop' }],
+        data_storage: ['storage', { backend: 'local' }],
+        supabase_database: ['storage', { backend: 'database', db_provider: 'supabase' }],
+        output_dashboard: ['output', { output_mode: 'dashboard' }],
+        dashboard: ['output', { output_mode: 'dashboard' }],
+        alert: ['output', { output_mode: 'alert' }],
+        workflow_control: ['logic', { operation: 'condition' }],
+      };
+      const mapped = aliasMap[nodeType] || [nodeType, null];
+      const canonicalType = mapped[0];
+      const schema = coreNodesCatalog.find(n => n.node_type === canonicalType);
       if (!schema) {
         showToast('Node catalog is unavailable. Please retry.', true, 3500);
         return;
@@ -1623,6 +1668,8 @@
       while (nodes.some(n => n.id === nodeId)) nodeId = `${baseId}_${suffix++}`;
       const defaultConfig = {};
       (schema.config_schema || []).forEach(f => { defaultConfig[f.name] = f.default; });
+      if (mapped[1]) Object.assign(defaultConfig, mapped[1]);
+      if (presetConfig && typeof presetConfig === 'object') Object.assign(defaultConfig, presetConfig);
       if ('project_id' in defaultConfig && typeof currentProjectId !== 'undefined' && currentProjectId) {
         defaultConfig.project_id = currentProjectId;
       }
@@ -1770,7 +1817,8 @@
                 node_id: nodeId,
                 node_type: nObj?.type || nObj?.data?.node_type,
                 title: nObj?.data?.title || nodeId,
-                error: job.error || 'Execution failed'
+                error: job.error || 'Execution failed',
+                logs: job.logs || []
               });
               nodeExecutionData[nodeId] = {
                 input: {},
@@ -1783,14 +1831,15 @@
         }
 
         if (finalStatus === 'failed' && failedJobs.length && autoFixAttempt < 2) {
-          showToast("Pipeline failed — AI is auto-fixing...", false, 3500);
-          appendChatMessage('bot', `<div class="text-xs font-mono text-amber-600 dark:text-amber-400">Detected failure on ${failedJobs.map(f => f.title).join(', ')} — AI auto-healing &amp; retrying...</div>`);
+          showToast("Pipeline failed — AI is diagnosing & repairing...", false, 3500);
+          appendChatMessage('bot', `<div class="text-xs font-mono text-amber-600 dark:text-amber-400">Detected failure on ${failedJobs.map(f => f.title).join(', ')} — diagnosing root cause &amp; repairing...</div>`);
           try {
             const fixResp = await fetch(`${API_BASE}/api/pipeline/auto-fix`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 project_id: currentProjectId || null,
+                run_id: runId || null,
                 nodes,
                 edges,
                 failed_jobs: failedJobs,
@@ -1798,14 +1847,15 @@
               })
             });
             const fixData = await fixResp.json();
-            if (fixData && fixData.guidance) {
+            if (fixData && fixData.status === 'fixed' && Array.isArray(fixData.nodes) && (fixData.fixes || []).length && fixData.can_retry !== false) {
+              nodes = fixData.nodes;
+              if (Array.isArray(fixData.edges)) edges = fixData.edges;
+              renderCanvasGraph();
+              appendChatMessage('bot', `<div class="text-xs text-emerald-600 dark:text-emerald-400 font-medium">Autonomous Self-Healed: ${fixData.fixes.join('; ')}</div>`);
+              return await executeWorkflow(isSilent, autoFixAttempt + 1);
+            } else if (fixData && fixData.guidance) {
               appendChatMessage('bot', `<div class="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">${escapeInspectorText(fixData.guidance)}</div>`);
               showToast(fixData.guidance, true, 5000);
-            } else if (fixData && Array.isArray(fixData.nodes) && (fixData.fixes || []).length) {
-              nodes = fixData.nodes;
-              renderCanvasGraph();
-              appendChatMessage('bot', `<div class="text-xs text-emerald-600 dark:text-emerald-400 font-medium">AI Auto-Fixed: ${fixData.fixes.join('; ')}</div>`);
-              return await executeWorkflow(isSilent, autoFixAttempt + 1);
             }
           } catch (_) {}
         }
@@ -1815,7 +1865,7 @@
         } else {
           showToast(finalStatus === 'completed' ? "Workflow completed!" : (finalStatus === 'cancelled' ? "Workflow stopped." : "Workflow failed — inspect node logs."), false, 2800);
         }
-        const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
+        const dashNode = nodes.find(n => ['output', 'output_dashboard'].includes(n.type || n.data?.node_type) && (n.data?.config?.output_mode || 'dashboard') !== 'alert');
         if (finalStatus === 'completed' && dashNode) {
           showProjectDashboardButton(dashNode.data?.config?.project_id || currentProjectId);
         }
@@ -1906,7 +1956,7 @@
     }
 
     function openMainDashboard() {
-      const dashNode = nodes.find(n => (n.type || n.data?.node_type) === 'output_dashboard');
+      const dashNode = nodes.find(n => ['output', 'output_dashboard'].includes(n.type || n.data?.node_type));
       const pid = dashNode?.data?.config?.project_id || currentProjectId || '';
       if (!pid) { showToast('Create a workflow first to open its dashboard.'); return; }
       fetch(`${API_BASE}/api/projects/${encodeURIComponent(pid)}/flow`, {
@@ -2019,7 +2069,7 @@
             if (titleEl) titleEl.innerText = workflowTitle;
             renderCanvasGraph();
             restoreProjectExecCache(currentProjectId);
-            if (nodes.some(n => (n.type || n.data?.node_type) === 'output_dashboard')) {
+            if (nodes.some(n => ['output', 'output_dashboard'].includes(n.type || n.data?.node_type))) {
               showProjectDashboardButton(currentProjectId);
             }
           }
@@ -2479,7 +2529,7 @@
             <button type="button" onclick="copyTextToClipboard('${webhookUrl}', 'Webhook URL')" class="px-2.5 py-1 rounded bg-[#F59E0B] text-white font-mono text-[10px] font-semibold cursor-pointer shrink-0">Copy</button>
           </div>
         </div>` : '';
-      const designerBoxHtml = (d.node_type === 'output_dashboard' || node.type === 'output_dashboard') ? `
+      const designerBoxHtml = (['output', 'output_dashboard'].includes(d.node_type || node.type)) ? `
         <div class="p-3 rounded-xl bg-[#FBCFE8]/30 dark:bg-[#F472B6]/10 border border-[#F472B6]/40 space-y-2">
           <div class="flex items-center justify-between">
             <span class="font-mono text-[10px] uppercase font-semibold text-[#18181B] dark:text-[#FBCFE8]">Canva / App Inventor Mode</span>
@@ -2490,7 +2540,7 @@
             <button type="button" onclick="openMainDashboard()" class="py-1.5 px-2.5 rounded-full border border-[#E4E4E7] dark:border-[#27272A] font-mono text-[10px] uppercase cursor-pointer">View App</button>
           </div>
         </div>` : '';
-      const pythonPackageManagerHtml = (d.node_type === 'python_process' || node.type === 'python_process') ? `
+      const pythonPackageManagerHtml = (['processing', 'python_process'].includes(d.node_type || node.type)) ? `
         <div class="p-3 rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/5 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span id="packageManagerLabel" class="font-mono text-[10px] font-semibold uppercase text-[#0284C7] dark:text-[#38BDF8]">Packages</span>
@@ -2508,6 +2558,7 @@
         </div>` : '';
       document.getElementById('inspectorBodyConfig').innerHTML = titleFieldHtml + webhookBoxHtml + designerBoxHtml + pythonPackageManagerHtml + schema.map(f => {
         const val = cfg[f.name] !== undefined ? cfg[f.name] : (f.default ?? '');
+        const showWhenAttr = f.show_when ? `data-show-when='${JSON.stringify(f.show_when).replace(/'/g, "&#39;")}'` : '';
         if (f.field_type === 'code' || f.field_type === 'geojson') {
           const starterBar = f.name === 'code' ? `
             <div class="flex items-center gap-1.5">
@@ -2520,7 +2571,7 @@
               </select>
             </div>` : '';
           return `
-            <div class="space-y-1">
+            <div class="space-y-1" ${showWhenAttr}>
               <div class="flex items-center justify-between gap-2">
                 <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
                 ${starterBar}
@@ -2530,27 +2581,29 @@
         }
         if (f.field_type === 'boolean') {
           return `
-            <label class="flex items-center gap-2 cursor-pointer py-1">
-              <input type="checkbox" data-cfg-key="${f.name}" ${val ? 'checked' : ''} class="rounded border-[#E4E4E7]" />
+            <label class="flex items-center gap-2 cursor-pointer py-1" ${showWhenAttr}>
+              <input type="checkbox" data-cfg-key="${f.name}" onchange="syncInspectorFieldVisibility()" ${val ? 'checked' : ''} class="rounded border-[#E4E4E7]" />
               <span class="text-xs font-medium">${f.label || f.name}</span>
             </label>`;
         }
         if (f.field_type === 'select' && Array.isArray(f.options)) {
           const dsMap = window.sourceDatasetsMap || {};
-          const effectiveOpts = (f.name === 'collection' && d.node_type === 'data_source' && Array.isArray(dsMap[cfg.source || 'planetary_computer']))
+          const effectiveOpts = (f.name === 'collection' && ['data', 'data_source'].includes(d.node_type || node.type) && Array.isArray(dsMap[cfg.source || 'planetary_computer']))
             ? dsMap[cfg.source || 'planetary_computer']
             : f.options;
           const opts = effectiveOpts.map(o => `<option value="${o}" ${String(val) === String(o) ? 'selected' : ''}>${o}</option>`).join('');
-          const onChg = (f.name === 'source' && d.node_type === 'data_source') ? `onchange="onDataSourceChanged(this.value)"` : '';
+          const onChg = (f.name === 'source' && ['data', 'data_source'].includes(d.node_type || node.type))
+            ? `onchange="onDataSourceChanged(this.value); syncInspectorFieldVisibility();"`
+            : `onchange="syncInspectorFieldVisibility();"`;
           return `
-            <div class="space-y-1">
+            <div class="space-y-1" ${showWhenAttr}>
               <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
               <select data-cfg-key="${f.name}" ${onChg} class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]">${opts}</select>
             </div>`;
         }
         if (f.field_type === 'file') {
           return `
-            <div class="space-y-1">
+            <div class="space-y-1" ${showWhenAttr}>
               <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
               <div class="flex items-center gap-1.5">
                 <input type="text" data-cfg-key="${f.name}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="Path or upload .geojson / .shp / .kmz"
@@ -2563,19 +2616,20 @@
         }
         if (f.field_type === 'password') {
           return `
-            <div class="space-y-1">
+            <div class="space-y-1" ${showWhenAttr}>
               <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
               <input type="password" autocomplete="new-password" data-cfg-key="${f.name}" value="" placeholder="${f.placeholder || 'Saved in encrypted vault; leave blank to keep current'}"
                      class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
             </div>`;
         }
         return `
-          <div class="space-y-1">
+          <div class="space-y-1" ${showWhenAttr}>
             <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
             <input type="text" data-cfg-key="${f.name}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="${f.placeholder || ''}"
                    class="w-full px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[11px] outline-none focus:border-[#F472B6]" />
           </div>`;
       }).join('');
+      syncInspectorFieldVisibility();
 
       // 2. Render Pre-Built Preview View (auto-selected by output type)
       const exec = nodeExecutionData[nodeId];
@@ -2721,11 +2775,29 @@
       sendAiPrompt();
     }
 
-    // One autonomous chat handles questions, workflow edits, execution, and repair.
-    let chatMode = 'agent';
+    // Unified autonomous chat interface (no manual mode toggles).
+    let chatMode = 'auto';
     let chatAttachments = [];
 
-    function setChatMode(_mode) { chatMode = 'agent'; }
+    function syncInspectorFieldVisibility() {
+      const container = document.getElementById('inspectorBodyConfig');
+      if (!container) return;
+      const values = {};
+      container.querySelectorAll('[data-cfg-key]').forEach(el => {
+        const k = el.getAttribute('data-cfg-key');
+        values[k] = el.type === 'checkbox' ? el.checked : el.value;
+      });
+      container.querySelectorAll('[data-show-when]').forEach(wrapper => {
+        try {
+          const rule = JSON.parse(wrapper.getAttribute('data-show-when') || '{}');
+          const visible = Object.entries(rule).every(([depKey, allowed]) => {
+            const cur = String(values[depKey] ?? '');
+            return Array.isArray(allowed) ? allowed.map(String).includes(cur) : String(allowed) === cur;
+          });
+          wrapper.classList.toggle('hidden', !visible);
+        } catch (_) {}
+      });
+    }
 
     function renderChatAttachments() {
       const box = document.getElementById('chatAttachmentChips');
@@ -2970,7 +3042,7 @@
             const titleEl = document.getElementById('workflowTitleDisplay');
             if (titleEl) titleEl.innerText = workflowTitle;
             renderCanvasGraph();
-            if (nodes.some(n => (n.type || n.data?.node_type) === 'output_dashboard')) {
+            if (nodes.some(n => ['output', 'output_dashboard'].includes(n.type || n.data?.node_type))) {
               showProjectDashboardButton(newPid);
             }
           }
@@ -2999,8 +3071,8 @@
             const prev = nodes[nodes.length - 2];
             const prevType = prev.type || prev.data?.node_type || '';
             const nextType = data.node.type || data.node.data?.node_type || '';
-            const sourceHandle = prevType === 'trigger' ? 'event' : (['data_source', 'local_data'].includes(prevType) ? 'data' : 'result');
-            const targetHandle = ['data_source', 'local_data', 'trigger'].includes(nextType) ? 'event' : 'data';
+            const sourceHandle = prevType === 'trigger' ? 'event' : (['data', 'storage', 'data_source', 'local_data'].includes(prevType) ? 'data' : 'result');
+            const targetHandle = ['trigger'].includes(nextType) ? 'event' : 'data';
             edges.push({
               id: `edge_${prev.id}_${data.node.id}`,
               source: prev.id,

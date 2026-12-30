@@ -30,7 +30,7 @@ from core.universal_data_engine import UniversalDataEngine, select_bands_dynamic
 def test_single_universal_data_node_and_full_provider_coverage():
     NodeRegistry.load_builtins()
     catalog_types = {item["node_type"] for item in NodeRegistry.get_catalog(include_extended=True)}
-    assert catalog_types == {"trigger", "data", "processing", "logic", "storage", "output"}
+    assert catalog_types == {"trigger", "data", "storage", "processing", "logic", "output"}
 
     expected_providers = {
         # Satellite

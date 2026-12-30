@@ -18,7 +18,7 @@ from core.visualization_registry import VisualizationRegistry
 def test_registry_exposes_control_and_execution_metadata():
     catalog = get_compact_node_catalog()
     by_type = {item["node_type"]: item for item in catalog}
-    assert set(by_type) == {"trigger", "data", "processing", "logic", "storage", "output"}
+    assert set(by_type) == {"trigger", "data", "storage", "processing", "logic", "output"}
     assert {"wait", "loop", "merge", "branching"}.issubset(set(by_type["logic"]["capabilities"]))
     assert "execution_requirements" in by_type["logic"]
     assert any(port["name"] == "item" for port in by_type["logic"]["outputs"])

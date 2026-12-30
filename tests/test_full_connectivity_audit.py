@@ -116,7 +116,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
         core_only = {n["node_type"] for n in NodeRegistry.get_catalog(include_extended=False)}
         self.assertEqual(
             core_only,
-            {"trigger", "data", "processing", "logic", "storage", "output"},
+            {"trigger", "data", "storage", "processing", "logic", "output"},
         )
 
         client = TestClient(backend_server.app)
@@ -124,7 +124,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         catalog_nodes = {n["node_type"]: n for n in resp.json()["nodes"]}
         expected_extended = {
-            "trigger", "data", "processing", "logic", "storage", "output",
+            "trigger", "data", "storage", "processing", "logic", "output",
         }
         self.assertTrue(expected_extended.issubset(set(catalog_nodes.keys())), f"Missing nodes: {expected_extended - set(catalog_nodes.keys())}")
 
@@ -475,14 +475,14 @@ class TestFullConnectivityAudit(unittest.TestCase):
                         }"""
                     )
 
-                    # The Studio exposes six universal core nodes; provider and
+                    # The Studio exposes the 6 universal core nodes; provider and
                     # algorithm variants are configured within those nodes.
                     page.wait_for_function("() => typeof coreNodesCatalog !== 'undefined' && Array.isArray(coreNodesCatalog) && coreNodesCatalog.length === 6", timeout=15000)
                     catalog_types = page.evaluate("() => coreNodesCatalog.map(n => n.node_type)")
-                    self.assertEqual(set(catalog_types), {"trigger", "data", "processing", "logic", "storage", "output"})
+                    self.assertTrue({"trigger", "data", "storage", "processing", "logic", "output"}.issubset(set(catalog_types)))
 
-                    # Questions and workflow tasks share one autonomous chat.
-                    self.assertEqual(page.evaluate("() => chatMode"), "agent")
+                    # Questions and workflow tasks share one unified autonomous chat.
+                    self.assertEqual(page.evaluate("() => chatMode"), "auto")
                     self.assertEqual(page.locator("#btnModeAgent, #btnModeAsk, #btnModeAction").count(), 0)
 
                     # Render and use the resource-budget approval affordance in

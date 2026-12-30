@@ -272,7 +272,7 @@ class TriggerNode(BaseNode):
 @register_node
 class DataNode(BaseNode):
     node_type = "data"
-    title = "Data"
+    title = "Data Source"
     category = "data"
     description = "Universal data connector: Satellite/STAC imagery, DEM, raster, vector, local files, SQL databases, REST APIs, and remote servers."
     icon = "database"
@@ -1892,7 +1892,7 @@ class DataNode(BaseNode):
 @register_node
 class ProcessingNode(BaseNode):
     node_type = "processing"
-    title = "Processing"
+    title = "Python & AI Processing"
     category = "process"
     description = "Universal compute & AI engine: Python, GIS, remote sensing, AI/LLM reasoning, external ML/vision models (SAM3, Replicate), and custom algorithms."
     icon = "cpu"
@@ -2176,7 +2176,7 @@ class ProcessingNode(BaseNode):
 @register_node
 class LogicNode(BaseNode):
     node_type = "logic"
-    title = "Logic"
+    title = "Workflow Control"
     category = "control"
     description = "Conditions (If/Else), multi-way switch routing, bounded loops, fan-in merging, durable wait/pause, and reusable subworkflows."
     icon = "git-branch"
@@ -2479,7 +2479,7 @@ class LogicNode(BaseNode):
 @register_node
 class StorageNode(BaseNode):
     node_type = "storage"
-    title = "Storage"
+    title = "Data Storage"
     category = "storage"
     description = "Local storage & deduplication, SQL/Supabase database persistence, cloud artifact storage, and dataset caching."
     icon = "hard-drive"
@@ -2660,7 +2660,7 @@ class StorageNode(BaseNode):
 @register_node
 class OutputNode(BaseNode):
     node_type = "output"
-    title = "Output"
+    title = "Dashboard"
     category = "output"
     description = "Dynamic live dashboards, interactive maps, charts, tables, scientific reports, multi-channel alerts, and data exports."
     icon = "layout-dashboard"
@@ -3191,7 +3191,58 @@ class DataStorageNode(StorageNode):
 
 
 class AlertNode(OutputNode):
-    """Deprecated direct-call adapter for Output alert behavior."""
+    """Compatibility direct-call adapter for Output alert mode."""
+
+    node_type = "alert"
+    title = "Alerts"
+    category = "output"
+    description = "Evaluate threshold or event conditions on verified metrics and deliver alerts via Desktop, Email, Telegram, and Webhooks."
+    icon = "bell-ring"
+    worker_tag = "default"
+    capabilities = ["alert", "notification", "threshold", "webhook", "email", "telegram"]
+    inputs = [
+        NodePort(name="data", port_type=PortType.ANY, required=False, description="Processed metrics or dataset to evaluate"),
+        NodePort(name="result", port_type=PortType.ANY, required=False, description="Processed result alias"),
+    ]
+    outputs = [
+        NodePort(name="alert", port_type=PortType.JSON, description="Alert evaluation & delivery status"),
+        NodePort(name="output", port_type=PortType.JSON, required=False, description="Unified output summary alias"),
+    ]
+    config_schema = [
+        NodeConfigField(name="project_id", label="Project ID", field_type="text", default=""),
+        NodeConfigField(
+            name="condition",
+            label="Alert Condition",
+            field_type="select",
+            default="always",
+            options=["always", "gt", "gte", "lt", "lte", "eq"],
+        ),
+        NodeConfigField(
+            name="metric_key",
+            label="Alert Metric Key",
+            field_type="text",
+            default="",
+            placeholder="e.g. max_magnitude, mean_ndvi, feature_count",
+        ),
+        NodeConfigField(
+            name="threshold",
+            label="Alert Threshold Value",
+            field_type="number",
+            default=0,
+        ),
+        NodeConfigField(
+            name="message",
+            label="Alert Message",
+            field_type="text",
+            default="Geospatial threshold alert triggered!",
+        ),
+        NodeConfigField(
+            name="webhook_url",
+            label="Webhook URL (Discord / Slack / Custom)",
+            field_type="text",
+            default="",
+        ),
+    ]
 
     @staticmethod
     def _send_gmail(*args, **kwargs):
@@ -3206,7 +3257,7 @@ class AlertNode(OutputNode):
         return AlertDeliveryEngine.send_webhook(*args, **kwargs)
 
     def run(self, inputs, config, ctx):
-        return super().run(inputs, {"output_mode": "alert", **(config or {})}, ctx)
+        return super().run(inputs, {**(config or {}), "output_mode": "alert"}, ctx)
 
 
 class ReplicateSam3Node(ExternalModelEngine):

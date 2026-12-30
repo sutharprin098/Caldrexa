@@ -7,7 +7,18 @@ import pytest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
-from core.code_sandbox import IsolatedExecutionError, execute_isolated_python
+from core.code_sandbox import CodePolicyError, IsolatedExecutionError, execute_isolated_python, validate_user_code
+
+
+@pytest.mark.parametrize("source", [
+    "from PIL import ImageMath",
+    "from PIL.ImageMath import lambda_eval",
+    "import PIL.ImageMath",
+    "import PIL as pil\n" "pil.ImageMath.lambda_eval",
+])
+def test_scientific_code_cannot_use_vulnerable_pillow_imagemath(source):
+    with pytest.raises(CodePolicyError, match="PIL.ImageMath is temporarily blocked"):
+        validate_user_code(source, scientific_mode=True)
 
 
 @pytest.mark.parametrize("reader", [

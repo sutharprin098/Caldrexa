@@ -12,7 +12,7 @@ def test_compact_node_catalog_has_schemas():
     cat = get_compact_node_catalog()
     types = {c["node_type"] for c in cat}
     assert "trigger" in types
-    assert types == {"trigger", "data", "processing", "logic", "storage", "output"}
+    assert types == {"trigger", "data", "storage", "processing", "logic", "output"}
 
 
 def test_validate_workflow_catches_unregistered_and_bad_edges():
