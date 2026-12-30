@@ -60,6 +60,22 @@ class AutonomousWorkflowAgent:
             url = url.rstrip(".,;:)")
             if url not in explicit:
                 explicit.append(url)
+        # Dataset/provider requests already have their verified capabilities in
+        # DataSourceRegistry. Broad web search and probing several unrelated
+        # results for every workflow adds latency and needless external traffic.
+        # Keep live API discovery for requests that explicitly ask for an API,
+        # endpoint, REST service, or webhook, and for user-supplied URLs.
+        needs_live_api_discovery = bool(explicit) or bool(re.search(
+            r"\b(?:api|apis|endpoint|endpoints|rest|webhook|webhooks)\b",
+            str(request or ""),
+            flags=re.IGNORECASE,
+        ))
+        if not needs_live_api_discovery:
+            registered = [
+                api for api in self.api_registry.find_matching_apis(request)
+                if api.get("verified_at")
+            ]
+            return {"registered": registered[:20], "explicit": [], "researched": []}
         return self.api_registry.discover(request, explicit)
 
     def classify_request(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

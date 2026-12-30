@@ -38,6 +38,52 @@ def test_agent_plan_uses_catalog_and_returns_valid_graph():
     assert {n["type"] for n in result["nodes"]} == {"trigger", "output"}
 
 
+def test_agent_uses_local_api_registry_for_non_api_workflow_requests():
+    agent = AutonomousWorkflowAgent(router=Mock())
+
+    class Registry:
+        def __init__(self):
+            self.live_discovery_calls = 0
+
+        def find_matching_apis(self, request):
+            return [{"api_id": "verified-weather", "verified_at": "2026-01-01T00:00:00Z"}]
+
+        def discover(self, request, explicit):
+            self.live_discovery_calls += 1
+            return {"registered": [], "explicit": [], "researched": []}
+
+    registry = Registry()
+    agent.api_registry = registry
+    result = agent.discover_apis("Compute NDVI from Sentinel-2 for Punjab")
+    assert result["registered"][0]["api_id"] == "verified-weather"
+    assert result["researched"] == []
+    assert registry.live_discovery_calls == 0
+
+
+@pytest.mark.parametrize("api_query", [
+    "Find an API endpoint for air quality",
+    "Probe https://example.com/data.json",
+])
+def test_agent_keeps_live_discovery_for_explicit_api_requests(api_query):
+    agent = AutonomousWorkflowAgent(router=Mock())
+
+    class Registry:
+        def __init__(self):
+            self.calls = []
+
+        def find_matching_apis(self, request):
+            return []
+
+        def discover(self, request, explicit):
+            self.calls.append((request, explicit))
+            return {"registered": [], "explicit": [], "researched": []}
+
+    registry = Registry()
+    agent.api_registry = registry
+    agent.discover_apis(api_query)
+    assert len(registry.calls) == 1
+
+
 def test_execute_with_repair_stops_repeated_same_error():
     executor = Mock()
     executor.execute_graph.return_value = {

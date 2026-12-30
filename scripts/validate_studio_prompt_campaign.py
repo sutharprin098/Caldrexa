@@ -49,7 +49,7 @@ def _write_artifact(path: Path, payload: Dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path) -> int:
+async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path, resume: bool = False) -> int:
     import uvicorn
     from playwright.async_api import async_playwright
 
@@ -59,6 +59,22 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
         from scripts.production_validation_suite import UNSEEN_100_PROMPTS
 
         prompts = UNSEEN_100_PROMPTS[: max(0, min(limit, len(UNSEEN_100_PROMPTS)))]
+        previous: Dict[str, Any] = {}
+        if resume and output_path.exists():
+            try:
+                previous = json.loads(output_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise RuntimeError(f"Cannot resume from invalid artifact {output_path}: {exc}") from exc
+            if int(previous.get("prompt_count") or 0) != len(prompts):
+                raise RuntimeError("Resume artifact prompt_count does not match the selected prompt campaign.")
+        previous_results = previous.get("results") if isinstance(previous.get("results"), list) else []
+        by_index = {int(item["idx"]): item for item in previous_results if isinstance(item, dict) and item.get("idx") is not None}
+        results: List[Dict[str, Any]] = list(by_index.values())
+        pending_prompts = [
+            (index, prompt)
+            for index, prompt in enumerate(prompts, 1)
+            if not bool((by_index.get(index) or {}).get("ok"))
+        ]
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -80,9 +96,13 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
             server_thread.join(timeout=5)
             raise RuntimeError("Local Studio server did not become healthy")
 
-        results: List[Dict[str, Any]] = []
         started = time.monotonic()
         started_at_utc = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        original_started_at = previous.get("started_at_utc") or started_at_utc
+        prior_interruption = previous.get("interruption_reason")
+        # A live free-tier/local model shares CPU and request capacity with the
+        # desktop app. Run this campaign serially by default; callers may still
+        # opt into a small amount of concurrency for controlled environments.
         semaphore = asyncio.Semaphore(max(1, min(concurrency, 6)))
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(headless=True)
@@ -136,17 +156,39 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
                     await page.close()
                     return record
 
-            tasks = [asyncio.create_task(run_prompt(i, prompt)) for i, prompt in enumerate(prompts, 1)]
+            payload = {
+                "started_at_utc": original_started_at,
+                "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+                "prompt_count": len(prompts),
+                "completed": len(results),
+                "passed": sum(bool(item.get("ok")) for item in results),
+                "campaign_status": "running",
+                "resumed_at_utc": started_at_utc if resume else None,
+                "prior_interruption": prior_interruption,
+                "elapsed_s": round(time.monotonic() - started, 3),
+                "results": results,
+            }
+            _write_artifact(output_path, payload)
+            tasks = [asyncio.create_task(run_prompt(i, prompt)) for i, prompt in pending_prompts]
             for task in asyncio.as_completed(tasks):
                 record = await task
-                results.append(record)
+                old = by_index.get(record["idx"])
+                if old:
+                    attempts = list(old.get("attempt_history") or [])
+                    attempts.append({key: value for key, value in old.items() if key != "attempt_history"})
+                    record["attempt_history"] = attempts
+                by_index[record["idx"]] = record
+                results = list(by_index.values())
                 results.sort(key=lambda item: item["idx"])
                 payload = {
-                    "started_at_utc": started_at_utc,
+                    "started_at_utc": original_started_at,
                     "surface": "Playwright Chromium / Caldrexa Studio unified chat",
                     "prompt_count": len(prompts),
                     "completed": len(results),
                     "passed": sum(bool(item.get("ok")) for item in results),
+                    "campaign_status": "running",
+                    "resumed_at_utc": started_at_utc if resume else None,
+                    "prior_interruption": prior_interruption,
                     "elapsed_s": round(time.monotonic() - started, 3),
                     "results": results,
                 }
@@ -156,6 +198,14 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
         server.should_exit = True
         server_thread.join(timeout=10)
         passed = sum(bool(item.get("ok")) for item in results)
+        payload.update({
+            "completed": len(results),
+            "passed": passed,
+            "campaign_status": "complete" if len(results) == len(prompts) and passed == len(prompts) else "completed_with_failures",
+            "elapsed_s": round(time.monotonic() - started, 3),
+            "results": sorted(results, key=lambda item: item["idx"]),
+        })
+        _write_artifact(output_path, payload)
         print(f"Studio browser campaign complete: {passed}/{len(prompts)} responses; artifact={output_path}", flush=True)
         return 0 if passed == len(prompts) else 1
 
@@ -166,8 +216,21 @@ def main() -> int:
     parser.add_argument("--concurrency", type=int, default=3, help="Concurrent independent Studio browser sessions (max 6)")
     parser.add_argument("--timeout-seconds", type=float, default=600, help="Maximum time to wait for one Studio response")
     parser.add_argument("--output", type=Path, default=ARTIFACT)
+    parser.add_argument("--resume", action="store_true", help="Skip successful prompts and retry missing or failed prompts in an existing artifact")
     args = parser.parse_args()
-    return asyncio.run(_run_campaign(args.limit, args.concurrency, max(1000, int(args.timeout_seconds * 1000)), args.output))
+    try:
+        return asyncio.run(_run_campaign(args.limit, args.concurrency, max(1000, int(args.timeout_seconds * 1000)), args.output, resume=args.resume))
+    except KeyboardInterrupt:
+        if args.output.exists():
+            try:
+                data = json.loads(args.output.read_text(encoding="utf-8"))
+                data["campaign_status"] = "interrupted"
+                data["interrupted_at_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+                data["interruption_reason"] = "The campaign process received KeyboardInterrupt. Completed prompt evidence is preserved."
+                _write_artifact(args.output, data)
+            except (OSError, json.JSONDecodeError):
+                pass
+        return 130
 
 
 if __name__ == "__main__":
