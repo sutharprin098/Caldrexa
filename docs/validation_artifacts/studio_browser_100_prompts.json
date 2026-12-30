@@ -1,0 +1,195 @@
+{
+  "started_at_utc": "2026-12-30T13:17:22Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 100,
+  "completed": 11,
+  "passed": 5,
+  "elapsed_s": 1666.719,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Compute NDVI from Sentinel-2 L2A bands over an irrigated wheat belt in Punjab",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "reply_present": true,
+      "flow_node_count": 3,
+      "error": null,
+      "ok": true,
+      "latency_s": 308.75,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 2,
+      "prompt": "Estimate NDWI water extent changes across Lake Chad between 2020 and 2025",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "reply_present": true,
+      "flow_node_count": 3,
+      "error": null,
+      "ok": true,
+      "latency_s": 588.312,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 3,
+      "prompt": "Calculate MNDWI and mask cloud shadows using SCL band for Kochi backwaters",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "reply_present": true,
+      "flow_node_count": 3,
+      "error": null,
+      "ok": true,
+      "latency_s": 278.531,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 4,
+      "prompt": "Derive NDBI built-up intensity index for rapidly urbanizing outskirts of Austin",
+      "ok": false,
+      "error": "TimeoutError: ",
+      "latency_s": 602.485,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 5,
+      "prompt": "Compare EVI versus NDVI seasonal phenology over Cerrado savanna parcels",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "reply_present": true,
+      "flow_node_count": 3,
+      "error": null,
+      "ok": true,
+      "latency_s": 297.109,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 6,
+      "prompt": "Detect snow-cover retreat using NDSI across Zermatt alpine valley",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "reply_present": true,
+      "flow_node_count": 3,
+      "error": null,
+      "ok": true,
+      "latency_s": 87.438,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 7,
+      "prompt": "Compute Landsat 9 surface reflectance albedo with proper scale and offset applied",
+      "ok": false,
+      "error": "TimeoutError: ",
+      "latency_s": 601.39,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 8,
+      "prompt": "Identify chlorophyll-a bloom hotspots in Baltic Sea coastal waters using Sentinel-2",
+      "ok": false,
+      "error": "TimeoutError: Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:50263/studio_prompt_008\", waiting until \"domcontentloaded\"\n",
+      "latency_s": 30.015,
+      "page_errors": [],
+      "failed_requests": [
+        "http://127.0.0.1:50263/studio_prompt_008"
+      ]
+    },
+    {
+      "idx": 10,
+      "prompt": "Compute SAR VV/VH backscatter ratio from Sentinel-1 RTC over Mekong Delta rice fields",
+      "ok": false,
+      "error": "TimeoutError: Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:50263/studio_prompt_010\", waiting until \"domcontentloaded\"\n",
+      "latency_s": 30.016,
+      "page_errors": [],
+      "failed_requests": [
+        "http://127.0.0.1:50263/studio_prompt_010"
+      ]
+    },
+    {
+      "idx": 11,
+      "prompt": "Compare pre- and post-event turbidity anomalies along the Brahmaputra floodplain",
+      "ok": false,
+      "error": "TimeoutError: Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:50263/studio_prompt_011\", waiting until \"domcontentloaded\"\n",
+      "latency_s": 30.015,
+      "page_errors": [],
+      "failed_requests": [
+        "http://127.0.0.1:50263/studio_prompt_011"
+      ]
+    },
+    {
+      "idx": 12,
+      "prompt": "Extract mangrove canopy extent using combined NDVI and MNDWI thresholds in Sundarbans",
+      "ok": false,
+      "error": "TimeoutError: Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:50263/studio_prompt_012\", waiting until \"domcontentloaded\"\n",
+      "latency_s": 30.016,
+      "page_errors": [],
+      "failed_requests": [
+        "http://127.0.0.1:50263/studio_prompt_012"
+      ]
+    }
+  ],
+  "campaign_status": "interrupted",
+  "interrupted_at_utc": "2026-12-30T13:45:45Z",
+  "interruption_reason": "Stopped after the local campaign server sustained roughly one CPU core and repeated Studio page-load timeouts while the existing 24-hour soak process was active. Two prompts were in flight and are not included in completed results."
+}
