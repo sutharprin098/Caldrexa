@@ -78,21 +78,23 @@ class AIRouterClient:
 
     def chat_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
         errors: List[str] = []
+        requested_model = (model or "").strip().lower()
+        is_openrouter_model = requested_model.startswith("openrouter/")
+        explicit_free_openrouter = is_openrouter_model and (
+            requested_model.endswith(":free") or requested_model == "openrouter/free"
+        )
+        if is_openrouter_model:
+            if not explicit_free_openrouter:
+                raise RuntimeError("Only explicitly selected free OpenRouter models are allowed.")
+            if not providers.openrouter_key():
+                raise RuntimeError("No OpenRouter key is configured for the explicitly selected free model.")
+            return providers.openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
         user_prov, user_model = self._resolve_user_provider(model)
         if user_prov:
             try:
                 return providers.chat(user_prov, messages, model=user_model, max_tokens=max_tokens, temperature=temperature)
             except Exception as exc:
                 errors.append(f"{user_prov}: {exc}")
-        requested_model = (model or "").strip().lower()
-        explicit_free_openrouter = requested_model.startswith("openrouter/") and (
-            requested_model.endswith(":free") or requested_model == "openrouter/free"
-        )
-        if explicit_free_openrouter and providers.openrouter_key():
-            try:
-                return providers.openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
-            except Exception as exc:
-                errors.append(f"OpenRouter: {exc}")
         if user_prov != "freellmapi" and self.freellmapi.is_configured():
             try:
                 return self.freellmapi.chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)

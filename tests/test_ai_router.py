@@ -51,3 +51,18 @@ def test_explicit_free_openrouter_model_is_allowed(monkeypatch):
 
     assert router.chat_completion([{"role": "user", "content": "hello"}], model="openrouter/free") == "free reply"
     free_route.assert_called_once()
+
+
+def test_explicit_paid_openrouter_model_is_rejected(monkeypatch):
+    router = AIRouterClient()
+    monkeypatch.setattr("core.ai_router.get_secret", lambda key: None)
+    paid_route = Mock(side_effect=AssertionError("paid model must not run"))
+    monkeypatch.setattr(ai_providers, "openrouter_chat_completion", paid_route)
+
+    try:
+        router.chat_completion([{"role": "user", "content": "hello"}], model="openrouter/some-paid-model")
+    except RuntimeError as exc:
+        assert "Only explicitly selected free" in str(exc)
+    else:
+        raise AssertionError("paid OpenRouter model should be rejected")
+    paid_route.assert_not_called()
