@@ -1009,14 +1009,30 @@ def run_extended_catalog_provider(
 
     # --- CLIMATE & MONITORING ---
     if source == "nasa_firms":
-        map_key = _resolve_credential(config, "NASA_FIRMS_MAP_KEY")
-        if not map_key:
-            return NodeResult(status="failed", error="NASA_FIRMS_MAP_KEY is missing. Save your free FIRMS MAP_KEY in Secrets Vault.")
+        gateway_required = bool(ctx.metadata.get("gateway_required")) or os.environ.get("AUTH_MODE", "").strip().lower() == "supabase"
+        gateway_session = bool(ctx.metadata.get("gateway_session"))
+        if gateway_required and not gateway_session:
+            raise RuntimeError("NASA FIRMS access requires a signed Supabase gateway session.")
         area = ",".join(str(x) for x in bbox) if bbox else "world"
         days = max(1, min(int(config.get("days") or 1), 10))
         src_col = collection or "VIIRS_SNPP_NRT"
-        _, _, csv_txt = _http_get_text(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{map_key}/{src_col}/{area}/{days}", timeout=25.0)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(src_col)):
+            raise ValueError("NASA FIRMS source must be a valid collection identifier.")
+        if gateway_session:
+            from core.provider_gateway import request_provider_bytes
+            safe_area = urllib.parse.quote(area, safe=",")
+            path = f"/api/area/csv/__CALDREXA_CREDENTIAL__/{urllib.parse.quote(str(src_col), safe='')}/{safe_area}/{days}"
+            _, _, csv_bytes = request_provider_bytes(ctx.metadata, "nasa_firms", path)
+            csv_txt = csv_bytes.decode("utf-8-sig", errors="replace")
+        else:
+            map_key = _resolve_credential(config, "NASA_FIRMS_MAP_KEY")
+            if not map_key:
+                return NodeResult(status="failed", error="NASA_FIRMS_MAP_KEY is missing. Save your free FIRMS MAP_KEY in Secrets Vault.")
+            _, _, csv_txt = _http_get_text(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{map_key}/{src_col}/{area}/{days}", timeout=25.0)
         reader = csv.DictReader(io.StringIO(csv_txt))
+        csv_fields = {str(field or "").strip().lower() for field in (reader.fieldnames or [])}
+        if not {"latitude", "longitude"}.issubset(csv_fields):
+            raise RuntimeError("NASA FIRMS returned an unexpected response instead of its detection CSV schema.")
         feats = []
         for row in reader:
             try:

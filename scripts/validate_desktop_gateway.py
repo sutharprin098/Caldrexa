@@ -127,6 +127,15 @@ def main() -> int:
                 check("HTTP 401" in str(exc) and "user credential is required" in str(exc), "OpenTopography binary route rejects missing per-user credentials")
             else:
                 raise RuntimeError("Desktop gateway validation failed: OpenTopography accepted a request without a user credential")
+            try:
+                request_provider_bytes(
+                    worker_context, "nasa_firms",
+                    "/api/area/csv/__CALDREXA_CREDENTIAL__/VIIRS_SNPP_NRT/world/1",
+                )
+            except RuntimeError as exc:
+                check("HTTP 401" in str(exc) and "user credential is required" in str(exc), "NASA FIRMS path-key route rejects missing per-user credentials")
+            else:
+                raise RuntimeError("Desktop gateway validation failed: NASA FIRMS accepted a request without a user credential")
             gateway = client.post("/api/provider-gateway", json={
                 "provider": "openrouter",
                 "path": "/api/v1/chat/completions",
@@ -147,7 +156,7 @@ def main() -> int:
                 })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata CMR proxy, OpenTopography and NASA FIRMS credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
         return 0
     finally:
         temp.cleanup()

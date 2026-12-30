@@ -199,6 +199,33 @@ def test_opentopography_fails_closed_without_supabase_gateway(monkeypatch):
         run_extended_catalog_provider("opentopography", "COP30", [77.0, 28.0, 78.0, 29.0], 1, {"OPENTOPOGRAPHY_API_KEY": "private"}, ctx)
 
 
+def test_nasa_firms_csv_uses_authenticated_gateway(monkeypatch):
+    calls = []
+
+    def fake_request(metadata, provider, path, **kwargs):
+        calls.append((provider, path, kwargs))
+        return 200, "text/csv", b"latitude,longitude,brightness\n28.6,77.2,321.5\n"
+
+    monkeypatch.setattr(provider_gateway, "request_provider_bytes", fake_request)
+    ctx = ExecutionContext(
+        run_id="run-firms", job_id="job-firms", node_id="data-firms", work_dir=".",
+        metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
+    )
+    result = run_extended_catalog_provider("nasa_firms", "VIIRS_SNPP_NRT", [77.0, 28.0, 78.0, 29.0], 5, {"days": 2}, ctx)
+
+    assert result is not None and result.status == "success"
+    assert result.metrics["fire_count"] == 1
+    assert result.outputs["data"]["features"][0]["geometry"]["coordinates"] == [77.2, 28.6]
+    assert calls == [("nasa_firms", "/api/area/csv/__CALDREXA_CREDENTIAL__/VIIRS_SNPP_NRT/77.0,28.0,78.0,29.0/2", {})]
+
+
+def test_nasa_firms_fails_closed_without_supabase_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
+    with pytest.raises(RuntimeError, match="signed Supabase gateway session"):
+        run_extended_catalog_provider("nasa_firms", "VIIRS_SNPP_NRT", None, 5, {"NASA_FIRMS_MAP_KEY": "private"}, ctx)
+
+
 def test_supabase_commercial_provider_fails_closed_without_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={})
@@ -286,6 +313,33 @@ def test_pipeline_context_seals_opentopography_credential(monkeypatch):
     assert context["gateway_required"] is True
     assert captured["credentials"] == {"opentopography": "opentopo-user-secret"}
     assert "opentopo-user-secret" not in json.dumps(context)
+
+
+def test_pipeline_context_seals_nasa_firms_credential(monkeypatch):
+    captured = {}
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "https", "path": "/api/jobs/run-pipeline", "raw_path": b"/api/jobs/run-pipeline",
+        "query_string": b"", "headers": [], "client": ("127.0.0.1", 4321), "server": ("testserver", 443),
+    })
+    suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
+    node = {"id": "data-firms", "type": "data", "data": {"config": {"source": "nasa_firms", "secret_name": "NASA_FIRMS_MAP_KEY"}}}
+    with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+         patch("core.secrets_vault.get_secret", side_effect=lambda name: {
+             f"CALDREXA_SB_ACCESS_{suffix}": "user-access",
+             f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
+             "NASA_FIRMS_MAP_KEY": "firms-user-secret",
+         }.get(name, "")), \
+         patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
+         patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
+             captured.update({"credentials": credentials}) or "v1.sealed"
+         )):
+        context = server._bind_workflow_gateway_context([node], {}, request)
+
+    assert context["gateway_required"] is True
+    assert captured["credentials"] == {"nasa_firms": "firms-user-secret"}
+    assert "firms-user-secret" not in json.dumps(context)
 
 
 def test_pipeline_submission_replaces_client_gateway_context(monkeypatch):
