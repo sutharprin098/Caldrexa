@@ -188,15 +188,19 @@ class FreeLLMAPIClient:
         model: Optional[str] = None,
         max_tokens: int = 2000,
         temperature: float = 0.2,
+        response_format: Optional[Dict[str, Any]] = None,
     ) -> str:
         if not self.is_configured():
             raise RuntimeError("FreeLLMAPI is not configured. Set FREELLMAPI_API_KEY and start FreeLLMAPI.")
-        data = self._request_json("chat/completions", {
+        payload: Dict[str, Any] = {
             "model": self._model(model),
             "messages": messages,
             "max_tokens": max(1, min(int(max_tokens), 32768)),
             "temperature": temperature,
-        })
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+        data = self._request_json("chat/completions", payload)
         try:
             content = data["choices"][0]["message"].get("content", "")
         except (KeyError, IndexError, TypeError) as exc:

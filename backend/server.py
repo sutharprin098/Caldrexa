@@ -3334,10 +3334,27 @@ def generate_project_report(project_id: str):
     from core.report_generator import DynamicReportGenerator
     flow = load_project_flow(project_id) or {}
     ver_data = get_project_verification_reports(project_id)
+    run = execution_store.get_latest_run_for_project(project_id) if hasattr(execution_store, "get_latest_run_for_project") else None
+    run_results = {}
+    if isinstance(run, dict):
+        for job in run.get("jobs", []):
+            if isinstance(job, dict) and isinstance(job.get("result"), dict):
+                run_results[str(job.get("node_id") or job.get("job_id") or len(run_results))] = job["result"]
+    prompt = str(flow.get("prompt") or flow.get("title") or "").strip()
+    citations = []
+    if prompt and any(term in prompt.lower() for term in ("research", "scientific", "literature", "methodology", "study", "paper")):
+        try:
+            from core.scientific_literature import ScientificLiteratureEngine
+            citations = ScientificLiteratureEngine().search_literature(prompt, limit=8, timeout=8)
+        except Exception as exc:
+            logging.getLogger("CaldrexaAPI").warning("Scientific report literature lookup failed: %s", exc)
     return DynamicReportGenerator().generate_report(
         project_id=project_id,
         flow=flow,
+        run_results=run_results,
         verigeo_reports=ver_data.get("reports") or [],
+        citations=citations,
+        limitations=["Independent scientific accuracy is only claimed when attached VeriGeo records contain applicable ground-truth metrics."],
     )
 
 

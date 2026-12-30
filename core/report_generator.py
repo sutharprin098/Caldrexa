@@ -65,6 +65,8 @@ class DynamicReportGenerator:
         verigeo_reports: Optional[List[Dict[str, Any]]] = None,
         title: Optional[str] = None,
         citations: Optional[List[Dict[str, Any]]] = None,
+        uncertainty: Optional[List[str]] = None,
+        limitations: Optional[List[str]] = None,
         out_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Generate a dynamic Markdown & LaTeX report strictly from observed inputs."""
@@ -72,6 +74,8 @@ class DynamicReportGenerator:
         run_results = run_results or {}
         verigeo_reports = verigeo_reports or []
         citations = citations or []
+        uncertainty = uncertainty or []
+        limitations = limitations or []
 
         report_title = (title or flow.get("title") or f"Caldrexa Project Report: {project_id}").strip()
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
@@ -149,6 +153,17 @@ class DynamicReportGenerator:
         else:
             md_lines.append("No VeriGeo verification records were attached.")
 
+        md_lines.extend(["", "## 4. Uncertainty", ""])
+        if uncertainty:
+            md_lines.extend(f"- {item}" for item in uncertainty)
+        else:
+            md_lines.append("Uncertainty was not quantified in the supplied execution records.")
+        md_lines.extend(["", "## 5. Limitations and Reproducibility", ""])
+        if limitations:
+            md_lines.extend(f"- {item}" for item in limitations)
+        else:
+            md_lines.append("No limitations were supplied; this report does not infer independent scientific accuracy from execution success.")
+
         if artifacts:
             md_lines.extend(["", "## 4. Artifacts", ""])
             for art in dict.fromkeys(artifacts):
@@ -180,6 +195,8 @@ class DynamicReportGenerator:
                     "artifacts": list(dict.fromkeys(artifacts)),
                     "verigeo_reports": verigeo_reports,
                     "citations": citations,
+                    "uncertainty": uncertainty,
+                    "limitations": limitations,
                 },
                 indent=2,
                 default=str,

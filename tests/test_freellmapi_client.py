@@ -46,6 +46,20 @@ class TestFreeLLMAPIClient(unittest.TestCase):
             client = FreeLLMAPIClient()
             self.assertEqual(client.chat_completion([{"role": "user", "content": "hello"}], max_tokens=20), "local reply")
 
+    def test_chat_completion_passes_optional_json_response_format(self):
+        def fake_urlopen(request, timeout):
+            payload = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+            return _Response({"choices": [{"message": {"content": '{"ok":true}'}}]})
+
+        with patch.dict(os.environ, {"FREELLMAPI_ENABLED": "true", "FREELLMAPI_API_KEY": "test-key"}, clear=False), patch(
+            "urllib.request.urlopen", side_effect=fake_urlopen
+        ):
+            result = FreeLLMAPIClient().chat_completion(
+                [{"role": "user", "content": "Return JSON"}], response_format={"type": "json_object"}
+            )
+        self.assertEqual(result, '{"ok":true}')
+
     def test_models_are_normalized(self):
         with patch.dict(os.environ, {"FREELLMAPI_API_KEY": "test-key"}, clear=False), patch(
             "urllib.request.urlopen",
