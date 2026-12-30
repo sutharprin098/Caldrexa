@@ -30,6 +30,14 @@ This record describes the current checkout. The report dated 2026-12-27 is histo
 
 PR #18's GitHub Actions job was not started because the repository owner's account is locked due to a billing issue. This is an infrastructure block, not a passing CI result. CI must be rerun after the account issue is resolved.
 
+## Subsequent validation — 2026-12-30
+
+- The complete local suite was rerun after the literature retrieval, desktop session-signing, legacy workflow-removal, and dashboard snapshot diagnostics changes: **262 passed, 2 warnings, 17 subtests passed in 477.13s**. Public connector tests used a temporary exact-host allowlist because this machine's resolver misclassified some public providers; the environment override was removed after the run.
+- Focused desktop/portal authentication tests passed (**9 passed**); the signed broker handoff test calls the portal's actual cookie encoder with `CALDREXA_AUTH_BROKER_SESSION_SECRET` and verifies the resulting desktop session.
+- The node-queue module passed (**17 passed, 2 warnings**), including an assertion that the live dashboard snapshot belongs to the current workflow run. The earlier full-suite dashboard title mismatch did not recur in the 262-test run; this single successful rerun does not prove the intermittent issue is impossible.
+- The 24-hour local soak was still running at cycle 73, with zero recorded failures and approximately 59.8 MB RSS. This is partial local evidence, not a completed 24-hour or production soak.
+- Latest Actions runs on PR #18 failed before a GitHub runner was allocated (`runner_id: 0`, zero steps and no job logs). They provide no CI test result. PR #18 remains open at `43023fe`.
+
 ## Production decision
 
 **Not production-ready.** The full automated suite must pass, the failures must be classified and fixed or intentionally retired with replacement coverage, and deployment-only security, performance, provider, and soak gates must be run with retained evidence before production approval.
