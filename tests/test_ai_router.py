@@ -20,3 +20,34 @@ def test_active_provider_controls_chat_connection_and_model_list(monkeypatch):
     assert router.test_connection()["provider"] == "gemini"
     assert chat.call_args.args[0] == "gemini"
     assert [row["id"] for row in router.fetch_available_models()] == ai_providers.PROVIDERS["gemini"]["models"]
+
+
+def test_openrouter_is_not_used_as_automatic_fallback(monkeypatch):
+    router = AIRouterClient()
+    monkeypatch.setattr("core.ai_router.get_secret", lambda key: None)
+    monkeypatch.setattr(router.freellmapi, "is_configured", lambda: True)
+    monkeypatch.setattr(ai_providers, "openrouter_key", lambda: "configured")
+    monkeypatch.setattr(ai_providers, "chat", Mock(side_effect=TimeoutError("local timeout")))
+    paid_fallback = Mock(side_effect=AssertionError("OpenRouter fallback must not run"))
+    monkeypatch.setattr(ai_providers, "openrouter_chat_completion", paid_fallback)
+    monkeypatch.setattr(ai_providers, "local_ollama_model", lambda: None)
+
+    try:
+        router.chat_completion([{"role": "user", "content": "hello"}])
+    except RuntimeError as exc:
+        assert "local timeout" in str(exc)
+    else:
+        raise AssertionError("expected provider error")
+    paid_fallback.assert_not_called()
+
+
+def test_explicit_free_openrouter_model_is_allowed(monkeypatch):
+    router = AIRouterClient()
+    monkeypatch.setattr("core.ai_router.get_secret", lambda key: None)
+    monkeypatch.setattr(router.freellmapi, "is_configured", lambda: False)
+    monkeypatch.setattr(ai_providers, "openrouter_key", lambda: "configured")
+    free_route = Mock(return_value="free reply")
+    monkeypatch.setattr(ai_providers, "openrouter_chat_completion", free_route)
+
+    assert router.chat_completion([{"role": "user", "content": "hello"}], model="openrouter/free") == "free reply"
+    free_route.assert_called_once()

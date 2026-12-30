@@ -49,7 +49,10 @@ class AIRouterClient:
 
     def is_configured(self) -> bool:
         p_name, _ = self._resolve_user_provider()
-        return bool(p_name) or bool(providers.openrouter_key()) or bool(providers.local_ollama_model())
+        # An OpenRouter key alone must not silently enable a potentially paid
+        # fallback. OpenRouter is only available when a caller explicitly asks
+        # for a free model in chat_completion.
+        return bool(p_name) or bool(providers.local_ollama_model())
 
     def get_masked_key(self) -> str:
         return self.freellmapi.get_masked_key()
@@ -63,12 +66,8 @@ class AIRouterClient:
                 if result.get("status") == "ok":
                     result.update(status="success", preview=result.get("reply"), message=f"Connected to {provider}")
                 return result
-            if providers.openrouter_key():
-                reply = providers.openrouter_chat_completion(messages, max_tokens=10)
-                provider = "OpenRouter"
-            else:
-                reply = providers.ollama_chat_completion(messages, max_tokens=10)
-                provider = "Ollama"
+            reply = providers.ollama_chat_completion(messages, max_tokens=10)
+            provider = "Ollama"
             return {"status": "success", "provider": provider, "message": f"Connected to {provider}", "preview": reply}
         except Exception as e:
             return {
@@ -85,10 +84,13 @@ class AIRouterClient:
                 return providers.chat(user_prov, messages, model=user_model, max_tokens=max_tokens, temperature=temperature)
             except Exception as exc:
                 errors.append(f"{user_prov}: {exc}")
-        if providers.openrouter_key():
+        requested_model = (model or "").strip().lower()
+        explicit_free_openrouter = requested_model.startswith("openrouter/") and (
+            requested_model.endswith(":free") or requested_model == "openrouter/free"
+        )
+        if explicit_free_openrouter and providers.openrouter_key():
             try:
-                cloud_model = None if (model or "").strip().lower() in ("", "auto") else model
-                return providers.openrouter_chat_completion(messages, model=cloud_model, max_tokens=max_tokens, temperature=temperature)
+                return providers.openrouter_chat_completion(messages, model=model, max_tokens=max_tokens, temperature=temperature)
             except Exception as exc:
                 errors.append(f"OpenRouter: {exc}")
         if user_prov != "freellmapi" and self.freellmapi.is_configured():
