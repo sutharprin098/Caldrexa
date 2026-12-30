@@ -1,3 +1,7 @@
+"""Provider normalization tests for live scholarly literature discovery."""
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 import unittest
 from unittest.mock import patch
 

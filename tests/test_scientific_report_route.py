@@ -1,3 +1,7 @@
+"""End-to-end route tests for evidence-backed scientific reports."""
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient

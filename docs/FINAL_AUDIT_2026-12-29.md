@@ -12,7 +12,7 @@ This record describes the current checkout. The report dated 2026-12-27 is histo
 - Secret scan passed: `python scripts/security_audit.py --skip-dependencies`. Dependency audit was skipped.
 - A later dependency audit, `python -m pip_audit -r requirements.txt`, reported Pillow 13.0.0 / CVE-2026-137940. The current GitHub advisory marks Pillow through 13.0.0 affected and lists no patched release. Repository code does not import `PIL.ImageMath`; Pillow is used for image loading and rendering. This remains a dependency risk and is not marked fixed.
 - `git diff --check` passed (Git emitted only line-ending conversion notices).
-- Full repository suite passed: **246 passed, 2 warnings, 17 subtests passed in 407.16s**.
+- Full repository suite passed: **252 passed, 2 warnings, 17 subtests passed in 318.30s**. The live connector test used a temporary `CALDREXA_API_HOST_ALLOWLIST` containing only the public hosts exercised by that test because this environment's resolver classified those hosts as reserved; the variable was removed after the run.
 - Playwright exercised the actual Studio in Chromium. It verified exactly six catalog nodes (`trigger`, `data`, `processing`, `logic`, `storage`, `output`), one autonomous chat, workflow execution, per-project live API metric fidelity (`mean_ndvi=0.67`), dashboard rendering, and no captured browser/server errors. Result: **1 passed**. Screenshot: [`post_refactor_connectivity_e2e.png`](validation_artifacts/post_refactor_connectivity_e2e.png).
 - A legacy `/api/execute/test-step` identifier lookup was fixed to resolve legacy node names through `NodeRegistry.get`, and isolated processing logs now tolerate existing lightweight execution-context implementations.
 
