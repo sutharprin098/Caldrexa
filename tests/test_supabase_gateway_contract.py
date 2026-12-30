@@ -1,0 +1,39 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GATEWAY = (ROOT / "supabase" / "functions" / "caldrexa-gateway" / "index.ts").read_text(encoding="utf-8")
+MIGRATION = (ROOT / "supabase" / "migrations" / "20261230000000_caldrexa_gateway.sql").read_text(encoding="utf-8")
+CONFIG = (ROOT / "supabase" / "config.toml").read_text(encoding="utf-8")
+
+
+def test_gateway_requires_verified_supabase_user_and_binds_credential_queries():
+    assert "verify_jwt = true" in CONFIG
+    assert "authClient.auth.getUser(token)" in GATEWAY
+    assert '.eq("user_id", userId)' in GATEWAY
+    assert "Access-Control-Allow-Origin\": \"*\"" in GATEWAY
+
+
+def test_provider_credentials_are_encrypted_and_not_granted_to_clients():
+    assert 'crypto.subtle.encrypt({ name: "AES-GCM"' in GATEWAY
+    assert 'crypto.subtle.decrypt(' in GATEWAY
+    assert "ciphertext text not null" in MIGRATION
+    assert "alter table public.caldrexa_provider_credentials enable row level security" in MIGRATION
+    assert "revoke all on public.caldrexa_provider_credentials from public, anon, authenticated" in MIGRATION
+    assert "grant all on public.caldrexa_provider_credentials to service_role" in MIGRATION
+
+
+def test_gateway_restricts_upstream_hosts_and_enforces_request_quotas():
+    assert 'path.includes("..")' in GATEWAY
+    assert "upstreamUrl.origin !== route.origin" in GATEWAY
+    assert "reserveQuota(userId, provider)" in GATEWAY
+    assert "record_caldrexa_gateway_bytes" in GATEWAY
+    assert "user monthly quota exceeded" in MIGRATION
+    assert "user daily quota exceeded" in MIGRATION
+    assert "user rate limit exceeded" in MIGRATION
+
+
+def test_gateway_blocks_paid_openrouter_models_and_fallback_paths():
+    assert 'model === "openrouter/free" || model.endsWith(":free")' in GATEWAY
+    assert "payload.plugins !== undefined || payload.models !== undefined || payload.provider !== undefined" in GATEWAY
+    assert "only OpenRouter free models are available through this gateway" in GATEWAY

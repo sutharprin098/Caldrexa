@@ -1,0 +1,5 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+project_id = "moseaxmckzcdmzxvfnug"
+
+[functions.caldrexa-gateway]
+verify_jwt = true

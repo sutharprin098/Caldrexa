@@ -1,0 +1,347 @@
+// Copyright © 2026 Caldrexa. All rights reserved.
+// Proprietary and confidential software. Unauthorized copying, modification,
+// or distribution is prohibited without written permission.
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const publicKey = Deno.env.get("CALDREXA_AUTH_API_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const encryptionKey = Deno.env.get("CALDREXA_CREDENTIAL_ENCRYPTION_KEY") ?? "";
+const maxRequestBytes = 1_048_576;
+const maxResponseBytes = 5_242_880;
+const maxCredentialBytes = 32_768;
+const monthlyUserLimit = boundedInt("CALDREXA_FREE_MONTHLY_REQUESTS", 1000, 1, 100_000);
+const minuteUserLimit = boundedInt("CALDREXA_RATE_LIMIT_PER_MINUTE", 30, 1, 1000);
+const monthlyPlatformLimit = boundedInt("CALDREXA_PLATFORM_MONTHLY_REQUESTS", 10_000, 1, 100_000);
+const dailyUserLimit = boundedInt("CALDREXA_FREE_DAILY_REQUESTS", 50, 1, 1000);
+const dailyPlatformLimit = boundedInt("CALDREXA_PLATFORM_DAILY_REQUESTS", 50, 1, 1000);
+
+const admin = createClient(supabaseUrl, serviceKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const authClient = createClient(supabaseUrl, publicKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+type Route = { origin: string; prefix: string; auth: "platform" | "api_key" | "basic" | "bearer" };
+const routes: Record<string, Route> = {
+  earthdata: { origin: "https://cmr.earthdata.nasa.gov", prefix: "/search/", auth: "bearer" },
+  openaq: { origin: "https://api.openaq.org", prefix: "/v3/", auth: "api_key" },
+  openrouter: { origin: "https://openrouter.ai", prefix: "/api/v1/chat/completions", auth: "platform" },
+  planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
+};
+const credentialProviders = new Set([
+  "airbus", "blacksky", "capella", "copernicus", "earthdata", "iceye",
+  "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub",
+]);
+
+function boundedInt(name: string, fallback: number, min: number, max: number): number {
+  const value = Number.parseInt(Deno.env.get(name) ?? "", 10);
+  return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+}
+
+function headers(): Headers {
+  return new Headers({
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Max-Age": "600",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  });
+}
+
+function json(value: unknown, status = 200): Response {
+  const outputHeaders = headers();
+  outputHeaders.set("Content-Type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(value), { status, headers: outputHeaders });
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const raw = atob(value);
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
+function encodeBase64(value: Uint8Array): string {
+  let raw = "";
+  for (const byte of value) raw += String.fromCharCode(byte);
+  return btoa(raw);
+}
+
+async function cryptoKey(): Promise<CryptoKey> {
+  const raw = decodeBase64(encryptionKey);
+  if (raw.byteLength !== 32) throw new Error("credential encryption is unavailable");
+  return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function encryptCredential(value: unknown): Promise<{ ciphertext: string; nonce: string }> {
+  const clear = new TextEncoder().encode(JSON.stringify(value));
+  if (clear.byteLength < 2 || clear.byteLength > maxCredentialBytes) throw new Error("credential exceeds 32 KiB");
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, await cryptoKey(), clear);
+  return { ciphertext: encodeBase64(new Uint8Array(cipher)), nonce: encodeBase64(nonce) };
+}
+
+async function decryptCredential(ciphertext: string, nonce: string): Promise<unknown> {
+  const clear = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decodeBase64(nonce) }, await cryptoKey(), decodeBase64(ciphertext),
+  );
+  return JSON.parse(new TextDecoder().decode(clear));
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown>> {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > maxRequestBytes) throw new Error("request body exceeds 1 MiB");
+  const bytes = await readBounded(request.body, maxRequestBytes);
+  const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("JSON object required");
+  return value as Record<string, unknown>;
+}
+
+async function readBounded(stream: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array> {
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel("byte limit exceeded");
+        throw new Error("request body exceeds 1 MiB");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+  return output;
+}
+
+async function getUser(request: Request) {
+  const token = (request.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  if (!token || !publicKey) return null;
+  const { data, error } = await authClient.auth.getUser(token);
+  return error ? null : data.user;
+}
+
+function safeProvider(value: unknown): string {
+  const provider = String(value ?? "").trim().toLowerCase();
+  if (!/^[a-z][a-z0-9_-]{1,47}$/.test(provider)) throw new Error("invalid provider");
+  return provider;
+}
+
+async function credentialFor(userId: string, provider: string): Promise<unknown> {
+  const { data, error } = await admin.from("caldrexa_provider_credentials")
+    .select("ciphertext,nonce").eq("user_id", userId).eq("provider", provider).maybeSingle();
+  if (error) throw new Error("provider credential lookup failed");
+  if (!data) return null;
+  return await decryptCredential(data.ciphertext, data.nonce);
+}
+
+function credentialToken(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    for (const field of ["api_key", "token", "access_token", "key"]) {
+      if (typeof record[field] === "string") return record[field] as string;
+    }
+  }
+  throw new Error("credential format is not supported for this provider");
+}
+
+async function reserveQuota(userId: string, provider: string): Promise<void> {
+  const { error } = await admin.rpc("consume_caldrexa_gateway_request", {
+    p_user_id: userId,
+    p_provider: provider,
+    p_monthly_user_limit: monthlyUserLimit,
+    p_minute_user_limit: minuteUserLimit,
+    p_monthly_platform_limit: monthlyPlatformLimit,
+    p_daily_user_limit: dailyUserLimit,
+    p_daily_platform_limit: dailyPlatformLimit,
+  });
+  if (error) {
+    if (/quota exceeded|rate limit exceeded/i.test(error.message)) throw new Error("free-tier quota or rate limit exceeded");
+    throw new Error("gateway quota check failed");
+  }
+}
+
+async function credentialAction(request: Request, userId: string, provider: string | null): Promise<Response> {
+  if (request.method === "GET") {
+    const { data, error } = await admin.from("caldrexa_provider_credentials")
+      .select("provider,updated_at").eq("user_id", userId).order("provider");
+    if (error) return json({ error: "credential list failed" }, 503);
+    return json({ credentials: data ?? [] });
+  }
+  if (!provider || !credentialProviders.has(provider)) return json({ error: "provider credential storage is not enabled" }, 400);
+  if (request.method === "DELETE") {
+    const { error } = await admin.from("caldrexa_provider_credentials").delete()
+      .eq("user_id", userId).eq("provider", provider);
+    return error ? json({ error: "credential removal failed" }, 503) : json({ status: "deleted" });
+  }
+  if (request.method !== "POST") return json({ error: "method is not allowed" }, 405);
+  const body = await readJson(request);
+  const targetProvider = safeProvider(body.provider);
+  if (targetProvider !== provider || !credentialProviders.has(targetProvider)) return json({ error: "provider mismatch" }, 400);
+  const encrypted = await encryptCredential(body.credential);
+  const { error } = await admin.from("caldrexa_provider_credentials").upsert({
+    user_id: userId,
+    provider: targetProvider,
+    ciphertext: encrypted.ciphertext,
+    nonce: encrypted.nonce,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "user_id,provider" });
+  return error ? json({ error: "credential storage failed" }, 503) : json({ status: "stored", provider: targetProvider });
+}
+
+async function proxy(request: Request, userId: string): Promise<Response> {
+  const body = await readJson(request);
+  const provider = safeProvider(body.provider);
+  const route = routes[provider];
+  if (!route) return json({ error: "provider is not available through this gateway" }, 400);
+  const path = String(body.path ?? "");
+  if (!path.startsWith(route.prefix) || path.includes("..") || path.startsWith("//") || path.includes("?") || path.includes("#") || /[\r\n]/.test(path)) {
+    return json({ error: "provider path is not allowed" }, 400);
+  }
+  const method = String(body.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "POST") return json({ error: "method is not allowed" }, 405);
+  if (provider === "openrouter") {
+    if (method !== "POST") return json({ error: "OpenRouter requests must use POST" }, 405);
+    const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)
+      ? body.payload as Record<string, unknown>
+      : null;
+    const model = String(payload?.model ?? "");
+    if (!payload || !(model === "openrouter/free" || model.endsWith(":free"))) {
+      return json({ error: "only OpenRouter free models are available through this gateway" }, 403);
+    }
+    if (payload.plugins !== undefined || payload.models !== undefined || payload.provider !== undefined || payload.stream === true) {
+      return json({ error: "paid add-ons, model fallbacks, and streaming are disabled" }, 403);
+    }
+  }
+  const upstreamUrl = new URL(path, route.origin);
+  if (upstreamUrl.origin !== route.origin || !upstreamUrl.pathname.startsWith(route.prefix)) {
+    return json({ error: "provider origin or path is not allowed" }, 400);
+  }
+  if (body.query && typeof body.query === "object" && !Array.isArray(body.query)) {
+    for (const [key, value] of Object.entries(body.query as Record<string, unknown>)) {
+      if (!/^[A-Za-z0-9_.-]{1,64}$/.test(key) || typeof value !== "string" || value.length > 2048) {
+        return json({ error: "invalid provider query" }, 400);
+      }
+      upstreamUrl.searchParams.set(key, value);
+    }
+  }
+
+  await reserveQuota(userId, provider);
+  const outboundHeaders = new Headers({ Accept: "application/json" });
+  let inputBytes = new TextEncoder().encode(upstreamUrl.toString()).byteLength;
+  let outboundBody: string | undefined;
+  if (method === "POST") {
+    if (body.payload === undefined) return json({ error: "payload is required" }, 400);
+    outboundBody = JSON.stringify(body.payload);
+    inputBytes = new TextEncoder().encode(outboundBody).byteLength;
+    if (inputBytes > maxRequestBytes) return json({ error: "provider payload exceeds 1 MiB" }, 413);
+    outboundHeaders.set("Content-Type", "application/json");
+  }
+
+  let apiKey = "";
+  if (route.auth === "platform") {
+    const envName = `${provider.toUpperCase()}_API_KEY`;
+    apiKey = Deno.env.get(envName) ?? "";
+  } else {
+    const stored = await credentialFor(userId, provider);
+    if (!stored) return json({ error: "user credential is required for this provider" }, 401);
+    apiKey = credentialToken(stored);
+  }
+  if (route.auth === "platform" && !apiKey) return json({ error: "platform provider credential is not configured" }, 503);
+  if (route.auth === "api_key") outboundHeaders.set("X-API-Key", apiKey);
+  if (route.auth === "bearer") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+  if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
+  if (route.auth === "platform") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+
+  let upstream: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const controller = new AbortController();
+    const abortRequest = () => controller.abort();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    request.signal.addEventListener("abort", abortRequest, { once: true });
+    try {
+      upstream = await fetch(upstreamUrl, { method, headers: outboundHeaders, body: outboundBody, signal: controller.signal });
+      if (upstream.status < 500 || attempt === 2) break;
+      await upstream.body?.cancel();
+    } catch (error) {
+      if (request.signal.aborted || attempt === 2) throw error;
+    } finally {
+      clearTimeout(timer);
+      request.signal.removeEventListener("abort", abortRequest);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250 * (2 ** attempt)));
+  }
+  if (!upstream) return json({ error: "provider request failed after bounded retries" }, 502);
+  const output = await readBounded(upstream.body, maxResponseBytes).catch(() => null);
+  if (!output) return json({ error: "provider response exceeds 5 MiB" }, 502);
+  const { error: usageError } = await admin.rpc("record_caldrexa_gateway_bytes", {
+    p_user_id: userId,
+    p_provider: provider,
+    p_input_bytes: inputBytes,
+    p_output_bytes: output.byteLength,
+  });
+  if (usageError) return json({ error: "gateway usage recording failed" }, 503);
+
+  const resultHeaders = headers();
+  resultHeaders.set("Content-Type", upstream.headers.get("content-type") ?? "application/octet-stream");
+  resultHeaders.set("X-Caldrexa-Provider", provider);
+  resultHeaders.set("X-Caldrexa-Input-Bytes", String(inputBytes));
+  resultHeaders.set("X-Caldrexa-Output-Bytes", String(output.byteLength));
+  resultHeaders.set("X-Caldrexa-Upstream-Status", String(upstream.status));
+  return new Response(output, { status: upstream.status, headers: resultHeaders });
+}
+
+Deno.serve(async (request: Request): Promise<Response> => {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers() });
+  if (!supabaseUrl || !serviceKey || !publicKey) return json({ error: "gateway authentication is not configured" }, 503);
+  const user = await getUser(request);
+  if (!user) return json({ error: "authentication required" }, 401);
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const credentialIndex = parts.lastIndexOf("credentials");
+  try {
+    if (credentialIndex >= 0 && (credentialIndex === parts.length - 1 || credentialIndex === parts.length - 2)) {
+      const provider = credentialIndex === parts.length - 1 ? null : safeProvider(parts.at(-1));
+      if (provider && request.method === "GET") return json({ error: "method is not allowed" }, 405);
+      return await credentialAction(request, user.id, provider);
+    }
+    if (parts.at(-1) === "usage" && request.method === "GET") {
+      const month = new Date();
+      month.setUTCDate(1);
+      month.setUTCHours(0, 0, 0, 0);
+      const { data, error } = await admin.from("caldrexa_gateway_usage")
+        .select("provider,window_kind,request_count,input_bytes,output_bytes,window_start")
+        .eq("scope", "user").eq("owner_id", user.id).eq("window_kind", "month")
+        .gte("window_start", month.toISOString()).order("provider");
+      if (error) return json({ error: "usage lookup failed" }, 503);
+      return json({ monthly_limit: monthlyUserLimit, providers: data ?? [] });
+    }
+    if (parts.at(-1) === "proxy" && request.method === "POST") return await proxy(request, user.id);
+    return json({ error: "route not found" }, 404);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "gateway request failed";
+    const status = /quota or rate limit/.test(message)
+      ? 429
+      : /body exceeds|credential exceeds/.test(message)
+      ? 413
+      : request.signal.aborted
+      ? 499
+      : error instanceof DOMException && error.name === "AbortError"
+      ? 504
+      : error instanceof TypeError
+      ? 502
+      : 400;
+    return json({ error: message }, status);
+  }
+});
