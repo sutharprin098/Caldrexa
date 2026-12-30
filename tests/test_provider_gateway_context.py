@@ -16,6 +16,8 @@ from starlette.requests import Request
 from backend import server
 from core import provider_gateway
 from core.nodes.base import ExecutionContext
+from core.nodes.base import BaseNode, NodeRegistry, NodeResult
+from core.queue.worker import CaldrexaWorker
 from core.queue import JobStore
 from core.universal_data_engine import run_extended_catalog_provider
 
@@ -152,3 +154,36 @@ def test_local_job_store_persists_refreshed_gateway_ciphertext(tmp_path):
         "gateway_owner": "user@example.com", "gateway_session": "v1.refreshed-ciphertext",
     })
     assert store.get_run_context(run_id)["gateway_session"] == "v1.refreshed-ciphertext"
+
+
+def test_worker_persists_gateway_context_refreshed_by_node(tmp_path, monkeypatch):
+    class RefreshProbeNode(BaseNode):
+        node_type = "gateway_context_refresh_probe"
+        title = "Gateway context refresh probe"
+
+        def run(self, inputs, config, ctx):
+            ctx.metadata["gateway_session"] = "v1.refreshed-worker-ciphertext"
+            return NodeResult(outputs={"output": {"ok": True}}, summary="probe complete")
+
+    NodeRegistry.register(RefreshProbeNode, override=True)
+    node_type = RefreshProbeNode.node_type
+    store = JobStore(str(tmp_path / "worker-refresh.sqlite3"))
+    run_id = store.enqueue_pipeline(
+        [{"id": "probe", "type": node_type, "data": {"config": {}}}], [],
+        {"gateway_owner": "user@example.com", "gateway_session": "v1.initial-ciphertext"},
+    )
+    worker = CaldrexaWorker(store=store, work_dir=str(tmp_path / "work"))
+
+    # The persistence behavior under test is independent of scientific payload checks.
+    from core.verigeo.runtime import VeriGeoRuntimeMiddleware
+    monkeypatch.setattr(
+        VeriGeoRuntimeMiddleware, "verify_and_repair_node_output",
+        lambda self, node_id, outputs, context_meta=None: (outputs, type("Report", (), {
+            "ok": True, "profile": {"scientifically_verified": False}, "errors": [], "warnings": [], "repairs": [],
+        })()),
+    )
+
+    assert worker.run_once()
+    assert store.get_run_context(run_id)["gateway_session"] == "v1.refreshed-worker-ciphertext"
+    assert "v1.refreshed-worker-ciphertext" not in json.dumps(store.get_run_status(run_id))
+    worker.stop()
