@@ -68,6 +68,11 @@ def test_window_range_origin(tmp_path, monkeypatch, ranges):
                 data_lake.download_asset_window("test", url, bbox)
             assert not list(tmp_path.rglob("*.part"))
             return
+        monkeypatch.setenv("CALDREXA_MAX_PROJECT_DISK_MB", "1")
+        monkeypatch.setattr(data_lake, "_project_disk_usage_bytes", lambda project_id: 1024 * 1024)
+        with pytest.raises(data_lake.ResourceBudgetExceeded, match="project disk budget"):
+            data_lake.download_asset_window("test", url, bbox)
+        monkeypatch.setattr(data_lake, "_project_disk_usage_bytes", lambda project_id: 0)
         manifest = data_lake.download_asset_window("test", url, bbox)
         with rasterio.open(manifest["path"]) as src:
             np.testing.assert_array_equal(src.read(1), pixels[511:513, 510:513])

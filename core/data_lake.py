@@ -326,6 +326,22 @@ def download_asset_window(
                             f"Requested COG window ({pixel_count} pixels) exceeds pixel budget ({limits['max_pixels']} pixels); explicit approval required.",
                             {"requested_pixels": pixel_count, "limit_pixels": limits["max_pixels"], "budget": "pixel_count"},
                         )
+                    if not budget_approved:
+                        import numpy as np
+                        estimated_output_bytes = int(window.width) * int(window.height) * sum(
+                            np.dtype(dtype).itemsize for dtype in source.dtypes
+                        )
+                        used_disk = _project_disk_usage_bytes(project_id)
+                        if used_disk + estimated_output_bytes > limits["max_project_disk_bytes"]:
+                            raise ResourceBudgetExceeded(
+                                f"Projected COG window output ({estimated_output_bytes} bytes) would exceed the project disk budget ({limits['max_project_disk_bytes']} bytes); explicit approval required.",
+                                {
+                                    "used_bytes": used_disk,
+                                    "estimated_output_bytes": estimated_output_bytes,
+                                    "limit_bytes": limits["max_project_disk_bytes"],
+                                    "budget": "project_disk",
+                                },
+                            )
                     array = source.read(window=window)
                     profile = source.profile.copy()
                     profile.update(
