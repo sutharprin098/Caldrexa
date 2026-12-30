@@ -67,12 +67,28 @@ def _http_get_text(
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        ctype = str(resp.headers.get("Content-Type") or "")
-        raw = resp.read(max_bytes + 1)
-        if len(raw) > max_bytes:
-            raise RuntimeError(f"Response from {url} exceeded {max_bytes} bytes safety limit.")
-        return int(resp.status), ctype, raw.decode("utf-8", errors="replace")
+    try:
+        retries = min(max(int(os.environ.get("CALDREXA_API_RETRIES", "2")), 0), 5)
+    except (TypeError, ValueError):
+        retries = 2
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                ctype = str(resp.headers.get("Content-Type") or "")
+                raw = resp.read(max_bytes + 1)
+                if len(raw) > max_bytes:
+                    raise RuntimeError(f"Response from {url} exceeded {max_bytes} bytes safety limit.")
+                return int(resp.status), ctype, raw.decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code in {408, 425, 429} or 500 <= exc.code <= 599
+            if not retryable or attempt >= retries:
+                raise
+            exc.close()
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if attempt >= retries:
+                raise
+        time.sleep(min(0.25 * (2 ** attempt), 2.0))
+    raise RuntimeError(f"GET request failed after {retries + 1} attempts: {url}")
 
 
 def _http_get_bytes(

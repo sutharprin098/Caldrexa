@@ -37,6 +37,33 @@ def test_autonomous_engine_tool_loop_and_repetition_guard(tmp_path):
     assert res["reply"] == "All set."
 
 
+def test_autonomous_engine_pauses_for_opaque_budget_approval(tmp_path):
+    from core.budget_approval import pending_budget_approvals
+
+    private_args = {"href": "https://provider.example/scene.tif?sig=private", "bbox": [1.0, 2.0, 3.0, 4.0]}
+    ai = _FakeAIClient([{
+        "action": "tool_call",
+        "tool": "fetch_cog_window",
+        "args": private_args,
+    }])
+    tools = AgentToolRegistry(project_id="budget_engine")
+    tools._handlers["fetch_cog_window"] = lambda _args: {
+        "ok": False,
+        "needs_approval": True,
+        "budget_details": {"budget": "pixel_count", "requested_pixels": 900, "limit_pixels": 500},
+    }
+    eng = AutonomousGeospatialEngine(ai_client=ai, memory_store=MemoryStore(db_path=str(tmp_path / "mem.db")))
+
+    result = eng.run_task("budget_engine", "Read this COG", tools=tools)
+
+    assert result["status"] == "needs_approval"
+    assert result["pending_approval"]["budget_details"]["requested_pixels"] == 900
+    assert "sig=private" not in str(result)
+    pending = pending_budget_approvals.consume(result["pending_approval"]["approval_id"], "budget_engine")
+    assert pending["tool_name"] == "fetch_cog_window"
+    assert pending["tool_args"] == private_args
+
+
 def test_tool_registry_blocks_traversal_and_secrets():
     reg = AgentToolRegistry(project_id="sec_test")
     r_trav = reg.execute("read_workspace_file", {"path": "../../../.env"})

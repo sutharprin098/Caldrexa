@@ -1264,6 +1264,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None):
             "flow": latest_flow if (latest_flow and latest_flow.get("nodes")) else None,
             "trace": res.get("trace", []),
             "steps_taken": res.get("steps_taken", 0),
+            "pending_approval": res.get("pending_approval"),
         }
 
     # The configured autonomous agent is the semantic router. For a fresh
@@ -3461,6 +3462,48 @@ async def api_run_autonomous_agent_stream(request: Request):
                 break
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+@app.post("/api/agent/approve-budget")
+async def api_approve_agent_resource_budget(request: Request):
+    """Approve and execute one exact COG read previously stopped at a budget."""
+    from core.agent_tools import AgentToolRegistry
+    from core.budget_approval import pending_budget_approvals
+    from core.project_store import sanitize_project_id
+
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+        raise HTTPException(status_code=403, detail="Budget approvals must come from this Caldrexa origin.")
+    body = await request.json()
+    project_id = sanitize_project_id(str(body.get("project_id") or ""), "")
+    approval_id = str(body.get("approval_id") or "").strip()
+    if not project_id or not approval_id:
+        raise HTTPException(status_code=422, detail="project_id and approval_id are required.")
+    pending = pending_budget_approvals.consume(approval_id, project_id)
+    if not pending or pending.get("tool_name") != "fetch_cog_window":
+        raise HTTPException(status_code=404, detail="This budget approval is invalid, expired, or already used.")
+
+    args = pending.get("tool_args")
+    if not isinstance(args, dict):
+        raise HTTPException(status_code=404, detail="This budget approval is invalid, expired, or already used.")
+    registry = AgentToolRegistry(
+        project_id,
+        trusted_budget_approval={"tool_name": "fetch_cog_window", "tool_args": args},
+    )
+    result = registry.execute("fetch_cog_window", args)
+    if not result.get("ok"):
+        raise HTTPException(status_code=422, detail=str(result.get("error") or "Approved COG read failed.")[:500])
+    memory_store.append_chat(
+        "assistant",
+        "User approved one resource-budget override for a COG window read. The exact request completed and its verified output is available in the project raster workspace.",
+        project_id=project_id,
+    )
+    return {
+        "status": "completed",
+        "project_id": project_id,
+        "budget_details": pending.get("budget_details") or {},
+        "result": {key: result.get(key) for key in ("path", "crs", "shape", "cache_hit", "bytes_estimated_window", "source_size_bytes", "transfer_meter")},
+    }
 
 
 @app.post("/api/projects/{project_id}/dashboard/verify")

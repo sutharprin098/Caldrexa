@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import struct
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -273,6 +274,41 @@ def test_nasa_power_uses_live_metadata_for_parameter_selection(monkeypatch, tmp_
     assert "parameters=T2M" in calls[1]
     assert "start=20240101" in calls[1]
     assert "end=20240107" in calls[1]
+
+
+def test_bounded_text_connector_retries_transient_connection_reset(monkeypatch):
+    from core.universal_data_engine import _http_get_text
+
+    class Response:
+        status = 200
+        headers = {"Content-Type": "text/plain"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _limit):
+            return b"provider listing"
+
+    calls = []
+
+    def fake_open(_request, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise urllib.error.URLError("connection reset")
+        return Response()
+
+    monkeypatch.setattr("core.universal_data_engine.validate_url", lambda url: url)
+    monkeypatch.setattr("core.universal_data_engine.urllib.request.urlopen", fake_open)
+
+    status, content_type, body = _http_get_text("https://provider.example/listing", timeout=4, max_bytes=1024)
+
+    assert status == 200
+    assert content_type == "text/plain"
+    assert body == "provider listing"
+    assert calls == [4, 4]
 
 
 def test_autonomous_tools_and_server_endpoints():

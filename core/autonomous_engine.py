@@ -26,6 +26,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.agent_tools import AgentToolRegistry
+from core.budget_approval import pending_budget_approvals
 from core.ai_router import AIRouterClient
 from core.memory_store import MemoryStore
 
@@ -138,6 +139,30 @@ class AutonomousGeospatialEngine:
             _emit({"step": f"tool_{step_idx}", "status": "running", "tool": tool_name, "thought": thought, "message": f"Running {tool_name}..."})
             tool_steps += 1
             tool_out = registry.execute(tool_name, tool_args)
+            if tool_out.get("needs_approval") is True:
+                if tool_name != "fetch_cog_window":
+                    final_result = {
+                        "status": "blocked",
+                        "reply": "This operation exceeded a resource budget, but its tool has no trusted approval handler.",
+                        "summary": "Resource budget approval is unavailable for this tool.",
+                    }
+                    _emit({"step": f"tool_{step_idx}", "status": "failed", "tool": tool_name, "message": final_result["reply"]})
+                    break
+                approval_id = pending_budget_approvals.create(
+                    project_id=project_id,
+                    tool_name=tool_name,
+                    tool_args=tool_args,
+                    budget_details=tool_out.get("budget_details") if isinstance(tool_out.get("budget_details"), dict) else {},
+                )
+                details = tool_out.get("budget_details") if isinstance(tool_out.get("budget_details"), dict) else {}
+                final_result = {
+                    "status": "needs_approval",
+                    "reply": "This COG read exceeds a configured resource budget. Approve this exact request once, or reduce its area or resolution.",
+                    "summary": "Waiting for user resource-budget approval.",
+                    "pending_approval": {"approval_id": approval_id, "budget_details": details},
+                }
+                _emit({"step": f"tool_{step_idx}", "status": "approval_required", "tool": tool_name, "message": final_result["reply"]})
+                break
             ok = bool(tool_out.get("ok"))
             _emit({"step": f"tool_{step_idx}", "status": "completed" if ok else "failed", "tool": tool_name, "message": f"{tool_name} -> {'ok' if ok else tool_out.get('error', 'failed')}"})
 

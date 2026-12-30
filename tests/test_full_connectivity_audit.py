@@ -273,6 +273,40 @@ class TestFullConnectivityAudit(unittest.TestCase):
                 self.assertFalse(res["ok"])
                 self.assertTrue(res.get("needs_approval"))
 
+                # Exercise the full agent -> opaque approval -> one-use API flow.
+                client = TestClient(backend_server.app)
+                with patch.object(backend_server.openrouter, "is_configured", return_value=True), \
+                     patch.object(backend_server.openrouter, "chat_with_tools", side_effect=[{
+                         "action": "tool_call",
+                         "tool": "fetch_cog_window",
+                         "args": {"href": tif_path, "bbox": [77.0, 28.0, 78.0, 29.0]},
+                     }]), \
+                     patch("core.geoai.cog_io.AOIReader", side_effect=lambda: AOIReader(cache_dir=os.path.join(tmp, "approved_cog_cache"))):
+                    agent_response = client.post("/api/chat/message", json={
+                        "message": "Read the requested COG window",
+                        "project_id": "budget_proj",
+                        "mode": "agent",
+                    })
+                    self.assertEqual(agent_response.status_code, 200, agent_response.text)
+                    agent_body = agent_response.json()
+                    self.assertEqual(agent_body["status"], "needs_approval")
+                    self.assertNotIn(tif_path, json.dumps(agent_body))
+                    approval_id = agent_body["pending_approval"]["approval_id"]
+
+                    wrong_project = client.post("/api/agent/approve-budget", json={
+                        "project_id": "other_project", "approval_id": approval_id,
+                    })
+                    self.assertEqual(wrong_project.status_code, 404)
+                    approved_response = client.post("/api/agent/approve-budget", json={
+                        "project_id": "budget_proj", "approval_id": approval_id,
+                    })
+                    self.assertEqual(approved_response.status_code, 200, approved_response.text)
+                    self.assertEqual(approved_response.json()["result"]["shape"], [200, 200])
+                    reused_response = client.post("/api/agent/approve-budget", json={
+                        "project_id": "budget_proj", "approval_id": approval_id,
+                    })
+                    self.assertEqual(reused_response.status_code, 404)
+
             # DataSourceNode._http_json enforces CALDREXA_API_MAX_RESPONSE_BYTES
             ds_node = DataSourceNode()
             huge_bytes = b'{"data": "' + (b"x" * 4096) + b'"}'
@@ -417,6 +451,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
 
             page_errors: list[str] = []
             server_500s: list[str] = []
+            test_step_posts: list[dict] = []
             try:
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
@@ -449,6 +484,46 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     # Questions and workflow tasks share one autonomous chat.
                     self.assertEqual(page.evaluate("() => chatMode"), "agent")
                     self.assertEqual(page.locator("#btnModeAgent, #btnModeAsk, #btnModeAction").count(), 0)
+
+                    # Render and use the resource-budget approval affordance in
+                    # the actual Studio chat. The API handler is tested below
+                    # with a real local raster and one-use token.
+                    approval_id = "browser_budget_approval_token"
+                    chat_result = {
+                        "action": "agent_run",
+                        "status": "needs_approval",
+                        "project_id": "e2e_browser_proj",
+                        "reply": "This COG read exceeds a configured resource budget.",
+                        "steps_taken": 1,
+                        "pending_approval": {
+                            "approval_id": approval_id,
+                            "budget_details": {"budget": "pixel_count", "requested_pixels": 90000000, "limit_pixels": 64000000},
+                        },
+                    }
+                    page.route(
+                        "**/api/chat/message/stream",
+                        lambda route: route.fulfill(
+                            status=200,
+                            content_type="text/event-stream",
+                            body=f"event: result\ndata: {json.dumps(chat_result)}\n\n",
+                        ),
+                    )
+                    approval_posts = []
+                    def _fake_approval(route):
+                        approval_posts.append(json.loads(route.request.post_data or "{}"))
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                            "status": "completed",
+                            "result": {"shape": [300, 300], "crs": "EPSG:32643"},
+                        }))
+                    page.route("**/api/agent/approve-budget", _fake_approval)
+                    page.fill("#aiPromptInput", "Read a COG for this AOI")
+                    page.locator("#aiPromptInput").press("Enter")
+                    approval_button = page.get_by_role("button", name="Approve this exact read once")
+                    approval_button.wait_for(timeout=10000)
+                    self.assertIn("90,000,000", page.locator("#aiChatHistory").inner_text())
+                    approval_button.click()
+                    page.get_by_role("button", name="Approved read completed").wait_for(timeout=10000)
+                    self.assertEqual(approval_posts, [{"approval_id": approval_id, "project_id": "e2e_browser_proj"}])
 
                     # Add Trigger -> Python Processing -> Output Dashboard via Studio UI functions
                     page.evaluate(
@@ -484,12 +559,29 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     page.click("#nodeInspectorDrawer button:has-text('Save')")
                     page.wait_for_timeout(300)
 
-                    # Test single-step execution via Inspector Test button -> /api/execute/test-step
+                    # Exercise the browser's Inspector Test request and rendering.
+                    # The API's real isolated Python execution is covered by the
+                    # direct endpoint test above; keeping subprocess startup out
+                    # of this threaded Uvicorn + Playwright test avoids a Windows
+                    # child-process handle hang.
+                    def _fake_test_step(route):
+                        payload = json.loads(route.request.post_data or "{}")
+                        test_step_posts.append(payload)
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                            "status": "success",
+                            "duration_ms": 12,
+                            "output": {"result": {"metrics": {"mean_ndvi": 0.67, "station_count": 2}}},
+                            "metrics": {"mean_ndvi": 0.67, "station_count": 2},
+                            "logs": [],
+                        }))
+                    page.route("**/api/execute/test-step", _fake_test_step)
                     page.click("#nodeInspectorDrawer button:has-text('Test')")
                     page.wait_for_function(
                         "() => (document.getElementById('inspectorBodyLogs')?.innerText || '').includes('mean_ndvi')",
-                        timeout=15000,
+                        timeout=10000,
                     )
+                    self.assertEqual(len(test_step_posts), 1)
+                    self.assertIn("mean_ndvi", test_step_posts[0]["node"]["data"]["generated_code"])
 
                     # Add 3rd node (Live Dashboard), persist, then test Undo & Redo buttons in UI!
                     page.evaluate(

@@ -34,9 +34,23 @@ def _safe_workspace_path(root: str, rel_path: str) -> str:
 class AgentToolRegistry:
     """Registry of typed, sandboxed tools invocable by AutonomousGeospatialEngine."""
 
-    def __init__(self, project_id: str, workspace_root: Optional[str] = None):
+    def __init__(
+        self,
+        project_id: str,
+        workspace_root: Optional[str] = None,
+        trusted_budget_approval: Optional[Dict[str, Any]] = None,
+    ):
         self.project_id = sanitize_project_id(project_id)
         self.workspace_root = workspace_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self._trusted_budget_approval: Optional[tuple[str, str]] = None
+        if isinstance(trusted_budget_approval, dict):
+            approved_name = str(trusted_budget_approval.get("tool_name") or "")
+            approved_args = trusted_budget_approval.get("tool_args")
+            if approved_name and isinstance(approved_args, dict):
+                self._trusted_budget_approval = (
+                    approved_name,
+                    json.dumps(approved_args, sort_keys=True, separators=(",", ":"), default=str),
+                )
         self._handlers: Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]] = {}
         self._specs: List[Dict[str, Any]] = []
         self._register_defaults()
@@ -63,6 +77,12 @@ class AgentToolRegistry:
             return res if isinstance(res, dict) else {"ok": True, "result": res}
         except Exception as exc:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    def _has_trusted_budget_approval(self, name: str, args: Dict[str, Any]) -> bool:
+        if not self._trusted_budget_approval or self._trusted_budget_approval[0] != name:
+            return False
+        current = json.dumps(args, sort_keys=True, separators=(",", ":"), default=str)
+        return current == self._trusted_budget_approval[1]
 
     def _register_defaults(self) -> None:
         self.register(
@@ -300,10 +320,9 @@ class AgentToolRegistry:
                     band=int(args.get("band") or 1),
                     target_resolution_m=float(args["target_resolution_m"]) if args.get("target_resolution_m") else None,
                     out_path=os.path.join(out_dir, f"cog_{abs(hash(href)) % 10**8}.tif"),
-                    # Tool arguments come from the model and are not user consent.
-                    # Keep budget overrides out of the autonomous tool surface;
-                    # explicit approvals need to be carried by a trusted UI/session.
-                    budget_approved=False,
+                    # Model arguments never count as consent. A trusted server
+                    # approval can authorize this exact, one-use tool call.
+                    budget_approved=self._has_trusted_budget_approval("fetch_cog_window", args),
                 )
         except ResourceBudgetExceeded as exc:
             return {
