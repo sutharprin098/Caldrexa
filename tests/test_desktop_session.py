@@ -97,9 +97,11 @@ class TestDesktopSession(unittest.TestCase):
              patch.object(server, "_desktop_sb_req", return_value=None):
             from web_portal.app import _encode_session_cookie
             token = _encode_session_cookie(user)
-            callback = self.client.get("/api/auth/broker-callback", params={"token": token}, follow_redirects=False)
+            callback = self.client.get("/api/auth/broker-callback", follow_redirects=False)
             self.assertEqual(callback.status_code, 200)
             self.assertIn("access_token", callback.text)
+            handoff = self.client.post("/api/auth/broker-session", json={"broker_token": token})
+            self.assertEqual(handoff.status_code, 200)
             account = self.client.get("/api/account")
         self.assertTrue(account.json()["signed_in"])
         self.assertEqual(account.json()["user"]["email"], user["email"])
@@ -120,7 +122,7 @@ class TestDesktopSession(unittest.TestCase):
                 def read(self): return json.dumps({"email": user["email"]}).encode()
 
             with patch.object(urllib.request, "urlopen", return_value=FakeResponse()):
-                linked = self.client.post("/api/auth/supabase/session", json={"access_token": "user-access", "refresh_token": "user-refresh"})
+                linked = self.client.post("/api/auth/supabase/session", json={"broker_token": token, "access_token": "user-access", "refresh_token": "user-refresh"})
             self.assertEqual(linked.status_code, 200, linked.text)
             self.assertEqual(linked.json()["status"], "linked")
             from core.secrets_vault import get_secret
@@ -134,7 +136,7 @@ class TestDesktopSession(unittest.TestCase):
                 "__exit__": lambda self, *args: False,
                 "read": lambda self: json.dumps({"email": "attacker@example.com"}).encode(),
             })()):
-                other = self.client.post("/api/auth/supabase/session", json={"access_token": "other-user"})
+                other = self.client.post("/api/auth/supabase/session", json={"broker_token": token, "access_token": "other-user"})
             self.assertEqual(other.status_code, 403)
 
     def test_provider_gateway_requires_signed_login_and_fixed_provider(self):

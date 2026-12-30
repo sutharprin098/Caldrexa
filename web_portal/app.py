@@ -1302,7 +1302,7 @@ def supabase_auth_callback(desktop_redirect: str = ""):
     const d = await r.json();
     if (d.redirect && {json.dumps(bool(safe_desktop))}) {{
       const handoff = new URL(d.redirect);
-      handoff.hash = new URLSearchParams({{ access_token: accessToken, refresh_token: refreshToken }}).toString();
+      handoff.hash = new URLSearchParams({{ broker_token: d.broker_token || '', access_token: accessToken, refresh_token: refreshToken }}).toString();
       window.location.replace(handoff.toString());
     }} else {{
       window.location.replace(d.redirect || '/account');
@@ -1352,7 +1352,7 @@ async def supabase_auth_session(request: Request):
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
     cookie_val = _encode_session_cookie(user_obj)
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
-        return {"redirect": f"{desktop_redirect}?{urllib.parse.urlencode({'token': cookie_val})}"}
+        return {"redirect": desktop_redirect, "broker_token": cookie_val}
     next_url = request.cookies.get("caldrexa_next")
     if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"

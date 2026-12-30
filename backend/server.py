@@ -4768,7 +4768,7 @@ def api_google_callback(request: Request, code: str = "", state: str = ""):
                 st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
                 target = st_obj.get("r", "")
                 if _is_safe_local_callback(target):
-                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': b64})}")
+                    return RedirectResponse(url=f"{target}#broker_token={urllib.parse.quote(b64, safe='')}")
         except Exception:
             pass
 
@@ -4781,7 +4781,11 @@ def api_google_callback(request: Request, code: str = "", state: str = ""):
 def api_desktop_broker_callback(token: str = ""):
     import base64, hashlib, hmac
     if not token:
-        return RedirectResponse(url="/portal?oauth=missing_token")
+        return HTMLResponse(content='''<!doctype html><meta charset="utf-8"><title>Caldrexa sign in</title>
+<p style="font:16px system-ui">Finishing secure sign in…</p><script>
+(async()=>{try{const h=new URLSearchParams(location.hash.slice(1));const b=h.get('broker_token')||'';const a=h.get('access_token')||'';const r=h.get('refresh_token')||'';
+if(!b)throw Error('missing sign-in token');const endpoint=a?'/api/auth/supabase/session':'/api/auth/broker-session';const data=a?{broker_token:b,access_token:a,refresh_token:r}:{broker_token:b};const x=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(!x.ok)throw Error('session rejected');
+history.replaceState(null,'',location.pathname);location.replace('/portal');}catch(e){location.replace('/portal?oauth=session_failed');}})();</script>''', headers={"Cache-Control": "no-store"})
     try:
         payload, signature = token.rsplit(".", 1)
         from core.secrets_vault import get_secret
@@ -4804,13 +4808,39 @@ history.replaceState(null,'',location.pathname+location.search);location.replace
     return resp
 
 
+@app.post("/api/auth/broker-session")
+async def api_desktop_broker_session(request: Request):
+    import base64
+    import hashlib
+    import hmac
+    from core.secrets_vault import get_secret
+    try:
+        body = await request.json()
+        token = str(body.get("broker_token") or "").strip()
+        if not token or len(token) > 16_384:
+            raise ValueError("missing broker token")
+        payload, signature = token.rsplit(".", 1)
+        broker_key = (os.environ.get("CALDREXA_AUTH_BROKER_SESSION_SECRET") or get_secret("CALDREXA_AUTH_BROKER_SESSION_SECRET")).strip()
+        expected = hmac.new(broker_key.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24] if broker_key else ""
+        if not expected or not hmac.compare_digest(signature, expected):
+            raise ValueError("invalid broker signature")
+        user = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8"))
+        if not user.get("email") or int(user.get("exp", 0)) <= int(time.time()):
+            raise ValueError("expired broker session")
+    except Exception:
+        return JSONResponse({"detail": "Invalid or expired Caldrexa session"}, status_code=401)
+    response = JSONResponse({"status": "authenticated"}, headers={"Cache-Control": "no-store"})
+    response.set_cookie("caldrexa_user", _desktop_sign_user(user), httponly=True, samesite="lax", max_age=86400 * 7)
+    return response
+
+
 @app.post("/api/auth/supabase/session")
 async def api_desktop_supabase_session(request: Request):
     """Bind browser-delivered Supabase tokens to the verified local desktop session."""
+    import base64
+    import hashlib
+    import hmac
     import urllib.request
-    user = _desktop_cookie_user(request)
-    if not user:
-        return JSONResponse({"detail": "Sign in session required"}, status_code=401)
     try:
         raw_body = await request.body()
         if len(raw_body) > 40_000:
@@ -4820,8 +4850,21 @@ async def api_desktop_supabase_session(request: Request):
         body = {}
     access = str(body.get("access_token") or "").strip()
     refresh = str(body.get("refresh_token") or "").strip()
-    if not access or len(access) > 16_384 or len(refresh) > 16_384:
+    broker_token = str(body.get("broker_token") or "").strip()
+    if not access or not broker_token or len(access) > 16_384 or len(refresh) > 16_384 or len(broker_token) > 16_384:
         return JSONResponse({"detail": "Valid Supabase tokens required"}, status_code=400)
+    try:
+        payload, signature = broker_token.rsplit(".", 1)
+        from core.secrets_vault import get_secret
+        broker_key = (os.environ.get("CALDREXA_AUTH_BROKER_SESSION_SECRET") or get_secret("CALDREXA_AUTH_BROKER_SESSION_SECRET")).strip()
+        expected = hmac.new(broker_key.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24] if broker_key else ""
+        if not expected or not hmac.compare_digest(signature, expected):
+            raise ValueError("invalid broker signature")
+        user = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8"))
+        if not user.get("email") or int(user.get("exp", 0)) <= int(time.time()):
+            raise ValueError("expired broker session")
+    except Exception:
+        return JSONResponse({"detail": "Invalid or expired Caldrexa session"}, status_code=401)
     import hashlib
     sb_url, sb_key = _desktop_sb_cfg()
     if not sb_url or not sb_key:
@@ -4840,7 +4883,9 @@ async def api_desktop_supabase_session(request: Request):
     set_secret(f"CALDREXA_SB_ACCESS_{key}", access)
     if refresh:
         set_secret(f"CALDREXA_SB_REFRESH_{key}", refresh)
-    return JSONResponse({"status": "linked"}, headers={"Cache-Control": "no-store"})
+    response = JSONResponse({"status": "linked"}, headers={"Cache-Control": "no-store"})
+    response.set_cookie("caldrexa_user", _desktop_sign_user(user), httponly=True, samesite="lax", max_age=86400 * 7)
+    return response
 
 
 @app.post("/api/provider-gateway")
@@ -4908,7 +4953,7 @@ async def api_provider_gateway(request: Request):
     if not sb_url or not anon_key:
         return JSONResponse({"detail": "Provider gateway is not configured"}, status_code=503)
     gateway_req = urllib.request.Request(
-        f"{sb_url}/functions/v1/caldrexa-gateway",
+        f"{sb_url}/functions/v1/caldrexa-gateway/proxy",
         data=json.dumps(body, separators=(",", ":")).encode("utf-8"),
         headers={"apikey": anon_key, "Authorization": f"Bearer {access}", "Content-Type": "application/json"},
         method="POST",

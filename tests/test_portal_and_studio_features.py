@@ -95,6 +95,32 @@ def test_portal_account_admin_contact_and_oauth(monkeypatch):
     assert "https://demo.supabase.co/auth/v1/authorize?provider=google" in r_login.headers["location"]
 
 
+def test_supabase_desktop_handoff_keeps_broker_token_out_of_callback_url(monkeypatch):
+    import urllib.request
+    import web_portal.app as portal
+
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps({"email": "desktop@example.com", "user_metadata": {"full_name": "Desktop User"}}).encode()
+
+    monkeypatch.setattr(portal, "_supabase_cfg", lambda: ("https://demo.supabase.co", "anon"))
+    monkeypatch.setattr(portal, "_upsert_user", lambda *args, **kwargs: None)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: FakeResponse())
+    client = TestClient(portal.app)
+    callback = "http://127.0.0.1:8765/api/auth/broker-callback"
+    response = client.post("/api/auth/supabase/session", json={
+        "access_token": "test-access-token",
+        "desktop_redirect": callback,
+    })
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["redirect"] == callback
+    assert "?" not in payload["redirect"]
+    assert payload["broker_token"].count(".") == 1
+
+
 def test_studio_ai_providers_and_local_access(monkeypatch):
     import backend.server as srv
 
