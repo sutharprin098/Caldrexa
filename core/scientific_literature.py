@@ -14,11 +14,31 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 import urllib.parse
+from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 
 from core.api_client import request_json
 
 logger = logging.getLogger(__name__)
+
+
+class _VisibleTextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: List[str] = []
+        self._hidden = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag.lower() in {"script", "style", "noscript", "svg"}:
+            self._hidden += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in {"script", "style", "noscript", "svg"} and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden and data.strip():
+            self.parts.append(data.strip())
 
 
 def _reconstruct_abstract(inverted_index: Optional[Dict[str, List[int]]]) -> str:
@@ -98,14 +118,24 @@ class ScientificLiteratureEngine:
             resp = request_json(f"{self.EUROPE_PMC_URL}?{params}", timeout=timeout, retries=1, max_response_bytes=512_000)
             payload = resp.get("data") or {}
             records = ((payload.get("resultList") or {}).get("result") or [])
-            return [{"provider": "europe_pmc", "title": x.get("title") or "", "authors": x.get("authorString") or "",
-                     "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
-                     "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",
-                     "abstract": x.get("abstractText") or "", "is_open_access": x.get("isOpenAccess") == "Y",
-                     "abstract_only": x.get("isOpenAccess") != "Y",
-                     "full_text_url": (f"https://www.ebi.ac.uk/europepmc/webservices/rest/{x.get('source')}/{x.get('id')}/fullTextXML"
-                                       if x.get("isOpenAccess") == "Y" and x.get("inEPMC") == "Y" else None),
-                     "is_preprint": str(x.get("pubType") or "").lower().find("preprint") >= 0} for x in records if x.get("title")]
+            normalized = []
+            for x in records:
+                if not x.get("title"):
+                    continue
+                oa_links = ((x.get("fullTextUrlList") or {}).get("fullTextUrl") or [])
+                oa_links = [link for link in oa_links if link.get("availabilityCode") == "OA" and link.get("url")]
+                pmcid = str(x.get("pmcid") or "").strip()
+                full_text_url = (f"https://www.ebi.ac.uk/europepmc/webservices/rest/PMC/{pmcid}/fullTextXML"
+                                 if pmcid and x.get("isOpenAccess") == "Y" else None)
+                normalized.append({"provider": "europe_pmc", "title": x.get("title") or "", "authors": x.get("authorString") or "",
+                                   "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
+                                   "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",
+                                   "abstract": x.get("abstractText") or "", "is_open_access": bool(oa_links) or x.get("isOpenAccess") == "Y",
+                                   "abstract_only": not bool(full_text_url), "full_text_url": full_text_url,
+                                   "oa_url": oa_links[0].get("url") if oa_links else None,
+                                   "oa_license": x.get("license"),
+                                   "is_preprint": str(x.get("pubType") or "").lower().find("preprint") >= 0})
+            return normalized
         except Exception as exc:
             logger.warning("Europe PMC search failed for %r: %s", query, exc)
             return []
@@ -154,6 +184,45 @@ class ScientificLiteratureEngine:
         except Exception as exc:
             logger.debug("Unpaywall lookup failed for DOI %s: %s", doi, exc)
             return {"unpaywall_checked": False}
+
+    def retrieve_open_access_text(self, record: Dict[str, Any], timeout: float = 15.0) -> Dict[str, Any]:
+        """Fetch text only from a record explicitly marked OA with a source URL."""
+        if not isinstance(record, dict) or record.get("abstract_only") is not False or not record.get("is_open_access"):
+            return {"status": "abstract_only", "text": None, "reason": "No verified open full-text location was supplied."}
+        urls = [str(record.get(key) or "").strip() for key in ("full_text_url", "oa_url")]
+        urls = list(dict.fromkeys(url for url in urls if url))
+        if not urls:
+            return {"status": "unavailable", "text": None, "reason": "The open record has no full-text URL."}
+        last_error = "No readable open full text was returned."
+        try:
+            for url in urls:
+                try:
+                    response = request_json(url, timeout=timeout, retries=1, max_response_bytes=2_000_000)
+                    payload = response.get("data") or {}
+                    raw_text = payload.get("text") if isinstance(payload, dict) else None
+                    if not isinstance(raw_text, str) or not raw_text.strip():
+                        last_error = "The source did not return readable text."
+                        continue
+                    if "fullTextXML" in url or raw_text.lstrip().startswith("<article"):
+                        root = ET.fromstring(raw_text)
+                        text = " ".join(part.strip() for part in root.itertext() if part.strip())
+                    elif "text/html" in str(response.get("content_type") or "") or "europepmc.org/articles/" in url:
+                        parser = _VisibleTextParser()
+                        parser.feed(raw_text)
+                        text = " ".join(parser.parts)
+                    else:
+                        last_error = "The open location was not a recognized XML or HTML full-text source."
+                        continue
+                    if text.strip():
+                        return {"status": "retrieved", "text": text[:1_000_000], "source_url": url,
+                                "license": record.get("oa_license"), "provider": record.get("provider"),
+                                "doi": record.get("doi"), "truncated": len(text) > 1_000_000}
+                except Exception as exc:
+                    last_error = str(exc)[:240]
+            return {"status": "unavailable", "text": None, "reason": last_error}
+        except Exception as exc:
+            logger.warning("Open-access text retrieval failed for DOI %s: %s", record.get("doi"), exc)
+            return {"status": "unavailable", "text": None, "reason": str(exc)[:240]}
 
     def _search_openalex(self, query: str, limit: int, timeout: float) -> List[Dict[str, Any]]:
         params = urllib.parse.urlencode({"search": query, "per-page": limit})
