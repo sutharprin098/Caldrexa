@@ -98,3 +98,36 @@ target deployment before declaring production-ready:
   still requires OS/container isolation and a restrictive network policy.
 - Cloud-provider availability, GPU scheduling, external data licensing, and
   credentials are deployment-specific and are not simulated by unit tests.
+
+## Verification update — 2026-12-31
+
+- The full local suite passed **348 tests and 17 subtests** (2 FastAPI
+  deprecation warnings). After the subsequent one-line change to the report
+  redaction fixture, its focused test passed (**1 passed**).
+- `python scripts/security_audit.py` passed the tracked-file secret scan and
+  dependency audit: **no known vulnerabilities found, 1 documented advisory
+  ignored**. The ignored advisory is the ImageMath-only Pillow issue recorded
+  in `scripts/security_audit.py` as temporarily mitigated.
+- The Windows PyInstaller spec was made checkout-relative and excludes
+  dependency test modules and unused TensorFlow/Keras. A temporary one-file
+  build completed successfully (293,143,373 bytes). Archive inspection found
+  the launcher, GDAL data, and `pyproj/proj_dir/share/proj/proj.db`. The
+  packaged GUI startup was not verified because the command runner rejected
+  launching the generated executable.
+- PR #18 head `6832d85` has a passing Vercel preview. Its two GitHub Actions
+  quality-gate jobs failed before obtaining a runner (empty runner name and no
+  steps); this is not a CI pass.
+- The current Studio browser campaign completed 100 prompts: **52 passed and
+  48 failed** with the configured FreeLLMAPI endpoint unreachable. At this
+  update, neither `127.0.0.1:31415` nor the Ollama endpoint is available. The
+  20–40 conversational revision requirement therefore remains unverified.
+- The separate goal-owned soak is still active and has recorded **35
+  successful cycles**, zero cumulative failures, and approximately 75.71 MB
+  RSS. It has not met the 24-hour requirement. Evidence is in
+  `validation_artifacts/soak_24h_goal.jsonl` and
+  `validation_artifacts/studio_browser_100_prompts_head.json`.
+- PR #18 remains open and the development branch has not been merged or pushed
+  to `main`. Production readiness is **not established**; live-provider
+  testing, long-duration soak, packaged startup, CI execution, and the
+  outstanding deployment, security, and independent scientific validation
+  gates remain open.
