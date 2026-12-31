@@ -101,9 +101,13 @@ target deployment before declaring production-ready:
 
 ## Verification update — 2026-12-31
 
-- The full local suite passed **348 tests and 17 subtests** (2 FastAPI
-  deprecation warnings). After the subsequent one-line change to the report
-  redaction fixture, its focused test passed (**1 passed**).
+- The latest full local suite passed **349 tests and 17 subtests** (2 FastAPI
+  deprecation warnings). The report redaction fixture test passed, and the
+  Windows project-store replacement retry passed its focused regression test.
+- The project-store concurrency tests passed in **10 consecutive runs**. A
+  transient Windows `os.replace` access-denied error exposed by a full-suite
+  rerun is now retried with bounded backoff only for Windows errors 5 and 32;
+  persistent and unrelated failures still propagate.
 - `python scripts/security_audit.py` passed the tracked-file secret scan and
   dependency audit: **no known vulnerabilities found, 1 documented advisory
   ignored**. The ignored advisory is the ImageMath-only Pillow issue recorded
@@ -121,9 +125,9 @@ target deployment before declaring production-ready:
   48 failed** with the configured FreeLLMAPI endpoint unreachable. At this
   update, neither `127.0.0.1:31415` nor the Ollama endpoint is available. The
   20–40 conversational revision requirement therefore remains unverified.
-- The separate goal-owned soak is still active and has recorded **35
-  successful cycles**, zero cumulative failures, and approximately 75.71 MB
-  RSS. It has not met the 24-hour requirement. Evidence is in
+- The separate goal-owned soak is still active and has recorded **45
+  successful cycles**, zero cumulative failures, and approximately 60.73 MB
+  RSS at the last inspected cycle. It has not met the 24-hour requirement. Evidence is in
   `validation_artifacts/soak_24h_goal.jsonl` and
   `validation_artifacts/studio_browser_100_prompts_head.json`.
 - PR #18 remains open and the development branch has not been merged or pushed

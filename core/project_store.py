@@ -104,7 +104,18 @@ def _write_json(path: str, data: Any) -> None:
             json.dump(data, f, indent=2)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, path)
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, path)
+                break
+            except PermissionError as exc:
+                # Windows antivirus/indexers can briefly deny replacement of
+                # an existing file even when application writers are locked.
+                # Retry only the transient sharing/access-denied cases; all
+                # other errors and persistent denials still fail closed.
+                if os.name != "nt" or getattr(exc, "winerror", None) not in {5, 32} or attempt == 4:
+                    raise
+                time.sleep(0.01 * (2 ** attempt))
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
