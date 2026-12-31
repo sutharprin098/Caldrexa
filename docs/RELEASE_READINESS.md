@@ -131,3 +131,11 @@ target deployment before declaring production-ready:
   testing, long-duration soak, packaged startup, CI execution, and the
   outstanding deployment, security, and independent scientific validation
   gates remain open.
+- A direct live run of `tests/test_universal_data_engine.py::test_live_open_connectors_and_discovery`
+  passed on the current worktree (**1 passed in 49.04s**, without a DNS
+  allowlist). It exercised USGS earthquakes, NASA EONET, geoBoundaries,
+  WorldPop, Open-Meteo, GloFAS, NASA POWER live parameter metadata and data,
+  Copernicus Data Space, NASA Earthdata CMR, Overture Maps, Natural Earth,
+  Geofabrik, ECMWF, NOAA, and AWS Earth Search STAC protocol/collection
+  discovery. This is evidence for those open discovery paths, not for all
+  datasets, credentialed integrations, download formats, or provider terms.
