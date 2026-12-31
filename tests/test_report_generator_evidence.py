@@ -18,7 +18,7 @@ def test_scientific_report_contains_method_provenance_and_reproducibility_withou
                 "algorithm": "normalized difference vegetation index",
                 "formula": "(NIR - Red) / (NIR + Red)",
                 "bands": ["B08", "B04"],
-                "code": "def run(i,c,ctx): return {'result': 1}  # api_key='sk-FAKESECRET1234567890'",
+                "code": "def run(i,c,ctx): return {'result': 1}  # sk-FAKESECRET1234567890",
             }}},
         ],
     }
