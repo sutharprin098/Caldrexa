@@ -118,9 +118,11 @@ target deployment before declaring production-ready:
   the launcher, GDAL data, and `pyproj/proj_dir/share/proj/proj.db`. The
   packaged GUI startup was not verified because the command runner rejected
   launching the generated executable.
-- PR #18 head `6832d85` has a passing Vercel preview. Its two GitHub Actions
-  quality-gate jobs failed before obtaining a runner (empty runner name and no
-  steps); this is not a CI pass.
+- PR #18 head `da3e7c7` has a passing Vercel preview. Its two GitHub Actions
+  quality-gate jobs were not started because GitHub reports the account is
+  locked over a billing issue (`runner_id: 0`, empty runner name, no steps).
+  This is not a CI pass. The current local commit has not been pushed, so it
+  has no remote checks yet.
 - The current Studio browser campaign completed 100 prompts: **52 passed and
   48 failed** with the configured FreeLLMAPI endpoint unreachable. At this
   update, neither `127.0.0.1:31415` nor the Ollama endpoint is available. The
@@ -152,7 +154,20 @@ target deployment before declaring production-ready:
   punctuation as the end of a named insertion anchor. One background code
   verification call lacked request context and was denied; this did not block
   the verified graph edit.
-- The full local suite now passes **352 tests and 17 subtests** (2 FastAPI
+- The full local suite now passes **355 tests and 17 subtests** (2 FastAPI
   deprecation warnings). This includes the gateway context and punctuation
   anchor regressions. This does not replace the 20–40-turn live conversational
   campaign, 24-hour soak, or deployment and security gates listed above.
+- Live scientific-literature validation now exercised three domain queries
+  across OpenAlex, Crossref, Europe PMC, and arXiv (8 records per provider and
+  query); the relevance pass returned 8, 8, and 8 ranked results. The top DOI
+  and title for each query matched direct Crossref DOI metadata (title
+  similarity 1.0), and repeat searches hit the project-scoped cache. An OA
+  Europe PMC record was retrieved through NCBI PMC BioC (67,432 text
+  characters, `cc by`). Two other OA retrieval candidates returned HTTP 403
+  and were recorded as unavailable. Details and metadata are in
+  `validation_artifacts/scientific_literature_live.json`; this evidence does
+  not establish broad citation correctness, scientific accuracy, or universal
+  provider availability.
+- Unpaywall enrichment remains credential-blocked and untested because no
+  `UNPAYWALL_EMAIL` is configured in the local environment or encrypted vault.

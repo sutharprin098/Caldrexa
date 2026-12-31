@@ -11,7 +11,9 @@ from __future__ import annotations
 import logging
 import os
 import hashlib
+import html
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -25,6 +27,39 @@ from typing import Any, Dict, List, Optional
 from core.api_client import request_json
 
 logger = logging.getLogger(__name__)
+
+_RESEARCH_STOPWORDS = {
+    "about", "across", "after", "among", "and", "are", "based", "between", "for", "from",
+    "into", "methods", "near", "over", "research", "study", "the", "their", "this", "through",
+    "using", "with", "within",
+}
+
+
+def _relevance_score(query: str, record: Dict[str, Any]) -> float:
+    """Rank papers by observed query-term coverage in title and abstract.
+
+    This deterministic lexical score is not a claim of semantic similarity.
+    Provider ranking remains the stable tie-breaker when text is unavailable.
+    """
+    terms = {
+        token for token in re.findall(r"[\w]+", (query or "").casefold(), flags=re.UNICODE)
+        if len(token) >= 2 and token not in _RESEARCH_STOPWORDS
+    }
+    if not terms:
+        return 0.0
+    title = str(record.get("title") or "").casefold()
+    abstract = str(record.get("abstract") or "").casefold()
+    title_terms = set(re.findall(r"[\w]+", title, flags=re.UNICODE))
+    abstract_terms = set(re.findall(r"[\w]+", abstract, flags=re.UNICODE))
+    matched_terms = sum(term in title_terms or term in abstract_terms for term in terms)
+    if matched_terms < min(2, len(terms)):
+        return 0.0
+    coverage = sum(1.0 if term in title_terms else 0.45 if term in abstract_terms else 0.0 for term in terms)
+    score = coverage / len(terms)
+    normalized_query = " ".join((query or "").casefold().split())
+    if len(normalized_query) >= 8 and normalized_query in " ".join(title.split()):
+        score += 0.1
+    return round(min(1.0, score), 4)
 
 
 class _VisibleTextParser(HTMLParser):
@@ -205,10 +240,6 @@ class ScientificLiteratureEngine:
                     key = f"doi:{doi}" if doi else f"title:{' '.join(str(candidate.get('title') or '').lower().split())}"
                     if key in unique and unique[key] is candidate:
                         rows.append(candidate)
-                        if len(rows) >= limit:
-                            break
-            if len(rows) >= limit:
-                break
         email = os.environ.get("UNPAYWALL_EMAIL", "").strip()
         if email:
             for row in rows:
@@ -217,6 +248,10 @@ class ScientificLiteratureEngine:
         for row in rows:
             row["is_open_access"] = bool(row.get("is_open_access"))
             row["abstract_only"] = not bool(row["is_open_access"] and (row.get("full_text_url") or row.get("oa_url")))
+            row["relevance_score"] = _relevance_score(q, row)
+        rows = [row for row in rows if row["relevance_score"] > 0.0]
+        rows.sort(key=lambda row: float(row.get("relevance_score") or 0.0), reverse=True)
+        rows = rows[:limit]
         self._store_cached(q, limit, rows)
         return rows
 
@@ -235,13 +270,14 @@ class ScientificLiteratureEngine:
                 pmcid = str(x.get("pmcid") or "").strip()
                 full_text_url = (f"https://www.ebi.ac.uk/europepmc/webservices/rest/PMC/{pmcid}/fullTextXML"
                                  if pmcid and x.get("isOpenAccess") == "Y" else None)
-                normalized.append({"provider": "europe_pmc", "title": x.get("title") or "", "authors": x.get("authorString") or "",
+                normalized.append({"provider": "europe_pmc", "title": html.unescape(x.get("title") or ""), "authors": x.get("authorString") or "",
                                    "journal": x.get("journalTitle") or "", "year": x.get("pubYear"), "doi": x.get("doi") or "",
                                    "url": f"https://europepmc.org/article/{x.get('source','')}/{x.get('id','')}",
                                    "abstract": x.get("abstractText") or "", "is_open_access": bool(oa_links) or x.get("isOpenAccess") == "Y",
                                    "abstract_only": not bool(full_text_url), "full_text_url": full_text_url,
                                    "oa_url": oa_links[0].get("url") if oa_links else None,
                                    "oa_license": x.get("license"),
+                                   "pmcid": pmcid,
                                    "is_preprint": str(x.get("pubType") or "").lower().find("preprint") >= 0})
             return normalized
         except Exception as exc:
@@ -269,10 +305,11 @@ class ScientificLiteratureEngine:
             return [{"provider": "arxiv", "title": " ".join((e.findtext("a:title", default="", namespaces=ns)).split()),
                      "authors": ", ".join(a.findtext("a:name", default="", namespaces=ns) for a in e.findall("a:author", ns)[:8]),
                      "journal": "arXiv preprint", "year": (e.findtext("a:published", default="", namespaces=ns)[:4] or None),
-                     "doi": e.findtext("arxiv:doi", default="", namespaces=ns), "url": e.findtext("a:id", default="", namespaces=ns),
+                     "doi": e.findtext("arxiv:doi", default="", namespaces=ns),
+                     "url": e.findtext("a:id", default="", namespaces=ns).replace("http://arxiv.org/", "https://arxiv.org/"),
                      "abstract": " ".join((e.findtext("a:summary", default="", namespaces=ns)).split()), "is_open_access": True,
                      "abstract_only": False,
-                     "full_text_url": e.findtext("a:id", default="", namespaces=ns).replace("/abs/", "/pdf/"),
+                     "full_text_url": e.findtext("a:id", default="", namespaces=ns).replace("http://arxiv.org/", "https://arxiv.org/").replace("/abs/", "/pdf/"),
                      "is_preprint": True} for e in root.findall("a:entry", ns)]
         except Exception as exc:
             logger.warning("arXiv search failed for %r: %s", query, exc)
@@ -297,6 +334,31 @@ class ScientificLiteratureEngine:
         """Fetch text only from a record explicitly marked OA with a source URL."""
         if not isinstance(record, dict) or record.get("abstract_only") is not False or not record.get("is_open_access"):
             return {"status": "abstract_only", "text": None, "reason": "No verified open full-text location was supplied."}
+        pmcid = str(record.get("pmcid") or "").strip()
+        if record.get("provider") == "europe_pmc" and pmcid.startswith("PMC"):
+            try:
+                url = f"https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_json/{urllib.parse.quote(pmcid, safe='')}/unicode"
+                response = request_json(url, timeout=timeout, retries=1, max_response_bytes=2_000_000)
+                data = response.get("data") or []
+                documents = [
+                    nested for collection in data if isinstance(collection, dict)
+                    for nested in collection.get("documents", []) if isinstance(nested, dict)
+                ] if isinstance(data, list) else []
+                if not documents and isinstance(data, list):
+                    documents = [collection for collection in data if isinstance(collection, dict)]
+                passages = [
+                    str(passage.get("text") or "").strip()
+                    for document in documents
+                    for passage in document.get("passages", []) if isinstance(passage, dict)
+                ]
+                text = " ".join(part for part in passages if part)
+                if text:
+                    return {"status": "retrieved", "text": text[:1_000_000],
+                            "source_url": url, "license": record.get("oa_license"),
+                            "provider": record.get("provider"), "doi": record.get("doi"),
+                            "truncated": len(text) > 1_000_000}
+            except Exception as exc:
+                logger.debug("PMC OA BioC retrieval failed for %s: %s", pmcid, exc)
         urls = [str(record.get(key) or "").strip() for key in ("full_text_url", "oa_url")]
         urls = list(dict.fromkeys(url for url in urls if url))
         if not urls:
