@@ -8,14 +8,16 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
 
+source_root = Path(SPECPATH).resolve()
+
 datas = [
-    ('D:/Caldrexa/ui', 'ui'),
-    ('D:/Caldrexa/assets', 'assets'),
-    ('D:/Caldrexa/skills', 'skills'),
-    ('D:/Caldrexa/core', 'core'),
-    ('D:/Caldrexa/backend', 'backend'),
-    ('D:/Caldrexa/LICENSE', '.'),
-    ('D:/Caldrexa/THIRD_PARTY_NOTICES.md', '.'),
+    (str(source_root / 'ui'), 'ui'),
+    (str(source_root / 'assets'), 'assets'),
+    (str(source_root / 'skills'), 'skills'),
+    (str(source_root / 'core'), 'core'),
+    (str(source_root / 'backend'), 'backend'),
+    (str(source_root / 'LICENSE'), '.'),
+    (str(source_root / 'THIRD_PARTY_NOTICES.md'), '.'),
 ]
 binaries = []
 hiddenimports = [
@@ -29,7 +31,13 @@ hiddenimports = [
 ]
 
 for package in ('geopandas', 'pyogrio', 'rasterio', 'pyproj', 'shapely'):
-    package_datas, package_binaries, package_hiddenimports = collect_all(package)
+    package_datas, package_binaries, package_hiddenimports = collect_all(
+        package,
+        filter_submodules=lambda module_name: not any(
+            part in {'test', 'tests', 'testing', 'conftest'}
+            for part in module_name.split('.')
+        ),
+    )
     datas.extend(package_datas)
     binaries.extend(package_binaries)
     hiddenimports.extend(package_hiddenimports)
@@ -45,7 +53,7 @@ for package in ('pyogrio', 'rasterio', 'pyproj', 'shapely'):
         binaries.extend((str(library), libs_dir.name) for library in libs_dir.glob('*.dll'))
 
 a = Analysis(
-    ['D:/Caldrexa/scripts/desktop_launcher.py'],
+    [str(source_root / 'scripts' / 'desktop_launcher.py')],
     pathex=[],
     binaries=binaries,
     datas=datas,
@@ -53,13 +61,16 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['PySide6', 'shiboken6', 'matplotlib', 'scipy', 'torch', 'IPython', 'jedi'],
+    excludes=[
+        'PySide6', 'shiboken6', 'matplotlib', 'scipy', 'torch',
+        'tensorflow', 'keras', 'IPython', 'jedi',
+    ],
     noarchive=False,
     optimize=0,
 )
 pyz = PYZ(a.pure)
 splash = Splash(
-    'D:/Caldrexa/assets/splash.png',
+    str(source_root / 'assets' / 'splash.png'),
     binaries=a.binaries,
     datas=a.datas,
     text_pos=None,
@@ -89,5 +100,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['D:/Caldrexa/assets/app_icon.ico'],
+    icon=[str(source_root / 'assets' / 'app_icon.ico')],
 )
