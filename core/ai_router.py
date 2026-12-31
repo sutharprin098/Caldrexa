@@ -5,11 +5,15 @@
 
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Dict, List, Any, Optional
 
 from core import ai_providers as providers
 from core.freellmapi_client import FreeLLMAPIClient
 from core.secrets_vault import get_secret
+
+_AI_REQUEST_CONTEXT: ContextVar[Any] = ContextVar("caldrexa_ai_request_context", default=None)
 
 
 class AIRouterClient:
@@ -23,6 +27,15 @@ class AIRouterClient:
     def __init__(self):
         self.freellmapi = FreeLLMAPIClient()
         self.model = self.freellmapi.model or self.DEFAULT_MODEL
+
+    @contextmanager
+    def bind_request(self, request):
+        """Bind one incoming request to AI calls made in its worker thread."""
+        token = _AI_REQUEST_CONTEXT.set(request)
+        try:
+            yield
+        finally:
+            _AI_REQUEST_CONTEXT.reset(token)
 
     def save_config(self, api_key: str, model: str):
         self.freellmapi.save_config(api_key, model)
@@ -77,6 +90,18 @@ class AIRouterClient:
             }
 
     def chat_completion(self, messages: List[Dict[str, str]], model: Optional[str] = None, max_tokens: int = 2000, temperature: float = 0.2) -> str:
+        request = _AI_REQUEST_CONTEXT.get()
+        if os.environ.get("AUTH_MODE", "").strip().lower() == "supabase":
+            if request is None:
+                raise RuntimeError("Authenticated provider gateway request context is required in Supabase mode")
+            # The Studio stream worker carries the signed user's request in a
+            # context-local binding. Keep every model call on that request's
+            # encrypted, authenticated free-only provider gateway path.
+            from backend.server import _openrouter_chat_completion
+            return _openrouter_chat_completion(
+                messages, model=model, max_tokens=max_tokens,
+                temperature=temperature, request=request,
+            )
         errors: List[str] = []
         requested_model = (model or "").strip().lower()
         is_openrouter_model = requested_model.startswith("openrouter/")

@@ -423,6 +423,17 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         self.assertEqual(edited["nodes"], nodes)
         self.assertIn("not added", edited["summary"])
 
+    def test_named_insertion_anchor_stops_at_sentence_punctuation(self):
+        nodes = [{"id": "python", "type": "python_process", "data": {"title": "Analysis", "config": {}}}]
+        with patch.object(DynamicCompilerEngine, "_native_agent_enabled", return_value=False), \
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
+            edited = DynamicCompilerEngine().modify_flow(
+                nodes, [], "Add an AI / LLM Prompt node after Analysis. Configure it to summarize the input."
+            )
+        self.assertEqual(len(edited["nodes"]), 2)
+        self.assertEqual(edited["nodes"][0]["id"], "python")
+        self.assertEqual(edited["edges"][0]["source"], "python")
+
     def test_chat_action_inserts_ai_prompt_on_requested_path(self):
         from fastapi.testclient import TestClient
         from backend.server import app

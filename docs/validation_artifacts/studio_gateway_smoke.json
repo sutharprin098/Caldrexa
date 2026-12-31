@@ -1,0 +1,80 @@
+{
+  "started_at_utc": "2026-12-31T06:45:02Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified autonomous chat",
+  "project_id": "001",
+  "requested_revisions": 1,
+  "completed_turns": 2,
+  "passed_turns": 2,
+  "revision_advances": 2,
+  "baseline_preservation_failures": 0,
+  "campaign_status": "completed",
+  "page_errors": [],
+  "failed_requests": [],
+  "results": [
+    {
+      "turn": 0,
+      "prompt": "Create a workflow with a manual trigger, a Processing node named Rainfall Summary that builds an illustrative 12-month rainfall series and calculates annual total and monthly mean, and an Output dashboard with a line chart and KPI cards. Label the sample data as illustrative.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Created project '002' ('Rainfall Summary Dashboard') with 3 nodes: Manual Trigger -> Rainfall Summary -> Rainfall Dashboard.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 1,
+      "revision_advanced": true,
+      "node_count": 3,
+      "preserved_baseline_node_ids": [
+        "output_dashboard",
+        "processing_rainfall",
+        "trigger_1"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 102.578
+    },
+    {
+      "turn": 1,
+      "prompt": "Add one Processing node named 'Revision 01' after Rainfall Summary. Configure it to calculate and expose revision_01 = 1. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added processing_revision_01 node after Rainfall Summary. It receives the result from Rainfall Summary, adds revision_01 = 1 to the result dict, and passes it forward to the existing output_dashboard. All original nodes (trigger_1, processing_rainfall, output_dashboard) and their positions/parameters are preserved unchanged. The edges form a linear chain: trigger -> Rainfall Summary -> Revision 01 -> Dashboard.). Canvas now has 4 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 2,
+      "revision_advanced": true,
+      "node_count": 4,
+      "preserved_baseline_node_ids": [
+        "output_dashboard",
+        "processing_rainfall",
+        "trigger_1"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 33.641
+    }
+  ],
+  "final_revision_count": 2
+}

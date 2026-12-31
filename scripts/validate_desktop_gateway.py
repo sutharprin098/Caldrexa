@@ -65,13 +65,17 @@ def main() -> int:
     password = secrets.token_urlsafe(24)
     user_id = ""
     temp = tempfile.TemporaryDirectory(prefix="caldrexa-desktop-gateway-")
-    env_names = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CALDREXA_AUTH_BROKER_SESSION_SECRET")
+    env_names = (
+        "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY",
+        "CALDREXA_AUTH_BROKER_SESSION_SECRET", "CALDREXA_PROJECTS_DIR",
+    )
     old_env = {name: os.environ.get(name) for name in env_names}
     os.environ.update({
         "SUPABASE_URL": base,
         "SUPABASE_ANON_KEY": public_key,
         "SUPABASE_SERVICE_ROLE_KEY": service_key,
         "CALDREXA_AUTH_BROKER_SESSION_SECRET": secrets.token_urlsafe(32),
+        "CALDREXA_PROJECTS_DIR": os.path.join(temp.name, "projects"),
     })
     try:
         status, raw = request(
@@ -180,9 +184,24 @@ def main() -> int:
                     "messages": [{"role": "user", "content": "Reply with the single word OK."}],
                     "model": "openrouter/free", "max_tokens": 16,
                 })
+                studio_stream = client.post("/api/chat/message/stream", json={
+                    "message": "What is 2 + 2? Reply with only the number.",
+                    "project_id": f"gateway_stream_{uuid.uuid4().hex[:12]}",
+                    "mode": "auto",
+                    "model": "openrouter/free",
+                })
             check(studio_chat.status_code == 200, "Studio OpenRouter chat uses authenticated gateway execution", studio_chat.text[:300])
             check(bool(studio_chat.json().get("reply")), "Studio chat returned a live gateway completion")
-        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata and Copernicus catalog proxies, OpenTopography, NASA FIRMS, Sentinel Hub, and USGS M2M credential rejection, and live OpenRouter completions through both the proxy and Studio chat route.")
+            stream_result = None
+            for frame in studio_stream.text.replace("\r\n", "\n").split("\n\n"):
+                if "event: result" not in frame:
+                    continue
+                for line in frame.splitlines():
+                    if line.startswith("data:"):
+                        stream_result = json.loads(line[5:].strip())
+            check(studio_stream.status_code == 200, "unified Studio stream returned HTTP 200", studio_stream.text[:300])
+            check(bool((stream_result or {}).get("reply")), "unified Studio stream returned a live free-gateway completion")
+        print("Desktop gateway validation passed: signed callback, matching-user token binding, encrypted worker context, per-user credential upsert, path rejection, authenticated NASA Earthdata and Copernicus catalog proxies, credential-gated provider rejection, and live openrouter/free completions through both the direct and unified Studio chat routes.")
         return 0
     finally:
         temp.cleanup()

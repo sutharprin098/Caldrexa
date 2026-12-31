@@ -143,3 +143,16 @@ target deployment before declaring production-ready:
   Geofabrik, ECMWF, NOAA, and AWS Earth Search STAC protocol/collection
   discovery. This is evidence for those open discovery paths, not for all
   datasets, credentialed integrations, download formats, or provider terms.
+- The authenticated Studio chat path now binds its incoming signed request to
+  AI calls made by the unified orchestrator; Supabase mode fails closed when
+  that request context is absent. A live disposable-user browser smoke test
+  created a workflow, saved its baseline revision, added a Processing node in
+  a follow-up, preserved the original three nodes, and advanced the saved
+  revision count (**2/2 turns passed**). The edit parser now treats sentence
+  punctuation as the end of a named insertion anchor. One background code
+  verification call lacked request context and was denied; this did not block
+  the verified graph edit.
+- The full local suite now passes **352 tests and 17 subtests** (2 FastAPI
+  deprecation warnings). This includes the gateway context and punctuation
+  anchor regressions. This does not replace the 20–40-turn live conversational
+  campaign, 24-hour soak, or deployment and security gates listed above.

@@ -84,3 +84,39 @@ def test_explicit_free_openrouter_failure_falls_back_only_to_local_provider(monk
 
     assert router.chat_completion([{"role": "user", "content": "hello"}], model="openrouter/free") == "local reply"
     local.assert_called_once()
+
+
+def test_request_bound_router_uses_authenticated_free_gateway(monkeypatch):
+    router = AIRouterClient()
+    request = object()
+    gateway = Mock(return_value='{"action":"final","reply":"gateway reply"}')
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    monkeypatch.setattr("backend.server._openrouter_chat_completion", gateway)
+
+    with router.bind_request(request):
+        # Downstream synthesizers and repair helpers construct their own
+        # AIRouterClient instance; they must inherit this request's context.
+        result = AIRouterClient().chat_with_tools(
+            [{"role": "user", "content": "Create a workflow"}],
+            [],
+            model="openrouter/free",
+        )
+
+    assert result["reply"] == "gateway reply"
+    gateway.assert_called_once()
+    assert gateway.call_args.kwargs["request"] is request
+    assert gateway.call_args.kwargs["model"] == "openrouter/free"
+    from core.ai_router import _AI_REQUEST_CONTEXT
+    assert _AI_REQUEST_CONTEXT.get() is None
+
+
+def test_supabase_mode_rejects_unbound_router_calls(monkeypatch):
+    router = AIRouterClient()
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    monkeypatch.setattr(router.freellmapi, "is_configured", lambda: True)
+    try:
+        router.chat_completion([{"role": "user", "content": "hello"}])
+    except RuntimeError as exc:
+        assert "gateway request context is required" in str(exc)
+    else:
+        raise AssertionError("Supabase mode must not fall back to a local provider without request context")

@@ -1063,7 +1063,7 @@ class DynamicCompilerEngine:
 
         # An explicit insertion anchor is a hard reference, not a suggestion.
         # Refuse to let a model reinterpret a missing node as a similar one.
-        anchor_match = re.search(r"\b(?:after|before)\s+(.+?)(?:\s+to\s+|\s+and\s+|$)", inst_low, re.I)
+        anchor_match = re.search(r"\b(?:after|before)\s+(.+?)(?:\s+to\s+|\s+and\s+|[,.!?;]|$)", inst_low, re.I)
         if anchor_match:
             wanted_anchor = re.sub(r"[^a-z0-9]+", " ", anchor_match.group(1)).strip()
             anchor_exists = any(
@@ -1476,7 +1476,7 @@ class DynamicCompilerEngine:
                         "summary": "I could not apply this edit: no registered capability matched the requested component.",
                         "action_result": self._graph_operation_result(current_nodes or [], current_edges or [], current_nodes or [], current_edges or [], action, text, status="needs_review", error="No registered capability matched."),
                     }
-                after_match = re.search(r"\bafter\s+(.+?)(?:\s+to\s+|\s+and\s+|$)", low, re.I)
+                after_match = re.search(r"\bafter\s+(.+?)(?:\s+to\s+|\s+and\s+|[,.!?;]|$)", low, re.I)
                 after_target = None
                 if after_match:
                     wanted = re.sub(r"[^a-z0-9]+", " ", after_match.group(1)).strip()

@@ -1097,7 +1097,8 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
     _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
-    result = _process_chat_message(req, request=request)
+    with openrouter.bind_request(request):
+        result = _process_chat_message(req, request=request)
     if isinstance(result, dict) and result.get("reply"):
         _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
     return result
@@ -1119,7 +1120,8 @@ async def chat_message_stream_handler(req: ChatMessageRequest, request: Request)
     def _worker() -> None:
         try:
             _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
-            result = _process_chat_message(req, progress_cb=_emit_step, request=request)
+            with openrouter.bind_request(request):
+                result = _process_chat_message(req, progress_cb=_emit_step, request=request)
             if isinstance(result, dict) and result.get("reply"):
                 _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
             loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
