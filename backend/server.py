@@ -1298,15 +1298,19 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
         len(p_lower.split()) <= 2 and any(p_lower == g or p_lower.startswith(g + " ") for g in ("hi", "hello", "hey", "namaste"))
     )
     has_doc_attachment = any((a.get("file_type") in ("document", "pdf")) for a in attachments)
+    wants_redo = bool(re.search(r"\b(redo|re-?do|forward again)\b|phir se aage|aage wala version", p_lower))
+    wants_undo = bool(re.search(r"\b(undo|revert|roll back|rollback|last edit.*back)\b|pichhla version|peeche wala version|wapas le aao|previous version", p_lower)) and not wants_redo
     skip_classifier = (
         mode == "action"
         and not (req.current_nodes or [])
         and not is_greeting_fast
         and not has_doc_attachment
+        and not wants_undo
+        and not wants_redo
         and not re.search(r"\b(publish|deploy|clear|reset|delete all|sab hatao)\b", p_lower)
     )
     agent_intent: Dict[str, Any] = {"intent": "workflow_create", "confidence": 0.95} if skip_classifier else {"intent": "unknown", "confidence": 0.0}
-    if not skip_classifier:
+    if not skip_classifier and not wants_undo and not wants_redo:
         try:
             from core.autonomous_agent import AutonomousWorkflowAgent
             agent_intent = AutonomousWorkflowAgent(router=openrouter, executor=pipeline_executor).classify_request(
@@ -1317,11 +1321,47 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
             logging.getLogger("CaldrexaAPI").warning("Semantic request classification unavailable: %s", exc)
             agent_intent = {"intent": "unknown", "confidence": 0.0}
     agent_kind = agent_intent.get("intent") if float(agent_intent.get("confidence", 0.0) or 0.0) >= 0.55 else "unknown"
+    if wants_undo:
+        agent_kind = "project_undo"
+    elif wants_redo:
+        agent_kind = "project_redo"
     is_greeting = agent_kind == "greeting" or is_greeting_fast
     if mode == "action" and not is_greeting and not has_doc_attachment and agent_kind in ("unknown", "question"):
         agent_kind = "workflow_edit" if (req.current_nodes or []) else "workflow_create"
     if not (req.current_nodes or []) and agent_kind in ("execute", "workflow_edit", "dashboard_edit"):
         agent_kind = "workflow_create"
+
+    if agent_kind in {"project_undo", "project_redo"}:
+        from core.project_store import load_project_flow, sanitize_project_id
+        from core.version_store import list_revisions, redo as redo_revision, undo as undo_revision
+
+        history_pid = sanitize_project_id(req.project_id, "") if req.project_id else ""
+        if not history_pid:
+            return {
+                "status": "no_op",
+                "action": "reply",
+                "reply": "Open a project before using undo or redo so I can change its saved history.",
+            }
+        history = list_revisions(history_pid)
+        available = history.get("can_redo") if agent_kind == "project_redo" else history.get("can_undo")
+        if not available:
+            message = "Nothing to redo in this project yet." if agent_kind == "project_redo" else "There is no earlier saved edit to undo in this project yet."
+            return {"status": "no_op", "project_id": history_pid, "action": "reply", "reply": message}
+
+        result = redo_revision(history_pid) if agent_kind == "project_redo" else undo_revision(history_pid)
+        restored_flow = result.get("flow") or load_project_flow(history_pid)
+        if restored_flow:
+            restored_flow["project_id"] = history_pid
+        verb = "Redid" if agent_kind == "project_redo" else "Undid"
+        return {
+            "status": result.get("status", "success"),
+            "project_id": history_pid,
+            "url": f"/{history_pid}",
+            "action": "synthesize_flow" if restored_flow else "reply",
+            "reply": f"{verb} the last saved project edit." if restored_flow else f"{verb} the last saved project edit.",
+            "flow": restored_flow,
+            "auto_execute": False,
+        }
 
     # 0. AI Chat Publish / Deploy via Encrypted Secrets Vault
     is_publish_cmd = agent_kind == "publish"
