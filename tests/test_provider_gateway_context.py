@@ -649,6 +649,30 @@ def test_openrouter_http_route_uses_chat_gateway_in_supabase_mode(monkeypatch):
     assert captured["request"].url.path == "/api/openrouter/chat"
 
 
+def test_provider_gateway_quota_status_is_preserved_on_chat_routes(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    from fastapi.testclient import TestClient
+    client = TestClient(server.app)
+
+    def rate_limited(*args, **kwargs):
+        raise provider_gateway.ProviderGatewayError("free-tier quota or rate limit exceeded", 429)
+
+    monkeypatch.setattr(server, "_openrouter_chat_completion", rate_limited)
+    direct = client.post("/api/openrouter/chat", json={
+        "messages": [{"role": "user", "content": "hello"}], "model": "openrouter/free",
+    })
+    assert direct.status_code == 429
+
+    monkeypatch.setattr(server, "_process_chat_message", rate_limited)
+    normal = client.post("/api/chat/message", json={"message": "hello", "mode": "auto"})
+    assert normal.status_code == 429
+    streamed = client.post("/api/chat/message/stream", json={"message": "hello", "mode": "auto"})
+    assert streamed.status_code == 200
+    error_frame = next(frame for frame in streamed.text.split("\n\n") if "event: error" in frame)
+    error_payload = json.loads(next(line[5:].strip() for line in error_frame.splitlines() if line.startswith("data:")))
+    assert error_payload["status_code"] == 429
+
+
 def test_openrouter_and_freellmapi_config_routes_report_gateway_mode(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     monkeypatch.setattr(server, "_openrouter_chat_available", lambda request: True)

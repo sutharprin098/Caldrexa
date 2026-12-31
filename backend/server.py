@@ -910,7 +910,7 @@ def ai_provider_chat(req: AiProviderChatRequest, request: Request):
             req.messages, model=req.model, max_tokens=req.max_tokens, request=request,
         ) if provider == "openrouter" else chat(req.provider, req.messages, req.model, req.max_tokens)
         return {"status": "success", "provider": req.provider, "reply": reply}
-    except Exception as exc: raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc: raise HTTPException(status_code=int(getattr(exc, "status_code", 502)), detail=str(exc))
 
 @app.get("/api/ai/web-search")
 def ai_web_search(q: str, max_results: int = 5):
@@ -985,7 +985,7 @@ def test_openrouter(request: Request):
             )
             return {"status": "success", "provider": "OpenRouter gateway", "preview": reply}
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise HTTPException(status_code=int(getattr(exc, "status_code", 502)), detail=str(exc)) from exc
     return openrouter.test_connection()
 
 @app.post("/api/freellmapi/test")
@@ -1004,7 +1004,7 @@ def chat_with_openrouter(req: OpenRouterChatRequest, request: Request):
             "reply": reply
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=int(getattr(e, "status_code", 502)), detail=str(e))
 
 class ChatMessageRequest(BaseModel):
     message: str
@@ -1097,8 +1097,11 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
     _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
-    with openrouter.bind_request(request):
-        result = _process_chat_message(req, request=request)
+    try:
+        with openrouter.bind_request(request):
+            result = _process_chat_message(req, request=request)
+    except Exception as exc:
+        raise HTTPException(status_code=int(getattr(exc, "status_code", 502)), detail=str(exc)) from exc
     if isinstance(result, dict) and result.get("reply"):
         _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
     return result
@@ -1128,7 +1131,8 @@ async def chat_message_stream_handler(req: ChatMessageRequest, request: Request)
         except HTTPException as exc:
             loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": exc.status_code, "detail": exc.detail}))
         except Exception as exc:
-            loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": 500, "detail": str(exc)}))
+            status_code = int(getattr(exc, "status_code", 502))
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": status_code, "detail": str(exc)}))
 
     threading.Thread(target=_worker, daemon=True).start()
 

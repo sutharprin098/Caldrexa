@@ -24,7 +24,7 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 
-from core.api_client import request_json
+from core.api_client import request_bytes, request_json
 
 logger = logging.getLogger(__name__)
 
@@ -306,6 +306,7 @@ class ScientificLiteratureEngine:
                      "authors": ", ".join(a.findtext("a:name", default="", namespaces=ns) for a in e.findall("a:author", ns)[:8]),
                      "journal": "arXiv preprint", "year": (e.findtext("a:published", default="", namespaces=ns)[:4] or None),
                      "doi": e.findtext("arxiv:doi", default="", namespaces=ns),
+                     "oa_license": e.findtext("arxiv:license", default="", namespaces=ns) or None,
                      "url": e.findtext("a:id", default="", namespaces=ns).replace("http://arxiv.org/", "https://arxiv.org/"),
                      "abstract": " ".join((e.findtext("a:summary", default="", namespaces=ns)).split()), "is_open_access": True,
                      "abstract_only": False,
@@ -334,6 +335,45 @@ class ScientificLiteratureEngine:
         """Fetch text only from a record explicitly marked OA with a source URL."""
         if not isinstance(record, dict) or record.get("abstract_only") is not False or not record.get("is_open_access"):
             return {"status": "abstract_only", "text": None, "reason": "No verified open full-text location was supplied."}
+        if record.get("provider") == "arxiv":
+            pdf_url = str(record.get("full_text_url") or "").strip()
+            parsed_pdf = urllib.parse.urlparse(pdf_url)
+            if parsed_pdf.scheme != "https" or parsed_pdf.hostname not in {"arxiv.org", "export.arxiv.org"}:
+                return {"status": "unavailable", "text": None, "reason": "The arXiv record did not supply a trusted HTTPS PDF URL."}
+            try:
+                downloaded = request_bytes(
+                    pdf_url,
+                    headers={"Accept": "application/pdf"},
+                    timeout=timeout,
+                    max_response_bytes=8 * 1024 * 1024,
+                    retries=1,
+                )
+                pdf_data = downloaded.get("data") or b""
+                if not isinstance(pdf_data, bytes) or not pdf_data.startswith(b"%PDF"):
+                    return {"status": "unavailable", "text": None, "reason": "The arXiv endpoint did not return a PDF document."}
+                import io
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(pdf_data), strict=False)
+                parts = []
+                for page in reader.pages[:100]:
+                    try:
+                        part = (page.extract_text() or "").strip()
+                    except Exception:
+                        part = ""
+                    if part:
+                        parts.append(part)
+                    if sum(map(len, parts)) >= 1_000_000:
+                        break
+                text = "\n".join(parts)
+                if text:
+                    return {"status": "retrieved", "text": text[:1_000_000],
+                            "source_url": downloaded.get("url") or pdf_url,
+                            "license": record.get("oa_license"), "provider": "arxiv",
+                            "doi": record.get("doi"), "truncated": len(text) > 1_000_000}
+                return {"status": "unavailable", "text": None, "reason": "The arXiv PDF contained no extractable text in the first 100 pages."}
+            except Exception as exc:
+                logger.warning("Open-access arXiv PDF retrieval failed: %s", exc)
+                return {"status": "unavailable", "text": None, "reason": str(exc)[:240]}
         pmcid = str(record.get("pmcid") or "").strip()
         if record.get("provider") == "europe_pmc" and pmcid.startswith("PMC"):
             try:

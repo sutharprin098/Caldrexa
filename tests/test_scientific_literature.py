@@ -59,6 +59,19 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertEqual(result["license"], "cc by")
         self.assertIn("BioC_json/PMC123/unicode", fetch.call_args.args[0])
 
+    def test_open_access_arxiv_pdf_is_bounded_and_text_extracted(self):
+        from types import SimpleNamespace
+        record = {
+            "provider": "arxiv", "is_open_access": True, "abstract_only": False,
+            "full_text_url": "https://arxiv.org/pdf/1234.5678",
+        }
+        with patch("core.scientific_literature.request_bytes", return_value={"data": b"%PDF fixture", "url": record["full_text_url"]}) as download, \
+             patch("pypdf.PdfReader", return_value=SimpleNamespace(pages=[SimpleNamespace(extract_text=lambda: "Verified arXiv methodology")])):
+            result = ScientificLiteratureEngine().retrieve_open_access_text(record)
+        self.assertEqual(result["status"], "retrieved")
+        self.assertIn("Verified arXiv methodology", result["text"])
+        self.assertEqual(download.call_args.kwargs["max_response_bytes"], 8 * 1024 * 1024)
+
     def test_results_are_balanced_across_providers_before_limit(self):
         engine = ScientificLiteratureEngine()
         with patch.object(engine, "_search_openalex", return_value=[{"provider": "openalex", "title": f"Topic A{i}"} for i in range(5)]), \

@@ -271,6 +271,54 @@ def request_json(
                 response.close()
 
 
+def request_bytes(
+    url: str,
+    *,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: Optional[float] = None,
+    max_response_bytes: Optional[int] = None,
+    retries: Optional[int] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> Dict[str, Any]:
+    """Perform a bounded SSRF-protected download without decoding its body."""
+    parsed = validate_url(url)
+    request_headers = {"User-Agent": "Caldrexa/1.0", **(headers or {})}
+    timeout_value = min(max(float(timeout or os.environ.get("CALDREXA_API_TIMEOUT", "25")), 1.0), 120.0)
+    response_limit = min(max(int(max_response_bytes or os.environ.get("CALDREXA_API_MAX_RESPONSE_BYTES", 10 * 1024 * 1024)), 1024), 50 * 1024 * 1024)
+    retry_count = min(max(int(retries if retries is not None else os.environ.get("CALDREXA_API_RETRIES", "2")), 0), 5)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    for attempt in range(retry_count + 1):
+        if cancel_check and cancel_check():
+            raise ApiRequestError("API request cancelled")
+        req = urllib.request.Request(parsed.geturl(), headers=request_headers, method="GET")
+        response = None
+        try:
+            response = opener.open(req, timeout=timeout_value)
+            raw = _read_bounded(response, response_limit)
+            status = int(getattr(response, "status", response.getcode()))
+            content_type = (response.headers.get("Content-Type") or "").lower()
+            return {"status_code": status, "content_type": content_type, "data": raw,
+                    "bytes": len(raw), "url": parsed.geturl()}
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code in {408, 425, 429} or 500 <= exc.code <= 599
+            if retryable and attempt < retry_count:
+                time.sleep(_retry_delay(exc, attempt))
+                continue
+            raise ApiRequestError(f"API returned HTTP {exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError, ApiRequestError) as exc:
+            if isinstance(exc, ApiRequestError) and "response exceeds" in str(exc).lower():
+                raise
+            if attempt < retry_count:
+                time.sleep(_retry_delay(response, attempt))
+                continue
+            if isinstance(exc, ApiRequestError):
+                raise
+            raise ApiRequestError(f"API request failed: {str(exc)[:240]}") from exc
+        finally:
+            if response is not None:
+                response.close()
+
+
 def extract_path(value: Any, path: str) -> Any:
     """Extract dotted keys and list indexes without evaluating expressions."""
     current = value

@@ -4,6 +4,7 @@
 """Run curated prompts through the rendered Studio chat and save bounded evidence."""
 from __future__ import annotations
 
+import atexit
 import argparse
 import asyncio
 import json
@@ -49,12 +50,19 @@ def _write_artifact(path: Path, payload: Dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path, resume: bool = False) -> int:
+async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path, resume: bool = False, gateway: bool = False) -> int:
     import uvicorn
     from playwright.async_api import async_playwright
 
     with tempfile.TemporaryDirectory(prefix="caldrexa_studio_100_") as project_root:
         os.environ["CALDREXA_PROJECTS_DIR"] = project_root
+        session_context = None
+        gateway_cookie = ""
+        if gateway:
+            from scripts.validate_studio_conversation_revisions import _gateway_validation_session
+            session_context = _gateway_validation_session(project_root)
+            gateway_cookie = session_context.__enter__()
+            atexit.register(session_context.__exit__, None, None, None)
         from backend.server import app
         from scripts.production_validation_suite import UNSEEN_100_PROMPTS
 
@@ -110,6 +118,11 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
             async def run_prompt(index: int, prompt: str) -> Dict[str, Any]:
                 async with semaphore:
                     page = await browser.new_page(viewport={"width": 1440, "height": 900})
+                    if gateway_cookie:
+                        await page.context.add_cookies([{
+                            "name": "caldrexa_user", "value": gateway_cookie,
+                            "url": base_url, "httpOnly": True, "sameSite": "Lax",
+                        }])
                     page_errors: List[str] = []
                     failed_requests: List[str] = []
                     page.on("pageerror", lambda error: page_errors.append(str(error)[:300]))
@@ -138,15 +151,44 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
                         result_event = next((event for event in reversed(events) if event["event"] == "result"), None)
                         error_event = next((event for event in reversed(events) if event["event"] == "error"), None)
                         result = result_event["data"] if result_event else {}
+                        result_status = str(result.get("status") or "").lower()
+                        result_ok = bool(result_event) and result_status not in {
+                            "failed", "blocked", "error", "needs_config", "unauthorized",
+                        } and bool(result.get("reply"))
+                        project_id = str(result.get("project_id") or "")
+                        flow_status = None
+                        persisted_nodes = 0
+                        if result_ok and result.get("action") == "synthesize_flow":
+                            if not project_id:
+                                project_id = await page.evaluate("() => currentProjectId")
+                            flow_state = await page.evaluate(
+                                """async (pid) => {
+                                  const response = await fetch(`/api/projects/${encodeURIComponent(pid)}/flow`, {cache:'no-store'});
+                                  return {status: response.status, payload: response.ok ? await response.json() : null};
+                                }""",
+                                project_id,
+                            )
+                            flow_status = flow_state.get("status")
+                            payload = flow_state.get("payload") or {}
+                            flow = payload.get("flow") if isinstance(payload.get("flow"), dict) else payload
+                            persisted_nodes = len(flow.get("nodes") or [])
+                        persistence_ok = result.get("action") != "synthesize_flow" or (
+                            flow_status == 200 and persisted_nodes > 0
+                        )
                         record.update({
                             "http_status": response.status,
                             "event_types": [event["event"] for event in events],
                             "action": result.get("action"),
                             "status": result.get("status"),
+                            "result_ok": result_ok,
                             "reply_present": bool(result.get("reply")),
                             "flow_node_count": len((result.get("flow") or {}).get("nodes") or []),
+                            "persisted_project_id": project_id or None,
+                            "flow_status": flow_status,
+                            "persisted_node_count": persisted_nodes,
+                            "persistence_ok": persistence_ok,
                             "error": error_event["data"] if error_event else None,
-                            "ok": response.status == 200 and result_event is not None,
+                            "ok": response.status == 200 and result_ok and persistence_ok and error_event is None,
                         })
                     except Exception as error:
                         record.update({"ok": False, "error": f"{type(error).__name__}: {error}"[:500]})
@@ -170,6 +212,7 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
             }
             _write_artifact(output_path, payload)
             tasks = [asyncio.create_task(run_prompt(i, prompt)) for i, prompt in pending_prompts]
+            quota_blocked = False
             for task in asyncio.as_completed(tasks):
                 record = await task
                 old = by_index.get(record["idx"])
@@ -194,6 +237,13 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
                 }
                 _write_artifact(output_path, payload)
                 print(f"Studio prompt {record['idx']}/{len(prompts)}: ok={record['ok']} action={record.get('action')} latency={record['latency_s']}s", flush=True)
+                if gateway and int((record.get("error") or {}).get("status_code") or 0) == 429:
+                    quota_blocked = True
+                    for pending in tasks:
+                        if not pending.done():
+                            pending.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    break
             await browser.close()
         server.should_exit = True
         server_thread.join(timeout=10)
@@ -201,12 +251,18 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
         payload.update({
             "completed": len(results),
             "passed": passed,
-            "campaign_status": "complete" if len(results) == len(prompts) and passed == len(prompts) else "completed_with_failures",
+            "campaign_status": "interrupted_quota" if quota_blocked else "complete" if len(results) == len(prompts) and passed == len(prompts) else "completed_with_failures",
             "elapsed_s": round(time.monotonic() - started, 3),
             "results": sorted(results, key=lambda item: item["idx"]),
         })
+        if quota_blocked:
+            payload["interrupted_at_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            payload["interruption_reason"] = "The authenticated free-only gateway returned HTTP 429 quota/rate-limit response; remaining prompts were not submitted."
         _write_artifact(output_path, payload)
         print(f"Studio browser campaign complete: {passed}/{len(prompts)} responses; artifact={output_path}", flush=True)
+        if session_context:
+            atexit.unregister(session_context.__exit__)
+            session_context.__exit__(None, None, None)
         return 0 if passed == len(prompts) else 1
 
 
@@ -217,9 +273,10 @@ def main() -> int:
     parser.add_argument("--timeout-seconds", type=float, default=600, help="Maximum time to wait for one Studio response")
     parser.add_argument("--output", type=Path, default=ARTIFACT)
     parser.add_argument("--resume", action="store_true", help="Skip successful prompts and retry missing or failed prompts in an existing artifact")
+    parser.add_argument("--gateway", action="store_true", help="Use a disposable Supabase user and authenticated free-only OpenRouter gateway")
     args = parser.parse_args()
     try:
-        return asyncio.run(_run_campaign(args.limit, args.concurrency, max(1000, int(args.timeout_seconds * 1000)), args.output, resume=args.resume))
+        return asyncio.run(_run_campaign(args.limit, args.concurrency, max(1000, int(args.timeout_seconds * 1000)), args.output, resume=args.resume, gateway=args.gateway))
     except KeyboardInterrupt:
         if args.output.exists():
             try:

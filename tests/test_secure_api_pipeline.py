@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core.api_client import ApiRequestError, CircuitBreaker, CircuitOpenError, extract_path, request_json, validate_url
+from core.api_client import ApiRequestError, CircuitBreaker, CircuitOpenError, extract_path, request_bytes, request_json, validate_url
 from core.code_sandbox import CodePolicyError, validate_user_code
 from core.dynamic_compiler import DynamicCompilerEngine
 from core.nodes.base import ExecutionContext
@@ -18,6 +18,28 @@ from backend import server
 
 
 class TestSecureApiPipeline(unittest.TestCase):
+    def test_bounded_binary_download_keeps_pdf_bytes_and_content_type(self):
+        import urllib.parse
+
+        class Response:
+            status = 200
+            headers = {"Content-Length": "4", "Content-Type": "application/pdf"}
+            def __init__(self): self.sent = False
+            def read(self, size):
+                if self.sent: return b""
+                self.sent = True
+                return b"%PDF"
+            def getcode(self): return self.status
+            def close(self): pass
+
+        opener = type("Opener", (), {"open": lambda self, request, timeout: Response()})()
+        with patch("core.api_client.validate_url", return_value=urllib.parse.urlparse("https://arxiv.org/pdf/1234.5678")), \
+             patch("core.api_client.urllib.request.build_opener", return_value=opener):
+            result = request_bytes("https://arxiv.org/pdf/1234.5678", max_response_bytes=1024)
+        self.assertEqual(result["data"], b"%PDF")
+        self.assertEqual(result["content_type"], "application/pdf")
+        self.assertEqual(result["bytes"], 4)
+
     def test_user_code_policy_rejects_process_and_destructive_calls(self):
         with self.assertRaises(CodePolicyError):
             validate_user_code("import subprocess\nsubprocess.run(['whoami'])")

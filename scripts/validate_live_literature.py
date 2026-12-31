@@ -104,6 +104,18 @@ def run(output: Path, timeout: float = 8.0) -> int:
                     title_similarity = difflib.SequenceMatcher(
                         None, normalized(str(records[0].get("title") or "")), normalized(registered_title)
                     ).ratio()
+                    source_authors = str(records[0].get("authors") or "").split(",", 1)[0].strip()
+                    registered_authors = registered.get("author") or []
+                    registered_first_author = " ".join(str((registered_authors[0].get(key) or "")).strip() for key in ("given", "family")).strip() if registered_authors else ""
+                    source_author_norm = normalized(source_authors)
+                    registered_author_norm = normalized(registered_first_author)
+                    author_match = (
+                        None if not source_author_norm or not registered_author_norm
+                        else source_author_norm == registered_author_norm
+                        or source_author_norm in registered_author_norm
+                        or registered_author_norm in source_author_norm
+                        or source_author_norm.split()[-1:] == registered_author_norm.split()[-1:]
+                    )
                     doi_match = str(registered.get("DOI") or "").casefold() == doi.casefold()
                     citation_verification = {
                         "doi": doi,
@@ -111,6 +123,9 @@ def run(output: Path, timeout: float = 8.0) -> int:
                         "doi_match": doi_match,
                         "title_similarity": round(title_similarity, 4),
                         "title_match": title_similarity >= 0.8,
+                        "source_first_author": source_authors,
+                        "registered_first_author": registered_first_author,
+                        "author_match": author_match,
                         "latency_s": round(time.monotonic() - verification_started, 3),
                     }
                 except Exception as exc:
@@ -135,18 +150,34 @@ def run(output: Path, timeout: float = 8.0) -> int:
                 "records": [
                     {key: row.get(key) for key in (
                         "provider", "title", "authors", "journal", "year", "doi", "url", "full_text_url", "oa_url",
-                        "is_open_access", "abstract_only", "is_preprint", "relevance_score",
+                        "is_open_access", "abstract_only", "is_preprint", "oa_license", "relevance_score",
                     )}
                     for row in records
                 ],
             })
+        arxiv_text = None
+        arxiv_started = time.monotonic()
+        for paper in engine._search_arxiv("geostatistical interpolation", limit=3, timeout=timeout):
+            retrieval = engine.retrieve_open_access_text(paper, timeout=timeout)
+            if retrieval.get("status") == "retrieved":
+                arxiv_text = {
+                    "status": "retrieved",
+                    "title": paper.get("title"),
+                    "doi": paper.get("doi"),
+                    "text_characters": len(retrieval.get("text") or ""),
+                    "latency_s": round(time.monotonic() - arxiv_started, 3),
+                }
+                break
+        if arxiv_text is None:
+            arxiv_text = {"status": "unavailable", "latency_s": round(time.monotonic() - arxiv_started, 3)}
     ok = (
         all(item["result_count"] > 0 and item["valid_metadata"] and item["cache_hit_on_repeat"] for item in query_results)
         and REQUIRED_PROVIDERS.issubset(all_providers)
-        and any((item.get("open_access_retrieval") or {}).get("status") == "retrieved" for item in query_results)
+        and arxiv_text.get("status") == "retrieved"
         and all(
             bool(item.get("citation_verification", {}).get("doi_match"))
             and bool(item.get("citation_verification", {}).get("title_match"))
+            and item.get("citation_verification", {}).get("author_match") is not False
             for item in query_results
         )
     )
@@ -156,7 +187,12 @@ def run(output: Path, timeout: float = 8.0) -> int:
         "ranking": "deterministic title/abstract query-term coverage; not semantic similarity",
         "required_providers": sorted(REQUIRED_PROVIDERS),
         "observed_providers": sorted(all_providers),
-        "open_access_full_text_retrieved": any((item.get("open_access_retrieval") or {}).get("status") == "retrieved" for item in query_results),
+        "europe_pmc_open_access_retrieved": any((item.get("open_access_retrieval") or {}).get("status") == "retrieved" for item in query_results),
+        "open_access_full_text_retrieved": (
+            any((item.get("open_access_retrieval") or {}).get("status") == "retrieved" for item in query_results)
+            or arxiv_text.get("status") == "retrieved"
+        ),
+        "arxiv_open_access_retrieval": arxiv_text,
         "ok": ok,
         "queries": query_results,
     }
@@ -167,6 +203,7 @@ def run(output: Path, timeout: float = 8.0) -> int:
     print(json.dumps({
         "ok": ok,
         "observed_providers": sorted(all_providers),
+        "arxiv_open_access_retrieval": arxiv_text,
         "queries": [{key: item.get(key) for key in (
             "query", "latency_s", "result_count", "providers", "provider_counts", "cache_hit_on_repeat",
             "open_access_retrieval", "citation_verification",

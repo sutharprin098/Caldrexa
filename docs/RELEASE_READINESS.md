@@ -154,7 +154,7 @@ target deployment before declaring production-ready:
   punctuation as the end of a named insertion anchor. One background code
   verification call lacked request context and was denied; this did not block
   the verified graph edit.
-- The full local suite now passes **355 tests and 17 subtests** (2 FastAPI
+- The full local suite now passes **358 tests and 17 subtests** (2 FastAPI
   deprecation warnings). This includes the gateway context and punctuation
   anchor regressions. This does not replace the 20–40-turn live conversational
   campaign, 24-hour soak, or deployment and security gates listed above.
@@ -171,3 +171,22 @@ target deployment before declaring production-ready:
   provider availability.
 - Unpaywall enrichment remains credential-blocked and untested because no
   `UNPAYWALL_EMAIL` is configured in the local environment or encrypted vault.
+- arXiv OA PDF extraction is bounded to 8 MiB and 100 pages, and now uses the
+  same SSRF-checked, redirect-checked byte client as other API downloads. A
+  live arXiv PDF was extracted successfully (41,095 characters); an oversized
+  8 MiB+ PDF was safely rejected. The 100-prompt gateway campaign was stopped
+  after HTTP 429 responses. The deployed Edge Function defaults to 50 daily
+  platform requests, so the remaining prompts need available free-tier quota;
+  no paid model fallback was used.
+- The latest live literature run passed across three queries: all four public
+  metadata providers returned records for each, repeated lookups hit cache,
+  Crossref confirmed the selected DOI/title/first-author metadata, Europe PMC
+  BioC returned one licensed full text (67,432 characters), and arXiv PDF
+  extraction returned another (41,095 characters). Two other Europe PMC
+  full-text requests returned HTTP 403 and remain explicit unavailable results.
+- The first six live Studio prompt requests through the authenticated gateway
+  produced **0 passing turns**; the remaining campaign was stopped after
+  free-tier quota responses.
+  Provider 429 statuses are now preserved through direct and streaming chat
+  routes, and the campaign runner stops submitting prompts at that boundary.
+  The required 100-prompt test remains incomplete.

@@ -1,5 +1,5 @@
 {
-  "started_at_utc": "2026-12-31T07:04:25Z",
+  "started_at_utc": "2026-12-31T07:22:37Z",
   "surface": "live OpenAlex, Crossref, Europe PMC, and arXiv APIs",
   "ranking": "deterministic title/abstract query-term coverage; not semantic similarity",
   "required_providers": [
@@ -14,12 +14,20 @@
     "europe_pmc",
     "openalex"
   ],
+  "europe_pmc_open_access_retrieved": true,
   "open_access_full_text_retrieved": true,
+  "arxiv_open_access_retrieval": {
+    "status": "retrieved",
+    "title": "Analysis of Interpolation based Image In-painting Approaches",
+    "doi": "",
+    "text_characters": 41095,
+    "latency_s": 5.093
+  },
   "ok": true,
   "queries": [
     {
       "query": "soil moisture drought remote sensing crop yield",
-      "latency_s": 8.25,
+      "latency_s": 9.453,
       "result_count": 8,
       "providers": [
         "crossref",
@@ -42,7 +50,7 @@
         "license": "cc by",
         "text_characters": 67432,
         "reason": null,
-        "latency_s": 1.969
+        "latency_s": 2.656
       },
       "citation_verification": {
         "doi": "10.1016/j.agwat.2020.106168",
@@ -50,7 +58,10 @@
         "doi_match": true,
         "title_similarity": 1.0,
         "title_match": true,
-        "latency_s": 1.141
+        "source_first_author": "Vera Potopová",
+        "registered_first_author": "Vera Potopová",
+        "author_match": true,
+        "latency_s": 1.204
       },
       "records": [
         {
@@ -66,6 +77,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "other-oa",
           "relevance_score": 0.9214
         },
         {
@@ -81,6 +93,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.8429
         },
         {
@@ -96,6 +109,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.7143
         },
         {
@@ -111,6 +125,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.7143
         },
         {
@@ -126,6 +141,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.7143
         },
         {
@@ -141,6 +157,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.7
         },
         {
@@ -156,6 +173,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by-nc-nd",
           "relevance_score": 0.6857
         },
         {
@@ -171,13 +189,14 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.6857
         }
       ]
     },
     {
       "query": "urban heat island satellite public health",
-      "latency_s": 8.406,
+      "latency_s": 9.906,
       "result_count": 8,
       "providers": [
         "crossref",
@@ -201,7 +220,7 @@
         "license": "cc by",
         "text_characters": 0,
         "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam",
-        "latency_s": 2.375
+        "latency_s": 2.609
       },
       "citation_verification": {
         "doi": "10.21203/rs.3.rs-11004626/v1",
@@ -209,7 +228,10 @@
         "doi_match": true,
         "title_similarity": 1.0,
         "title_match": true,
-        "latency_s": 1.281
+        "source_first_author": "Pradyut Kumar Mondal",
+        "registered_first_author": "Pradyut Kumar Mondal",
+        "author_match": true,
+        "latency_s": 1.235
       },
       "records": [
         {
@@ -225,6 +247,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.9083
         },
         {
@@ -240,6 +263,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.8333
         },
         {
@@ -255,6 +279,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by-nc",
           "relevance_score": 0.8167
         },
         {
@@ -270,6 +295,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.8167
         },
         {
@@ -285,6 +311,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.7417
         },
         {
@@ -300,6 +327,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": false,
+          "oa_license": "cc by",
           "relevance_score": 0.725
         },
         {
@@ -315,6 +343,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.6667
         },
         {
@@ -330,13 +359,14 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.6667
         }
       ]
     },
     {
       "query": "malaria spatial epidemiology climate",
-      "latency_s": 13.813,
+      "latency_s": 12.281,
       "result_count": 8,
       "providers": [
         "crossref",
@@ -351,7 +381,7 @@
       "valid_metadata": true,
       "cache_hit_on_repeat": true,
       "cached_result_count": 8,
-      "cached_latency_s": 0.0,
+      "cached_latency_s": 0.015,
       "open_access_retrieval": {
         "status": "unavailable",
         "provider": "europe_pmc",
@@ -359,7 +389,7 @@
         "license": "cc by-nc",
         "text_characters": 0,
         "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam",
-        "latency_s": 2.64
+        "latency_s": 2.329
       },
       "citation_verification": {
         "doi": "10.1016/j.heliyon.2023.e15252",
@@ -367,7 +397,10 @@
         "doi_match": true,
         "title_similarity": 1.0,
         "title_match": true,
-        "latency_s": 1.141
+        "source_first_author": "Teshager Zerihun Nigussie",
+        "registered_first_author": "Teshager Zerihun Nigussie",
+        "author_match": true,
+        "latency_s": 1.203
       },
       "records": [
         {
@@ -383,6 +416,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.8625
         },
         {
@@ -398,6 +432,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.75
         },
         {
@@ -413,6 +448,7 @@
           "is_open_access": false,
           "abstract_only": true,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.75
         },
         {
@@ -428,6 +464,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.75
         },
         {
@@ -443,6 +480,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.75
         },
         {
@@ -458,6 +496,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": null,
           "relevance_score": 0.725
         },
         {
@@ -473,6 +512,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.725
         },
         {
@@ -488,6 +528,7 @@
           "is_open_access": true,
           "abstract_only": false,
           "is_preprint": null,
+          "oa_license": "cc-by",
           "relevance_score": 0.725
         }
       ]

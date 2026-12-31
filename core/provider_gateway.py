@@ -17,6 +17,14 @@ from typing import Any, Dict, Optional
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
+class ProviderGatewayError(RuntimeError):
+    """Provider gateway failure retaining its HTTP status for API callers."""
+
+    def __init__(self, message: str, status_code: int = 502):
+        super().__init__(message)
+        self.status_code = int(status_code)
+
+
 def _secret(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if value:
@@ -128,7 +136,7 @@ def _request(url: str, method: str, token: str, payload: Optional[Dict[str, Any]
     except urllib.error.HTTPError as exc:
         status, body = exc.code, exc.read(5_242_881)
     except Exception as exc:
-        raise RuntimeError("Provider gateway request failed") from exc
+        raise ProviderGatewayError("Provider gateway request failed", 502) from exc
     if len(body) > 5_242_880:
         raise RuntimeError("Provider gateway response exceeded the configured limit")
     try:
@@ -137,7 +145,7 @@ def _request(url: str, method: str, token: str, payload: Optional[Dict[str, Any]
         raise RuntimeError("Provider gateway returned invalid JSON") from exc
     if not 200 <= status < 300:
         detail = str(result.get("error") or result.get("detail") or "provider request rejected")[:240]
-        raise RuntimeError(f"Provider gateway returned HTTP {status}: {detail}")
+        raise ProviderGatewayError(f"Provider gateway returned HTTP {status}: {detail}", status)
     return result
 
 
@@ -164,7 +172,7 @@ def _request_raw(url: str, method: str, token: str, payload: Optional[Dict[str, 
         content_type = str(exc.headers.get("Content-Type") or "")
         body = exc.read(5_242_881)
     except Exception as exc:
-        raise RuntimeError("Provider gateway request failed") from exc
+        raise ProviderGatewayError("Provider gateway request failed", 502) from exc
     if len(body) > 5_242_880:
         raise RuntimeError("Provider gateway response exceeded the configured limit")
     if not 200 <= status < 300:
@@ -173,7 +181,7 @@ def _request_raw(url: str, method: str, token: str, payload: Optional[Dict[str, 
             detail = str(result.get("error") or result.get("detail") or "provider request rejected")[:240]
         except Exception:
             detail = body.decode("utf-8", errors="replace")[:240] or "provider request rejected"
-        raise RuntimeError(f"Provider gateway returned HTTP {status}: {detail}")
+        raise ProviderGatewayError(f"Provider gateway returned HTTP {status}: {detail}", status)
     return status, content_type, body
 
 

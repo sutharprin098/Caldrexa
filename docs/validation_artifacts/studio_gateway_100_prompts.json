@@ -1,0 +1,177 @@
+{
+  "started_at_utc": "2026-12-31T07:17:58Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 100,
+  "completed": 6,
+  "passed": 0,
+  "campaign_status": "interrupted",
+  "resumed_at_utc": null,
+  "prior_interruption": null,
+  "elapsed_s": 53.0,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Compute NDVI from Sentinel-2 L2A bands over an irrigated wheat belt in Punjab",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway request failed"
+      },
+      "ok": false,
+      "latency_s": 34.672,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 2,
+      "prompt": "Estimate NDWI water extent changes across Lake Chad between 2020 and 2025",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway returned HTTP 429: free-tier quota or rate limit exceeded"
+      },
+      "ok": false,
+      "latency_s": 5.687,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 3,
+      "prompt": "Calculate MNDWI and mask cloud shadows using SCL band for Kochi backwaters",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway returned HTTP 429: free-tier quota or rate limit exceeded"
+      },
+      "ok": false,
+      "latency_s": 3.344,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 4,
+      "prompt": "Derive NDBI built-up intensity index for rapidly urbanizing outskirts of Austin",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway returned HTTP 429: free-tier quota or rate limit exceeded"
+      },
+      "ok": false,
+      "latency_s": 3.0,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 5,
+      "prompt": "Compare EVI versus NDVI seasonal phenology over Cerrado savanna parcels",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway returned HTTP 429: free-tier quota or rate limit exceeded"
+      },
+      "ok": false,
+      "latency_s": 2.469,
+      "page_errors": [],
+      "failed_requests": []
+    },
+    {
+      "idx": 6,
+      "prompt": "Detect snow-cover retreat using NDSI across Zermatt alpine valley",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "error"
+      ],
+      "action": null,
+      "status": null,
+      "result_ok": false,
+      "reply_present": false,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": {
+        "status_code": 500,
+        "detail": "Provider gateway returned HTTP 429: free-tier quota or rate limit exceeded"
+      },
+      "ok": false,
+      "latency_s": 2.703,
+      "page_errors": [],
+      "failed_requests": []
+    }
+  ],
+  "interrupted_at_utc": "2026-12-31T07:19:33Z",
+  "interruption_reason": "The authenticated free-only gateway returned HTTP 429 quota/rate-limit errors after the initial request; stopped to avoid retrying beyond the configured free-tier limits."
+}
