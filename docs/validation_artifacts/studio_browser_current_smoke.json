@@ -1,0 +1,21 @@
+{
+  "started_at_utc": "2026-12-31T07:31:13Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 1,
+  "completed": 1,
+  "passed": 0,
+  "campaign_status": "completed_with_failures",
+  "elapsed_s": 123.235,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Compute NDVI from Sentinel-2 L2A bands over an irrigated wheat belt in Punjab",
+      "ok": false,
+      "error": "TimeoutError: ",
+      "latency_s": 122.156,
+      "page_errors": [],
+      "failed_requests": [],
+      "stream_headers_status": 200
+    }
+  ]
+}

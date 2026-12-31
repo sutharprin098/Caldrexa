@@ -190,3 +190,9 @@ target deployment before declaring production-ready:
   Provider 429 statuses are now preserved through direct and streaming chat
   routes, and the campaign runner stops submitting prompts at that boundary.
   The required 100-prompt test remains incomplete.
+- A fresh one-prompt Playwright Studio smoke check on 2026-12-31 submitted an
+  NDVI workflow request and received HTTP 200 streaming headers, but the
+  response timed out after 122.2 seconds (**0/1 passed**). Chromium recorded
+  no page errors or failed network requests. This is a live model-turn failure,
+  not evidence that the earlier 100-prompt gate passed. See
+  [`studio_browser_current_smoke.json`](validation_artifacts/studio_browser_current_smoke.json).
