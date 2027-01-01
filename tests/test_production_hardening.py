@@ -109,15 +109,23 @@ class TestProductionHardening(unittest.TestCase):
             for w in workers:
                 w.start()
             import time
-            deadline = time.time() + 15.0
-            while time.time() < deadline:
-                statuses = [engine.job_store.get_run_status(rid)["status"] for rid in run_ids]
-                if all(s == "completed" for s in statuses):
+            # Each job persists VeriGeo and lineage evidence in SQLite. Under
+            # constrained CI hosts, polling every run every 50 ms can contend
+            # with those writes and make this test fail its own deadline.
+            deadline = time.monotonic() + 120.0
+            while time.monotonic() < deadline:
+                with engine.job_store._lock, engine.job_store._connect() as conn:
+                    placeholders = ",".join("?" for _ in run_ids)
+                    completed = conn.execute(
+                        f"SELECT COUNT(*) FROM pipeline_runs WHERE run_id IN ({placeholders}) AND status = 'completed'",
+                        run_ids,
+                    ).fetchone()[0]
+                if completed == len(run_ids):
                     break
-                time.sleep(0.05)
+                time.sleep(0.25)
             stop.set()
             for w in workers:
-                w.join(5)
+                w.join(30)
 
             for rid in run_ids:
                 st = engine.status(rid)

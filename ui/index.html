@@ -795,26 +795,29 @@
           Visual Block Coding Studio
         </span>
         <h2 class="text-2xl sm:text-3xl font-bold text-[#18181B] dark:text-[#FAFAFA] tracking-tight">
-          Build Any Data, Python &amp; GIS Pipeline
+          Build a Workflow with Six Universal Nodes
         </h2>
         <p class="text-sm text-[#71717A] max-w-lg mt-2 leading-relaxed">
-          Add blocks from the left palette, connect them, configure each step, and run your pipeline — with no AI dependency required.
+          Add Trigger, Data, Processing, Logic, Storage, and Output nodes from the catalog. Connect each step and run your workflow.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5 pointer-events-auto">
+          <button type="button" onclick="addCatalogNodeToCanvas('trigger')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Trigger
+          </button>
           <button type="button" onclick="addCatalogNodeToCanvas('data')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Data Source
+            + Data
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('processing')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Python &amp; AI
+            + Processing
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('logic')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#10B981] text-xs font-mono font-semibold cursor-pointer transition">
-            + Workflow Control
+            + Logic
+          </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('storage')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Storage
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('output')" class="px-3.5 py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] text-xs font-mono font-semibold cursor-pointer transition">
-            + Dashboard
-          </button>
-          <button type="button" onclick="addCatalogNodeToCanvas('output', { output_mode: 'alert', title: 'Alerts' })" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F59E0B] text-xs font-mono font-semibold cursor-pointer transition">
-            + Alerts
+            + Output
           </button>
         </div>
       </div>
@@ -1234,26 +1237,26 @@
       const cfg = nodeOrType?.data?.config || {};
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'TRIGGER' };
       if (t === 'data' || t === 'local_data' || t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') {
-        if (cfg.adapter === 'local' || t === 'local_data') return { color: '#0EA5E9', label: 'LOCAL DATA' };
-        if (cfg.adapter === 'api' || t === 'http_request' || t === 'api_request') return { color: '#0284C7', label: 'API DATA' };
-        return { color: '#18181B', label: 'DATA SOURCE' };
+        if (cfg.adapter === 'local' || t === 'local_data') return { color: '#0EA5E9', label: 'DATA' };
+        if (cfg.adapter === 'api' || t === 'http_request' || t === 'api_request') return { color: '#0284C7', label: 'DATA' };
+        return { color: '#18181B', label: 'DATA' };
       }
       if (t === 'logic' || t === 'workflow_control' || t === 'condition_if' || t === 'switch_router' || t === 'merge' || t === 'loop' || t === 'wait' || t === 'human_approval' || c.includes('control') || c.includes('logic')) {
-        return { color: '#8B5CF6', label: 'CONTROL' };
+        return { color: '#8B5CF6', label: 'LOGIC' };
       }
       if (t === 'storage' || t === 'data_storage' || t === 'supabase_database' || c.includes('storage')) {
         return { color: '#10B981', label: 'STORAGE' };
       }
       if (t === 'alert' || c === 'alert' || (t === 'output' && cfg.output_mode === 'alert')) {
-        return { color: '#F59E0B', label: 'ALERTS' };
+        return { color: '#F59E0B', label: 'OUTPUT' };
       }
       if (t === 'output' || t === 'output_dashboard' || c === 'output') {
-        return { color: '#F472B6', label: 'DASHBOARD' };
+        return { color: '#F472B6', label: 'OUTPUT' };
       }
       if (t === 'processing' && (cfg.engine === 'ai_llm' || cfg.engine === 'external_model')) {
-        return { color: '#EC4899', label: 'AI / MODEL' };
+        return { color: '#EC4899', label: 'PROCESSING' };
       }
-      return { color: '#18181B', label: 'PYTHON & AI' };
+      return { color: '#18181B', label: 'PROCESSING' };
     }
 
     function getBlockSummary(node) {

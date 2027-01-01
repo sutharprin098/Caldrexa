@@ -272,7 +272,7 @@ class TriggerNode(BaseNode):
 @register_node
 class DataNode(BaseNode):
     node_type = "data"
-    title = "Data Source"
+    title = "Data"
     category = "data"
     description = "Universal data connector: Satellite/STAC imagery, DEM, raster, vector, local files, SQL databases, REST APIs, and remote servers."
     icon = "database"
@@ -1892,7 +1892,7 @@ class DataNode(BaseNode):
 @register_node
 class ProcessingNode(BaseNode):
     node_type = "processing"
-    title = "Python & AI Processing"
+    title = "Processing"
     category = "process"
     description = "Universal compute & AI engine: Python, GIS, remote sensing, AI/LLM reasoning, external ML/vision models (SAM3, Replicate), and custom algorithms."
     icon = "cpu"
@@ -2176,7 +2176,7 @@ class ProcessingNode(BaseNode):
 @register_node
 class LogicNode(BaseNode):
     node_type = "logic"
-    title = "Workflow Control"
+    title = "Logic"
     category = "control"
     description = "Conditions (If/Else), multi-way switch routing, bounded loops, fan-in merging, durable wait/pause, and reusable subworkflows."
     icon = "git-branch"
@@ -2479,7 +2479,7 @@ class LogicNode(BaseNode):
 @register_node
 class StorageNode(BaseNode):
     node_type = "storage"
-    title = "Data Storage"
+    title = "Storage"
     category = "storage"
     description = "Local storage & deduplication, SQL/Supabase database persistence, cloud artifact storage, and dataset caching."
     icon = "hard-drive"
@@ -2660,7 +2660,7 @@ class StorageNode(BaseNode):
 @register_node
 class OutputNode(BaseNode):
     node_type = "output"
-    title = "Dashboard"
+    title = "Output"
     category = "output"
     description = "Dynamic live dashboards, interactive maps, charts, tables, scientific reports, multi-channel alerts, and data exports."
     icon = "layout-dashboard"

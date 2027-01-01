@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -29,13 +31,14 @@ def test_six_essential_core_nodes_and_legacy_migration():
     by_type = {c["node_type"]: c["title"] for c in catalog}
     assert by_type == {
         "trigger": "Trigger",
-        "data": "Data Source",
-        "storage": "Data Storage",
-        "processing": "Python & AI Processing",
-        "logic": "Workflow Control",
-        "output": "Dashboard",
+        "data": "Data",
+        "storage": "Storage",
+        "processing": "Processing",
+        "logic": "Logic",
+        "output": "Output",
     }
     assert "replicate_sam3" not in by_type
+
 
     # Verify legacy specialized nodes migrate cleanly without data loss
     legacy_nodes = [
@@ -61,6 +64,30 @@ def test_six_essential_core_nodes_and_legacy_migration():
     assert mapped["n5"]["type"] == "output" and mapped["n5"]["data"]["config"]["output_mode"] == "alert"
     assert mapped["n5"]["data"]["config"]["threshold"] == 3
     assert len(norm_edges) == 4
+
+
+def test_studio_palette_and_manual_expose_only_six_universal_nodes():
+    repo_root = Path(__file__).resolve().parents[1]
+    studio = (repo_root / "ui" / "index.html").read_text(encoding="utf-8")
+    quick_add_start = studio.index('id="emptyCanvasNotice"')
+    quick_add_end = studio.index("<!-- Execution Status Pill -->", quick_add_start)
+    quick_add = studio[quick_add_start:quick_add_end]
+    assert re.findall(
+        r"onclick=\"addCatalogNodeToCanvas\('(trigger|data|processing|logic|storage|output)'\)\"",
+        quick_add,
+    ) == ["trigger", "data", "processing", "logic", "storage", "output"]
+    assert "+ Alerts" not in quick_add
+    for obsolete_badge in ("DATA SOURCE", "PYTHON & AI", "CONTROL", "DASHBOARD", "ALERTS"):
+        assert f"label: '{obsolete_badge}'" not in studio
+
+    manual = (repo_root / "ui" / "manual.html").read_text(encoding="utf-8")
+    manual_start = manual.index('id="nodeGrid"')
+    manual_end = manual.index("</section>", manual_start)
+    node_grid = manual[manual_start:manual_end]
+    assert node_grid.count('class="node-card"') == 6
+    assert all(f"<h3>{label}</h3>" in node_grid for label in (
+        "Trigger", "Data", "Processing", "Logic", "Storage", "Output"
+    ))
 
 
 def test_capability_driven_global_feeds_never_require_spurious_bbox():

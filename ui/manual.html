@@ -680,7 +680,7 @@
           <li><strong>Open Studio:</strong> Go to <a href="/"><code>/</code></a> or open any project ID (for example <code>/my_pipeline</code>).</li>
           <li><strong>Add Nodes:</strong> Drag or click nodes from the left sidebar onto the canvas.</li>
           <li><strong>Connect Edges:</strong> Drag from a node's right output port to the next node's left input port.</li>
-          <li><strong>Configure Nodes:</strong> Select any node to set its API endpoint, Python script, AI prompt, or alert threshold.</li>
+          <li><strong>Configure Nodes:</strong> Select a universal node to configure its discovered inputs, operation, resource budget, and output settings.</li>
           <li><strong>Run the DAG:</strong> Click <strong>EXECUTE</strong> in the top bar to run the pipeline on the background worker and inspect live per-node status and previews.</li>
           <li><strong>Design &amp; Publish:</strong> Open <strong>DESIGNER</strong> (<code>/&lt;project_id&gt;/designer</code>), arrange your widgets, and click <strong>PUBLISH &amp; OPEN</strong> to view <code>/&lt;project_id&gt;/dashboard</code>.</li>
         </ol>
@@ -688,69 +688,53 @@
 
       <section id="nodes" data-doc>
         <h2><span class="sec-num">03</span> Core Nodes Reference</h2>
-        <p>All 10 built-in node types available in the pipeline engine:</p>
+        <p>Every workflow uses the same six universal nodes. Configure each node for the source, operation, or output your project needs:</p>
 
         <div class="filter-bar" id="nodeFilters">
-          <button class="pill active" type="button" data-filter="all">All (10)</button>
-          <button class="pill" type="button" data-filter="control">Triggers &amp; Logic</button>
-          <button class="pill" type="button" data-filter="data">Data &amp; Storage</button>
-          <button class="pill" type="button" data-filter="compute">Python &amp; AI</button>
-          <button class="pill" type="button" data-filter="output">Dashboard &amp; Alerts</button>
+          <button class="pill active" type="button" data-filter="all">All (6)</button>
+          <button class="pill" type="button" data-filter="control">Trigger</button>
+          <button class="pill" type="button" data-filter="data">Data</button>
+          <button class="pill" type="button" data-filter="compute">Processing</button>
+          <button class="pill" type="button" data-filter="logic">Logic</button>
+          <button class="pill" type="button" data-filter="storage">Storage</button>
+          <button class="pill" type="button" data-filter="output">Output</button>
         </div>
 
         <div class="grid-2" id="nodeGrid">
           <div class="node-card" data-cat="control">
             <span class="node-tag">trigger</span>
             <h3>Trigger</h3>
-            <p>Starts a pipeline manually, via webhook (<code>POST /api/webhooks/{flow_name}</code>), or on an interval (<code>every_1_min</code>, <code>every_5_min</code>, <code>hourly</code>, <code>daily</code>).</p>
-          </div>
-
-          <div class="node-card" data-cat="control">
-            <span class="node-tag">condition_if</span>
-            <h3>Condition / Branch</h3>
-            <p>Evaluates boolean expressions on upstream metrics or payloads to route execution along matching branches.</p>
+            <p>Starts a workflow manually, on a schedule, or from an event, file watch, or webhook.</p>
           </div>
 
           <div class="node-card" data-cat="data">
-            <span class="node-tag data">data_source</span>
-            <h3>Data Source</h3>
-            <p>Fetches live geospatial and environmental feeds: Open-Meteo weather, USGS earthquakes, Planetary Computer STAC, NASA EONET, and OpenStreetMap.</p>
-          </div>
-
-          <div class="node-card" data-cat="data">
-            <span class="node-tag data">http_request</span>
-            <h3>HTTP Request</h3>
-            <p>Calls any external REST API or webhook with custom method, headers, query params, and JSON body.</p>
-          </div>
-
-          <div class="node-card" data-cat="data">
-            <span class="node-tag data">data_storage</span>
-            <h3>Data Storage Local</h3>
-            <p>Persists GeoJSON or JSON records locally and deduplicates incoming items using <code>dedup_key</code>.</p>
+            <span class="node-tag data">data</span>
+            <h3>Data</h3>
+            <p>Discovers and retrieves local files, satellite imagery, APIs, databases, vector layers, and remote services through the connector registry.</p>
           </div>
 
           <div class="node-card" data-cat="compute">
-            <span class="node-tag compute">python_process</span>
-            <h3>Geospatial &amp; AI Python</h3>
-            <p>Executes custom Python <code>def run(inputs, config, ctx):</code> with NumPy, Pandas, ML/physics models, and upstream node outputs.</p>
+            <span class="node-tag compute">processing</span>
+            <h3>Processing</h3>
+            <p>Runs Python, GIS, remote sensing, AI, machine learning, and custom algorithms with generated or user-provided code.</p>
           </div>
 
-          <div class="node-card" data-cat="compute">
-            <span class="node-tag compute">ai_prompt</span>
-            <h3>AI / LLM Agent</h3>
-            <p>Sends structured prompts and upstream context to the configured local FreeLLMAPI gateway for analysis or synthesis.</p>
+          <div class="node-card" data-cat="logic">
+            <span class="node-tag">logic</span>
+            <h3>Logic</h3>
+            <p>Controls workflow execution with conditions, branching, loops, merges, and other dynamic routing operations.</p>
+          </div>
+
+          <div class="node-card" data-cat="storage">
+            <span class="node-tag data">storage</span>
+            <h3>Storage</h3>
+            <p>Persists and caches project data in local or connected SQL, object-store, and cloud backends.</p>
           </div>
 
           <div class="node-card" data-cat="output">
-            <span class="node-tag output">output_dashboard</span>
-            <h3>Output Dashboard</h3>
-            <p>Writes <code>live_data.json</code> and updates <code>/&lt;project_id&gt;/dashboard</code> while preserving custom Visual Designer layouts.</p>
-          </div>
-
-          <div class="node-card" data-cat="output">
-            <span class="node-tag output">alert</span>
-            <h3>Alert</h3>
-            <p>Checks metric thresholds (<code>&gt;=</code>, <code>&gt;</code>, <code>&lt;</code>, <code>==</code>) and fires Desktop, Email, Telegram, or Webhook notifications.</p>
+            <span class="node-tag output">output</span>
+            <h3>Output</h3>
+            <p>Builds maps, dashboards, charts, tables, reports, alerts, and exports from verified workflow results.</p>
           </div>
         </div>
       </section>
@@ -758,7 +742,7 @@
       <section id="python" data-doc>
         <h2><span class="sec-num">04</span> Writing Python Nodes</h2>
         <p>
-          Every <code>python_process</code> node implements <code>run(inputs, config, ctx)</code>.
+          Processing nodes implement <code>run(inputs, config, ctx)</code> when they execute user-defined Python.
           Read connected upstream nodes via <code>inputs["_upstream"][node_id]["result"]</code> and stream live logs with <code>ctx.log(...)</code>.
         </p>
 
@@ -795,7 +779,7 @@
         </div>
 
         <div class="callout">
-          <strong>Output contract:</strong> Always return <code>"outputs": {"result": ...}</code> so downstream nodes, Visual Designer widgets, and <code>output_dashboard</code> bind to your <code>geojson</code>, <code>chart</code>, <code>table</code>, and <code>metrics</code> automatically.
+          <strong>Output contract:</strong> Always return <code>"outputs": {"result": ...}</code> so downstream nodes and the universal Output node can bind to your <code>geojson</code>, <code>chart</code>, <code>table</code>, and <code>metrics</code> automatically.
         </div>
       </section>
 
@@ -832,7 +816,7 @@
           <li><strong>Canvas &amp; Dashboard:</strong> <code>/glof_chandra</code> and <code>/glof_chandra/dashboard</code></li>
           <li><strong>3 Live Feeds:</strong> <code>n_dem</code> (GLO-30 27-cell DEM), <code>n_wx</code> (Open-Meteo 16-day weather), and <code>n_seis</code> (USGS ComCat seismic).</li>
           <li><strong>16 Feature Nodes (<code>x1</code>..<code>x16</code>):</strong> Each hazard indicator runs as an independent, inspectable node.</li>
-          <li><strong>AI + Physics Chain:</strong> <code>bnn_infer</code> &rarr; <code>sim_breach</code> &rarr; <code>pgnn_surrogate</code> &rarr; <code>auto_analysis</code> &rarr; <code>n5</code> (Output Dashboard) &amp; <code>n6</code> (Alert).</li>
+          <li><strong>AI + Physics Chain:</strong> <code>bnn_infer</code> &rarr; <code>sim_breach</code> &rarr; <code>pgnn_surrogate</code> &rarr; <code>auto_analysis</code> &rarr; <code>n5</code> (Output) &amp; <code>n6</code> (Output configured for alerts).</li>
         </ul>
       </section>
 
