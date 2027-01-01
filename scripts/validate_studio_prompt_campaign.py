@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -45,9 +46,17 @@ def _decode_sse(body: str) -> List[Dict[str, Any]]:
 
 def _write_artifact(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
+    for attempt in range(8):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if attempt == 7:
+                # Keep the fully-written uniquely named temp file for recovery.
+                raise
+            time.sleep(min(0.05 * (2 ** attempt), 0.5))
 
 
 async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path, resume: bool = False, gateway: bool = False) -> int:
