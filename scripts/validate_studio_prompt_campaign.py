@@ -132,7 +132,11 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
                     try:
                         print(f"Studio prompt {index}/{len(prompts)}: submitted", flush=True)
                         await page.add_init_script("try { localStorage.setItem('caldrexa_onboarded_v1','1') } catch (_) {}")
-                        await page.goto(f"{base_url}/studio_prompt_{index:03d}", wait_until="domcontentloaded", timeout=30000)
+                        await page.goto(
+                            f"{base_url}/studio_prompt_{index:03d}",
+                            wait_until="domcontentloaded",
+                            timeout=timeout_ms,
+                        )
                         await page.evaluate("""() => {
                           for (const id of ['studioAuthGate','caldrexaIntroSplash','clxTourOverlay'])
                             document.getElementById(id)?.classList.add('hidden');

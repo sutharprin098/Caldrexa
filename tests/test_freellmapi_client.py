@@ -24,6 +24,13 @@ class _Response:
 
 
 class TestFreeLLMAPIClient(unittest.TestCase):
+    def test_default_timeout_covers_slow_local_model_and_respects_cap(self):
+        client = FreeLLMAPIClient()
+        with patch.dict(os.environ, {"FREELLMAPI_TIMEOUT": "invalid"}):
+            self.assertEqual(client._timeout(), 120.0)
+        with patch.dict(os.environ, {"FREELLMAPI_TIMEOUT": "900"}):
+            self.assertEqual(client._timeout(), 600.0)
+
     def test_chat_completion_uses_openai_compatible_local_gateway(self):
         responses = [
             {"choices": [{"message": {"content": "local reply"}}]},
