@@ -1,0 +1,17 @@
+{
+  "timestamp_utc": "2027-01-01T16:24:19Z",
+  "execution_path": "core.ai_router.AIRouterClient -> freellmapi.chat_completion",
+  "provider": "freellmapi",
+  "model": null,
+  "configured": true,
+  "prompt": "Estimate flood extent from recent satellite imagery near Patna.",
+  "response": {
+    "intent": ["flood mapping"],
+    "language": "English",
+    "needs_clarification": false,
+    "clarification_question": null,
+    "recommended_tools": ["satellite imagery analysis", "GIS mapping", "flood modeling software"],
+    "domain_summary": "Disaster Response and Recovery"
+  },
+  "result": "live provider returned parseable JSON"
+}
