@@ -1,0 +1,37 @@
+{
+  "timestamp_utc": "2027-01-01T15:33:36Z",
+  "git_commit": "4f5c6ecce0981c21aa6959378560f21edaacf013",
+  "scope": "Deterministic generated known-truth validation of formulas, DEM unit repair, spatial statistics, vector defects, ML leakage/classification, and runtime repair. Metrics validate implementation against the benchmark references; they do not establish real-world scientific accuracy.",
+  "benchmark": {
+    "ok": true,
+    "overall_accuracy_pct": 99.82,
+    "domains": {
+      "spectral_index_ndvi": {
+        "accuracy_pct": 100.0,
+        "r2": 1.0,
+        "rmse": 0.0
+      },
+      "dem_unit_repair": {
+        "accuracy_pct": 100.0,
+        "rmse": 2e-05
+      },
+      "spatial_stats_gwr": {
+        "accuracy_pct": 99.905,
+        "moran_I": 0.907222,
+        "moran_p": 0.005,
+        "hotspots_fdr": 5
+      },
+      "vector_defect_detection": {
+        "accuracy_pct": 100.0
+      },
+      "spatial_ml_verification": {
+        "accuracy_pct": 99.0,
+        "macro_f1": 0.98,
+        "mean_iou": 0.960784
+      },
+      "verigeo_runtime_repair": {
+        "accuracy_pct": 100.0
+      }
+    }
+  }
+}
