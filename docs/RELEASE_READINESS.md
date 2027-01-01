@@ -354,3 +354,27 @@ target deployment before declaring production-ready:
   current local branch HEAD is `031f8ad`, 166 commits ahead of `origin/main`,
   and has no hosted checks; the latest remote job remains on stale PR #18 head
   `da3e7c7` with no allocated runner or executed steps.
+
+## Clean Windows install and sandbox verification — 2027-01-01
+
+- Installed `requirements-test.txt` into a fresh Python 3.11 virtual
+  environment with the current dependency resolver, including MCP 2.4.1,
+  SciPy 1.17.1, PyArrow 23.0.1, and Playwright 1.66.1. Installed the matching
+  Chromium browser and confirmed `pip check`: **No broken requirements found**.
+- The first clean collection exposed undeclared runtime dependencies for
+  VeriGeo (`scipy`) and the MCP server (`mcp`); both are now explicit in
+  `requirements.txt`. The full suite then passed in the clean environment:
+  **358 passed, 33 warnings, 17 subtests passed in 421.20 s**.
+- The clean Windows venv also exposed that its Python launcher starts a child
+  interpreter. The sandbox previously monitored only the launcher, so CPU
+  enforcement fell through to the wall timeout. It now totals CPU and RSS
+  over the full process tree and kills descendants on cancellation or limit
+  breaches. The sandbox security file passed **15/15** focused tests, and the
+  full clean suite passed with this change.
+- Dependency audit passed with no known vulnerabilities and one ignored
+  Pillow advisory under the existing documented mitigation. Current local
+  branch HEAD is `ce29b00`, 168 commits ahead of `origin/main`; hosted CI,
+  container builds, deployment, and the 24-hour soak remain open.
+- The continuing soak reached **87 successful cycles** at 2027-01-01
+  07:50:30 UTC, with zero cumulative failures and 60.27 MB RSS. Its required
+  wall-clock duration has not been met.
