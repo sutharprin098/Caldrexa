@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-01T16:04:52Z",
+  "git_commit": "93876dbb68615de476b01b9bb1a516071947392e",
+  "command": "python -m pytest -q",
+  "python": "3.11.15 clean project venv",
+  "exit_code": 0,
+  "passed": 377,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 242.9,
+  "scope": "Entire repository test suite after STAC runtime dependencies, wheel package discovery/static data, and copyright-header fix. First attempt had one copyright-only failure (376 passed); after the header fix, this full rerun passed."
+}
