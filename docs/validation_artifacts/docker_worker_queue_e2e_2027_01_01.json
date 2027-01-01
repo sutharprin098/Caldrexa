@@ -1,0 +1,18 @@
+{
+  "timestamp_utc": "2027-01-01T10:44:00.8483784Z",
+  "source_commit": "7040748b277d469397498712d7bd057beec73de1",
+  "surface": "Docker GIS worker with ephemeral Redis queue",
+  "image": "caldrexa-worker:goal-audit-20270101",
+  "queue": "Redis 7 Alpine in a local ephemeral container",
+  "worker_start_log": "Caldrexa GIS worker connected to the shared cloud queue",
+  "submitted_run": {
+    "worker_error": null,
+    "node_count": 1,
+    "node_type": "trigger",
+    "run_id": "run_bbae37ed19ab",
+    "status": "completed",
+    "job_count": 1
+  },
+  "worker_and_queue_containers": "stopped and removed after completion",
+  "result": "passed"
+}
