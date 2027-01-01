@@ -8,6 +8,7 @@ version = "1.0.0"
 description = "Caldrexa AI Studio — Proprietary enterprise geospatial workflow studio."
 readme = "README.md"
 requires-python = ">=3.11"
+dynamic = ["dependencies"]
 license = { file = "LICENSE" }
 authors = [
   { name = "Prince Suthar", email = "official.princesuthar@gmail.com" },
@@ -31,3 +32,19 @@ classifiers = [
 [project.urls]
 Homepage = "https://caldrexa.vercel.app"
 Repository = "https://github.com/sutharprin098/Caldrexa"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["api*", "backend*", "core*", "services*", "web_portal*", "ui*", "skills*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+ui = ["**/*"]
+web_portal = ["**/*"]
+skills = ["**/*"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
