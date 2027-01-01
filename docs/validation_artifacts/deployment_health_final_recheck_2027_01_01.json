@@ -1,0 +1,68 @@
+{
+  "timestamp_utc": "2027-01-01T16:06:32Z",
+  "backend_url_configured": false,
+  "github_actions_secrets": [],
+  "github_actions_variables": [],
+  "open_pr_18": {
+    "state": "OPEN",
+    "head_branch": "refactor/unified-autonomous-platform",
+    "head_sha": "f9f920852507ff46560d976d7df2f1333016662b",
+    "base_branch": "main"
+  },
+  "probes": [
+    {
+      "url": "https://caldrexa.vercel.app/api/health",
+      "status": 200,
+      "content_type": "application/json",
+      "body_prefix": "{\"status\":\"ok\",\"service\":\"caldrexa-web-auth\",\"supabase_configured\":true}"
+    },
+    {
+      "url": "https://caldrexa.vercel.app/api/projects",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "body_prefix": "Caldrexa portal HTML fallback"
+    },
+    {
+      "url": "https://caldrexa.vercel.app/api/pipeline/auto-fix",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "body_prefix": "Caldrexa portal HTML fallback"
+    },
+    {
+      "url": "https://caldrexa.onrender.com/api/health",
+      "error": "read operation timed out",
+      "timeout_s": 12
+    },
+    {
+      "url": "https://caldrexa.onrender.com/api/projects",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "body_prefix": "Caldrexa portal HTML fallback"
+    },
+    {
+      "url": "https://caldrexa.onrender.com/api/pipeline/auto-fix",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "body_prefix": "Caldrexa portal HTML fallback"
+    },
+    {
+      "url": "https://caldrexa-os.onrender.com/api/health",
+      "status": 404,
+      "content_type": "text/plain; charset=utf-8",
+      "body_prefix": "Not Found"
+    },
+    {
+      "url": "https://caldrexa-os.onrender.com/api/projects",
+      "status": 404,
+      "content_type": "text/plain; charset=utf-8",
+      "body_prefix": "Not Found"
+    },
+    {
+      "url": "https://caldrexa-os.onrender.com/api/pipeline/auto-fix",
+      "status": 404,
+      "content_type": "text/plain; charset=utf-8",
+      "body_prefix": "Not Found"
+    }
+  ],
+  "conclusion": "The canonical Vercel and legacy Render sites are the web/auth portal. The configured caldrexa-os Render candidate is absent. No deployed execution API origin or repository deployment credentials are available."
+}
