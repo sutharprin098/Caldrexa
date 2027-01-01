@@ -5,9 +5,9 @@
   "completed": 100,
   "passed": 100,
   "campaign_status": "complete",
-  "resumed_at_utc": "2027-01-01T13:20:11Z",
+  "resumed_at_utc": "2027-01-01T15:13:57Z",
   "prior_interruption": null,
-  "elapsed_s": 1540.156,
+  "elapsed_s": 998.656,
   "results": [
     {
       "idx": 1,
@@ -25,13 +25,44 @@
       ],
       "action": "synthesize_flow",
       "status": "success",
+      "result_ok": true,
       "reply_present": true,
       "flow_node_count": 3,
+      "persisted_project_id": "001",
+      "flow_status": 200,
+      "persisted_node_count": 3,
+      "persistence_ok": true,
       "error": null,
       "ok": true,
-      "latency_s": 308.75,
+      "latency_s": 277.75,
       "page_errors": [],
-      "failed_requests": []
+      "failed_requests": [],
+      "attempt_history": [
+        {
+          "idx": 1,
+          "prompt": "Compute NDVI from Sentinel-2 L2A bands over an irrigated wheat belt in Punjab",
+          "http_status": 200,
+          "event_types": [
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "result"
+          ],
+          "action": "synthesize_flow",
+          "status": "success",
+          "reply_present": true,
+          "flow_node_count": 3,
+          "error": null,
+          "ok": true,
+          "latency_s": 308.75,
+          "page_errors": [],
+          "failed_requests": []
+        }
+      ]
     },
     {
       "idx": 2,
@@ -49,13 +80,44 @@
       ],
       "action": "synthesize_flow",
       "status": "success",
+      "result_ok": true,
       "reply_present": true,
-      "flow_node_count": 3,
+      "flow_node_count": 4,
+      "persisted_project_id": "002",
+      "flow_status": 200,
+      "persisted_node_count": 4,
+      "persistence_ok": true,
       "error": null,
       "ok": true,
-      "latency_s": 588.312,
+      "latency_s": 136.25,
       "page_errors": [],
-      "failed_requests": []
+      "failed_requests": [],
+      "attempt_history": [
+        {
+          "idx": 2,
+          "prompt": "Estimate NDWI water extent changes across Lake Chad between 2020 and 2025",
+          "http_status": 200,
+          "event_types": [
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "result"
+          ],
+          "action": "synthesize_flow",
+          "status": "success",
+          "reply_present": true,
+          "flow_node_count": 3,
+          "error": null,
+          "ok": true,
+          "latency_s": 588.312,
+          "page_errors": [],
+          "failed_requests": []
+        }
+      ]
     },
     {
       "idx": 3,
@@ -73,13 +135,44 @@
       ],
       "action": "synthesize_flow",
       "status": "success",
+      "result_ok": true,
       "reply_present": true,
       "flow_node_count": 3,
+      "persisted_project_id": "003",
+      "flow_status": 200,
+      "persisted_node_count": 3,
+      "persistence_ok": true,
       "error": null,
       "ok": true,
-      "latency_s": 278.531,
+      "latency_s": 137.937,
       "page_errors": [],
-      "failed_requests": []
+      "failed_requests": [],
+      "attempt_history": [
+        {
+          "idx": 3,
+          "prompt": "Calculate MNDWI and mask cloud shadows using SCL band for Kochi backwaters",
+          "http_status": 200,
+          "event_types": [
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "result"
+          ],
+          "action": "synthesize_flow",
+          "status": "success",
+          "reply_present": true,
+          "flow_node_count": 3,
+          "error": null,
+          "ok": true,
+          "latency_s": 278.531,
+          "page_errors": [],
+          "failed_requests": []
+        }
+      ]
     },
     {
       "idx": 4,
@@ -137,13 +230,44 @@
       ],
       "action": "synthesize_flow",
       "status": "success",
+      "result_ok": true,
       "reply_present": true,
-      "flow_node_count": 3,
+      "flow_node_count": 4,
+      "persisted_project_id": "004",
+      "flow_status": 200,
+      "persisted_node_count": 4,
+      "persistence_ok": true,
       "error": null,
       "ok": true,
-      "latency_s": 297.109,
+      "latency_s": 356.046,
       "page_errors": [],
-      "failed_requests": []
+      "failed_requests": [],
+      "attempt_history": [
+        {
+          "idx": 5,
+          "prompt": "Compare EVI versus NDVI seasonal phenology over Cerrado savanna parcels",
+          "http_status": 200,
+          "event_types": [
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "result"
+          ],
+          "action": "synthesize_flow",
+          "status": "success",
+          "reply_present": true,
+          "flow_node_count": 3,
+          "error": null,
+          "ok": true,
+          "latency_s": 297.109,
+          "page_errors": [],
+          "failed_requests": []
+        }
+      ]
     },
     {
       "idx": 6,
@@ -161,13 +285,44 @@
       ],
       "action": "synthesize_flow",
       "status": "success",
+      "result_ok": true,
       "reply_present": true,
       "flow_node_count": 3,
+      "persisted_project_id": "005",
+      "flow_status": 200,
+      "persisted_node_count": 3,
+      "persistence_ok": true,
       "error": null,
       "ok": true,
-      "latency_s": 87.438,
+      "latency_s": 87.5,
       "page_errors": [],
-      "failed_requests": []
+      "failed_requests": [],
+      "attempt_history": [
+        {
+          "idx": 6,
+          "prompt": "Detect snow-cover retreat using NDSI across Zermatt alpine valley",
+          "http_status": 200,
+          "event_types": [
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "step",
+            "result"
+          ],
+          "action": "synthesize_flow",
+          "status": "success",
+          "reply_present": true,
+          "flow_node_count": 3,
+          "error": null,
+          "ok": true,
+          "latency_s": 87.438,
+          "page_errors": [],
+          "failed_requests": []
+        }
+      ]
     },
     {
       "idx": 7,
