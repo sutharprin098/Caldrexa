@@ -29,6 +29,26 @@ QUERIES = [
 REQUIRED_PROVIDERS = {"openalex", "crossref", "europe_pmc", "arxiv"}
 
 
+def retrieve_first_open_access_candidate(engine, candidates: list[dict], timeout: float):
+    """Try verified OA candidates in order and retain diagnostics when all fail."""
+    attempts = []
+    first_result = None
+    first_candidate = None
+    for candidate in candidates:
+        result = engine.retrieve_open_access_text(candidate, timeout=timeout)
+        attempts.append({
+            "doi": candidate.get("doi"),
+            "status": result.get("status"),
+            "reason": result.get("reason"),
+        })
+        if first_result is None:
+            first_result = result
+            first_candidate = candidate
+        if result.get("status") == "retrieved":
+            return result, candidate, attempts
+    return first_result, first_candidate, attempts
+
+
 def run(output: Path, timeout: float = 8.0) -> int:
     query_results = []
     all_providers: set[str] = set()
@@ -68,16 +88,18 @@ def run(output: Path, timeout: float = 8.0) -> int:
             cached_started = time.monotonic()
             cached_records = engine.search_literature(query, limit=8, timeout=timeout)
             cache_latency = time.monotonic() - cached_started
-            oa_candidate = next((
+            oa_candidates = [
                 row for row in provider_batches.get("europe_pmc", [])
                 if row.get("provider") == "europe_pmc"
                 and row.get("is_open_access")
                 and row.get("full_text_url")
-            ), None)
+            ]
             oa_retrieval = None
-            if oa_candidate:
+            if oa_candidates:
                 retrieval_started = time.monotonic()
-                retrieval = engine.retrieve_open_access_text(oa_candidate, timeout=timeout)
+                retrieval, oa_candidate, attempts = retrieve_first_open_access_candidate(
+                    engine, oa_candidates, timeout
+                )
                 oa_retrieval = {
                     "status": retrieval.get("status"),
                     "provider": oa_candidate.get("provider"),
@@ -85,6 +107,7 @@ def run(output: Path, timeout: float = 8.0) -> int:
                     "license": retrieval.get("license") or oa_candidate.get("oa_license"),
                     "text_characters": len(retrieval.get("text") or ""),
                     "reason": retrieval.get("reason"),
+                    "candidate_attempts": attempts,
                     "latency_s": round(time.monotonic() - retrieval_started, 3),
                 }
             citation_verification = None
