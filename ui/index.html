@@ -2945,7 +2945,7 @@
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          sseBuffer += decoder.decode(value, { stream: true });
+          sseBuffer = (sseBuffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
           const frames = sseBuffer.split('\n\n');
           sseBuffer = frames.pop() || '';
           for (const frame of frames) {

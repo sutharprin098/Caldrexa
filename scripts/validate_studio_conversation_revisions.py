@@ -248,6 +248,11 @@ async def _run(revisions: int, timeout_seconds: int, output: Path, gateway: bool
                             or await page.evaluate("() => currentProjectId")
                             or project_id
                         )
+                        await page.wait_for_function(
+                            "pid => String(currentProjectId) === String(pid)",
+                            arg=active_project_id,
+                            timeout=10000,
+                        )
                         state = await page.evaluate(
                             """async (pid) => {
                               const [flowResponse, revisionsResponse] = await Promise.all([
