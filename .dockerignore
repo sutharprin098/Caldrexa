@@ -9,6 +9,10 @@ dist/
 scratch/
 .git/
 .env
+.github/
+.pytest_cache/
+docs/
+tests/
 *.spec
 build_exe.py
 desktop_launcher.py
