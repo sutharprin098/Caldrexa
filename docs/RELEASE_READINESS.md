@@ -261,3 +261,27 @@ target deployment before declaring production-ready:
   allocation. Deployment, credential-blocked providers, full security audit,
   and the continuous soak remain open. Production readiness and a `main` push
   are therefore not established.
+
+## Additional verification — 2027-01-01
+
+- Repeated the local concurrent CICE worker load test with **40 submissions
+  and 4 workers**. All 40 completed in **9.2453 s** (4.33 submissions/s),
+  with zero failed or unfinished runs. A separate instrumented 20-job,
+  four-worker repro also completed in 10.02 s without worker exceptions. The
+  earlier 6/40 result did not reproduce; this does not replace longer stress
+  or soak coverage.
+- A new Windows PyInstaller one-file build completed from the current
+  worktree to the external temporary directory
+  `%TEMP%\CaldrexaProdAudit20270101\dist`. The EXE is 293,164,315 bytes,
+  SHA-256 `18187594BB0AD95982CCCDBFA4E290F9B5980EB1792B846DDB50B888A8A83FC7`.
+  Archive inspection found the launcher and bundled PROJ databases for
+  pyogrio, pyproj, and rasterio. The packaged GUI has not been launched, so
+  clean startup remains unverified.
+- The goal-owned continuous soak was still live at cycle **58** (2027-01-01
+  04:05:06 UTC), with zero cumulative failures and 60.68 MB RSS. It has not
+  reached 24 hours.
+- Latest observed GitHub Actions failures are still tied to stale PR #18 head
+  `da3e7c7`, with empty job steps and no runner logs. The current local branch
+  is 160 commits ahead of `origin/main`; it has no checks on that exact head.
+  The branch is not pushed to `main` because the current CI and startup gates
+  remain unverified.
