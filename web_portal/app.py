@@ -17,11 +17,14 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
@@ -1547,6 +1550,111 @@ def get_delta_file(file_path: str):
     if not str(target).startswith(str(root_resolved)) or not target.is_file():
         return JSONResponse({"detail": "File not found"}, status_code=404)
     return FileResponse(target)
+
+
+_API_PROXY_HOP_HEADERS = {
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length",
+}
+_API_PROXY_RESPONSE_HEADERS = {
+    "accept-ranges", "cache-control", "content-disposition", "content-encoding",
+    "content-language", "content-length", "content-range", "content-type", "etag",
+    "expires", "last-modified", "location", "retry-after", "vary",
+    "www-authenticate", "x-request-id", "x-correlation-id",
+}
+_API_PROXY_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
+
+def _configured_api_target(api_path: str, query: str, request_host: str) -> str | None:
+    """Build a safe same-origin backend path from the operator-configured API origin."""
+    base = _get_cfg("CALDREXA_API_URL").rstrip("/")
+    if not base:
+        return None
+    parsed = urlsplit(base)
+    if (
+        parsed.scheme not in {"https", "http"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or (parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})
+        or (urlsplit(f"//{parsed.netloc}").hostname or "").casefold()
+        == (urlsplit(f"//{request_host}").hostname or "").casefold()
+    ):
+        raise ValueError("CALDREXA_API_URL must be an HTTPS backend origin on a different host")
+    safe_path = "/".join(urllib.parse.quote(part, safe="") for part in api_path.split("/"))
+    target = f"{base}/{safe_path}" if parsed.path.rstrip("/").endswith("/api") else f"{base}/api/{safe_path}"
+    return f"{target}?{query}" if query else target
+
+
+@app.api_route("/api/{api_path:path}", methods=_API_PROXY_METHODS, include_in_schema=False)
+async def proxy_unmatched_api_request(api_path: str, request: Request):
+    """Forward unmatched API routes to the separately deployed Caldrexa API."""
+    try:
+        target = _configured_api_target(api_path, request.url.query, request.url.netloc)
+    except ValueError:
+        return JSONResponse(
+            {"detail": "API backend configuration is invalid"},
+            status_code=503,
+            headers={"Cache-Control": "no-store"},
+        )
+    if not target:
+        return JSONResponse(
+            {"detail": "API backend is not configured"},
+            status_code=503,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    request_headers = {
+        name: value
+        for name, value in request.headers.items()
+        if name.lower() not in _API_PROXY_HOP_HEADERS
+    }
+    request_headers["x-forwarded-host"] = request.url.netloc
+    request_headers["x-forwarded-proto"] = request.url.scheme
+    body = await request.body()
+    try:
+        timeout_seconds = max(5.0, min(1800.0, float(os.environ.get("CALDREXA_API_PROXY_TIMEOUT_SECONDS", "1800"))))
+    except (TypeError, ValueError):
+        timeout_seconds = 1800.0
+    client = httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout_seconds, connect=min(timeout_seconds, 10.0)),
+        follow_redirects=False,
+        trust_env=False,
+    )
+    try:
+        outbound = client.build_request(
+            request.method,
+            target,
+            headers=request_headers,
+            content=body,
+        )
+        upstream = await client.send(outbound, stream=True)
+    except httpx.TimeoutException:
+        await client.aclose()
+        return JSONResponse({"detail": "API backend timed out"}, status_code=504, headers={"Cache-Control": "no-store"})
+    except httpx.HTTPError:
+        await client.aclose()
+        return JSONResponse({"detail": "API backend is unavailable"}, status_code=502, headers={"Cache-Control": "no-store"})
+
+    response_headers = [
+        (name.lower(), value)
+        for name, value in upstream.headers.multi_items()
+        if name.lower() in _API_PROXY_RESPONSE_HEADERS or name.lower() == "set-cookie"
+    ]
+
+    async def close_upstream() -> None:
+        await upstream.aclose()
+        await client.aclose()
+
+    response = StreamingResponse(
+        upstream.aiter_raw(),
+        status_code=upstream.status_code,
+        background=BackgroundTask(close_upstream),
+    )
+    response.raw_headers.extend((name.encode("latin-1"), value.encode("latin-1")) for name, value in response_headers)
+    return response
 
 
 @app.get("/", response_class=HTMLResponse)

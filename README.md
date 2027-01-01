@@ -81,8 +81,14 @@ Open the Studio `Publish` button and provide a Render API key. Supabase
 credentials are read from the encrypted Secrets vault. The Render Blueprint
 provisions the Caldrexa web/API service and a GIS background worker; Supabase
 stores SQL-managed metadata and project files. The same node graph and Python
-worker contract are used locally and in the cloud. Vercel is not part of the
-runtime or node catalog.
+worker contract are used locally and in the cloud. When the web/auth portal is
+served from Vercel, set its `CALDREXA_API_URL` environment variable to the
+HTTPS origin of the Render API service (for example,
+`https://caldrexa-os.onrender.com`). The portal forwards API routes that it does
+not handle itself, including streaming responses, to that service. If the API
+origin is unset or invalid, those requests return a JSON 503 response instead
+of the portal HTML page. The GIS worker continues to execute jobs through the
+private queue; the portal is not the execution runtime.
 Architecture, persistence, and node contract references are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATABASE.md`](docs/DATABASE.md), and [`docs/NODE_CONTRACTS.md`](docs/NODE_CONTRACTS.md).
 
 ## License & Copyright
