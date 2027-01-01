@@ -304,3 +304,17 @@ target deployment before declaring production-ready:
   scientific accuracy evidence. These local gates do not replace the
   24-hour soak, latest-head hosted CI, packaged GUI startup, deployment, or
   broad endpoint/provider and scientific validation requirements.
+- After the dashboard/runner changes, the full local suite passed again:
+  **358 tests, 17 subtests, 2 FastAPI deprecation warnings** (255.71 s).
+- A clean rebuild after those changes completed at
+  `%TEMP%\CaldrexaProdAuditFinal20270101\dist\CaldrexaStudio.exe` (293,164,024
+  bytes; SHA-256
+  `4D352B35BF19A1CC8D907407EDAD8D1F931F009DB95BA115B54DC8EC3B4BEC81`).
+  Archive inspection confirmed `ui/index.html`, the launcher, splash image,
+  and pyogrio/pyproj/rasterio PROJ databases. Runtime startup remains
+  unverified: the packaged launch did not return a health result, and a
+  retry was rejected by the command environment.
+- The earlier continuous soak stopped after cycle 79. A new 24-hour run is
+  active from 2027-01-01 06:22:19 UTC at
+  [`soak_24h_goal_continuation_2027_01_01.jsonl`](validation_artifacts/soak_24h_goal_continuation_2027_01_01.jsonl);
+  cycles 1 and 2 passed with zero failures. Its 24-hour gate is not yet met.
