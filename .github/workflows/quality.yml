@@ -12,11 +12,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install runtime and audit tooling
+      - name: Install runtime, test, and audit dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pip-audit
+          python -m pip install -r requirements-test.txt pip-audit
           python -m pip check
+      - name: Install Chromium for browser integration tests
+        run: python -m playwright install --with-deps chromium
       - name: Copyright & license compliance
         run: python scripts/check_copyright.py
       - name: Architectural safeguards (no hardcoded templates/mocks)

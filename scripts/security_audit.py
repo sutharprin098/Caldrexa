@@ -67,7 +67,9 @@ def main() -> int:
     if not auditor:
         print("Dependency scan: pip-audit is not installed (install it to enforce this gate)")
         return 2
-    command = [auditor, "-r", os.path.join(root, "requirements.txt")]
+    # The test requirements include the runtime requirements, so this covers
+    # both deployed and CI-only dependencies without maintaining two audit runs.
+    command = [auditor, "-r", os.path.join(root, "requirements-test.txt")]
     for advisory in TEMPORARILY_MITIGATED_ADVISORIES:
         command.extend(["--ignore-vuln", advisory])
     completed = subprocess.run(command, cwd=root)
