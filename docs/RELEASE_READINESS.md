@@ -232,10 +232,16 @@ target deployment before declaring production-ready:
 - The full local test suite passed **358 tests and 17 subtests** with two
   FastAPI deprecation warnings.
 - The fresh 24-hour soak started on 2027-01-01 at approximately 08:36 Asia/
-  Kolkata. At the last recorded inspection it had **33 successful cycles**,
+  Kolkata. At the last recorded inspection it had **43 successful cycles**,
   zero failures, and RSS around 61 MB. It is still incomplete; the durable
   evidence is in
   [`soak_24h_goal_2027_01_01.jsonl`](validation_artifacts/soak_24h_goal_2027_01_01.jsonl).
+- The live Supabase gateway audit passed on 2027-01-01: anonymous access was
+  rejected; authenticated credential CRUD used ciphertext at rest and hid
+  plaintext; two users were isolated; provider path traversal and paid-model
+  access were rejected; and monthly quota enforcement passed. The disposable
+  users, credential, and quota row were deleted. Evidence is in
+  [`supabase_gateway_live_validation_2027_01_01.json`](validation_artifacts/supabase_gateway_live_validation_2027_01_01.json).
 - Supabase gateway-backed revision validation was blocked by HTTP 429 free-tier
   quota responses. The 20-turn Studio revision campaign used the direct
   configured provider path; no paid fallback was used. GitHub Actions still
