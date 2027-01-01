@@ -242,6 +242,13 @@ target deployment before declaring production-ready:
   access were rejected; and monthly quota enforcement passed. The disposable
   users, credential, and quota row were deleted. Evidence is in
   [`supabase_gateway_live_validation_2027_01_01.json`](validation_artifacts/supabase_gateway_live_validation_2027_01_01.json).
+- Desktop gateway validation also passed: the signed auth callback bound the
+  session to the matching Supabase user, encrypted worker context and per-user
+  credentials were exercised, NASA Earthdata and Copernicus catalog proxies
+  worked, credential-gated calls were rejected when required, and live
+  `openrouter/free` completions succeeded through direct and unified Studio
+  chat routes. Disposable user and usage records were removed. Evidence is in
+  [`desktop_gateway_live_validation_2027_01_01.json`](validation_artifacts/desktop_gateway_live_validation_2027_01_01.json).
 - Supabase gateway-backed revision validation was blocked by HTTP 429 free-tier
   quota responses. The 20-turn Studio revision campaign used the direct
   configured provider path; no paid fallback was used. GitHub Actions still

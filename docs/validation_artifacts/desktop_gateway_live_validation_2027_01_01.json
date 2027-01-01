@@ -1,0 +1,17 @@
+{
+  "timestamp_utc": "2027-01-01T03:51:39Z",
+  "command": "python scripts/validate_desktop_gateway.py",
+  "status": "passed",
+  "checks": [
+    "signed callback",
+    "matching-user token binding",
+    "encrypted worker context",
+    "per-user credential upsert",
+    "provider path traversal rejection",
+    "authenticated NASA Earthdata catalog proxy",
+    "authenticated Copernicus catalog proxy",
+    "credential-gated provider rejection",
+    "live openrouter/free completion through direct and unified Studio chat routes",
+    "temporary user and usage cleanup"
+  ]
+}
