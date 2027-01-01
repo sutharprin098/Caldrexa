@@ -388,3 +388,5 @@ target deployment before declaring production-ready:
   The continuous soak reached **91 successful cycles** at 2027-01-01
   07:54:35 UTC, with zero cumulative failures and 60.11 MB RSS. Hosted CI,
   container builds, deployment, and the 24-hour soak remain open.
+- Docker Desktop was started and all three committed-HEAD container targets built successfully from a clean `git archive` context: `Dockerfile` (`caldrexa-api:goal-20270101`), `Dockerfile.worker`, and `Dockerfile.package-worker`. A local API container started, returned HTTP 200 from `/api/health`, and reached Docker health status `healthy` with zero failing streak; the smoke container was then stopped and removed.
+- The 24-hour soak continuation was still active at cycle 112 (2027-01-01 08:16:06 UTC), with zero cumulative failures and 15.40 MB RSS. Since it started at 06:22:19 UTC, the full-duration gate remains open. Latest local HEAD before this evidence update is `582b67a`; hosted CI has not run on current HEAD.
