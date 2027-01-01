@@ -196,3 +196,50 @@ target deployment before declaring production-ready:
   no page errors or failed network requests. This is a live model-turn failure,
   not evidence that the earlier 100-prompt gate passed. See
   [`studio_browser_current_smoke.json`](validation_artifacts/studio_browser_current_smoke.json).
+
+## Fresh validation update — 2027-01-01
+
+- The current isolated Playwright prompt campaign completed **100/100 passed**.
+  Failed prompts from the first pass were retried in fresh one-prompt Studio
+  server processes to avoid later `Page.goto` timeouts caused by the long
+  shared run. Prompt 79 (Hindi/Hinglish undo) now returns a truthful no-op in
+  **2.9 s** with no empty graph persisted. Prompt 34, which had failed its
+  first run, subsequently built and persisted a seven-node workflow. The
+  aggregate result is in
+  [`studio_browser_100_prompts_current.json`](validation_artifacts/studio_browser_100_prompts_current.json);
+  individual retry evidence is in the matching `studio_prompt_*_rerun.json`
+  artifacts and `studio_prompt34_after_fix.json`.
+- Actual Studio conversation validation completed **20/20 turns passed** with
+  20 saved revision advances and no baseline preservation violations. The
+  graph grew from 3 to 23 nodes. The run also exposed a frontend SSE framing
+  defect: Studio split only LF/LF while the server emitted CRLF frames. Studio
+  now normalizes CRLF before parsing. Evidence is in
+  [`studio_conversation_revisions_20_final.json`](validation_artifacts/studio_conversation_revisions_20_final.json).
+- Serial CICE worker stress completed **40/40 submissions** in 20.45 s with
+  one worker, measuring 1.96 submissions/s. A separate four-worker run completed only 6/40
+  in 146.44 s and left 34 unfinished; concurrent worker throughput remains an
+  unresolved performance issue. A 10-submission one-worker check completed
+  10/10 in 45.40 s.
+- `production_validation_suite.py --skip-100-prompts` passed its 30-edit
+  revision, 50-node DAG, VeriGeo benchmark, live Copernicus COG window/cache,
+  dashboard browser, SSRF/sandbox, and 50-cycle accelerated soak checks.
+  The command's aggregate `all_ok` remained false because it carried forward
+  the older **28/100** result in `100_prompts_results.json`; it did not execute
+  the browser prompt campaign because of `--skip-100-prompts`. Use the current
+  100/100 artifact above for the fresh Studio result. The VeriGeo percentages
+  are the suite's curated benchmark outputs, not a substitute for independent
+  real-world validation across all supported scientific domains.
+- The full local test suite passed **358 tests and 17 subtests** with two
+  FastAPI deprecation warnings.
+- The fresh 24-hour soak started on 2027-01-01 at approximately 08:36 Asia/
+  Kolkata. At the last recorded inspection it had **33 successful cycles**,
+  zero failures, and RSS around 61 MB. It is still incomplete; the durable
+  evidence is in
+  [`soak_24h_goal_2027_01_01.jsonl`](validation_artifacts/soak_24h_goal_2027_01_01.jsonl).
+- Supabase gateway-backed revision validation was blocked by HTTP 429 free-tier
+  quota responses. The 20-turn Studio revision campaign used the direct
+  configured provider path; no paid fallback was used. GitHub Actions still
+  cannot run because the repository account's billing lock prevents runner
+  allocation. Deployment, credential-blocked providers, full security audit,
+  and the continuous soak remain open. Production readiness and a `main` push
+  are therefore not established.

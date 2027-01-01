@@ -1,0 +1,42 @@
+{
+  "started_at_utc": "2027-01-01T03:35:55Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 1,
+  "completed": 1,
+  "passed": 1,
+  "campaign_status": "complete",
+  "resumed_at_utc": null,
+  "prior_interruption": null,
+  "elapsed_s": 22.687,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Compare last year and this year",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "status": "success",
+      "result_ok": true,
+      "reply_present": true,
+      "flow_node_count": 3,
+      "persisted_project_id": "001",
+      "flow_status": 200,
+      "persisted_node_count": 3,
+      "persistence_ok": true,
+      "error": null,
+      "ok": true,
+      "latency_s": 20.922,
+      "page_errors": [],
+      "failed_requests": []
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "started_at_utc": "2027-01-01T03:37:46Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 1,
+  "completed": 1,
+  "passed": 1,
+  "campaign_status": "complete",
+  "resumed_at_utc": null,
+  "prior_interruption": null,
+  "elapsed_s": 15.735,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Fix the issue in my workflow",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "reply",
+      "status": "success",
+      "result_ok": true,
+      "reply_present": true,
+      "flow_node_count": 0,
+      "persisted_project_id": null,
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": null,
+      "ok": true,
+      "latency_s": 14.703,
+      "page_errors": [],
+      "failed_requests": []
+    }
+  ]
+}

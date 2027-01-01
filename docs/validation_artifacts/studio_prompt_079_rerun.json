@@ -1,0 +1,35 @@
+{
+  "started_at_utc": "2027-01-01T03:35:16Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified chat",
+  "prompt_count": 1,
+  "completed": 1,
+  "passed": 1,
+  "campaign_status": "complete",
+  "resumed_at_utc": null,
+  "prior_interruption": null,
+  "elapsed_s": 4.093,
+  "results": [
+    {
+      "idx": 1,
+      "prompt": "Last edit undo karke pichhla version wapas le aao",
+      "http_status": 200,
+      "event_types": [
+        "result"
+      ],
+      "action": "reply",
+      "status": "no_op",
+      "result_ok": true,
+      "reply_present": true,
+      "flow_node_count": 0,
+      "persisted_project_id": "studio_prompt_001",
+      "flow_status": null,
+      "persisted_node_count": 0,
+      "persistence_ok": true,
+      "error": null,
+      "ok": true,
+      "latency_s": 2.922,
+      "page_errors": [],
+      "failed_requests": []
+    }
+  ]
+}

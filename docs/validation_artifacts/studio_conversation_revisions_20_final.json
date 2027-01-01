@@ -1,0 +1,650 @@
+{
+  "started_at_utc": "2027-01-01T03:17:48Z",
+  "surface": "Playwright Chromium / Caldrexa Studio unified autonomous chat",
+  "project_id": "001",
+  "requested_revisions": 20,
+  "completed_turns": 21,
+  "passed_turns": 21,
+  "revision_advances": 21,
+  "baseline_preservation_failures": 0,
+  "campaign_status": "completed",
+  "page_errors": [],
+  "failed_requests": [],
+  "results": [
+    {
+      "turn": 0,
+      "prompt": "Create a workflow with a manual trigger, a Processing node named Rainfall Summary that builds an illustrative 12-month rainfall series and calculates annual total and monthly mean, and an Output dashboard with a line chart and KPI cards. Label the sample data as illustrative.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Created project '002' ('Illustrative Rainfall Summary Workflow') with 3 nodes: Manual Trigger -> Rainfall Summary -> Rainfall Dashboard.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 1,
+      "revision_advanced": true,
+      "node_count": 3,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 88.922
+    },
+    {
+      "turn": 1,
+      "prompt": "Add one Processing node named 'Revision 01' after Rainfall Summary. Configure it to calculate and expose revision_01 = 1. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the requested processing node 'Revision 01' with ID 'node_processing_rev01' following the 'Rainfall Summary' node. The new node contains Python execution block returning revision_01 = 1. All original nodes, parameters, and edges are fully preserved.). Canvas now has 4 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 2,
+      "revision_advanced": true,
+      "node_count": 4,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 15.656
+    },
+    {
+      "turn": 2,
+      "prompt": "Add one Processing node named 'Revision 02' after Rainfall Summary. Configure it to calculate and expose revision_02 = 2. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 02' processing node configured to calculate revision_02 = 2, connected downstream from the 'Rainfall Summary' node, while preserving all existing nodes and edges.). Canvas now has 5 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 3,
+      "revision_advanced": true,
+      "node_count": 5,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 5.375
+    },
+    {
+      "turn": 3,
+      "prompt": "Add one Processing node named 'Revision 03' after Rainfall Summary. Configure it to calculate and expose revision_03 = 3. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (I have added a new Python processing node with the ID `node_processing_rev03`, titled 'Revision 03', that outputs `revision_03 = 3`. I linked it via an edge from the `result` handle of 'Rainfall Summary' to the `data` handle of the new node. All other existing nodes, configurations, positions, and connections have been fully preserved.). Canvas now has 6 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 4,
+      "revision_advanced": true,
+      "node_count": 6,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 11.359
+    },
+    {
+      "turn": 4,
+      "prompt": "Add one Processing node named 'Revision 04' after Rainfall Summary. Configure it to calculate and expose revision_04 = 4. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 04' processing node taking input from Rainfall Summary, with a Python script returning revision_04 = 4, and preserved all existing nodes and edges.). Canvas now has 7 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 5,
+      "revision_advanced": true,
+      "node_count": 7,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 5.375
+    },
+    {
+      "turn": 5,
+      "prompt": "Add one Processing node named 'Revision 05' after Rainfall Summary. Configure it to calculate and expose revision_05 = 5. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 05' processing node connected directly to the output of the 'Rainfall Summary' processing block, configuring it to set 'revision_05' value to 5. All existing nodes, edges, positions, and configs have been kept as requested with minimal disruption.). Canvas now has 8 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 6,
+      "revision_advanced": true,
+      "node_count": 8,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 13.782
+    },
+    {
+      "turn": 6,
+      "prompt": "Add one Processing node named 'Revision 06' after Rainfall Summary. Configure it to calculate and expose revision_06 = 6. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 06' processing node using Python to calculate and expose `revision_06 = 6`. It is connected from the output of the 'Rainfall Summary' node. All previous nodes, parameters, and edges are kept fully intact.). Canvas now has 9 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 7,
+      "revision_advanced": true,
+      "node_count": 9,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 13.484
+    },
+    {
+      "turn": 7,
+      "prompt": "Add one Processing node named 'Revision 07' after Rainfall Summary. Configure it to calculate and expose revision_07 = 7. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 07' processing node connected to the 'Rainfall Summary' node output, while preserving all existing nodes, layout, and connections.). Canvas now has 10 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 8,
+      "revision_advanced": true,
+      "node_count": 10,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 7.75
+    },
+    {
+      "turn": 8,
+      "prompt": "Add one Processing node named 'Revision 08' after Rainfall Summary. Configure it to calculate and expose revision_08 = 8. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 08 processing node after Rainfall Summary, connected it to receive the Rainfall Summary result, and positioned it below Revision 07 at y=1360. All existing nodes and edges preserved.). Canvas now has 11 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 9,
+      "revision_advanced": true,
+      "node_count": 11,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 37.078
+    },
+    {
+      "turn": 9,
+      "prompt": "Add one Processing node named 'Revision 09' after Rainfall Summary. Configure it to calculate and expose revision_09 = 9. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the requested processing node 'Revision 09' calculating revision_09 = 9, connected from 'Rainfall Summary', and retained all existing nodes and connections.). Canvas now has 12 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 10,
+      "revision_advanced": true,
+      "node_count": 12,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 6.984
+    },
+    {
+      "turn": 10,
+      "prompt": "Add one Processing node named 'Revision 10' after Rainfall Summary. Configure it to calculate and expose revision_10 = 10. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (A new python-engine processing node 'node_processing_rev10' (Revision 10) was appended, positioned at (x=640, y=1680) right after the previous revision. A new edge from 'node_processing' to 'node_processing_rev10' was created, mimicking the flow structure of the prior revisions.). Canvas now has 13 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 11,
+      "revision_advanced": true,
+      "node_count": 13,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 23.875
+    },
+    {
+      "turn": 11,
+      "prompt": "Add one Processing node named 'Revision 11' after Rainfall Summary. Configure it to calculate and expose revision_11 = 11. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the requested 'Revision 11' processing node connected downstream from 'Rainfall Summary' alongside the existing revision nodes, configured to output `revision_11 = 11`.). Canvas now has 14 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 12,
+      "revision_advanced": true,
+      "node_count": 14,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 8.656
+    },
+    {
+      "turn": 12,
+      "prompt": "Add one Processing node named 'Revision 12' after Rainfall Summary. Configure it to calculate and expose revision_12 = 12. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 12 processing node after Rainfall Summary, connected from node_processing result output to node_processing_rev12 data input. The new node calculates revision_12 = 12. All existing nodes and connections preserved.). Canvas now has 15 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 13,
+      "revision_advanced": true,
+      "node_count": 15,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 40.063
+    },
+    {
+      "turn": 13,
+      "prompt": "Add one Processing node named 'Revision 13' after Rainfall Summary. Configure it to calculate and expose revision_13 = 13. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the requested processing node 'Revision 13' as a downstream node from the 'Rainfall Summary' processing output (sourceHandle 'result'). The code evaluates and exposes revision_13 = 13. All other existing nodes and edges have been fully preserved.). Canvas now has 16 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 14,
+      "revision_advanced": true,
+      "node_count": 16,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 33.156
+    },
+    {
+      "turn": 14,
+      "prompt": "Add one Processing node named 'Revision 14' after Rainfall Summary. Configure it to calculate and expose revision_14 = 14. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 14 processing node after Rainfall Summary with revision_14 = 14 calculation. Preserved all existing 15 nodes and 15 edges, added 1 new node and 1 new edge connecting Rainfall Summary to Revision 14.). Canvas now has 17 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 15,
+      "revision_advanced": true,
+      "node_count": 17,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 63.438
+    },
+    {
+      "turn": 15,
+      "prompt": "Add one Processing node named 'Revision 15' after Rainfall Summary. Configure it to calculate and expose revision_15 = 15. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 15 processing node after Rainfall Summary with code to calculate revision_15 = 15. Connected it from Rainfall Summary's result output to Revision 15's data input. All existing nodes and edges preserved.). Canvas now has 18 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 17,
+      "revision_advanced": true,
+      "node_count": 18,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 33.797
+    },
+    {
+      "turn": 16,
+      "prompt": "Add one Processing node named 'Revision 16' after Rainfall Summary. Configure it to calculate and expose revision_16 = 16. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 16 processing node after Rainfall Summary, following the same pattern as revisions 01-15. The new node calculates revision_16 = 16 and is connected from Rainfall Summary's result output. All existing nodes and edges preserved.). Canvas now has 19 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 18,
+      "revision_advanced": true,
+      "node_count": 19,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 70.766
+    },
+    {
+      "turn": 17,
+      "prompt": "Add one Processing node named 'Revision 17' after Rainfall Summary. Configure it to calculate and expose revision_17 = 17. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (I added a new Python processing node with ID 'node_processing_rev17' positioned directly below Revision 16 at (640, 2800). This node returns revision_17 = 17. I connected it correctly using an edge from the 'Rainfall Summary' node's output to its input, while preserving all existing nodes, configurations, and connections.). Canvas now has 20 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 19,
+      "revision_advanced": true,
+      "node_count": 20,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 42.453
+    },
+    {
+      "turn": 18,
+      "prompt": "Add one Processing node named 'Revision 18' after Rainfall Summary. Configure it to calculate and expose revision_18 = 18. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 18 processing node after Rainfall Summary, connected it to receive the rainfall summary result, and configured it to calculate and expose revision_18 = 18. All existing nodes and connections preserved.). Canvas now has 21 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 20,
+      "revision_advanced": true,
+      "node_count": 21,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 43.531
+    },
+    {
+      "turn": 19,
+      "prompt": "Add one Processing node named 'Revision 19' after Rainfall Summary. Configure it to calculate and expose revision_19 = 19. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added the 'Revision 19' processing node connected to 'Rainfall Summary' (node_processing) while preserving all existing nodes, configurations, and edges.). Canvas now has 22 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 21,
+      "revision_advanced": true,
+      "node_count": 22,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 10.609
+    },
+    {
+      "turn": 20,
+      "prompt": "Add one Processing node named 'Revision 20' after Rainfall Summary. Configure it to calculate and expose revision_20 = 20. Keep all existing nodes and connections.",
+      "http_status": 200,
+      "event_types": [
+        "step",
+        "step",
+        "step",
+        "result"
+      ],
+      "action": "synthesize_flow",
+      "result_status": "success",
+      "reply_excerpt": "Updated project '002' (Added Revision 20 processing node after Rainfall Summary with identical pattern to previous revisions. New node calculates revision_20 = 20 and connects from Rainfall Summary's result output. All existing 19 revision nodes, trigger, output, and edges preserved unchanged.). Canvas now has 23 nodes.",
+      "reply_present": true,
+      "error": null,
+      "project_id": "002",
+      "flow_status": 200,
+      "revision_count": 22,
+      "revision_advanced": true,
+      "node_count": 23,
+      "preserved_baseline_node_ids": [
+        "node_output",
+        "node_processing",
+        "node_trigger"
+      ],
+      "baseline_nodes_preserved": true,
+      "result_ok": true,
+      "ok": true,
+      "latency_s": 38.469
+    }
+  ],
+  "final_revision_count": 22
+}
