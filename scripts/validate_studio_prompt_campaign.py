@@ -59,6 +59,21 @@ def _write_artifact(path: Path, payload: Dict[str, Any]) -> None:
             time.sleep(min(0.05 * (2 ** attempt), 0.5))
 
 
+def _prompt_evidence_complete(item: Dict[str, Any]) -> bool:
+    """Only skip successful prompts whose current-schema persistence evidence is present."""
+    if not isinstance(item, dict) or not item.get("ok") or "persistence_ok" not in item:
+        return False
+    if not item.get("persistence_ok"):
+        return False
+    if item.get("action") == "synthesize_flow":
+        try:
+            persisted_node_count = int(item.get("persisted_node_count") or 0)
+        except (TypeError, ValueError):
+            return False
+        return bool(item.get("persisted_project_id")) and item.get("flow_status") == 200 and persisted_node_count > 0
+    return True
+
+
 async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_path: Path, resume: bool = False, gateway: bool = False) -> int:
     import uvicorn
     from playwright.async_api import async_playwright
@@ -90,7 +105,7 @@ async def _run_campaign(limit: int, concurrency: int, timeout_ms: int, output_pa
         pending_prompts = [
             (index, prompt)
             for index, prompt in enumerate(prompts, 1)
-            if not bool((by_index.get(index) or {}).get("ok"))
+            if not _prompt_evidence_complete(by_index.get(index) or {})
         ]
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
