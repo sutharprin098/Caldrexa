@@ -378,3 +378,13 @@ target deployment before declaring production-ready:
 - The continuing soak reached **87 successful cycles** at 2027-01-01
   07:50:30 UTC, with zero cumulative failures and 60.27 MB RSS. Its required
   wall-clock duration has not been met.
+- HDF5/NetCDF and GeoParquet drivers (`h5py`, fixed PyArrow) have since moved
+  from test-only requirements into the runtime dependency set. On the clean
+  venv, dependency installation and `pip check` passed again; the real local
+  GeoJSON/HDF5/NetCDF/GeoParquet/LAS format test passed, and the dependency
+  audit again reported no known vulnerabilities (one existing ignored
+  advisory).
+- Current local branch HEAD is `f9520d8`, 170 commits ahead of `origin/main`.
+  The continuous soak reached **91 successful cycles** at 2027-01-01
+  07:54:35 UTC, with zero cumulative failures and 60.11 MB RSS. Hosted CI,
+  container builds, deployment, and the 24-hour soak remain open.
