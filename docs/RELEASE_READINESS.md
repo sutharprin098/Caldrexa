@@ -324,3 +324,23 @@ target deployment before declaring production-ready:
   HEAD is `cd404d6`, 163 commits ahead of `origin/main`; it has not been pushed
   and has no hosted checks. The executable, workflow tests, and deployment
   gates remain open as described above.
+
+## Local hosted-workflow gates — 2027-01-01
+
+- `python scripts/check_copyright.py` passed. The hosted workflow's
+  architectural safeguards passed locally: **12 tests passed in 11.66 s**.
+- `python scripts/security_audit.py` passed the tracked-file secret scan and
+  reported no known dependency vulnerabilities; one Pillow advisory,
+  `CVE-2026-137940`, was ignored under the existing mitigation documented in
+  `scripts/security_audit.py`.
+- `python -m pip check` failed in this shared Python environment because of
+  seven conflicts among packages not declared in `requirements.txt`
+  (including `hms-commander`, `facenet-pytorch`, TensorFlow, and `typer`).
+  This is evidence about the local environment, not a clean-install result.
+- The workflow's Docker image build could not start because the local Docker
+  Desktop Linux daemon is unavailable. Hosted workflow verification remains
+  open: the latest remote job reported `runner_id=0`, an empty runner name,
+  and no steps.
+- The continuing soak reached **35 successful cycles** by 2027-01-01
+  06:57:04 UTC, with zero cumulative failures and 60.48 MB RSS. Its 24-hour
+  gate remains incomplete.
