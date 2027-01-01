@@ -67,8 +67,12 @@ def main():
     parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="caldrexa-worker-stress-") as tmp:
-        db = os.path.join(tmp, "jobs.db")
-        result = [run_batch(max(1, int(value)), args.workers, db, args.timeout) for value in args.submissions.split(",")]
+        result = []
+        for index, value in enumerate(args.submissions.split(","), start=1):
+            # Keep each batch isolated so its completion counts describe only
+            # the submissions reported on that result row.
+            db = os.path.join(tmp, f"jobs-{index}.db")
+            result.append(run_batch(max(1, int(value)), args.workers, db, args.timeout))
         print(json.dumps({"engine": "cice", "mode": "end_to_end_worker_execution", "results": result}, indent=2))
 
 
