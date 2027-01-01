@@ -1,13 +1,21 @@
 {
-  "timestamp_utc": "2027-01-01T16:06:32Z",
+  "timestamp_utc": "2027-01-01T16:16:40Z",
+  "repository": "sutharprin098/Caldrexa",
   "backend_url_configured": false,
-  "github_actions_secrets": [],
-  "github_actions_variables": [],
+  "github_actions_secrets_count": 0,
+  "github_actions_variables_count": 0,
   "open_pr_18": {
     "state": "OPEN",
     "head_branch": "refactor/unified-autonomous-platform",
     "head_sha": "f9f920852507ff46560d976d7df2f1333016662b",
     "base_branch": "main"
+  },
+  "latest_hosted_ci": {
+    "run_id": 53128061968,
+    "check_run_id": 164521427925,
+    "runner_id": 0,
+    "conclusion": "failure",
+    "annotation": "The job was not started because your account is locked due to a billing issue."
   },
   "probes": [
     {
@@ -23,24 +31,13 @@
       "body_prefix": "Caldrexa portal HTML fallback"
     },
     {
-      "url": "https://caldrexa.vercel.app/api/pipeline/auto-fix",
-      "status": 200,
-      "content_type": "text/html; charset=utf-8",
-      "body_prefix": "Caldrexa portal HTML fallback"
-    },
-    {
       "url": "https://caldrexa.onrender.com/api/health",
-      "error": "read operation timed out",
-      "timeout_s": 12
+      "status": 200,
+      "content_type": "application/json",
+      "body_prefix": "{\"status\":\"ok\",\"service\":\"caldrexa-web-auth\",\"supabase_configured\":false}"
     },
     {
       "url": "https://caldrexa.onrender.com/api/projects",
-      "status": 200,
-      "content_type": "text/html; charset=utf-8",
-      "body_prefix": "Caldrexa portal HTML fallback"
-    },
-    {
-      "url": "https://caldrexa.onrender.com/api/pipeline/auto-fix",
       "status": 200,
       "content_type": "text/html; charset=utf-8",
       "body_prefix": "Caldrexa portal HTML fallback"
@@ -50,19 +47,11 @@
       "status": 404,
       "content_type": "text/plain; charset=utf-8",
       "body_prefix": "Not Found"
-    },
-    {
-      "url": "https://caldrexa-os.onrender.com/api/projects",
-      "status": 404,
-      "content_type": "text/plain; charset=utf-8",
-      "body_prefix": "Not Found"
-    },
-    {
-      "url": "https://caldrexa-os.onrender.com/api/pipeline/auto-fix",
-      "status": 404,
-      "content_type": "text/plain; charset=utf-8",
-      "body_prefix": "Not Found"
     }
   ],
-  "conclusion": "The canonical Vercel and legacy Render sites are the web/auth portal. The configured caldrexa-os Render candidate is absent. No deployed execution API origin or repository deployment credentials are available."
+  "deployment_cli_status": {
+    "vercel": "installed shim target missing: node_modules/vercel/dist/vc.js",
+    "supabase": "installed shim target missing: node_modules/supabase/dist/supabase.js"
+  },
+  "conclusion": "No live core execution API deployment is configured. The portal/auth deployments respond, but core project routes return portal HTML; the caldrexa-os candidate returns 404. Hosted CI cannot start due the GitHub account billing lock."
 }
