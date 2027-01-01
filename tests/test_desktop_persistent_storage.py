@@ -1,3 +1,8 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
+# Proprietary and confidential. Unauthorized copying or distribution is strictly prohibited.
+
 """Desktop one-file builds must keep writable state outside _MEIPASS."""
 
 import json
