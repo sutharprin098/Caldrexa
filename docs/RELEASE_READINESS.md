@@ -7,6 +7,7 @@ it.
 ## Delivered artifacts
 
 > See also the comprehensive autonomous platform transformation report: [`docs/AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md`](AUTONOMOUS_PLATFORM_AUDIT_AND_READINESS_REPORT.md).
+> Current scope-wide verdict and open requirements: [`docs/FINAL_INTEGRATION_AUDIT_2027-01-01.md`](FINAL_INTEGRATION_AUDIT_2027-01-01.md).
 
 | Area | Evidence | State |
 |---|---|---|
