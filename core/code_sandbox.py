@@ -503,38 +503,71 @@ except Exception as exc:
         proc.kill()
         proc.wait(timeout=5)
         raise RuntimeError("Process resource monitoring is unavailable for isolated workflow execution") from exc
+
+    def _process_tree():
+        """Return the launcher and its descendants (Windows venvs use a launcher child)."""
+        try:
+            return [child_process, *child_process.children(recursive=True)]
+        except psutil.NoSuchProcess:
+            return []
+
+    def _kill_process_tree():
+        try:
+            descendants = child_process.children(recursive=True)
+        except psutil.Error:
+            descendants = []
+        for descendant in reversed(descendants):
+            try:
+                descendant.kill()
+            except psutil.Error:
+                pass
+        try:
+            child_process.kill()
+        except psutil.Error:
+            pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
     while proc.poll() is None:
         if callable(cancel_check) and cancel_check():
-            proc.kill()
-            proc.wait(timeout=5)
+            _kill_process_tree()
             limit_error = "Isolated workflow Python execution was cancelled"
             break
         if time.monotonic() > deadline:
-            proc.kill()
-            proc.wait(timeout=5)
+            _kill_process_tree()
             limit_error = f"Workflow Python exceeded {timeout:g}s timeout"
             break
         if output_limit_exceeded.is_set():
-            proc.kill()
-            proc.wait(timeout=5)
+            _kill_process_tree()
             limit_error = f"Workflow Python exceeded the {output_limit_bytes}-byte output limit"
             break
         try:
-            memory_bytes = child_process.memory_info().rss
-            cpu = child_process.cpu_times()
-            cpu_seconds = float(cpu.user + cpu.system)
+            processes = _process_tree()
+            memory_bytes = sum(process.memory_info().rss for process in processes)
+            cpu_seconds = sum(
+                float(cpu.user + cpu.system)
+                for process in processes
+                for cpu in (process.cpu_times(),)
+            )
             if memory_bytes > memory_limit_mb * 1024 * 1024:
-                proc.kill()
-                proc.wait(timeout=5)
+                _kill_process_tree()
                 limit_error = f"Workflow Python exceeded the {memory_limit_mb} MiB memory limit"
                 break
             if cpu_seconds > cpu_limit_seconds:
-                proc.kill()
-                proc.wait(timeout=5)
+                _kill_process_tree()
                 limit_error = f"Workflow Python exceeded the {cpu_limit_seconds}s CPU limit"
                 break
         except psutil.NoSuchProcess:
             break
+        except psutil.Error as exc:
+            _kill_process_tree()
+            raise RuntimeError("Process resource monitoring failed for isolated workflow execution") from exc
         time.sleep(0.05)
 
     t_out.join(timeout=2)
