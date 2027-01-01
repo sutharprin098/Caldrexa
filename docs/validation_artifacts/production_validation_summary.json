@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2027-01-01T04:11:14Z",
+  "timestamp_utc": "2027-01-01T16:07:21Z",
   "benchmarks": {
     "unseen_100_prompts": {
       "ok": true,
@@ -7,7 +7,7 @@
       "completed": 100,
       "valid_structured_responses": 100,
       "pass_rate_pct": 100.0,
-      "artifact": "D:\\Caldrexa\\docs\\validation_artifacts\\studio_browser_100_prompts_current.json",
+      "artifact": "D:\\CaldrexaGoalWorktree20270101\\docs\\validation_artifacts\\studio_browser_100_prompts_current.json",
       "reused_existing_browser_campaign": true
     },
     "edits_30_sequential": {
@@ -25,7 +25,7 @@
       "edge_count": 72,
       "completed": 45,
       "skipped_branches": 5,
-      "elapsed_seconds": 6.5,
+      "elapsed_seconds": 9.968,
       "status": "success"
     },
     "verigeo_scientific_accuracy": {
@@ -39,11 +39,11 @@
         },
         "dem_unit_repair": {
           "accuracy_pct": 100.0,
-          "rmse": 0.0
+          "rmse": 2e-05
         },
         "spatial_stats_gwr": {
           "accuracy_pct": 99.905,
-          "moran_I": 0.900027,
+          "moran_I": 0.907222,
           "moran_p": 0.005,
           "hotspots_fdr": 5
         },
@@ -72,14 +72,14 @@
       "bytes_native_window": 129600,
       "source_size_bytes": 41679883,
       "bytes_avoided_pct": 99.69,
-      "first_read_s": 6.459,
-      "cached_read_s": 0.023,
+      "first_read_s": 5.475,
+      "cached_read_s": 0.036,
       "cache_hit_on_repeat": true,
-      "peak_rss_mb": 209.53
+      "peak_rss_mb": 209.75
     },
     "playwright_browser_e2e": {
       "ok": true,
-      "url": "http://127.0.0.1:62020/dashboard",
+      "url": "http://127.0.0.1:59141/dashboard",
       "http_status": 200,
       "console_errors": [],
       "page_errors": [],
@@ -106,8 +106,8 @@
         "missing": [],
         "bad_tokens": []
       },
-      "screenshot_path": "D:\\Caldrexa\\docs\\validation_artifacts\\browser_e2e_product_dashboard_20270101.png",
-      "elapsed_seconds": 3.781,
+      "screenshot_path": "D:\\CaldrexaGoalWorktree20270101\\docs\\validation_artifacts\\browser_e2e_product_dashboard_20270101.png",
+      "elapsed_seconds": 6.078,
       "component_checks": {
         "interactive_map_container": true,
         "chart_canvas_visible": true,
@@ -122,10 +122,10 @@
       "sandbox_escape_blocked": true,
       "soak_cycles": 50,
       "soak_failures": 0,
-      "soak_wall_seconds": 27.36,
-      "rss_start_mb": 218.73,
-      "rss_end_mb": 218.81,
-      "rss_delta_mb": 0.08
+      "soak_wall_seconds": 20.84,
+      "rss_start_mb": 212.21,
+      "rss_end_mb": 212.27,
+      "rss_delta_mb": 0.06
     }
   }
 }
