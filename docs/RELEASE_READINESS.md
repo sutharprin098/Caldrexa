@@ -317,4 +317,10 @@ target deployment before declaring production-ready:
 - The earlier continuous soak stopped after cycle 79. A new 24-hour run is
   active from 2027-01-01 06:22:19 UTC at
   [`soak_24h_goal_continuation_2027_01_01.jsonl`](validation_artifacts/soak_24h_goal_continuation_2027_01_01.jsonl);
-  cycles 1 and 2 passed with zero failures. Its 24-hour gate is not yet met.
+  cycle 31 completed at 2027-01-01 06:52:58 UTC with zero cumulative failures
+  and 60.39 MB RSS. Its 24-hour gate is not yet met. The latest hosted CI
+  failure is still on stale PR #18 head `da3e7c7`: GitHub reports no job steps
+  and no downloadable log. The local `refactor/unified-autonomous-platform`
+  HEAD is `cd404d6`, 163 commits ahead of `origin/main`; it has not been pushed
+  and has no hosted checks. The executable, workflow tests, and deployment
+  gates remain open as described above.
