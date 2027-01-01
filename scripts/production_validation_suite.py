@@ -246,6 +246,44 @@ def _benchmark_1_100_prompts() -> Dict[str, Any]:
     }
 
 
+def _benchmark_1_existing_browser_campaign() -> Dict[str, Any]:
+    """Validate the latest durable Studio browser campaign without rerunning it."""
+    artifact = ARTIFACTS_DIR / "studio_browser_100_prompts_current.json"
+    try:
+        campaign = json.loads(artifact.read_text(encoding="utf-8"))
+        results = campaign.get("results") or []
+        prompt_count = int(campaign.get("prompt_count") or 0)
+        completed = int(campaign.get("completed") or 0)
+        passed = sum(1 for result in results if result.get("ok") is True)
+        valid = (
+            campaign.get("campaign_status") == "completed"
+            and prompt_count == 100
+            and completed == 100
+            and len(results) == 100
+            and passed == 100
+        )
+        return {
+            "ok": valid,
+            "total_prompts": prompt_count,
+            "completed": completed,
+            "valid_structured_responses": passed,
+            "pass_rate_pct": round(100.0 * passed / prompt_count, 2) if prompt_count else 0.0,
+            "artifact": str(artifact),
+            "reused_existing_browser_campaign": True,
+        }
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {
+            "ok": False,
+            "total_prompts": 0,
+            "completed": 0,
+            "valid_structured_responses": 0,
+            "pass_rate_pct": 0.0,
+            "artifact": str(artifact),
+            "reused_existing_browser_campaign": True,
+            "error": f"Could not validate the current 100-prompt browser campaign: {exc}",
+        }
+
+
 def _benchmark_2_30_sequential_edits() -> Dict[str, Any]:
     import core.project_store as ps
     from core.surgical_editor import apply_dashboard_patch, apply_workflow_patch
@@ -491,22 +529,44 @@ def _benchmark_5_cog_streaming() -> Dict[str, Any]:
 
 
 def _benchmark_6_browser_e2e() -> Dict[str, Any]:
+    import json
+    from core.nodes.engines import build_live_data_dashboard_html
     from core.browser_verifier import BrowserDashboardVerifier
 
-    html = (
-        "<!doctype html><html><head><title>Caldrexa Production Dashboard</title></head>"
-        "<body style='background:#09090b;color:#f4f4f5;font-family:sans-serif'>"
-        "<h1>Caldrexa Autonomous Observatory</h1>"
-        "<div class='kpi-card' data-widget-type='kpi'>Verified Accuracy: 98.5%</div>"
-        "<div class='kpi-card' data-widget-type='kpi'>Nodes Executed: 30</div>"
-        "<canvas width='400' height='200'></canvas>"
-        "</body></html>"
+    project_id = "dashboard-e2e"
+    dashboard_data = {
+        "updated_at": "2027-01-01T00:00:00Z",
+        "metrics": {"accuracy": 98.5, "nodes_executed": 30, "feature_count": 2},
+        "chart": {"label": "Observed values", "labels": ["North", "South"], "values": [7, 3]},
+        "geojson": {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-73.98, 40.75]}, "properties": {"title": "North station", "source": "E2E fixture"}},
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-73.95, 40.72]}, "properties": {"title": "South station", "source": "E2E fixture"}},
+            ],
+        },
+        "provenance": [{"source": "E2E fixture", "collection": "Dashboard renderer validation"}],
+    }
+    html = build_live_data_dashboard_html(
+        project_id,
+        "Caldrexa Autonomous Observatory",
+        chart_type="bar",
+        builder_cfg={"layout": "analytics_grid", "theme": "dark_ops", "show_map": True, "show_kpis": True, "show_chart": True, "show_table": True, "show_alerts": True},
     )
 
     class _H(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == f"/api/apps/{project_id}/live":
+                body = json.dumps({"dashboard": dashboard_data, "alerts": []}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html.encode("utf-8"))))
             self.end_headers()
             self.wfile.write(html.encode("utf-8"))
         def log_message(self, *a):
@@ -516,12 +576,22 @@ def _benchmark_6_browser_e2e() -> Dict[str, Any]:
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     try:
-        ss_path = str(ARTIFACTS_DIR / "browser_e2e_screenshot.png")
+        ss_path = str(ARTIFACTS_DIR / "browser_e2e_product_dashboard_20270101.png")
         res = BrowserDashboardVerifier().verify_url(
             f"http://127.0.0.1:{srv.server_address[1]}/dashboard",
-            expected_metrics={"accuracy": "98.5%", "nodes": 30},
+            expected_metrics={"accuracy": 98.5, "nodes": 30},
             screenshot_path=ss_path,
         )
+        widgets = res.get("rendered_widgets") or {}
+        checks = {
+            "interactive_map_container": bool(widgets.get("has_map")),
+            "chart_canvas_visible": int(widgets.get("visible_canvases", 0)) >= 1,
+            "live_kpis_rendered": int(widgets.get("kpi_cards", 0)) >= 3,
+            "geojson_records_rendered": int(widgets.get("record_cards", 0)) >= 2,
+        }
+        res["component_checks"] = checks
+        res["dashboard_renderer"] = "core.nodes.engines.build_live_data_dashboard_html"
+        res["ok"] = bool(res.get("ok")) and all(checks.values())
         return res
     finally:
         srv.shutdown()
@@ -588,15 +658,9 @@ def main() -> int:
         summary["benchmarks"]["unseen_100_prompts"] = _benchmark_1_100_prompts()
         print("  ->", summary["benchmarks"]["unseen_100_prompts"])
     else:
-        prev_file = ARTIFACTS_DIR / "production_validation_summary.json"
-        if prev_file.is_file():
-            try:
-                prev = json.loads(prev_file.read_text(encoding="utf-8"))
-                prev_100 = (prev.get("benchmarks") or {}).get("unseen_100_prompts")
-                if prev_100:
-                    summary["benchmarks"]["unseen_100_prompts"] = prev_100
-            except (OSError, json.JSONDecodeError):
-                pass
+        summary["benchmarks"]["unseen_100_prompts"] = _benchmark_1_existing_browser_campaign()
+        print("[1/7] Reusing current Studio browser campaign evidence...")
+        print("  ->", summary["benchmarks"]["unseen_100_prompts"])
     print("[2/7] Running 30 consecutive surgical edits + undo/redo/rollback...")
     summary["benchmarks"]["edits_30_sequential"] = _benchmark_2_30_sequential_edits()
     print("  ->", summary["benchmarks"]["edits_30_sequential"])

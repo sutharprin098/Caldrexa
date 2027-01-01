@@ -81,6 +81,7 @@ class BrowserDashboardVerifier:
                             const svgs = Array.from(document.querySelectorAll('svg')).length;
                             const tables = Array.from(document.querySelectorAll('table')).length;
                             const mapEl = document.querySelector('#map, .leaflet-container');
+                            const recordCards = document.querySelectorAll('#records-list > *, #records-list [data-record]').length;
                             return {
                                 title: document.title || '',
                                 body_length: (document.body.innerText || '').trim().length,
@@ -90,7 +91,8 @@ class BrowserDashboardVerifier:
                                 visible_canvases: canvases.filter(c => c && c.width > 0 && c.height > 0).length,
                                 svg_count: svgs,
                                 table_count: tables,
-                                kpi_cards: document.querySelectorAll('[data-widget-type="kpi"], .kpi-card').length,
+                                record_cards: recordCards,
+                                kpi_cards: document.querySelectorAll('[data-widget-type="kpi"], .kpi-card, #kpi-grid > *').length,
                             };
                         }"""
                     )
@@ -135,6 +137,7 @@ class BrowserDashboardVerifier:
             or rendered_widgets.get("visible_canvases", 0) > 0
             or rendered_widgets.get("svg_count", 0) > 0
             or rendered_widgets.get("table_count", 0) > 0
+            or rendered_widgets.get("record_cards", 0) > 0
             or rendered_widgets.get("kpi_cards", 0) > 0
         )
         ok = (

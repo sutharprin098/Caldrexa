@@ -285,3 +285,22 @@ target deployment before declaring production-ready:
   is 160 commits ahead of `origin/main`; it has no checks on that exact head.
   The branch is not pushed to `main` because the current CI and startup gates
   remain unverified.
+- The `--skip-100-prompts` path now validates the current durable Studio
+  campaign artifact instead of copying the stale 28/100 value from an older
+  aggregate report. Its latest full rerun completed with `all_ok=true`: the
+  referenced browser campaign is 100/100; 30 revision edits plus undo/redo/
+  rollback passed; the 50-node/72-edge DAG passed; the live Copernicus COG
+  read avoided 99.69% of the full object bytes and hit cache on repeat; and
+  the 50-cycle accelerated soak had zero failures and 0.08 MB RSS delta.
+- The dashboard benchmark previously served hand-written placeholder HTML and
+  counted any one widget as success. It now serves the actual Caldrexa live
+  dashboard renderer with its live-data response and asserts a visible map,
+  chart canvas, three live KPIs, and two GeoJSON records. Playwright passed
+  with no console/page errors or failed requests; the rendered 98.5 accuracy,
+  30 executed nodes, chart series, and station records match the fixture. The
+  screenshot is
+  [`browser_e2e_product_dashboard_20270101.png`](validation_artifacts/browser_e2e_product_dashboard_20270101.png).
+  The 99.82% VeriGeo result remains a curated benchmark, not broad independent
+  scientific accuracy evidence. These local gates do not replace the
+  24-hour soak, latest-head hosted CI, packaged GUI startup, deployment, or
+  broad endpoint/provider and scientific validation requirements.
