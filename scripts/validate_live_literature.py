@@ -49,6 +49,22 @@ def retrieve_first_open_access_candidate(engine, candidates: list[dict], timeout
     return first_result, first_candidate, attempts
 
 
+def audit_succeeded(query_results: list[dict], all_providers: set[str], arxiv_text: dict) -> bool:
+    """Require the live discovery, citation, caching, and OA retrieval gates."""
+    return (
+        all(item["result_count"] > 0 and item["valid_metadata"] and item["cache_hit_on_repeat"] for item in query_results)
+        and REQUIRED_PROVIDERS.issubset(all_providers)
+        and arxiv_text.get("status") == "retrieved"
+        and all(
+            (item.get("open_access_retrieval") or {}).get("status") == "retrieved"
+            and bool(item.get("citation_verification", {}).get("doi_match"))
+            and bool(item.get("citation_verification", {}).get("title_match"))
+            and item.get("citation_verification", {}).get("author_match") is not False
+            for item in query_results
+        )
+    )
+
+
 def run(output: Path, timeout: float = 8.0) -> int:
     query_results = []
     all_providers: set[str] = set()
@@ -193,17 +209,7 @@ def run(output: Path, timeout: float = 8.0) -> int:
                 break
         if arxiv_text is None:
             arxiv_text = {"status": "unavailable", "latency_s": round(time.monotonic() - arxiv_started, 3)}
-    ok = (
-        all(item["result_count"] > 0 and item["valid_metadata"] and item["cache_hit_on_repeat"] for item in query_results)
-        and REQUIRED_PROVIDERS.issubset(all_providers)
-        and arxiv_text.get("status") == "retrieved"
-        and all(
-            bool(item.get("citation_verification", {}).get("doi_match"))
-            and bool(item.get("citation_verification", {}).get("title_match"))
-            and item.get("citation_verification", {}).get("author_match") is not False
-            for item in query_results
-        )
-    )
+    ok = audit_succeeded(query_results, all_providers, arxiv_text)
     payload = {
         "started_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "surface": "live OpenAlex, Crossref, Europe PMC, and arXiv APIs",

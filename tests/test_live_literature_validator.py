@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock
 
-from scripts.validate_live_literature import retrieve_first_open_access_candidate
+from scripts.validate_live_literature import audit_succeeded, retrieve_first_open_access_candidate
 
 
 def test_open_access_validation_tries_next_candidate_after_failure():
@@ -35,3 +35,27 @@ def test_open_access_validation_preserves_first_failure_when_all_candidates_fail
     assert result["reason"] == "HTTP 403"
     assert selected is candidates[0]
     assert len(attempts) == 2
+
+
+def test_literature_audit_fails_if_any_query_has_no_retrieved_open_access_text():
+    query_results = [{
+        "result_count": 8,
+        "valid_metadata": True,
+        "cache_hit_on_repeat": True,
+        "open_access_retrieval": {"status": "unavailable"},
+        "citation_verification": {"doi_match": True, "title_match": True, "author_match": True},
+    }]
+
+    assert not audit_succeeded(query_results, {"openalex", "crossref", "europe_pmc", "arxiv"}, {"status": "retrieved"})
+
+
+def test_literature_audit_passes_when_every_required_gate_is_met():
+    query_results = [{
+        "result_count": 8,
+        "valid_metadata": True,
+        "cache_hit_on_repeat": True,
+        "open_access_retrieval": {"status": "retrieved"},
+        "citation_verification": {"doi_match": True, "title_match": True, "author_match": True},
+    }]
+
+    assert audit_succeeded(query_results, {"openalex", "crossref", "europe_pmc", "arxiv"}, {"status": "retrieved"})
