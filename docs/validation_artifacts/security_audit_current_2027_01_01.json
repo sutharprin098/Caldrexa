@@ -1,0 +1,15 @@
+{
+  "timestamp_utc": "2027-01-01T10:50:54.6107197Z",
+  "source_commit": "7040748b277d469397498712d7bd057beec73de1",
+  "secret_scan": "passed",
+  "dependency_scan": "passed",
+  "requirements": "requirements-test.txt (runtime and CI dependencies)",
+  "known_vulnerabilities": 0,
+  "ignored_advisories": [
+    {
+      "reason": "ImageMath-only advisory; sandbox blocks PIL.ImageMath; mitigation documented in scripts/security_audit.py",
+      "id": "CVE-2026-137940"
+    }
+  ],
+  "result": "passed"
+}
