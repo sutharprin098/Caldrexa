@@ -249,6 +249,11 @@ target deployment before declaring production-ready:
   `openrouter/free` completions succeeded through direct and unified Studio
   chat routes. Disposable user and usage records were removed. Evidence is in
   [`desktop_gateway_live_validation_2027_01_01.json`](validation_artifacts/desktop_gateway_live_validation_2027_01_01.json).
+- Fresh live open-connector discovery validation passed (**1 test**, 54.16 s),
+  covering the test's configured public-provider discovery/protocol cases. It
+  does not claim coverage of every credentialed provider or transfer format.
+  Evidence is in
+  [`open_connectors_live_validation_2027_01_01.json`](validation_artifacts/open_connectors_live_validation_2027_01_01.json).
 - Supabase gateway-backed revision validation was blocked by HTTP 429 free-tier
   quota responses. The 20-turn Studio revision campaign used the direct
   configured provider path; no paid fallback was used. GitHub Actions still
