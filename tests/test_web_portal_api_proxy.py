@@ -84,10 +84,18 @@ def test_proxy_preserves_method_query_auth_body_and_sse_headers(monkeypatch):
 def test_proxy_rejects_same_host_backend_configuration(monkeypatch):
     monkeypatch.setattr(portal, "_get_cfg", lambda key: "https://testserver:443" if key == "CALDREXA_API_URL" else "")
 
-    response = TestClient(portal.app).get("/api/projects")
+    response = TestClient(portal.app, base_url="https://testserver").get("/api/projects")
 
     assert response.status_code == 503
     assert response.json() == {"detail": "API backend configuration is invalid"}
+
+
+def test_proxy_allows_different_backend_port_on_same_machine(monkeypatch):
+    monkeypatch.setattr(portal, "_get_cfg", lambda key: "http://127.0.0.1:18897" if key == "CALDREXA_API_URL" else "")
+
+    target = portal._configured_api_target("mock-health", "", "http://127.0.0.1:18887")
+
+    assert target == "http://127.0.0.1:18897/api/mock-health"
 
 
 def test_proxy_maps_backend_connection_failure_to_gateway_error(monkeypatch):

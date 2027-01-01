@@ -1565,12 +1565,15 @@ _API_PROXY_RESPONSE_HEADERS = {
 _API_PROXY_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 
-def _configured_api_target(api_path: str, query: str, request_host: str) -> str | None:
+def _configured_api_target(api_path: str, query: str, request_origin: str) -> str | None:
     """Build a safe same-origin backend path from the operator-configured API origin."""
     base = _get_cfg("CALDREXA_API_URL").rstrip("/")
     if not base:
         return None
     parsed = urlsplit(base)
+    current_origin = urlsplit(request_origin)
+    target_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    current_port = current_origin.port or (443 if current_origin.scheme == "https" else 80)
     if (
         parsed.scheme not in {"https", "http"}
         or not parsed.hostname
@@ -1579,8 +1582,10 @@ def _configured_api_target(api_path: str, query: str, request_host: str) -> str 
         or parsed.query
         or parsed.fragment
         or (parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})
-        or (urlsplit(f"//{parsed.netloc}").hostname or "").casefold()
-        == (urlsplit(f"//{request_host}").hostname or "").casefold()
+        or (
+            (parsed.hostname or "").casefold() == (current_origin.hostname or "").casefold()
+            and target_port == current_port
+        )
     ):
         raise ValueError("CALDREXA_API_URL must be an HTTPS backend origin on a different host")
     safe_path = "/".join(urllib.parse.quote(part, safe="") for part in api_path.split("/"))
@@ -1592,7 +1597,7 @@ def _configured_api_target(api_path: str, query: str, request_host: str) -> str 
 async def proxy_unmatched_api_request(api_path: str, request: Request):
     """Forward unmatched API routes to the separately deployed Caldrexa API."""
     try:
-        target = _configured_api_target(api_path, request.url.query, request.url.netloc)
+        target = _configured_api_target(api_path, request.url.query, f"{request.url.scheme}://{request.url.netloc}")
     except ValueError:
         return JSONResponse(
             {"detail": "API backend configuration is invalid"},
