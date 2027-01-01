@@ -341,6 +341,16 @@ target deployment before declaring production-ready:
   Desktop Linux daemon is unavailable. Hosted workflow verification remains
   open: the latest remote job reported `runner_id=0`, an empty runner name,
   and no steps.
-- The continuing soak reached **35 successful cycles** by 2027-01-01
-  06:57:04 UTC, with zero cumulative failures and 60.48 MB RSS. Its 24-hour
-  gate remains incomplete.
+- After the CI dependency and browser setup changes, the full local test suite
+  passed again: **358 passed, 2 warnings, 17 subtests passed in 337.21 s**.
+  `python scripts/security_audit.py` passed its secret scan and reported no
+  known vulnerabilities, with the single existing Pillow advisory ignored
+  under the documented mitigation. The test-only PyArrow requirement is
+  pinned to the audit's fixed version, 23.0.1 or newer.
+- The continuing soak reached **45 successful cycles** by 2027-01-01
+  07:07:19 UTC, with zero cumulative failures and 60.06 MB RSS. Its 24-hour
+  gate remains incomplete. Local Docker image builds remain unavailable
+  because the installed Docker service cannot be opened by this user. The
+  current local branch HEAD is `031f8ad`, 166 commits ahead of `origin/main`,
+  and has no hosted checks; the latest remote job remains on stale PR #18 head
+  `da3e7c7` with no allocated runner or executed steps.
