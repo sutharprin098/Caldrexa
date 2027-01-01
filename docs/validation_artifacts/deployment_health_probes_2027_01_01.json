@@ -37,5 +37,19 @@
     "service": "caldrexa-web-auth",
     "content_type": "application/json"
   },
-  "main_api_deployment_gate": "not verified; Render candidate returned 404"
+  "main_api_deployment_gate": "not verified; Render candidate returned 404",
+  "production_core_route_probes": [
+    {
+      "content_type": "text/html; charset=utf-8",
+      "status": 200,
+      "conclusion": "portal HTML fallback, not backend API",
+      "path": "/api/pipeline/auto-fix"
+    },
+    {
+      "content_type": "text/html; charset=utf-8",
+      "status": 200,
+      "conclusion": "portal HTML fallback, not backend API",
+      "path": "/api/projects"
+    }
+  ]
 }
