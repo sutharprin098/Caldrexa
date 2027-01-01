@@ -1924,7 +1924,23 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
             "operation": action_result,
         }
 
-    flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt, progress_cb=progress_cb)
+    try:
+        flow = compiler.synthesize_flow(f"{prompt}{context_block}" if context_block else prompt, progress_cb=progress_cb)
+    except RuntimeError as exc:
+        if "Local Data adapter requires 'file_path'" not in str(exc):
+            raise
+        missing_input_reply = (
+            "I need the actual vector and raster inputs before I can check CRS compatibility, extent overlap, "
+            "or run zonal statistics. Choose those files in Studio or name verified remote sources; I have not "
+            "created or run an analysis with placeholder data."
+        )
+        return {
+            "status": "needs_setup",
+            "project_id": active_pid or req.project_id,
+            "action": "reply",
+            "reply": missing_input_reply,
+            "missing_inputs": ["vector source", "raster source"],
+        }
     _emit("save_project", "Preparing execution plan & workspace", "in_progress")
     from core.ai_workflow_planner import build_execution_plan
     flow["execution_plan"] = build_execution_plan(
