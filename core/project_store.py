@@ -9,12 +9,20 @@ import json
 import os
 import tempfile
 import re
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROJECTS_ROOT = os.path.join(PROJECT_ROOT, "projects")
-_WORKSPACE_CFG_FILE = os.path.join(PROJECT_ROOT, "data", "workspace_config.json")
+_DATA_ROOT = os.path.abspath(os.path.expandvars(os.path.expanduser(
+    os.environ.get("CALDREXA_DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
+)))
+PROJECTS_ROOT = (
+    os.path.join(os.path.dirname(_DATA_ROOT), "projects")
+    if getattr(sys, "frozen", False)
+    else os.path.join(PROJECT_ROOT, "projects")
+)
+_WORKSPACE_CFG_FILE = os.path.join(_DATA_ROOT, "workspace_config.json")
 _VALID_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
 
 

@@ -48,10 +48,6 @@ def build():
         "--exclude-module=torch",
         "--exclude-module=IPython",
         "--exclude-module=jedi",
-        "--hidden-import=webview",
-        "--hidden-import=webview.platforms.winforms",
-        "--hidden-import=clr",
-        "--hidden-import=pythonnet",
         "--hidden-import=uvicorn.logging",
         "--hidden-import=uvicorn.loops",
         "--hidden-import=uvicorn.loops.auto",
@@ -71,6 +67,16 @@ def build():
         "--hidden-import=rasterio.transform",
         "--hidden-import=core.raster_renderer",
     ]
+
+    # The desktop webview is optional because the launcher has a browser
+    # fallback. Only tell PyInstaller to collect these modules when the build
+    # environment actually provides them.
+    for optional_module in ("webview", "webview.platforms.winforms", "clr", "pythonnet"):
+        try:
+            if importlib.util.find_spec(optional_module):
+                cmd.append(f"--hidden-import={optional_module}")
+        except (ImportError, ModuleNotFoundError, ValueError):
+            continue
 
     try:
         import geopandas

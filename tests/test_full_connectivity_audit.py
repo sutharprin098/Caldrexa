@@ -463,6 +463,22 @@ class TestFullConnectivityAudit(unittest.TestCase):
                         "response",
                         lambda resp: server_500s.append(f"{resp.status} {resp.url}") if resp.status >= 500 else None,
                     )
+                    # This browser workflow exercises authenticated Studio UI
+                    # behavior; desktop account and credential verification
+                    # are covered by the dedicated API authentication tests.
+                    page.route(
+                        "**/api/account",
+                        lambda route: route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps({
+                                "signed_in": True,
+                                "user": {"email": "browser-e2e@example.test", "name": "Browser E2E"},
+                                "profile": {"email": "browser-e2e@example.test", "name": "Browser E2E", "plan": "free"},
+                                "consent_logs": [],
+                            }),
+                        ) if route.request.method == "GET" else route.continue_(),
+                    )
 
                     page.goto(f"{base_url}/e2e_browser_proj", wait_until="domcontentloaded", timeout=30000)
                     page.evaluate(
