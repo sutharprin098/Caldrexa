@@ -9,6 +9,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 import os
+import json
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -112,6 +113,10 @@ class TestProjectWorkspace(unittest.TestCase):
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": projects_root}, clear=False):
             os.makedirs(os.path.join(projects_root, "legacy_a"))
             os.makedirs(os.path.join(projects_root, "legacy_b"))
+            os.makedirs(os.path.join(projects_root, "legacy_c"))
+            marker_c = os.path.join(projects_root, "legacy_c", ".owner.json")
+            with open(marker_c, "w", encoding="utf-8") as handle:
+                handle.write("{malformed owner marker")
             self.assertTrue(claim_project_owner("legacy_b", "existing@example.com"))
 
             entries, valid = migrate_project_owners(
@@ -125,6 +130,13 @@ class TestProjectWorkspace(unittest.TestCase):
             self.assertEqual(entries[0]["status"], "would_assign")
             self.assertEqual(entries[1]["status"], "conflict")
 
+            corrupt_preview, valid = migrate_project_owners({"legacy_c": "owner@example.com"}, projects_root)
+            self.assertFalse(valid)
+            self.assertEqual(corrupt_preview[0]["status"], "conflict")
+            self.assertFalse(claim_project_owner("legacy_c", "owner@example.com"))
+            with open(marker_c, "r", encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "{malformed owner marker")
+
             preview, valid = migrate_project_owners({"legacy_a": "owner@example.com"}, projects_root)
             self.assertTrue(valid)
             self.assertEqual(preview[0]["status"], "would_assign")
@@ -133,6 +145,31 @@ class TestProjectWorkspace(unittest.TestCase):
             self.assertTrue(valid)
             self.assertEqual(applied[0]["status"], "assigned")
             self.assertEqual(get_project_owner("legacy_a"), "owner@example.com")
+
+    def test_legacy_owner_mapping_template_lists_unowned_ids_without_assigning_or_overwriting(self):
+        from core.project_store import claim_project_owner
+        from scripts.migrate_project_owners import export_owner_mapping_template, main
+
+        with tempfile.TemporaryDirectory() as projects_root, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": projects_root}, clear=False):
+            os.makedirs(os.path.join(projects_root, "legacy_a"))
+            os.makedirs(os.path.join(projects_root, "legacy_b"))
+            self.assertTrue(claim_project_owner("legacy_b", "existing@example.com"))
+
+            mapping = export_owner_mapping_template(projects_root)
+            self.assertEqual(mapping, {"legacy_a": ""})
+            self.assertFalse(os.path.exists(os.path.join(projects_root, "legacy_a", ".owner.json")))
+
+            output = os.path.join(projects_root, "verified-owner-map.json")
+            self.assertEqual(main(["--export-template", output, "--projects-root", projects_root]), 0)
+            with open(output, "r", encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {"legacy_a": ""})
+
+            with open(output, "w", encoding="utf-8") as handle:
+                handle.write("keep this reviewed mapping")
+            self.assertEqual(main(["--export-template", output, "--projects-root", projects_root]), 2)
+            with open(output, "r", encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "keep this reviewed mapping")
 
     def test_project_files_are_blocked_on_hosted_deployments(self):
         with patch.dict(os.environ, {"RENDER": "true", "AUTH_MODE": "local"}), TestClient(server.app) as client:

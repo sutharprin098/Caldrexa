@@ -1,0 +1,19 @@
+{
+  "date_utc": "2027-01-02",
+  "scope": "legacy project owner migration template and malformed owner marker handling",
+  "focused_command": ".venv/Scripts/python.exe -m pytest -q tests/test_project_workspace.py -k legacy_owner",
+  "focused_result": {
+    "passed": 2,
+    "deselected": 6,
+    "warnings": 2,
+    "failures": 0,
+    "duration_seconds": 3.24
+  },
+  "verified_behaviors": [
+    "template includes only valid immediate unowned project directories and leaves owner values blank",
+    "template export does not assign ownership",
+    "export refuses to overwrite an existing administrator-reviewed mapping",
+    "malformed owner markers are reported as conflicts and cannot be claimed or overwritten"
+  ],
+  "owner_identity_inference": false
+}

@@ -83,9 +83,14 @@ def claim_project_owner(project_id: str, email: str) -> bool:
         return False
     path = os.path.join(get_project_root(pid), ".owner.json")
     with _project_lock(pid):
-        existing = _read_json(path, None)
-        if existing is not None:
-            return isinstance(existing, dict) and str(existing.get("email") or "").strip().lower() == normalized
+        if os.path.lexists(path):
+            if os.path.islink(path) or not os.path.isfile(path):
+                return False
+            existing = _read_json(path, None)
+            if not isinstance(existing, dict):
+                return False
+            existing_email = str(existing.get("email") or "").strip().lower()
+            return bool(existing_email) and existing_email == normalized
         _write_json(path, {"email": normalized, "created_at": time.time()})
         return True
 

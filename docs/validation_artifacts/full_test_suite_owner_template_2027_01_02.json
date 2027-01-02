@@ -1,0 +1,21 @@
+{
+  "date_utc": "2027-01-02",
+  "command": ".venv/Scripts/python.exe -m pytest -q",
+  "result": {
+    "passed": 412,
+    "subtests_passed": 17,
+    "warnings": 34,
+    "failures": 0,
+    "duration_seconds": 288.04
+  },
+  "environment": {
+    "python": "3.11",
+    "pillow_floor": "13.1.0",
+    "dependency_compatibility": "uv pip check passed; 115 installed packages checked"
+  },
+  "additional_checks": {
+    "copyright_and_license_compliance": "passed",
+    "python_compileall_core_backend_scripts": "passed",
+    "git_diff_check": "passed"
+  }
+}
