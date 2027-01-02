@@ -13,8 +13,8 @@ Open <http://127.0.0.1:8765>.
 
 ## Windows installation
 
-Download `CaldrexaSetup.exe` from the published Caldrexa Studio release
-and run it. The self-contained setup installs per-user under
+Once the release is published, download `CaldrexaSetup.exe` from the Caldrexa
+Studio release and run it. The self-contained setup installs per-user under
 `%LOCALAPPDATA%\CaldrexaStudio`; Python, GIS runtimes and Node.js do not need a
 separate installation. For a portable install, extract
 `CaldrexaStudio-win64.zip` and run `CaldrexaStudio.exe` from the extracted

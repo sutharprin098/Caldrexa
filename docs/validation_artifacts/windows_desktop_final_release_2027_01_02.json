@@ -47,6 +47,21 @@
     "failures": 0,
     "duration_seconds": 67.71
   },
+  "post_main_sync_portal_check": {
+    "command": ".venv/Scripts/python.exe -m pytest -q tests/test_full_connectivity_audit.py::TestFullConnectivityAudit::test_all_web_portal_endpoints_and_pages_resolve",
+    "passed": 1,
+    "warnings": 2,
+    "failures": 0,
+    "duration_seconds": 6.26
+  },
+  "pull_request": {
+    "number": 19,
+    "url": "https://github.com/sutharprin098/Caldrexa/pull/19",
+    "state": "open",
+    "mergeable": true,
+    "latest_actions": "test-and-security failed before steps; another run was queued",
+    "vercel_preview": "pending at last status read"
+  },
   "earlier_full_suite": {
     "passed": 412,
     "subtests_passed": 17,
