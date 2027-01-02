@@ -1,0 +1,49 @@
+{
+  "timestamp_utc": "2027-01-01T10:42:04.0668676Z",
+  "source_commit": "7040748b277d469397498712d7bd057beec73de1",
+  "container_builds": [
+    {
+      "image": "caldrexa-api:goal-audit-20270101",
+      "result": "passed",
+      "dockerfile": "Dockerfile",
+      "context_bytes": 235800
+    },
+    {
+      "image": "caldrexa-worker:goal-audit-20270101",
+      "result": "passed",
+      "dockerfile": "Dockerfile.worker",
+      "context_bytes": 235710
+    },
+    {
+      "image": "caldrexa-package-worker:goal-audit-20270101",
+      "result": "passed",
+      "dockerfile": "Dockerfile.package-worker",
+      "context_bytes": 235710
+    }
+  ],
+  "runtime_smokes": [
+    {
+      "image": "caldrexa-api:goal-audit-20270101",
+      "result": "passed; container removed",
+      "service": "Caldrexa Autonomous Generative OS",
+      "status": 200,
+      "endpoint": "/api/health"
+    },
+    {
+      "image": "caldrexa-package-worker:goal-audit-20270101",
+      "result": "passed; container removed",
+      "service": "isolated-package-worker",
+      "status": 200,
+      "endpoint": "/health"
+    },
+    {
+      "image": "caldrexa-package-worker:goal-audit-20270101",
+      "result": "unauthenticated install rejected",
+      "status": 401,
+      "endpoint": "/install/missing"
+    }
+  ],
+  "context_reduction_pct": 99.15,
+  "context_before_bytes": 27860000,
+  "context_after_bytes": 235800
+}

@@ -1,0 +1,55 @@
+{
+  "timestamp_utc": "2027-01-01T10:31:00.6019951Z",
+  "canonical_portal_url": "https://caldrexa.vercel.app",
+  "production_health": {
+    "status": 200,
+    "path": "/api/health",
+    "body": {
+      "status": "ok",
+      "service": "caldrexa-web-auth",
+      "supabase_configured": true
+    },
+    "content_type": "application/json"
+  },
+  "preview_health": {
+    "content_type": "text/html; charset=utf-8",
+    "status": 200,
+    "path": "/api/health",
+    "title": "Login – Vercel",
+    "url": "https://webportal-git-refactor-unified-a-a9d1ff-sutharprin098s-projects.vercel.app",
+    "conclusion": "preview is protected by Vercel authentication"
+  },
+  "render_auth_broker": {
+    "url": "https://caldrexa.onrender.com/api/health",
+    "supabase_configured": false,
+    "service": "caldrexa-web-auth",
+    "status": 200
+  },
+  "render_main_api_candidate": {
+    "url": "https://caldrexa-os.onrender.com/api/health",
+    "content_type": "text/plain; charset=utf-8",
+    "body": "Not Found",
+    "status": 404
+  },
+  "local_fastapi_contract": {
+    "status": 200,
+    "path": "/api/health",
+    "service": "caldrexa-web-auth",
+    "content_type": "application/json"
+  },
+  "main_api_deployment_gate": "not verified; Render candidate returned 404",
+  "production_core_route_probes": [
+    {
+      "content_type": "text/html; charset=utf-8",
+      "status": 200,
+      "conclusion": "portal HTML fallback, not backend API",
+      "path": "/api/pipeline/auto-fix"
+    },
+    {
+      "content_type": "text/html; charset=utf-8",
+      "status": 200,
+      "conclusion": "portal HTML fallback, not backend API",
+      "path": "/api/projects"
+    }
+  ]
+}

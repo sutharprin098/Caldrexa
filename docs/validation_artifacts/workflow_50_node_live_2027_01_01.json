@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-01T10:22:52Z",
+  "surface": "Caldrexa pipeline executor",
+  "result": {
+    "ok": true,
+    "node_count": 50,
+    "edge_count": 72,
+    "completed": 45,
+    "skipped_branches": 5,
+    "elapsed_seconds": 4.0,
+    "status": "success"
+  }
+}

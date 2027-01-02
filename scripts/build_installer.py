@@ -5,6 +5,7 @@ import os
 import sys
 import zipfile
 import subprocess
+import importlib.util
 
 
 def build_onedir_and_setup():
@@ -41,10 +42,6 @@ def build_onedir_and_setup():
         "--exclude-module=torch",
         "--exclude-module=IPython",
         "--exclude-module=jedi",
-        "--hidden-import=webview",
-        "--hidden-import=webview.platforms.winforms",
-        "--hidden-import=clr",
-        "--hidden-import=pythonnet",
         "--hidden-import=uvicorn.logging",
         "--hidden-import=uvicorn.loops",
         "--hidden-import=uvicorn.loops.auto",
@@ -65,6 +62,15 @@ def build_onedir_and_setup():
         "--hidden-import=core.raster_renderer",
         launcher,
     ]
+
+    # The desktop webview is optional because the launcher has a browser
+    # fallback. Collect these imports only when they are installed.
+    for optional_module in ("webview", "webview.platforms.winforms", "clr", "pythonnet"):
+        try:
+            if importlib.util.find_spec(optional_module):
+                cmd.append(f"--hidden-import={optional_module}")
+        except (ImportError, ModuleNotFoundError, ValueError):
+            continue
 
     print("[1/3] Compiling fast --onedir CaldrexaStudio bundle...")
     subprocess.run(cmd, cwd=base_dir, check=True)

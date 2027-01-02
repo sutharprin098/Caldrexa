@@ -177,11 +177,16 @@ def _require_control_role(request: Request, allowed: set[str]) -> None:
     if _control_role(request) not in allowed:
         raise HTTPException(status_code=403, detail="This control-plane action requires an operator or administrator role")
 
-UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "user_uploads")
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.abspath(os.path.expandvars(os.path.expanduser(
+    os.environ.get("CALDREXA_DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
+)))
+
+UPLOAD_DIR = os.path.join(DATA_DIR, "user_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/user_uploads", StaticFiles(directory=UPLOAD_DIR), name="user_uploads")
 
-EXPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "exports")
+EXPORTS_DIR = os.path.join(DATA_DIR, "exports")
 os.makedirs(EXPORTS_DIR, exist_ok=True)
 app.mount("/exports", StaticFiles(directory=EXPORTS_DIR), name="exports")
 
@@ -191,11 +196,10 @@ def _safe_raster_path(raw_path: str) -> str:
     candidate = os.path.realpath((raw_path or "").strip().strip('"'))
     if not candidate:
         raise HTTPException(status_code=400, detail="Raster path is required")
-    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    configured_projects = os.environ.get("CALDREXA_PROJECTS_DIR", os.path.join(project_root, "projects"))
+    from core.project_store import get_projects_root
     allowed_roots = [
-        os.path.realpath(os.path.join(project_root, "data")),
-        os.path.realpath(os.path.expandvars(os.path.expanduser(configured_projects))),
+        os.path.realpath(DATA_DIR),
+        os.path.realpath(get_projects_root()),
         os.path.realpath(EXPORTS_DIR),
         os.path.realpath(UPLOAD_DIR),
     ]
@@ -211,7 +215,7 @@ def _safe_raster_path(raw_path: str) -> str:
         raise HTTPException(status_code=404, detail="Raster file not found")
     return candidate
 
-ACTIVE_FLOW_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "active_flow.json")
+ACTIVE_FLOW_FILE = os.path.join(DATA_DIR, "active_flow.json")
 
 compiler = DynamicCompilerEngine()
 pipeline_executor = CaldrexaPipelineExecutor()
@@ -1014,7 +1018,7 @@ class ChatMessageRequest(BaseModel):
     history: Optional[List[Dict[str, str]]] = None
     current_nodes: Optional[List[Dict[str, Any]]] = None
     current_edges: Optional[List[Dict[str, Any]]] = None
-    mode: Optional[str] = "action"
+    mode: Optional[str] = "auto"
     attachments: Optional[List[Dict[str, Any]]] = None
     model: Optional[str] = None
     web_search: Optional[bool] = None
@@ -2605,6 +2609,7 @@ class AutoFixPipelineRequest(BaseModel):
     edges: List[Dict[str, Any]] = []
     failed_jobs: List[Dict[str, Any]] = []
     objective: Optional[str] = ""
+    run_id: Optional[str] = None
 
 
 @app.post("/api/pipeline/auto-fix")
@@ -2614,13 +2619,47 @@ def auto_fix_failed_pipeline(req: AutoFixPipelineRequest):
     from core.nodes.pipeline_nodes import DEFAULT_PYTHON_CODE
     from core.project_store import save_project_flow, sanitize_project_id, append_project_chat
 
+    pid = sanitize_project_id(req.project_id, "001")
+    from core.self_healing import AutonomousSelfHealer
+    diagnosis = AutonomousSelfHealer().diagnose_and_repair(
+        project_id=pid,
+        nodes=req.nodes,
+        edges=req.edges,
+        failed_jobs=req.failed_jobs or [],
+        objective=req.objective or "",
+        run_id=req.run_id,
+    )
+    if diagnosis.get("status") == "fixed" and diagnosis.get("can_retry"):
+        healed_flow = {
+            "flow_title": (req.objective or "").strip() or f"Workspace • {pid}",
+            "nodes": diagnosis.get("nodes") or req.nodes,
+            "edges": diagnosis.get("edges") or req.edges,
+        }
+        save_project_flow(pid, healed_flow)
+        try:
+            from core.version_store import commit_if_flow_changed
+            commit_if_flow_changed(
+                pid,
+                healed_flow,
+                actor="auto_fix",
+                summary="; ".join(diagnosis.get("fixes") or [])[:240],
+            )
+        except Exception:
+            pass
+        if diagnosis.get("fixes"):
+            append_project_chat(
+                pid,
+                "assistant",
+                "AI Auto-Healed pipeline: " + "; ".join(diagnosis["fixes"]),
+                action="auto_fix",
+            )
+        return diagnosis
+
     healed_nodes = copy.deepcopy(req.nodes)
     failed_map = {str(j.get("node_id")): j for j in (req.failed_jobs or []) if j.get("node_id")}
     fixes: List[str] = []
     guidance: Optional[str] = None
     obj_text = (req.objective or "").strip()
-    pid = sanitize_project_id(req.project_id, "001")
-
     def _missing_token_guidance(err_text: str) -> Optional[str]:
         return _detect_missing_secret_guidance(err_text)
 

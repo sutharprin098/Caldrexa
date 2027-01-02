@@ -73,6 +73,10 @@ def start_backend_server(port):
 def main():
     log_dir = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Caldrexa")
     os.makedirs(log_dir, exist_ok=True)
+    # A one-file PyInstaller app extracts to a temporary _MEIPASS directory.
+    # Keep user data outside that directory so uploads, exports, secrets, and
+    # project state survive application restarts and upgrades.
+    os.environ.setdefault("CALDREXA_DATA_DIR", os.path.join(log_dir, "data"))
     log_path = os.path.join(log_dir, "launcher.log")
     try:
         log_f = open(log_path, "a", encoding="utf-8")
