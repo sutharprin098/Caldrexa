@@ -199,6 +199,63 @@ def test_control_roles_protect_destructive_actions():
         assert allowed.status_code == 409
 
 
+def test_hosted_anonymous_cannot_run_or_read_workflow_data():
+    import os
+    import backend.server as server
+    client = TestClient(app)
+    with patch.dict(os.environ, {"RENDER": "true"}, clear=False), \
+         patch.object(server, "_desktop_cookie_user", return_value=None):
+        for path, payload in [
+            ("/api/execute/pipeline", {"nodes": [], "edges": []}),
+            ("/api/agent/plan", {"prompt": "plan"}),
+            ("/api/chat/message", {"message": "hello"}),
+        ]:
+            response = client.post(path, json=payload)
+            assert response.status_code == 403, (path, response.text)
+        assert client.get("/api/jobs/run/unknown").status_code == 401
+
+
+def test_hosted_signed_user_cannot_read_another_users_run():
+    import os
+    import backend.server as server
+
+    class Store:
+        def get_run_context(self, _run_id):
+            return {"run_owner": "other@example.com"}
+
+        def get_run_status(self, _run_id):
+            raise AssertionError("owner check must precede status lookup")
+
+    client = TestClient(app)
+    with patch.dict(os.environ, {"RENDER": "true"}, clear=False), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "user@example.com"}), \
+         patch.object(server, "execution_store", Store()):
+        response = client.get("/api/jobs/run/run-private")
+        assert response.status_code == 404
+
+
+def test_hosted_audit_returns_only_signed_users_runs():
+    import os
+    import backend.server as server
+
+    class Store:
+        def get_run_context(self, run_id):
+            return {"run_owner": "user@example.com" if run_id == "mine" else "other@example.com"}
+
+    class Audit:
+        def audit_records(self, run_id=None, limit=100):
+            return [{"run_id": "mine"}, {"run_id": "theirs"}]
+
+    client = TestClient(app)
+    with patch.dict(os.environ, {"RENDER": "true"}, clear=False), \
+         patch.object(server, "_desktop_cookie_user", return_value={"email": "user@example.com"}), \
+         patch.object(server, "job_store", Store()), \
+         patch.object(server, "cice", Audit()):
+        response = client.get("/api/cice/audit")
+        assert response.status_code == 200
+        assert response.json() == {"records": [{"run_id": "mine"}]}
+
+
 def test_queue_admission_limits_nodes_and_depth():
     from core.queue.job_store import JobStore
     import os

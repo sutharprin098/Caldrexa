@@ -1,0 +1,14 @@
+{
+  "created_at_utc": "2027-01-02",
+  "command": ".venv\\Scripts\\python.exe -m pytest -q",
+  "result": "passed",
+  "tests_passed": 398,
+  "subtests_passed": 17,
+  "failures": 0,
+  "warnings": 34,
+  "duration_seconds": 182.79,
+  "focused": {
+    "cice_desktop_session_gateway_context": "70 passed"
+  },
+  "scope": "Hosted workflow control-plane authorization and run-owner isolation"
+}

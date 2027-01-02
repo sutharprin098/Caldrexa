@@ -681,6 +681,7 @@ def test_chat_gateway_context_is_bound_to_signed_user(monkeypatch):
         "gateway_required": True,
         "gateway_owner": "owner@example.com",
         "gateway_session": "v1.sealed-user-context",
+        "run_owner": "owner@example.com",
     }
     seal.assert_called_once_with("owner@example.com", "stored-user-access", "stored-user-refresh", {})
 

@@ -151,14 +151,12 @@ async def web_only_auth_guard(request: Request, call_next):
 def _control_role(request: Request) -> str:
     """Resolve a deployment role from a bearer token without logging it."""
     configured = os.environ.get("CALDREXA_API_TOKEN", "").strip()
-    if not configured:
-        return "admin"  # local-first development mode
     supplied = request.headers.get("authorization", "")
     if supplied.lower().startswith("bearer "):
         supplied = supplied[7:].strip()
     else:
         supplied = request.headers.get("x-caldrexa-token", "")
-    if _secrets.compare_digest(supplied, configured):
+    if configured and _secrets.compare_digest(supplied, configured):
         default_role = os.environ.get("CALDREXA_API_ROLE", "admin").strip().lower()
         return default_role if default_role in {"viewer", "operator", "admin"} else "viewer"
     try:
@@ -171,12 +169,47 @@ def _control_role(request: Request) -> str:
             values = [values]
         if any(isinstance(value, str) and _secrets.compare_digest(supplied, value) for value in values):
             return role
-    return "viewer"
+    if _is_hosted_runtime():
+        # A verified per-user cookie can operate that user's own projects.
+        # Anonymous hosted requests never inherit the local development admin.
+        if _desktop_cookie_user(request):
+            return "operator"
+        return "viewer"
+    return "admin"  # local-first development mode
 
 
 def _require_control_role(request: Request, allowed: set[str]) -> None:
     if _control_role(request) not in allowed:
         raise HTTPException(status_code=403, detail="This control-plane action requires an operator or administrator role")
+
+
+def _bind_run_owner(context: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Bind an execution to the verified signed-in user, never caller context."""
+    run_context = dict(context or {})
+    run_context.pop("run_owner", None)
+    user = _desktop_cookie_user(request)
+    email = str((user or {}).get("email") or "").strip().lower()
+    if email:
+        run_context["run_owner"] = email
+    return run_context
+
+
+def _require_run_owner(request: Request, run_id: str, store=None) -> None:
+    """Hide another hosted user's durable run, logs, and lineage."""
+    if not _is_hosted_runtime():
+        return
+    role = _control_role(request)
+    if role == "admin":
+        return
+    user = _desktop_cookie_user(request)
+    email = str((user or {}).get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=401, detail="Sign in to access workflow runs.")
+    run_store = store or execution_store
+    get_context = getattr(run_store, "get_run_context", None)
+    context = get_context(run_id) if callable(get_context) else {}
+    if str((context or {}).get("run_owner") or "").strip().lower() != email:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.abspath(os.path.expandvars(os.path.expanduser(
@@ -318,8 +351,9 @@ def health_check():
     }
 
 @app.post("/api/workflows/plan")
-def build_workflow_plan(req: WorkflowPlanRequest):
+def build_workflow_plan(req: WorkflowPlanRequest, request: Request):
     """Validate an AI/editor graph before execution, without running nodes."""
+    _require_control_role(request, {"admin", "operator"})
     from core.ai_workflow_planner import build_execution_plan
     return build_execution_plan(req.nodes, req.edges, req.connections, req.prompt, req.mode)
 
@@ -331,17 +365,20 @@ def autonomous_capabilities():
     return {"nodes": agent.discover_nodes(), "apis": agent.discover_apis()}
 
 @app.post("/api/agent/plan")
-def autonomous_plan(req: SynthesizeRequest):
+def autonomous_plan(req: SynthesizeRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.autonomous_agent import AutonomousWorkflowAgent
     return AutonomousWorkflowAgent(executor=pipeline_executor).plan(req.prompt, req.context)
 
 @app.post("/api/agent/modify")
-def autonomous_modify(req: AutonomousModifyRequest):
+def autonomous_modify(req: AutonomousModifyRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.autonomous_agent import AutonomousWorkflowAgent
     return AutonomousWorkflowAgent(executor=pipeline_executor).modify(req.nodes, req.edges, req.instruction, req.context)
 
 @app.post("/api/agent/execute")
-def autonomous_execute(req: AutonomousExecuteRequest):
+def autonomous_execute(req: AutonomousExecuteRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.autonomous_agent import AutonomousWorkflowAgent
     agent = AutonomousWorkflowAgent(executor=pipeline_executor)
 
@@ -369,7 +406,12 @@ def get_active_flow():
     return {"hash": "", "flow": None}
 
 @app.post("/api/active-flow")
-def set_active_flow(flow: Dict[str, Any]):
+def set_active_flow(flow: Dict[str, Any], request: Request):
+    _require_control_role(request, {"admin", "operator"})
+    return _persist_active_flow(flow)
+
+
+def _persist_active_flow(flow: Dict[str, Any]):
     os.makedirs(os.path.dirname(ACTIVE_FLOW_FILE), exist_ok=True)
     import hashlib
     content_str = json.dumps(flow, sort_keys=True)
@@ -384,11 +426,12 @@ def set_active_flow(flow: Dict[str, Any]):
     return {"status": "success", "hash": flow_hash}
 
 @app.post("/api/synthesize/flow")
-def synthesize_complete_flow(req: SynthesizeRequest):
+def synthesize_complete_flow(req: SynthesizeRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     if not req.prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
     flow = compiler.synthesize_flow(req.prompt)
-    set_active_flow(flow)
+    _persist_active_flow(flow)
     try:
         from core.project_store import sanitize_project_id
         from core.version_store import commit_revision
@@ -399,7 +442,8 @@ def synthesize_complete_flow(req: SynthesizeRequest):
     return flow
 
 @app.post("/api/synthesize/node")
-def synthesize_custom_node(req: SynthesizeRequest):
+def synthesize_custom_node(req: SynthesizeRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     if not req.prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
     
@@ -410,7 +454,8 @@ def synthesize_custom_node(req: SynthesizeRequest):
     }
 
 @app.post("/api/execute/dynamic")
-def execute_dynamic_code(req: DynamicExecutionRequest):
+def execute_dynamic_code(req: DynamicExecutionRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.verigeo.runtime import VeriGeoRuntimeMiddleware
     res = compiler.execute_custom_code(
         python_code=req.code,
@@ -432,11 +477,13 @@ def execute_dynamic_code(req: DynamicExecutionRequest):
     return res
 
 @app.post("/api/execute/pipeline")
-def execute_pipeline(req: PipelineExecutionRequest):
+def execute_pipeline(req: PipelineExecutionRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     return pipeline_executor.execute_graph(req.nodes, req.edges, req.context)
 
 @app.post("/api/execute/test-step")
-def execute_test_step(req: TestStepRequest):
+def execute_test_step(req: TestStepRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.log_redaction import redact_log_message
     start = time.time()
     node = dict(req.node or {})
@@ -1123,6 +1170,7 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     _validate_chat_attachments(req)
     _log_chat_to_cloud(req.project_id, "user", req.mode or "auto", req.model, req.message)
     try:
@@ -1137,6 +1185,7 @@ def chat_message_handler(req: ChatMessageRequest, request: Request):
 
 @app.post("/api/chat/message/stream")
 async def chat_message_stream_handler(req: ChatMessageRequest, request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from fastapi.responses import StreamingResponse
     import asyncio
     import threading
@@ -1557,7 +1606,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
     is_clear_cmd = agent_kind == "clear"
     if is_clear_cmd:
         empty_flow = {"nodes": [], "edges": [], "flow_title": "Empty Canvas"}
-        set_active_flow(empty_flow)
+        _persist_active_flow(empty_flow)
         clear_pid = ""
         if req.project_id:
             from core.project_store import sanitize_project_id, save_project_flow, load_project_flow
@@ -3013,7 +3062,7 @@ def _bind_workflow_gateway_context(
 ) -> Dict[str, Any]:
     """Attach encrypted user gateway state to supported workflow and chat calls."""
     import hashlib
-    run_context = dict(context or {})
+    run_context = _bind_run_owner(context or {}, request) if request is not None else dict(context or {})
     # Never accept an identity or token envelope from client-controlled context.
     run_context.pop("gateway_owner", None)
     run_context.pop("gateway_session", None)
@@ -3175,7 +3224,8 @@ def _openrouter_chat_available(request: Optional[Request]) -> bool:
 
 
 @app.get("/api/jobs/run/{run_id}")
-def get_pipeline_run_status(run_id: str):
+def get_pipeline_run_status(run_id: str, request: Request):
+    _require_run_owner(request, run_id)
     status = execution_store.get_run_status(run_id)
     if not status:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -3207,7 +3257,8 @@ def cice_validate(req: PipelineExecutionRequest):
 
 @app.get("/api/cice/run/{run_id}")
 @app.get("/api/v1/cice/run/{run_id}")
-def cice_run_status(run_id: str):
+def cice_run_status(run_id: str, request: Request):
+    _require_run_owner(request, run_id, store=job_store)
     status = cice.status(run_id)
     if status is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -3216,7 +3267,8 @@ def cice_run_status(run_id: str):
 
 @app.get("/api/cice/run/{run_id}/lineage")
 @app.get("/api/v1/cice/run/{run_id}/lineage")
-def cice_run_lineage(run_id: str):
+def cice_run_lineage(run_id: str, request: Request):
+    _require_run_owner(request, run_id, store=job_store)
     if cice.status(run_id) is None:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
     return {"run_id": run_id, "lineage": cice.lineage(run_id)}
@@ -3224,13 +3276,29 @@ def cice_run_lineage(run_id: str):
 
 @app.get("/api/cice/audit")
 @app.get("/api/v1/cice/audit")
-def cice_audit(run_id: Optional[str] = None, limit: int = 100):
-    return {"records": cice.audit_records(run_id=run_id, limit=limit)}
+def cice_audit(request: Request, run_id: Optional[str] = None, limit: int = 100):
+    if run_id:
+        _require_run_owner(request, run_id, store=job_store)
+    records = cice.audit_records(run_id=run_id, limit=limit)
+    if not run_id and _is_hosted_runtime() and _control_role(request) != "admin":
+        user = _desktop_cookie_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="Sign in to access workflow audit records.")
+        email = str(user.get("email") or "").strip().lower()
+        owned_records = []
+        for record in records:
+            record_run_id = str(record.get("run_id") or "") if isinstance(record, dict) else ""
+            context = job_store.get_run_context(record_run_id) if record_run_id else {}
+            if str((context or {}).get("run_owner") or "").strip().lower() == email:
+                owned_records.append(record)
+        records = owned_records
+    return {"records": records}
 
 
 @app.post("/api/jobs/run/{run_id}/cancel")
 def cancel_pipeline_run(run_id: str, request: Request):
     _require_control_role(request, {"operator", "admin"})
+    _require_run_owner(request, run_id)
     if not execution_store.cancel_run(run_id):
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be cancelled because it is finished or missing")
     return {"status": "cancelled", "run_id": run_id}
@@ -3240,6 +3308,7 @@ def cancel_pipeline_run(run_id: str, request: Request):
 @app.post("/api/v1/cice/run/{run_id}/pause")
 def pause_cice_run(run_id: str, request: Request):
     _require_control_role(request, {"operator", "admin"})
+    _require_run_owner(request, run_id, store=job_store)
     if not cice.pause(run_id):
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' cannot be paused")
     return {"status": "paused", "run_id": run_id}
@@ -3249,6 +3318,7 @@ def pause_cice_run(run_id: str, request: Request):
 @app.post("/api/v1/cice/run/{run_id}/resume")
 def resume_cice_run(run_id: str, request: Request):
     _require_control_role(request, {"operator", "admin"})
+    _require_run_owner(request, run_id, store=job_store)
     if not cice.resume_paused(run_id):
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' is not paused")
     return {"status": "running", "run_id": run_id}
@@ -3259,6 +3329,7 @@ def resume_cice_run(run_id: str, request: Request):
 def resume_waiting_workflow(run_id: str, body: WorkflowResumeRequest, request: Request):
     """Resume a durable wait/approval node using its opaque resume token."""
     _require_control_role(request, {"operator", "admin"})
+    _require_run_owner(request, run_id)
     resumed = cice.resume(run_id, body.token)
     if not resumed:
         raise HTTPException(status_code=409, detail=f"Run '{run_id}' has no waiting node matching that token")
@@ -3268,6 +3339,7 @@ def resume_waiting_workflow(run_id: str, body: WorkflowResumeRequest, request: R
 @app.post("/api/jobs/run/{run_id}/retry/{node_id}")
 def retry_pipeline_from_node(run_id: str, node_id: str, request: Request):
     _require_control_role(request, {"operator", "admin"})
+    _require_run_owner(request, run_id)
     ok = execution_store.retry_from_node(run_id, node_id)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' or node '{node_id}' not found")
@@ -3758,6 +3830,7 @@ def api_rollback_project(project_id: str, rev_id: str):
 
 @app.post("/api/agent/run")
 async def api_run_autonomous_agent(request: Request):
+    _require_control_role(request, {"admin", "operator"})
     from core.autonomous_engine import AutonomousGeospatialEngine
     body = await request.json()
     project_id = str(body.get("project_id") or "default").strip()
@@ -3776,6 +3849,7 @@ async def api_run_autonomous_agent(request: Request):
 @app.post("/api/agent/run/stream")
 async def api_run_autonomous_agent_stream(request: Request):
     """Stream live Antigravity-style autonomous agent thoughts, tool calls, and results via SSE."""
+    _require_control_role(request, {"admin", "operator"})
     from core.autonomous_engine import AutonomousGeospatialEngine
     body = await request.json()
     project_id = str(body.get("project_id") or "default").strip()
@@ -4024,7 +4098,8 @@ def api_save_isolated_flow(project_id: str, flow: Dict[str, Any]):
 
 
 @app.post("/api/apps/{project_id}/run")
-def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] = None):
+def run_project_app_pipeline(project_id: str, request: Request, payload: Optional[Dict[str, Any]] = None):
+    _require_control_role(request, {"operator", "admin"})
     from core.ai_workflow_planner import build_execution_plan
     from core.dashboard_synthesizer import get_project_dir
     flow_file = os.path.join(get_project_dir(project_id), "flow.json")
@@ -4041,7 +4116,9 @@ def run_project_app_pipeline(project_id: str, payload: Optional[Dict[str, Any]] 
     plan = build_execution_plan(flow["nodes"], flow.get("edges", []), None, flow.get("prompt", ""), "app")
     if plan.get("status") == "blocked":
         raise HTTPException(status_code=422, detail={"message": "App workflow contains invalid or unregistered nodes", "plan": plan})
-    run_ctx = {"project_id": project_id, "payload": payload or {}, "mode": "app"}
+    run_ctx = _bind_run_owner(
+        {"project_id": project_id, "payload": payload or {}, "mode": "app"}, request
+    )
     run_id = cice.submit(flow["nodes"], flow.get("edges", []), run_ctx) if execution_store is job_store else execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), run_ctx)
     return {"status": "queued", "project_id": project_id, "run_id": run_id}
 
