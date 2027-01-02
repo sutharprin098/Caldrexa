@@ -19,3 +19,5 @@ __pycache__/
 .venv/
 venv/
 *.log
+# Durable soak supervisor runtime state is persisted locally but is not source evidence.
+docs/validation_artifacts/soak_supervisor/
