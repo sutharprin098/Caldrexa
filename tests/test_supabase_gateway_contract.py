@@ -39,6 +39,9 @@ def test_gateway_restricts_upstream_hosts_and_enforces_request_quotas():
 def test_commercial_catalog_routes_are_fixed_to_documented_hosts_and_paths():
     assert 'maxar: { origin: "https://api.maxar.com", prefix: "/discovery/v1/search", auth: "maxar_api_key" }' in GATEWAY
     assert 'if (route.auth === "maxar_api_key") outboundHeaders.set("maxar-api-key", apiKey);' in GATEWAY
+    assert 'airbus: { origin: "https://search.foundation.api.oneatlas.airbus.com", prefix: "/api/v2/opensearch", auth: "airbus_api_key" }' in GATEWAY
+    assert 'https://authenticate.foundation.api.oneatlas.airbus.com/auth/realms/IDP/protocol/openid-connect/token' in GATEWAY
+    assert 'provider === "airbus" && (method !== "GET" || path !== "/api/v2/opensearch")' in GATEWAY
     assert 'iceye: { origin: "https://platform.iceye.com", prefix: "/api/catalog/v1/items", auth: "iceye_oauth_client" }' in GATEWAY
     assert 'tokenEndpoint.hostname.endsWith(".iceye.com")' in GATEWAY
     assert 'if (route.auth === "iceye_oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);' in GATEWAY

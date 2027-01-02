@@ -2970,7 +2970,7 @@ def _bind_workflow_gateway_context(
         config = data.get("config") if isinstance(data.get("config"), dict) else {}
         params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
         source = str(config.get("source") or params.get("source") or "").strip().lower()
-        if source in {"capella_space", "copernicus_dataspace", "earthdata", "iceye", "maxar", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub", "usgs_earthexplorer"}:
+        if source in {"airbus", "capella_space", "copernicus_dataspace", "earthdata", "iceye", "maxar", "nasa_earthdata", "nasa_firms", "openaq", "opentopography", "planet", "sentinel_hub", "usgs_earthexplorer"}:
             source = "earthdata" if source == "nasa_earthdata" else source
             source = "sentinelhub" if source == "sentinel_hub" else source
             source = "usgs_m2m" if source == "usgs_earthexplorer" else source
@@ -2993,6 +2993,7 @@ def _bind_workflow_gateway_context(
                 "openaq": "OPENAQ_API_KEY",
                 "opentopography": "OPENTOPOGRAPHY_API_KEY",
                 "planet": "PLANET_API_KEY",
+                "airbus": "AIRBUS_API_KEY",
                 "maxar": "MAXAR_API_KEY",
                 "iceye": "ICEYE_OAUTH_CREDENTIALS",
                 "capella_space": "CAPELLA_API_KEY",

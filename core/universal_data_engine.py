@@ -1285,7 +1285,7 @@ def run_extended_catalog_provider(
         gateway_session = bool(ctx.metadata.get("gateway_session"))
         if gateway_required and not gateway_session:
             raise RuntimeError(f"Commercial provider '{source}' requires a signed Supabase gateway session.")
-        if gateway_required and source not in {"planet", "maxar", "iceye", "capella_space"}:
+        if gateway_required and source not in {"planet", "maxar", "airbus", "iceye", "capella_space"}:
             raise RuntimeError(f"Commercial provider '{source}' is not enabled on the authenticated gateway yet; direct credential use is disabled.")
         if source == "planet" and gateway_session:
             w, s, e, n = bbox
@@ -1311,6 +1311,12 @@ def run_extended_catalog_provider(
                 if collection:
                     params["collections"] = collection
                 res = request_provider(ctx.metadata, "iceye", "/api/catalog/v1/items", query=params)
+            elif source == "airbus":
+                params = {"bbox": ",".join(str(v) for v in bbox), "itemsPerPage": str(limit), "startPage": "1", "workspace": "public"}
+                constellation = {"pneo": "PNEO", "phr": "PHR", "spot": "SPOT"}.get(str(collection or "").lower())
+                if constellation:
+                    params["constellation"] = constellation
+                res = request_provider(ctx.metadata, "airbus", "/api/v2/opensearch", query=params)
             else:
                 payload = {"bbox": bbox, "limit": limit}
                 if collection:
@@ -1329,6 +1335,20 @@ def run_extended_catalog_provider(
                 error=f"{secret_key} is required to query commercial provider '{source}'. Add your authorized credential in Secrets Vault.",
             )
         headers = {"Authorization": f"api-key {token}" if source == "planet" else f"Bearer {token}"}
+        if source == "airbus":
+            try:
+                token_result = request_json(
+                    "https://authenticate.foundation.api.oneatlas.airbus.com/auth/realms/IDP/protocol/openid-connect/token",
+                    method="POST", headers={"Cache-Control": "no-cache", "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                    body=urllib.parse.urlencode({"apikey": token, "grant_type": "api_key", "client_id": "IDP"}),
+                    timeout=15.0, retries=0, max_response_bytes=32_768,
+                ).get("data") or {}
+                access_token = token_result.get("access_token") if isinstance(token_result, dict) else None
+                if not access_token:
+                    raise RuntimeError("Airbus OneAtlas authentication returned no access token")
+                headers = {"Authorization": f"Bearer {access_token}"}
+            except Exception as exc:
+                return NodeResult(status="failed", error=f"Airbus OneAtlas authentication failed: {str(exc)[:200]}")
         if source == "iceye":
             try:
                 iceye_credentials = json.loads(token)
@@ -1359,6 +1379,12 @@ def run_extended_catalog_provider(
                 }
             else:
                 body = {"bbox": bbox, "collections": [collection] if collection else None, "limit": limit}
+        if source == "airbus":
+            params = {"bbox": ",".join(str(v) for v in bbox), "itemsPerPage": str(limit), "startPage": "1", "workspace": "public"}
+            constellation = {"pneo": "PNEO", "phr": "PHR", "spot": "SPOT"}.get(str(collection or "").lower())
+            if constellation:
+                params["constellation"] = constellation
+            endpoint = f"{endpoint}?{urllib.parse.urlencode(params)}"
         res = request_json(endpoint, method=method, headers=headers, body=body, timeout=25.0).get("data") or {}
         feats = res.get("features") or res.get("data") or []
         fc = {"type": "FeatureCollection", "features": feats[:limit]}
