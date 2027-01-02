@@ -30,7 +30,8 @@ class TestCloudDeployer(unittest.TestCase):
 
     def test_validate_route_rejects_missing_provider_credentials(self):
         client = TestClient(server.app)
-        response = client.post("/api/cloud/deploy/validate", json={"supabase_project_ref": "abcde"})
+        with patch("backend.server._require_local_project_workspace"):
+            response = client.post("/api/cloud/deploy/validate", json={"supabase_project_ref": "abcde"})
         self.assertEqual(response.status_code, 400)
 
     def test_publish_route_returns_render_web_and_worker_steps(self):
@@ -38,7 +39,8 @@ class TestCloudDeployer(unittest.TestCase):
         with patch("core.cloud_deployer.validate_credentials", return_value={"render": {"connected": True}, "supabase": {"connected": True}}), \
              patch("core.cloud_deployer.ensure_supabase_runtime", return_value={"sql": {"connected": True}, "storage": {"bucket": "caldrexa-exports"}}), \
              patch("backend.server.api_provision_render_service", return_value={"status": "creating", "service_url": "https://caldrexa-cloud.onrender.com", "worker_id": "wrk_demo"}), \
-             patch("core.secrets_vault.set_secret"):
+             patch("core.secrets_vault.set_secret"), \
+             patch("backend.server._require_local_project_workspace"):
             response = client.post("/api/cloud/deploy/one-click", json={
                 "project_id": "abc",
                 "render_api_key": "render-key",

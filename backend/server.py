@@ -4421,7 +4421,8 @@ def api_pick_folder(request: Request):
 
 
 @app.post("/api/cloud/render/connect")
-def api_connect_render_account(payload: Dict[str, Any]):
+def api_connect_render_account(payload: Dict[str, Any], request: Request):
+    _require_local_project_workspace(request)
     import urllib.request
     api_key = (payload.get("api_key") or "").strip()
     if not api_key:
@@ -4460,7 +4461,8 @@ def api_connect_render_account(payload: Dict[str, Any]):
 
 
 @app.get("/api/cloud/deploy/status")
-def api_cloud_deploy_status():
+def api_cloud_deploy_status(request: Request):
+    _require_local_project_workspace(request)
     """Return provider connection state without returning any credential."""
     from core.secrets_vault import get_secret
     return {
@@ -4471,7 +4473,8 @@ def api_cloud_deploy_status():
 
 
 @app.post("/api/cloud/deploy/validate")
-def api_cloud_deploy_validate(payload: Dict[str, Any]):
+def api_cloud_deploy_validate(payload: Dict[str, Any], request: Request):
+    _require_local_project_workspace(request)
     """Validate both provider credentials before a deployment mutates anything."""
     from core.cloud_deployer import CloudDeploymentError, validate_credentials
     from core.secrets_vault import get_secret
@@ -4490,7 +4493,8 @@ def api_cloud_deploy_validate(payload: Dict[str, Any]):
 
 
 @app.post("/api/cloud/deploy/one-click")
-def api_cloud_deploy_one_click(payload: Dict[str, Any]):
+def api_cloud_deploy_one_click(payload: Dict[str, Any], request: Request):
+    _require_local_project_workspace(request)
     """Publish the complete Caldrexa runtime on Render and use Supabase for data."""
     from core.cloud_deployer import CloudDeploymentError, ensure_supabase_runtime, validate_credentials
     from core.secrets_vault import get_secret, set_secret
@@ -4534,7 +4538,7 @@ def api_cloud_deploy_one_click(payload: Dict[str, Any]):
             render_payload["worker_plan"] = payload.get("worker_plan")
         if payload.get("confirm_paid_worker") is True:
             render_payload["confirm_paid_worker"] = True
-        provisioned = api_provision_render_service(render_payload)
+        provisioned = api_provision_render_service(render_payload, request)
         return {"status": "published", "project_id": project_id, "validation": validation, "render": provisioned,
                 "supabase": supabase_runtime,
                 "steps": [
@@ -4547,7 +4551,8 @@ def api_cloud_deploy_one_click(payload: Dict[str, Any]):
 
 
 @app.post("/api/cloud/render/provision")
-def api_provision_render_service(payload: Dict[str, Any]):
+def api_provision_render_service(payload: Dict[str, Any], request: Request):
+    _require_local_project_workspace(request)
     import urllib.request
     import random, string
     from core.secrets_vault import get_secret, set_secret
