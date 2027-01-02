@@ -12,8 +12,10 @@
   <link rel="icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <link rel="preload" as="image" href="/hero_bg.jpg" />
+  <link rel="stylesheet" href="/styles.css?v=1" />
   <style>
     :root {
       --bg: #ffffff;
@@ -108,16 +110,16 @@
     /* Black PC Studio Display tilt */
     .pc-tilt-wrap {
       transform-style: flat;
-      will-change: transform;
       transition: transform 0.14s ease-out;
     }
 
-    /* Stage timer progress bar */
+    /* Stage timer progress bar (GPU-composited scaleX, zero layout) */
     @keyframes stageTimer {
-      from { width: 0%; }
-      to { width: 100%; }
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
     }
     .timer-fill {
+      transform-origin: left center;
       animation: stageTimer 12s linear forwards;
     }
 
@@ -152,7 +154,6 @@
       display: flex;
       width: max-content;
       animation: marqueeLTR 34s linear infinite;
-      will-change: transform;
     }
     .marquee-wrap:hover .marquee-track-ltr {
       animation-play-state: paused;
@@ -172,7 +173,6 @@
     }
     .anim-sweep {
       animation: monoSweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-      will-change: transform;
     }
     @keyframes geoaiPulse {
       0%, 100% { opacity: 0.25; transform: scale(0.95); }
@@ -198,7 +198,6 @@
     }
     .anim-contour {
       animation: contourFloat 4.5s ease-in-out infinite;
-      will-change: transform;
     }
     @keyframes layerDriftA {
       0%, 100% { transform: translate3d(0, 0, 0); }
@@ -208,8 +207,18 @@
       0%, 100% { transform: translate3d(0, 0, 0); }
       50% { transform: translate3d(0, 5px, 0); }
     }
-    .anim-layer-a { animation: layerDriftA 6s ease-in-out infinite; will-change: transform; }
-    .anim-layer-b { animation: layerDriftB 6.5s ease-in-out infinite; will-change: transform; }
+    .anim-layer-a { animation: layerDriftA 6s ease-in-out infinite; }
+    .anim-layer-b { animation: layerDriftB 6.5s ease-in-out infinite; }
+
+    /* Pause offscreen infinite animations to keep GPU/CPU idle */
+    .anim-paused,
+    .anim-paused * {
+      animation-play-state: paused !important;
+    }
+    section:not(#site-hero) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 640px;
+    }
 
     /* Respect user reduced-motion preference */
     @media (prefers-reduced-motion: reduce) {
@@ -234,7 +243,7 @@
   <header id="topNav" class="fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-200" />
+        <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-8 h-8 object-cover border border-slate-200" />
         <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
 
@@ -284,10 +293,10 @@
 
   <!-- 2. FULL-PAGE ORBITAL HERO VIDEO WITH SMOOTH LIGHT SCRIM -->
   <section id="site-hero" class="relative min-h-[85vh] md:min-h-screen flex flex-col justify-between pt-20 pb-14 md:pt-24 md:pb-24 px-4 sm:px-6 md:px-10 border-b border-slate-200 overflow-hidden bg-slate-100">
-    <video id="heroVideo" autoplay loop muted playsinline preload="auto"
+    <video id="heroVideo" loop muted playsinline preload="none" poster="/hero_bg.jpg"
            class="absolute inset-0 w-full h-full object-cover z-0">
-      <source src="/hero_loop.mp4?v=7" type="video/mp4" />
       <source src="/hero_loop.webm?v=7" type="video/webm" />
+      <source src="/hero_loop.mp4?v=7" type="video/mp4" />
     </video>
     <!-- Halftone dot-matrix sensor texture + subtle orbital scanline + smooth left-to-right light gradient -->
     <div class="absolute inset-0 z-0 halftone-overlay pointer-events-none"></div>
@@ -1096,12 +1105,17 @@
     }
 
     let pcAnimTimer = null;
+    let pcVisible = false;
+    let pcActiveTab = 'pc';
     function startPcLoop() {
       clearInterval(pcAnimTimer);
+      pcAnimTimer = null;
       requestAnimationFrame(drawPcWires);
+      if (!pcVisible || document.hidden) return;
       let step = 0;
       const steps = ['LOADING SPATIAL INPUTS...', 'PROCESSING WORKFLOW...', 'UPDATING DASHBOARD...', 'WORKFLOW COMPLETED'];
       pcAnimTimer = setInterval(() => {
+        if (!pcVisible || document.hidden) return;
         const el = document.getElementById('pcExecStatus');
         if (!el) return;
         el.textContent = steps[step % steps.length];
@@ -1116,9 +1130,10 @@
     };
 
     function showMedia(k, btn) {
+      pcActiveTab = k;
       document.getElementById('mediaStage').innerHTML = MEDIA_HTML[k] || MEDIA_HTML.pc;
       if (k === 'pc') startPcLoop();
-      else clearInterval(pcAnimTimer);
+      else { clearInterval(pcAnimTimer); pcAnimTimer = null; }
       document.querySelectorAll('.media-tab').forEach(b => {
         b.className = 'media-tab mono text-[11px] uppercase tracking-wider rounded-lg px-4 py-2 border border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900 cursor-pointer';
       });
@@ -1126,8 +1141,32 @@
         btn.className = 'media-tab mono text-[11px] uppercase tracking-wider rounded-lg px-4 py-2 bg-slate-900 text-white font-bold cursor-pointer';
       }
     }
-    showMedia('pc', document.querySelector('.media-tab'));
-    window.addEventListener('resize', drawPcWires);
+    let mediaInitialized = false;
+    function initMediaIfNeeded() {
+      if (mediaInitialized) return;
+      mediaInitialized = true;
+      showMedia('pc', document.querySelector('.media-tab'));
+    }
+    if ('IntersectionObserver' in window) {
+      const mEl = document.getElementById('mediaStage');
+      if (mEl) {
+        const mInitIo = new IntersectionObserver((entries) => {
+          if (entries[0] && entries[0].isIntersecting) {
+            initMediaIfNeeded();
+            mInitIo.disconnect();
+          }
+        }, { rootMargin: '350px 0px' });
+        mInitIo.observe(mEl);
+      }
+    } else {
+      initMediaIfNeeded();
+    }
+    let resizeWireRaf = null;
+    window.addEventListener('resize', () => {
+      if (!resizeWireRaf && pcActiveTab === 'pc' && pcVisible) {
+        resizeWireRaf = requestAnimationFrame(() => { resizeWireRaf = null; drawPcWires(); });
+      }
+    }, { passive: true });
 
     // 3-Stage Pipeline Selector
     const STAGES = [
@@ -1145,7 +1184,10 @@
       }
     ];
     let stageTimerHandle = null;
+    let stageVisible = false;
+    let currentStageIdx = 0;
     function selectStage(idx) {
+      currentStageIdx = idx;
       for (let i = 0; i < 3; i++) {
         const b = document.getElementById('stageBtn' + i);
         if (i === idx) {
@@ -1158,14 +1200,25 @@
       document.getElementById('stageDetailDesc').textContent = STAGES[idx].desc;
       const bar = document.getElementById('stageTimerBar');
       bar.classList.remove('timer-fill');
-      void bar.offsetWidth;
-      bar.classList.add('timer-fill');
+      requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add('timer-fill')));
       clearTimeout(stageTimerHandle);
-      stageTimerHandle = setTimeout(() => selectStage((idx + 1) % 3), 12000);
+      if (stageVisible && !document.hidden) {
+        stageTimerHandle = setTimeout(() => selectStage((idx + 1) % 3), 12000);
+      }
     }
-    selectStage(0);
+    if ('IntersectionObserver' in window && document.getElementById('stageTimerBar')) {
+      const sInitIo = new IntersectionObserver((entries) => {
+        if (entries[0] && entries[0].isIntersecting) {
+          selectStage(0);
+          sInitIo.disconnect();
+        }
+      }, { rootMargin: '300px 0px' });
+      sInitIo.observe(document.getElementById('stageTimerBar'));
+    } else {
+      selectStage(0);
+    }
 
-    // Google Auth status
+    // Defer Google Auth status check until browser is idle
     async function checkAuth() {
       try {
         const r = await fetch('/api/auth/google/status');
@@ -1185,92 +1238,177 @@
       await fetch('/api/auth/logout', { method: 'POST' });
       window.location.reload();
     }
-    checkAuth();
+    if ('requestIdleCallback' in window) {
+      requestIdleCallback(() => checkAuth(), { timeout: 1200 });
+    } else {
+      setTimeout(checkAuth, 120);
+    }
+
+    // Pause hero video & offscreen animations when not visible or tab is hidden
+    (function initVisibilityControllers() {
+      const hv = document.getElementById('heroVideo');
+      const saveData = navigator.connection && navigator.connection.saveData;
+      const lowCpu = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) || window.innerWidth < 768;
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (hv && (saveData || lowCpu || reduceMotion)) {
+        hv.pause();
+      } else if (hv) {
+        const startHeroVideo = () => {
+          if (!document.hidden && window.scrollY < window.innerHeight) {
+            hv.preload = 'metadata';
+            hv.play().catch(() => {});
+          }
+        };
+        if ('requestIdleCallback' in window) requestIdleCallback(startHeroVideo, { timeout: 1500 });
+        else setTimeout(startHeroVideo, 300);
+      }
+
+      if ('IntersectionObserver' in window) {
+        if (hv && !saveData && !lowCpu && !reduceMotion) {
+          new IntersectionObserver((entries) => {
+            const vis = entries[0] && entries[0].isIntersecting && !document.hidden;
+            if (vis) hv.play().catch(() => {});
+            else hv.pause();
+          }, { threshold: 0.05 }).observe(hv);
+        }
+
+        const mediaStageEl = document.getElementById('mediaStage');
+        if (mediaStageEl) {
+          new IntersectionObserver((entries) => {
+            pcVisible = !!(entries[0] && entries[0].isIntersecting);
+            if (pcVisible && pcActiveTab === 'pc') startPcLoop();
+            else { clearInterval(pcAnimTimer); pcAnimTimer = null; }
+          }, { threshold: 0.05 }).observe(mediaStageEl);
+        }
+
+        const stageBarEl = document.getElementById('stageTimerBar');
+        if (stageBarEl) {
+          new IntersectionObserver((entries) => {
+            stageVisible = !!(entries[0] && entries[0].isIntersecting);
+            clearTimeout(stageTimerHandle);
+            if (stageVisible && !document.hidden) {
+              stageTimerHandle = setTimeout(() => selectStage((currentStageIdx + 1) % 3), 12000);
+            }
+          }, { threshold: 0.05 }).observe(stageBarEl);
+        }
+
+        const animSections = document.querySelectorAll('section, .marquee-wrap');
+        const animIo = new IntersectionObserver((entries) => {
+          entries.forEach((e) => {
+            e.target.classList.toggle('anim-paused', !e.isIntersecting);
+          });
+        }, { rootMargin: '100px 0px' });
+        animSections.forEach((s) => animIo.observe(s));
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (hv) hv.pause();
+          clearInterval(pcAnimTimer);
+          clearTimeout(stageTimerHandle);
+        } else {
+          if (hv && !saveData && !lowCpu && !reduceMotion && window.scrollY < window.innerHeight) {
+            hv.play().catch(() => {});
+          }
+          if (pcVisible && pcActiveTab === 'pc') startPcLoop();
+          if (stageVisible) stageTimerHandle = setTimeout(() => selectStage((currentStageIdx + 1) % 3), 12000);
+        }
+      });
+    })();
 
     // Scroll reveal + Black Workstation Display scroll tilt
     const io = new IntersectionObserver((entries) => {
       entries.forEach(e => {
         if (e.isIntersecting) {
           e.target.classList.add('in');
-          setTimeout(drawPcWires, 250);
+          io.unobserve(e.target);
+          if (e.target.contains(document.getElementById('pcCanvas'))) {
+            requestAnimationFrame(drawPcWires);
+          }
         }
       });
     }, { threshold: 0.05 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
     (function initScrollMotionEngine() {
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const isMobile = window.innerWidth < 768;
+      const lowPower = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+                       (navigator.deviceMemory && navigator.deviceMemory <= 4);
+      if (reduceMotion || isMobile || lowPower) return;
+
       const pc = document.getElementById('pcTiltWrap');
       const hv = document.getElementById('heroVideo');
       const parallaxEls = Array.from(document.querySelectorAll('[data-parallax]'));
       const zoomEls = Array.from(document.querySelectorAll('[data-scroll-zoom]'));
       const satImgs = Array.from(document.querySelectorAll('.sat-tile img'));
-      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduceMotion) return;
 
-      let currentY = window.scrollY || 0;
-      let targetY = currentY;
-      let ticking = false;
+      const visibleSet = new Set();
+      if ('IntersectionObserver' in window) {
+        const visIo = new IntersectionObserver((entries) => {
+          entries.forEach((e) => {
+            if (e.isIntersecting) visibleSet.add(e.target);
+            else visibleSet.delete(e.target);
+          });
+        }, { rootMargin: '140px 0px' });
+        if (pc) visIo.observe(pc);
+        parallaxEls.forEach((el) => visIo.observe(el));
+        zoomEls.forEach((el) => visIo.observe(el));
+        satImgs.forEach((el) => visIo.observe(el));
+      } else {
+        if (pc) visibleSet.add(pc);
+        parallaxEls.forEach((el) => visibleSet.add(el));
+        zoomEls.forEach((el) => visibleSet.add(el));
+        satImgs.forEach((el) => visibleSet.add(el));
+      }
 
+      let rafPending = false;
       function applyScrollTransforms() {
-        currentY += (targetY - currentY) * 0.14;
+        rafPending = false;
+        const y = window.scrollY || 0;
         const vh = window.innerHeight || 800;
 
-        // Hero camera drift & smooth zoom
-        if (hv && currentY < vh * 1.25) {
-          const progress = Math.max(0, Math.min(1, currentY / vh));
-          const drift = progress * 56;
-          const scale = 1.0 + progress * 0.08;
-          hv.style.transform = `translate3d(0, ${drift.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        if (hv && y < vh * 1.25) {
+          const progress = Math.max(0, Math.min(1, y / vh));
+          hv.style.transform = `translate3d(0, ${(progress * 48).toFixed(1)}px, 0) scale(${(1.0 + progress * 0.06).toFixed(4)})`;
         }
 
-        // Studio display perspective reveal
-        if (pc) {
+        if (pc && visibleSet.has(pc)) {
           const rect = pc.getBoundingClientRect();
           const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh * 0.7)));
-          const angle = (1 - progress) * 6.0;
-          const scale = 0.965 + progress * 0.035;
+          const angle = (1 - progress) * 5.5;
+          const scale = 0.968 + progress * 0.032;
           pc.style.transform = `perspective(1400px) rotateX(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
         }
 
-        // Interconnected parallax layers
         for (const el of parallaxEls) {
+          if (!visibleSet.has(el)) continue;
           const rect = el.getBoundingClientRect();
-          if (rect.bottom < -120 || rect.top > vh + 120) continue;
           const norm = ((rect.top + rect.height * 0.5) / vh - 0.5) * 2;
           const range = parseFloat(el.dataset.parallax || '12');
-          el.style.transform = `translate3d(0, ${(norm * range).toFixed(2)}px, 0)`;
+          el.style.transform = `translate3d(0, ${(norm * range).toFixed(1)}px, 0)`;
         }
 
-        // Synchronized satellite & terrain zoom
         for (const img of zoomEls) {
+          if (!visibleSet.has(img)) continue;
           const rect = img.getBoundingClientRect();
-          if (rect.bottom < -100 || rect.top > vh + 100) continue;
           const vis = 1 - Math.abs((rect.top + rect.height * 0.5) / vh - 0.5);
           const maxZ = parseFloat(img.dataset.scrollZoom || '1.08');
           const z = 1.0 + Math.max(0, Math.min(1, vis)) * (maxZ - 1.0);
           img.style.transform = `scale(${z.toFixed(4)})`;
         }
 
-        // Subtle continuous zoom on checkerboard satellite tiles
         for (const simg of satImgs) {
+          if (!visibleSet.has(simg)) continue;
           const rect = simg.getBoundingClientRect();
-          if (rect.bottom < -80 || rect.top > vh + 80) continue;
           const p = Math.max(0, Math.min(1, (vh - rect.top) / (vh + rect.height)));
-          const z = 1.0 + p * 0.06;
-          simg.style.transform = `scale(${z.toFixed(4)})`;
-        }
-
-        if (Math.abs(targetY - currentY) > 0.35) {
-          requestAnimationFrame(applyScrollTransforms);
-        } else {
-          ticking = false;
+          simg.style.transform = `scale(${(1.0 + p * 0.06).toFixed(4)})`;
         }
       }
 
       window.addEventListener('scroll', () => {
-        targetY = window.scrollY || 0;
-        if (!ticking) {
-          ticking = true;
+        if (!rafPending) {
+          rafPending = true;
           requestAnimationFrame(applyScrollTransforms);
         }
       }, { passive: true });

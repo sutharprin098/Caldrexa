@@ -1,6 +1,7 @@
 /*
  * Copyright © 2027 Caldrexa AI. All rights reserved.
  * Minimal Monochrome Custom Cursor with Auto-Contrast, Magnetic Hover & Contextual States
+ * Performance-optimized: zero per-frame layout reflows, GPU-only transforms, cached hit-testing.
  */
 (function () {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -8,6 +9,14 @@
   if (isCoarse) return;
 
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lowPower = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ||
+                   (navigator.deviceMemory && navigator.deviceMemory <= 2);
+  if (reduceMotion || lowPower) return;
+
+  let initialized = false;
+  function bootCursor(firstEvent) {
+    if (initialized) return;
+    initialized = true;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -42,7 +51,7 @@
       mix-blend-mode: difference;
       opacity: 0;
       will-change: transform, opacity;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.16s ease;
     }
     #clx-cursor-dot {
       width: 6px;
@@ -55,14 +64,21 @@
       width: 28px;
       height: 28px;
       margin: -14px 0 0 -14px;
-      border-radius: 9999px;
-      border: 1.25px solid #ffffff;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.18s ease, width 0.2s cubic-bezier(0.16, 1, 0.3, 1), height 0.2s cubic-bezier(0.16, 1, 0.3, 1), margin 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-width 0.2s ease;
+    }
+    #clx-cursor-ring-shape {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 1.25px solid #ffffff;
+      transform: scale(1);
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: transform;
     }
     #clx-cursor-label {
+      position: relative;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: 7.5px;
       font-weight: 700;
@@ -70,26 +86,20 @@
       text-transform: uppercase;
       color: #ffffff;
       opacity: 0;
-      transition: opacity 0.15s ease;
+      transition: opacity 0.14s ease;
       user-select: none;
     }
-    #clx-cursor-ring.is-hover {
-      width: 40px;
-      height: 40px;
-      margin: -20px 0 0 -20px;
+    #clx-cursor-ring.is-hover #clx-cursor-ring-shape {
+      transform: scale(1.428);
     }
-    #clx-cursor-ring.is-context {
-      width: 54px;
-      height: 54px;
-      margin: -27px 0 0 -27px;
+    #clx-cursor-ring.is-context #clx-cursor-ring-shape {
+      transform: scale(1.928);
     }
     #clx-cursor-ring.is-context #clx-cursor-label {
       opacity: 1;
     }
-    #clx-cursor-ring.is-down {
-      width: 22px;
-      height: 22px;
-      margin: -11px 0 0 -11px;
+    #clx-cursor-ring.is-down #clx-cursor-ring-shape {
+      transform: scale(0.785);
     }
   `;
   document.head.appendChild(style);
@@ -101,6 +111,10 @@
   const ring = document.createElement('div');
   ring.id = 'clx-cursor-ring';
   ring.setAttribute('aria-hidden', 'true');
+
+  const shape = document.createElement('span');
+  shape.id = 'clx-cursor-ring-shape';
+  ring.appendChild(shape);
 
   const label = document.createElement('span');
   label.id = 'clx-cursor-label';
@@ -114,17 +128,18 @@
   let rx = -100, ry = -100;
   let visible = false;
   let rafId = null;
+  let lastTarget = null;
   let activeMagEl = null;
+  let activeMagRect = null;
 
   function render() {
-    const ease = reduceMotion ? 1 : 0.2;
-    rx += (mx - rx) * ease;
-    ry += (my - ry) * ease;
+    rx += (mx - rx) * 0.24;
+    ry += (my - ry) * 0.24;
 
     dot.style.transform = `translate3d(${mx}px, ${my}px, 0)`;
-    ring.style.transform = `translate3d(${rx.toFixed(2)}px, ${ry.toFixed(2)}px, 0)`;
+    ring.style.transform = `translate3d(${rx.toFixed(1)}px, ${ry.toFixed(1)}px, 0)`;
 
-    if (Math.abs(mx - rx) > 0.15 || Math.abs(my - ry) > 0.15) {
+    if (Math.abs(mx - rx) > 0.2 || Math.abs(my - ry) > 0.2) {
       rafId = requestAnimationFrame(render);
     } else {
       rx = mx;
@@ -135,6 +150,7 @@
   }
 
   function setVisible(show) {
+    if (visible === show) return;
     visible = show;
     const op = show ? '1' : '0';
     dot.style.opacity = op;
@@ -142,34 +158,46 @@
   }
 
   function updateState(target) {
+    if (target === lastTarget) return;
+    lastTarget = target;
     if (!target || !(target instanceof Element)) return;
 
-    // Preserve native cursor for text inputs, selects, and iframes
     if (target.closest('input, textarea, select, [contenteditable="true"], iframe')) {
       setVisible(false);
       return;
     }
-    if (!visible) setVisible(true);
+    setVisible(true);
 
     const dragEl = target.closest('[draggable="true"], [data-cursor="drag"]');
-    const mapEl = target.closest('[data-cursor="map"], #mediaStage');
-    const interactiveEl = target.closest('a, button, [role="button"], .media-tab, .stage-btn');
-    const imgEl = target.closest('.sat-tile, #verified-output img, #data-sources img');
+    const mapEl = !dragEl && target.closest('[data-cursor="map"], #mediaStage');
+    const interactiveEl = !dragEl && !mapEl && target.closest('a, button, [role="button"], .media-tab, .stage-btn');
+    const imgEl = !dragEl && !mapEl && !interactiveEl && target.closest('.sat-tile, #verified-output img, #data-sources img');
 
     ring.classList.remove('is-hover', 'is-context');
-    label.textContent = '';
 
     if (dragEl) {
       ring.classList.add('is-context');
-      label.textContent = 'DRAG';
+      if (label.textContent !== 'DRAG') label.textContent = 'DRAG';
     } else if (mapEl) {
       ring.classList.add('is-context');
-      label.textContent = 'EXPLORE';
+      if (label.textContent !== 'EXPLORE') label.textContent = 'EXPLORE';
     } else if (interactiveEl) {
       ring.classList.add('is-hover');
+      if (label.textContent) label.textContent = '';
     } else if (imgEl) {
       ring.classList.add('is-context');
-      label.textContent = 'VIEW';
+      if (label.textContent !== 'VIEW') label.textContent = 'VIEW';
+    } else if (label.textContent) {
+      label.textContent = '';
+    }
+
+    const mag = target.closest('a.rounded-lg, button, #navAuthBtn');
+    if (mag !== activeMagEl) {
+      resetMagnetic();
+      if (mag) {
+        activeMagEl = mag;
+        activeMagRect = mag.getBoundingClientRect();
+      }
     }
   }
 
@@ -177,6 +205,7 @@
     if (activeMagEl) {
       activeMagEl.style.transform = '';
       activeMagEl = null;
+      activeMagRect = null;
     }
   }
 
@@ -185,15 +214,11 @@
     my = e.clientY;
     updateState(e.target);
 
-    // Subtle magnetic pull on buttons & nav links
-    const mag = e.target instanceof Element ? e.target.closest('a.rounded-lg, button, #navAuthBtn') : null;
-    if (mag !== activeMagEl) resetMagnetic();
-    if (mag && !reduceMotion) {
-      const r = mag.getBoundingClientRect();
-      const dx = Math.max(-4, Math.min(4, (e.clientX - (r.left + r.width / 2)) * 0.12));
-      const dy = Math.max(-4, Math.min(4, (e.clientY - (r.top + r.height / 2)) * 0.18));
-      mag.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
-      activeMagEl = mag;
+    if (activeMagEl && activeMagRect) {
+      const r = activeMagRect;
+      const dx = Math.max(-4, Math.min(4, (mx - (r.left + r.width * 0.5)) * 0.12));
+      const dy = Math.max(-4, Math.min(4, (my - (r.top + r.height * 0.5)) * 0.18));
+      activeMagEl.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
     }
 
     if (!rafId) rafId = requestAnimationFrame(render);
@@ -201,6 +226,20 @@
 
   document.addEventListener('mousedown', () => ring.classList.add('is-down'), { passive: true });
   document.addEventListener('mouseup', () => ring.classList.remove('is-down'), { passive: true });
-  document.addEventListener('mouseleave', () => { setVisible(false); resetMagnetic(); }, { passive: true });
-  window.addEventListener('blur', () => { setVisible(false); resetMagnetic(); }, { passive: true });
+  document.addEventListener('mouseleave', () => { lastTarget = null; setVisible(false); resetMagnetic(); }, { passive: true });
+  window.addEventListener('blur', () => { lastTarget = null; setVisible(false); resetMagnetic(); }, { passive: true });
+  window.addEventListener('scroll', () => { if (activeMagEl) activeMagRect = activeMagEl.getBoundingClientRect(); }, { passive: true });
+
+  if (firstEvent) {
+    mx = firstEvent.clientX;
+    my = firstEvent.clientY;
+    rx = mx;
+    ry = my;
+    updateState(firstEvent.target);
+    dot.style.transform = `translate3d(${mx}px, ${my}px, 0)`;
+    ring.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+  }
+  } // end bootCursor
+
+  window.addEventListener('mousemove', bootCursor, { once: true, passive: true });
 })();

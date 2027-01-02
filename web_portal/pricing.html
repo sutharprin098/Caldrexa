@@ -10,8 +10,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Pricing — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=1" />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <style>
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
     .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.03em; }
@@ -30,7 +31,7 @@
   <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-300" />
+        <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-8 h-8 object-cover border border-slate-300" />
         <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
       <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-slate-700">
@@ -145,7 +146,7 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-slate-200">
         <div class="lg:col-span-5 space-y-4">
           <div class="flex items-center gap-3">
-            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-slate-200" />
+            <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-9 h-9 object-cover border border-slate-200" />
             <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA AI</span>
           </div>
           <div class="mono text-xs uppercase tracking-widest font-bold text-slate-600">ENTERPRISE GIS STUDIO &bull; CLOUD-READY TWINS</div>

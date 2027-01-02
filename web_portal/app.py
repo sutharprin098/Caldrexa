@@ -250,11 +250,22 @@ def _serve_html(filename: str) -> HTMLResponse:
             _HTML_CACHE[key] = (mtime, content)
     except Exception:
         content = p.read_text(encoding="utf-8")
-    return HTMLResponse(content=content, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(
+        content=content,
+        headers={
+            "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+            "Vary": "Accept-Encoding",
+        },
+    )
 
 
-def _serve_static_asset(path: Path, media_type: str | None = None):
-    headers = {"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"}
+def _serve_static_asset(path: Path, media_type: str | None = None, immutable: bool = False):
+    cc = (
+        "public, max-age=31536000, immutable"
+        if immutable
+        else "public, max-age=604800, stale-while-revalidate=2592000"
+    )
+    headers = {"Cache-Control": cc, "Vary": "Accept-Encoding"}
     if media_type:
         return FileResponse(path, media_type=media_type, headers=headers)
     return FileResponse(path, headers=headers)
@@ -264,6 +275,11 @@ def _serve_static_asset(path: Path, media_type: str | None = None):
 def health():
     url, key = _supabase_cfg()
     return {"status": "ok", "service": "caldrexa-web-auth", "supabase_configured": bool(url and key)}
+
+
+@app.get("/styles.css")
+def styles_css():
+    return _serve_static_asset(BASE_DIR / "styles.css", media_type="text/css", immutable=True)
 
 
 @app.get("/cursor.js")

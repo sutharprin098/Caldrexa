@@ -12,8 +12,9 @@
   <link rel="icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <link rel="stylesheet" href="/styles.css?v=1" />
   <style>
     html, body { scroll-behavior: smooth; overflow-x: hidden; }
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
@@ -49,7 +50,7 @@
   <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa AI" class="w-8 h-8 object-cover border border-slate-200" />
+        <img src="/logo.png" alt="Caldrexa AI" width="32" height="32" decoding="async" class="w-8 h-8 object-cover border border-slate-200" />
         <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
       <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-slate-600">
@@ -92,7 +93,7 @@
       </div>
 
       <div class="w-full aspect-[16/8] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-        <img data-scroll-zoom="1.08" src="/media/uc_carbon.jpg" alt="Satellite Methane & Carbon Monitoring" class="w-full h-full object-cover will-change-transform" />
+        <img loading="lazy" decoding="async" data-scroll-zoom="1.08" src="/media/uc_carbon.jpg" alt="Satellite Methane & Carbon Monitoring" class="w-full h-full object-cover will-change-transform" />
       </div>
     </section>
 
@@ -208,7 +209,7 @@
 
   <script>
     const io = new IntersectionObserver((entries) => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
     }, { threshold: 0.08 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 

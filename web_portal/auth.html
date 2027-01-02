@@ -10,8 +10,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Desktop Sign-In — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=1" />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <style>
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
     .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.03em; }
@@ -28,7 +29,7 @@
   <div class="w-full max-w-md bg-slate-50 border border-slate-200 p-8 space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <a href="/" class="flex items-center gap-3">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-300" />
+        <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-8 h-8 object-cover border border-slate-300" />
         <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA AI</span>
       </a>
       <span class="mono text-[10px] px-2.5 py-1 bg-slate-900 text-white font-bold uppercase">DESKTOP AUTH</span>
