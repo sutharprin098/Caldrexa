@@ -1,0 +1,11 @@
+{
+  "date": "2027-01-02",
+  "command": ".venv\\Scripts\\python.exe -m pytest -q tests/test_universal_data_engine.py -k 'local_laz or local_extended_formats_real_files'",
+  "result": "2 passed, 16 deselected, zero failures in 5.70 seconds",
+  "packages": {"laspy": "2.7.0", "lazrs": "0.8.2"},
+  "checks": [
+    "wrote and read an actual LAS 1.2 file through the Data node",
+    "wrote and read an actual lazrs-compressed LAZ file through the Data node",
+    "verified point count and Z minimum/maximum"
+  ]
+}

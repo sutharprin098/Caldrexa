@@ -1,6 +1,6 @@
 # Copyright © 2026 Caldrexa. All rights reserved.
 # Proprietary and confidential software.
-# Unauthorized copying, modification, or distribution is prohibited without written permission.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Run one live FreeLLMAPI self-healing and isolated Processing-node smoke check."""
 from __future__ import annotations
 

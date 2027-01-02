@@ -47,5 +47,8 @@ ui = ["**/*"]
 web_portal = ["**/*"]
 skills = ["**/*"]
 
+[tool.setuptools.exclude-package-data]
+"*" = ["**/__pycache__/*", "**/*.pyc", "**/*.pyo"]
+
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }

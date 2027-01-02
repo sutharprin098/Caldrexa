@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import struct
 import sys
 import types
 import urllib.error
@@ -196,24 +195,44 @@ def test_local_extended_formats_real_files(tmp_path: Path):
     assert r_gpq.status == "success"
     assert r_gpq.metrics["feature_count"] == 2
 
-    # 5. Binary LAS 1.2 LiDAR (.las)
+    # 5. Binary LAS 1.2 LiDAR written by laspy (.las)
+    import laspy
     las_path = tmp_path / "scan.las"
-    header = bytearray(227)
-    header[0:4] = b"LASF"
-    struct.pack_into("<BB", header, 24, 1, 2)  # v1.2
-    struct.pack_into("<IIBBH", header, 94, 227, 0, 227, 0, 20)
-    struct.pack_into("<I", header, 96, 227)  # offset to points
-    struct.pack_into("<BBH", header, 104, 0, 20, 0)
-    header[104] = 0
-    header[105] = 20  # point record len
-    struct.pack_into("<I", header, 107, 2)  # 2 points
-    struct.pack_into("<12d", header, 131, 0.01, 0.01, 0.01, 0.0, 0.0, 0.0, 77.2, 77.1, 28.7, 28.6, 250.0, 210.0)
-    pt1 = struct.pack("<iii", 7710, 2860, 21000) + b"\x00" * 8
-    pt2 = struct.pack("<iii", 7720, 2870, 25000) + b"\x00" * 8
-    las_path.write_bytes(bytes(header) + pt1 + pt2)
+    las_header = laspy.LasHeader(point_format=3, version="1.2")
+    las_header.scales = np.array([0.01, 0.01, 0.01])
+    las_header.offsets = np.array([0.0, 0.0, 0.0])
+    cloud = laspy.LasData(las_header)
+    cloud.x = np.array([77.1, 77.2])
+    cloud.y = np.array([28.6, 28.7])
+    cloud.z = np.array([210.0, 250.0])
+    cloud.write(las_path)
     r_las = node.run({}, {"adapter": "local", "file_path": str(las_path)}, ctx)
     assert r_las.status == "success"
     assert r_las.metrics["point_count"] == 2
+
+
+def test_local_laz_reads_real_lazrs_compressed_points(tmp_path: Path):
+    import laspy
+    import numpy as np
+
+    ctx = ExecutionContext(run_id="laz", job_id="laz", node_id="laz", work_dir=str(tmp_path))
+    node = DataNode()
+    header = laspy.LasHeader(point_format=3, version="1.2")
+    header.scales = np.array([0.01, 0.01, 0.01])
+    header.offsets = np.array([0.0, 0.0, 0.0])
+    cloud = laspy.LasData(header)
+    cloud.x = np.array([77.1, 77.2])
+    cloud.y = np.array([28.5, 28.6])
+    cloud.z = np.array([210.0, 250.0])
+    path = tmp_path / "compressed.laz"
+    cloud.write(path, do_compress=True)
+
+    result = node.run({}, {"adapter": "local", "file_path": str(path)}, ctx)
+
+    assert result.status == "success"
+    assert result.metrics["point_count"] == 2
+    assert result.metrics["z_min"] == pytest.approx(210.0)
+    assert result.metrics["z_max"] == pytest.approx(250.0)
 
 
 def test_local_geoparquet_uses_upstream_aoi_and_refuses_unfiltered_fallback(tmp_path: Path):
