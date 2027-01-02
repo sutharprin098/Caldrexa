@@ -591,6 +591,8 @@ async def upload_custom_image(request: Request, file: UploadFile = File(...), no
     safe_name = os.path.basename(file.filename or "image.png").replace(" ", "_")
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename")
+    if os.path.splitext(safe_name)[1].lower() not in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}:
+        raise HTTPException(status_code=415, detail="Only raster image uploads are supported")
     upload_root = os.path.realpath(UPLOAD_DIR)
     os.makedirs(upload_root, exist_ok=True)
     file_name = f"{uuid.uuid4().hex}_{safe_name}"

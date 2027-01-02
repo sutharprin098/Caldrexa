@@ -79,6 +79,14 @@ def test_substudio_upload_is_atomic_bounded_and_uses_unique_names(tmp_path: Path
     monkeypatch.delenv("CALDREXA_API_TOKEN", raising=False)
     client = TestClient(server.app)
 
+    active_content = client.post(
+        "/api/substudio/upload-image",
+        data={"node_id": "node-1"},
+        files={"file": ("preview.html", b"<script>alert(1)</script>", "text/html")},
+    )
+    assert active_content.status_code == 415
+    assert not upload_dir.exists() or list(upload_dir.iterdir()) == []
+
     rejected = client.post(
         "/api/substudio/upload-image",
         data={"node_id": "node-1"},
