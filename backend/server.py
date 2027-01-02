@@ -2264,18 +2264,21 @@ class ProjectFileWriteRequest(BaseModel):
     content: str
 
 
-def _require_local_project_workspace(request: Request) -> None:
-    """Keep legacy host-filesystem project routes off hosted deployments."""
-    hosted = any(
+def _is_hosted_runtime() -> bool:
+    return any(
         os.environ.get(key, "").strip().lower() in {"1", "true", "yes", "on"}
         for key in ("RENDER", "VERCEL", "DYNO", "K_SERVICE", "WEBSITE_INSTANCE_ID", "CALDREXA_REMOTE_MODE")
     ) or os.environ.get("CALDREXA_SITE_MODE", "").strip().lower() == "studio" or os.environ.get(
         "CALDREXA_WEB_ONLY", ""
     ).strip().lower() in {"1", "true", "yes", "on"}
-    if hosted:
+
+
+def _require_local_project_workspace(request: Request) -> None:
+    """Keep host filesystem and local configuration actions off hosted deployments."""
+    if _is_hosted_runtime():
         raise HTTPException(
             status_code=403,
-            detail="Host filesystem project access is available only in the local Caldrexa app.",
+            detail="Host filesystem and local configuration actions are available only in the local Caldrexa app.",
         )
 
     from core.python_packages import validate_local_package_request
@@ -5351,11 +5354,12 @@ async def api_provider_gateway(request: Request):
 
 @app.post("/api/auth/logout")
 def api_auth_logout():
-    try:
-        from core.secrets_vault import set_secret
-        set_secret("CALDREXA_DESKTOP_SESSION", "")
-    except Exception:
-        pass
+    if not _is_hosted_runtime():
+        try:
+            from core.secrets_vault import set_secret
+            set_secret("CALDREXA_DESKTOP_SESSION", "")
+        except Exception:
+            pass
     resp = JSONResponse({"status": "logged_out"})
     resp.delete_cookie("caldrexa_user")
     return resp
@@ -5426,14 +5430,15 @@ async def api_redeem_desktop_code(request: Request):
         # field only for clients that expect it, but do not expire local login.
         "exp": int(time.time()) + 86400 * 3650,
     }
-    try:
-        from core.secrets_vault import set_secret
-        set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user_obj))
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail="Activation was verified, but this device could not save the sign-in session. Check app-data permissions and try a fresh code.",
-        ) from exc
+    if not _is_hosted_runtime():
+        try:
+            from core.secrets_vault import set_secret
+            set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user_obj))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500,
+                detail="Activation was verified, but this device could not save the sign-in session. Check app-data permissions and try a fresh code.",
+            ) from exc
 
     b64 = _desktop_sign_user(user_obj)
     resp = JSONResponse({"status": "authenticated", "user": user_obj})
@@ -5520,15 +5525,16 @@ def _desktop_cookie_user(request: Request):
                 return user
         except Exception:
             pass
-    try:
-        from core.secrets_vault import get_secret
-        saved = get_secret("CALDREXA_DESKTOP_SESSION")
-        if saved:
-            u = json.loads(saved)
-            if u.get("email") and (not u.get("exp") or int(u.get("exp", 0)) > int(time.time())):
-                return u
-    except Exception:
-        pass
+    if not _is_hosted_runtime():
+        try:
+            from core.secrets_vault import get_secret
+            saved = get_secret("CALDREXA_DESKTOP_SESSION")
+            if saved:
+                u = json.loads(saved)
+                if u.get("email") and (not u.get("exp") or int(u.get("exp", 0)) > int(time.time())):
+                    return u
+        except Exception:
+            pass
     return None
 
 
