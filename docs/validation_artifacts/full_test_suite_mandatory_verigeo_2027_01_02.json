@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T03:59:46Z",
+  "git_commit": "095ed06",
+  "command": "python -m pytest -q",
+  "python": "3.11.15 project venv",
+  "exit_code": 0,
+  "passed": 380,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 247.75,
+  "scope": "Entire repository suite after VeriGeo was changed from optional strict-only enforcement to default rejection across the worker, pipeline executor, dynamic execution, test-step API, and MCP execution paths. Invalid result payloads are suppressed."
+}

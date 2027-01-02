@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 03:48 UTC**.
+Last updated: **2027-01-02 03:59 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -15,6 +15,8 @@ Last updated: **2027-01-02 03:48 UTC**.
 - Follow-up audits fixed four concrete gaps on the development branch: the background worker now fails closed if mandatory VeriGeo raises (81bcb44; focused fail-closed test and existing worker-path connectivity test passed); COG manifests now report measured HTTP range bytes (dfaa3b0; 12 focused tests passed); Crossref JATS abstracts now feed literature relevance ranking (1650031; 17 literature tests passed); and the Studio guided tour now reflects six universal nodes and unified chat (b311ac8; 5 architecture tests passed). These targeted checks do not establish full requirement coverage.
 - The complete repository suite was rerun at commit cfd2ddc after those changes: 379 passed, 17 subtests, 34 warnings, zero failures in 286.87 seconds. Evidence: [full_test_suite_followup_2027_01_02.json](validation_artifacts/full_test_suite_followup_2027_01_02.json).
 - A second full repository run at commit d5470e7, after local GeoParquet AOI handling and the GeoPandas dependency-floor change, passed **380 tests, 17 subtests, 34 warnings, zero failures in 287.99 seconds**. Evidence: [full_test_suite_geoparquet_2027_01_02.json](validation_artifacts/full_test_suite_geoparquet_2027_01_02.json).
+- A third full suite at commit 095ed06 passed **380 tests, 17 subtests, 34 warnings, zero failures in 247.75 seconds** after VeriGeo rejection was made mandatory across the API, pipeline, and MCP paths. The run verifies that invalid output payloads are suppressed. Evidence: [full_test_suite_mandatory_verigeo_2027_01_02.json](validation_artifacts/full_test_suite_mandatory_verigeo_2027_01_02.json).
+- The Studio AI-key manual, first-pipeline tutorial, and empty-response fallback now describe unified chat. The Studio architecture suite passed **5 tests** after these copy/default changes.
 
 ## Browser, conversational editing, and execution
 
