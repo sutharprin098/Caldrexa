@@ -4370,13 +4370,15 @@ def publish_project_designer(project_id: str, payload: Dict[str, Any]):
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
 
 @app.get("/api/system/workspace-dir")
-def api_get_workspace_dir():
+def api_get_workspace_dir(request: Request):
+    _require_local_project_workspace(request)
     from core.project_store import get_projects_root, PROJECTS_ROOT
     return {"workspace_dir": get_projects_root(), "default_dir": PROJECTS_ROOT}
 
 
 @app.post("/api/system/workspace-dir")
-def api_set_workspace_dir(payload: Dict[str, Any]):
+def api_set_workspace_dir(payload: Dict[str, Any], request: Request):
+    _require_local_project_workspace(request)
     import shutil
     from core.project_store import get_projects_root, set_projects_root
     new_dir = (payload.get("workspace_dir") or "").strip()
@@ -4394,7 +4396,8 @@ def api_set_workspace_dir(payload: Dict[str, Any]):
 
 
 @app.post("/api/system/pick-folder")
-def api_pick_folder():
+def api_pick_folder(request: Request):
+    _require_local_project_workspace(request)
     import subprocess
     ps = (
         "Add-Type -AssemblyName System.Windows.Forms; "
@@ -4896,7 +4899,8 @@ _LIVE_TUNNEL: Dict[str, Any] = {"proc": None, "public_url": None}
 
 
 @app.get("/api/system/share-live")
-def api_get_share_live(project_id: str = "001"):
+def api_get_share_live(request: Request, project_id: str = "001"):
+    _require_local_project_workspace(request)
     proc = _LIVE_TUNNEL.get("proc")
     alive = proc is not None and proc.poll() is None
     url = _LIVE_TUNNEL.get("public_url") if alive else None
@@ -4909,7 +4913,8 @@ def api_get_share_live(project_id: str = "001"):
 
 
 @app.post("/api/system/share-live")
-def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
+def api_start_share_live(request: Request, payload: Optional[Dict[str, Any]] = None):
+    _require_local_project_workspace(request)
     import re, shutil, subprocess
     pid = ((payload or {}).get("project_id") or "001").strip()
     proc = _LIVE_TUNNEL.get("proc")
@@ -4955,7 +4960,8 @@ def api_start_share_live(payload: Optional[Dict[str, Any]] = None):
 
 
 @app.post("/api/system/share-stop")
-def api_stop_share_live():
+def api_stop_share_live(request: Request):
+    _require_local_project_workspace(request)
     proc = _LIVE_TUNNEL.get("proc")
     if proc is not None and proc.poll() is None:
         proc.terminate()

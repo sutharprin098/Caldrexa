@@ -88,8 +88,14 @@ class TestProjectWorkspace(unittest.TestCase):
                 client.post("/api/freellmapi/config", json={"api_key": "x"}),
                 client.post("/api/openrouter/test"),
                 client.post("/api/freellmapi/test"),
+                client.get("/api/system/workspace-dir"),
+                client.post("/api/system/workspace-dir", json={"workspace_dir": "C:/hosted"}),
+                client.post("/api/system/pick-folder"),
+                client.get("/api/system/share-live"),
+                client.post("/api/system/share-live", json={"port": 8767}),
+                client.post("/api/system/share-stop"),
             )
-        self.assertEqual([response.status_code for response in calls], [403] * 25)
+        self.assertEqual([response.status_code for response in calls], [403] * 31)
 
     def test_legacy_swarm_and_unsandboxed_project_test_routes_are_removed(self):
         with TestClient(server.app) as client:

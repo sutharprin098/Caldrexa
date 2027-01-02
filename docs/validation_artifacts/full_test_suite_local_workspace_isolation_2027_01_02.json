@@ -1,6 +1,6 @@
 {
   "recorded_on": "2027-01-02",
-  "source_commit": "fb6db55",
+  "source_commit": "b03c639",
   "focused_suite": {
     "command": "python -m pytest -q tests\\test_project_workspace.py tests\\test_portal_and_studio_features.py",
     "passed": 8,
@@ -15,7 +15,7 @@
     "subtests_passed": 17,
     "failed": 0,
     "warnings": 34,
-    "duration_seconds": 176.87
+    "duration_seconds": 186.29
   },
   "sensitive_settings_suite": {
     "command": "python -m pytest -q tests\\test_project_workspace.py tests\\test_gee_auth.py tests\\test_n8n_workflow_compat.py tests\\test_portal_and_studio_features.py tests\\test_provider_gateway_context.py",
@@ -27,7 +27,7 @@
   },
   "verified_behaviors": [
     "Host filesystem project and local filesystem APIs reject hosted deployments before reading or mutating files.",
-    "Hosted mode rejects project open/list/read/write/dashboard and local fs list/read/write routes with HTTP 403.",
+    "Hosted mode rejects project open/list/read/write/dashboard, local fs list/read/write, workspace-root read/write, folder-picker, and local tunnel control routes with HTTP 403.",
     "Hosted mode rejects local connection save/load/reset/test, local secret-vault list/save/delete, Replicate credential test, and local AI-provider key/config mutations with HTTP 403.",
     "Local workspace file semantics remain covered, including traversal rejection and API read/write behavior under a local test harness.",
     "The Studio Chromium workflow and the full repository suite pass after this route hardening."
