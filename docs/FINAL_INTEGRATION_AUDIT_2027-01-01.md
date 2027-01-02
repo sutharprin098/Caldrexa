@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 03:46 UTC**.
+Last updated: **2027-01-02 03:48 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -31,7 +31,7 @@ Last updated: **2027-01-02 03:46 UTC**.
 
 ## Performance, resilience, and cost
 
-- Recorded local performance includes the 50-node DAG above, windowed COG and cache timings, and a 50-run small-workflow stress loop. The Jan 1 soak stopped after cycle 519 at 2027-01-01T18:10:45Z, after less than 9 hours; it does **not** satisfy the 24-hour gate. The old execution session was no longer addressable and no soak process remained; the available evidence does not establish the operating-system-level cause. The Jan 2 run is recorded in [`soak_24h_goal_verified_2027_01_02.jsonl`](validation_artifacts/soak_24h_goal_verified_2027_01_02.jsonl). A Task Scheduler owned supervisor (PID 2908 at the 03:20 UTC checkpoint) adopted it without restarting the soak, persists state/events under the ignored local `soak_supervisor` directory, starts at current-user logon, and has three one-minute task-level retries configured with a 30-hour task limit. Duplicate invocation was verified to exit without changing the active soak process IDs or restart count. At the checkpoint, cycle 17 passed, cumulative failures were zero, and restarts were zero. The 24-hour gate remains open until the complete run log is audited.
+- Recorded local performance includes the 50-node DAG above, windowed COG and cache timings, and a 50-run small-workflow stress loop. The Jan 1 soak stopped after cycle 519 at 2027-01-01T18:10:45Z, after less than 9 hours; it does **not** satisfy the 24-hour gate. The old execution session was no longer addressable and no soak process remained; the available evidence does not establish the operating-system-level cause. The Jan 2 run is recorded in [soak_24h_goal_verified_2027_01_02.jsonl](validation_artifacts/soak_24h_goal_verified_2027_01_02.jsonl). Its Task Scheduler supervisor exited with 0xC000013A while the original soak processes continued; the Task Scheduler Operational log was disabled and could not be enabled without elevation, so the supervisor termination cause remains unknown. A five-minute recovery trigger (26-hour duration) plus current-user logon trigger is now registered; Task Scheduler restarted the supervisor (PID 4880 at 03:47 UTC), which adopted the same soak PIDs without restarting the soak. At the checkpoint, cycle 45 passed, cumulative failures were zero, and soak restarts were zero. Duplicate supervisor invocation was also verified to exit without changing the active soak process IDs or restart count. The 24-hour gate remains open until the complete run log is audited.
 - No paid subscription was activated during these checks. **Actual provider, infrastructure, and LLM dollar costs were not measured**, so production cost is unknown and is not claimed to be $0. The direct live LLM smoke result is [`live_llm_smoke_2027_01_01.json`](validation_artifacts/live_llm_smoke_2027_01_01.json).
 
 ## Security and packaging
