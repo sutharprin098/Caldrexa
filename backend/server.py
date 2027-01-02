@@ -424,9 +424,10 @@ def execute_dynamic_code(req: DynamicExecutionRequest):
         if "result" in res:
             res["result"] = repaired_out
         res["verigeo_verification"] = vr.to_dict()
-        if not vr.ok and str((req.config or {}).get("strict_verigeo") or "").lower() in {"1", "true", "yes"}:
+        if not vr.ok:
             res["status"] = "error"
             res["error"] = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
+            res.pop("result", None)
     return res
 
 @app.post("/api/execute/pipeline")
@@ -444,7 +445,6 @@ def execute_test_step(req: TestStepRequest):
     start = time.time()
     logs: List[str] = []
     node_id = str(node.get("id") or "test")
-    strict_verigeo = str(config.get("strict_verigeo") or "").lower() in {"1", "true", "yes"}
     try:
         gas_agent_id = node_data.get('gas_agent') or node.get('gas_agent')
         if gas_agent_id or node.get('type') == 'gas_agent' or node_data.get('category') == 'GAS':
@@ -455,12 +455,13 @@ def execute_test_step(req: TestStepRequest):
             gas_res = bridge.execute_gas_task(aid, instructions, config)
             gas_res, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(node_id, gas_res)
             duration_ms = round((time.time() - start) * 1000, 1)
+            invalid_output = not vr.ok
             return {
-                "status": "error" if (strict_verigeo and not vr.ok) else "success",
+                "status": "failed" if invalid_output else "success",
                 "duration_ms": duration_ms,
-                "output": gas_res,
+                "output": {} if invalid_output else gas_res,
                 "verigeo_verification": vr.to_dict(),
-                "error": ("; ".join(f.message for f in vr.errors) if (strict_verigeo and not vr.ok) else None),
+                "error": ("; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed.") if invalid_output else None,
             }
 
         node_type = node_data.get("node_type") or node.get("type")
@@ -486,13 +487,13 @@ def execute_test_step(req: TestStepRequest):
             duration_ms = round((time.time() - start) * 1000, 1)
             status_val = node_res.status
             err_val = node_res.error
-            if strict_verigeo and not vr.ok and status_val in {"success", "completed"}:
+            if not vr.ok and status_val in {"success", "completed"}:
                 status_val = "failed"
                 err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
             return {
                 "status": status_val,
                 "duration_ms": duration_ms,
-                "output": verified_outputs,
+                "output": {} if not vr.ok else verified_outputs,
                 "preview": node_res.preview,
                 "metrics": node_res.metrics,
                 "summary": node_res.summary,
@@ -521,13 +522,13 @@ def execute_test_step(req: TestStepRequest):
         duration_ms = round((time.time() - start) * 1000, 1)
         status_val = res.get("status", "success")
         err_val = res.get("error")
-        if strict_verigeo and not vr.ok and status_val in {"success", "completed"}:
+        if not vr.ok and status_val in {"success", "completed"}:
             status_val = "error"
             err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
         return {
             "status": status_val,
             "duration_ms": duration_ms,
-            "output": verified_out,
+            "output": {} if not vr.ok else verified_out,
             "verigeo_verification": vr.to_dict(),
             "error": redact_log_message(err_val) if err_val else None,
         }

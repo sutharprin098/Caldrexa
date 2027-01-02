@@ -47,9 +47,10 @@ def caldrexa_execute_code(code: str, config_json: str = "{}") -> str:
         if "result" in result:
             result["result"] = repaired_out
         result["verigeo_verification"] = vr.to_dict()
-        if not vr.ok and str((config or {}).get("strict_verigeo") or "").lower() in {"1", "true", "yes"}:
+        if not vr.ok:
             result["status"] = "error"
             result["error"] = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
+            result.pop("result", None)
     return json.dumps(result, indent=2)
 
 @server.tool()

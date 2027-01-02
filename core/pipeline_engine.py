@@ -68,7 +68,6 @@ class CaldrexaPipelineExecutor:
         max_retries = max(0, int(context.get("max_retries", 0) or 0))
         max_workers = max(1, min(int(context.get("max_parallel_workers", 4) or 4), 16))
         # Scientific verification is mandatory on every pipeline execution path.
-        verify_verigeo = True
 
         node_map = {n["id"]: n for n in nodes}
         node_titles = {
@@ -146,32 +145,27 @@ class CaldrexaPipelineExecutor:
                         log_entry["status"] = "skipped"
                         skipped_nodes.add(node_id)
                     else:
-                        if verify_verigeo:
-                            try:
-                                from core.verigeo.runtime import VeriGeoRuntimeMiddleware
-                                verifier = VeriGeoRuntimeMiddleware(
-                                    repair_policy=str(context.get("verigeo_repair_policy") or "safe"),
-                                    project_id=context.get("project_id"),
-                                    run_id=context["run_id"],
-                                )
-                                node_output, vr = verifier.verify_and_repair_node_output(
-                                    node_id, node_output, context_meta=context
-                                )
-                                vr_dict = vr.to_dict()
-                                log_entry["verigeo"] = {
-                                    "ok": vr.ok,
-                                    "errors": len(vr.errors),
-                                    "warnings": len(vr.warnings),
-                                    "repairs": len(vr.repairs),
-                                }
-                                strict_cfg = str(node_config.get("strict_verigeo") or "").lower() in {"1", "true", "yes"}
-                                if not vr.ok and (context.get("verigeo_strict", False) or strict_cfg):
-                                    raise RuntimeError(
-                                        "VeriGeo scientific verification failed: "
-                                        + "; ".join(f.message for f in vr.errors[:3])
-                                    )
-                            except ImportError:
-                                pass
+                        from core.verigeo.runtime import VeriGeoRuntimeMiddleware
+                        verifier = VeriGeoRuntimeMiddleware(
+                            repair_policy=str(context.get("verigeo_repair_policy") or "safe"),
+                            project_id=context.get("project_id"),
+                            run_id=context["run_id"],
+                        )
+                        node_output, vr = verifier.verify_and_repair_node_output(
+                            node_id, node_output, context_meta=context
+                        )
+                        vr_dict = vr.to_dict()
+                        log_entry["verigeo"] = {
+                            "ok": vr.ok,
+                            "errors": len(vr.errors),
+                            "warnings": len(vr.warnings),
+                            "repairs": len(vr.repairs),
+                        }
+                        if not vr.ok:
+                            raise RuntimeError(
+                                "VeriGeo scientific verification failed: "
+                                + "; ".join(f.message for f in vr.errors[:3])
+                            )
                         if isinstance(node_output, dict):
                             enriched = enrich_result_with_items({"outputs": node_output})
                             log_entry.setdefault("executionData", enriched.get("executionData"))

@@ -167,7 +167,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
                 "node": {
                     "id": "py1",
                     "type": "python_process",
-                    "data": {"node_type": "python_process", "config": {"code": bad_code, "strict_verigeo": True}},
+                    "data": {"node_type": "python_process", "config": {"code": bad_code}},
                 },
                 "input_data": {},
             },
@@ -177,11 +177,12 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertIn("verigeo_verification", step_body)
         self.assertFalse(step_body["verigeo_verification"]["ok"])
         self.assertEqual(step_body["status"], "failed")
+        self.assertEqual(step_body["output"], {})
         joined_logs = "\n".join(step_body.get("logs") or [])
         self.assertNotIn("super_secret_token_999", joined_logs)
         self.assertIn("[REDACTED]", joined_logs)
 
-        # 2. /api/execute/dynamic attaches VeriGeo verification and enforces strict_verigeo
+        # 2. /api/execute/dynamic attaches VeriGeo verification and rejects invalid output by default.
         dyn_resp = client.post(
             "/api/execute/dynamic",
             json={
@@ -190,7 +191,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     "    return {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
                 ),
                 "inputs": {},
-                "config": {"strict_verigeo": True},
+                "config": {},
             },
         )
         self.assertEqual(dyn_resp.status_code, 200)
@@ -198,6 +199,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertIn("verigeo_verification", dyn_body)
         self.assertFalse(dyn_body["verigeo_verification"]["ok"])
         self.assertEqual(dyn_body["status"], "error")
+        self.assertNotIn("result", dyn_body)
 
         # 3. /api/gas/invoke connects cleanly via CaldrexaGasBridge.dispatch_to_agent
         gas_list = client.get("/api/gas/agents").json()
@@ -698,8 +700,8 @@ class TestFullConnectivityAudit(unittest.TestCase):
             "    bad_fc = {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
             "    return {'outputs': {'result': {'geojson': bad_fc}}}\n"
         )
-        nodes = [{"id": "p1", "type": "python_process", "data": {"node_type": "python_process", "config": {"code": bad_code, "strict_verigeo": True}}}]
-        # Even if caller passes verify_verigeo=False, VeriGeo must still run and block strict invalid geometry
+        nodes = [{"id": "p1", "type": "python_process", "data": {"node_type": "python_process", "config": {"code": bad_code}}}]
+        # Even if caller passes verify_verigeo=False, VeriGeo must still run and reject invalid geometry.
         res = CaldrexaPipelineExecutor().execute_graph(nodes, [], context={"verify_verigeo": False})
         self.assertEqual(res["status"], "failed")
         self.assertIn("p1", res.get("verigeo_reports", {}))
@@ -708,15 +710,16 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertNotIn("secret_leak_abc", log_blob)
         self.assertIn("[REDACTED]", log_blob)
 
-        # MCP caldrexa_execute_code enforces VeriGeo and strict_verigeo
+        # MCP caldrexa_execute_code enforces VeriGeo and rejects invalid output by default.
         mcp_code = (
             "def execute_node(inputs=None, user_files=None, config=None):\n"
             "    return {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
         )
-        mcp_res = json.loads(mcp_server.caldrexa_execute_code(mcp_code, json.dumps({"strict_verigeo": True})))
+        mcp_res = json.loads(mcp_server.caldrexa_execute_code(mcp_code, "{}"))
         self.assertEqual(mcp_res["status"], "error")
         self.assertIn("verigeo_verification", mcp_res)
         self.assertFalse(mcp_res["verigeo_verification"]["ok"])
+        self.assertNotIn("result", mcp_res)
 
         # MCP caldrexa_train_model never returns fabricated training metrics
         train_res = json.loads(mcp_server.caldrexa_train_model("n1"))
