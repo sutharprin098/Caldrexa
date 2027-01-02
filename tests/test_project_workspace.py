@@ -99,8 +99,10 @@ class TestProjectWorkspace(unittest.TestCase):
                 client.post("/api/cloud/deploy/validate", json={"supabase_project_ref": "abcde"}),
                 client.post("/api/cloud/deploy/one-click", json={"project_id": "x"}),
                 client.post("/api/cloud/render/provision", json={"api_key": "x"}),
+                client.get("/api/supabase/status"),
+                client.post("/api/supabase/init"),
             )
-        self.assertEqual([response.status_code for response in calls], [403] * 36)
+        self.assertEqual([response.status_code for response in calls], [403] * 38)
 
     def test_legacy_swarm_and_unsandboxed_project_test_routes_are_removed(self):
         with TestClient(server.app) as client:

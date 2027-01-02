@@ -5494,14 +5494,16 @@ def _desktop_sb_req(method: str, path: str, payload=None, extra_headers=None):
 
 
 @app.get("/api/supabase/status")
-def api_supabase_status():
+def api_supabase_status(request: Request):
+    _require_local_project_workspace(request)
     from core.supabase_schema import check_supabase_tables
     url, key = _desktop_sb_cfg()
     return check_supabase_tables(url, key)
 
 
 @app.post("/api/supabase/init")
-def api_supabase_init():
+def api_supabase_init(request: Request):
+    _require_local_project_workspace(request)
     from core.supabase_schema import check_supabase_tables, ensure_supabase_schema
     res = ensure_supabase_schema(force=True)
     url, key = _desktop_sb_cfg()
