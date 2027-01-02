@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 04:03 UTC**.
+Last updated: **2027-01-02 04:22 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -29,6 +29,7 @@ Last updated: **2027-01-02 04:03 UTC**.
 - VeriGeo’s deterministic known-truth benchmark reports **99.82% overall** across the listed synthetic/known-truth domains. This is a software benchmark result, not a claim of real-world scientific accuracy. The per-domain figures and metrics are in [`production_validation_summary.json`](validation_artifacts/production_validation_summary.json).
 - A live Planetary Computer COG test read a 180×180 AOI window, avoided **99.69%** of the full-scene bytes, and hit cache on repeat. Evidence: [`live_cog_aoi_streaming_2027_01_01.json`](validation_artifacts/live_cog_aoi_streaming_2027_01_01.json) and the container run [`docker_stac_cog_runtime_2027_01_01.json`](validation_artifacts/docker_stac_cog_runtime_2027_01_01.json).
 - Live connector and literature-provider evidence is recorded in [`open_connectors_live_validation_2027_01_01.json`](validation_artifacts/open_connectors_live_validation_2027_01_01.json), [`scientific_literature_live_strict_audit_2027_01_01.json`](validation_artifacts/scientific_literature_live_strict_audit_2027_01_01.json), and [`scientific_literature_live_fallback_audit_2027_01_01.json`](validation_artifacts/scientific_literature_live_fallback_audit_2027_01_01.json). Credential-blocked providers and licensing limits remain separate from successful public-provider tests.
+- Commercial catalog gateway work now sends Maxar (using its documented `maxar-api-key` header), ICEYE, and Capella requests through fixed-host, fixed-path Supabase routes backed by per-user encrypted credentials; workflow submission seals their credentials into the signed run context. Provider calls remain credential-gated. Airbus and BlackSky stay disabled in gateway-required mode pending verified auth/request contracts. Official references: [Maxar Discovery search](https://developers.maxar.com/docs/discovery/guides/VantorCatalogSearchTutorial), [ICEYE catalog items](https://docs.iceye.com/constellation/api/1.0/catalog/list-catalog-items/), [Capella search](https://docs.capellaspace.com/accessing-data/searching-for-data/). Focused tests were added but could not be run in this environment because the available Python interpreter has no project test dependencies and the configured venv points at an installation missing its standard library; Python syntax compilation and `git diff --check` passed. This change has not been deployed to Supabase.
 - The deterministic VeriGeo `runtime_repair` case reports 100% in its benchmark. A representative **end-to-end autonomous repair success rate** across intentional failures, alternative methods, rollback, and real provider errors has not been measured; no broader repair-rate claim is made.
 
 ## Performance, resilience, and cost

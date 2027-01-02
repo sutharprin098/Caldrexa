@@ -36,6 +36,16 @@ def test_gateway_restricts_upstream_hosts_and_enforces_request_quotas():
     assert "user rate limit exceeded" in MIGRATION
 
 
+def test_commercial_catalog_routes_are_fixed_to_documented_hosts_and_paths():
+    assert 'maxar: { origin: "https://api.maxar.com", prefix: "/discovery/v1/search", auth: "maxar_api_key" }' in GATEWAY
+    assert 'if (route.auth === "maxar_api_key") outboundHeaders.set("maxar-api-key", apiKey);' in GATEWAY
+    assert 'iceye: { origin: "https://api.iceye.com", prefix: "/api/catalog/v1/items", auth: "bearer" }' in GATEWAY
+    assert 'capella_space: { origin: "https://api.capellaspace.com", prefix: "/catalog/search", auth: "bearer" }' in GATEWAY
+    assert 'provider === "maxar" && (method !== "GET" || path !== "/discovery/v1/search")' in GATEWAY
+    assert 'provider === "iceye" && (method !== "GET" || path !== "/api/catalog/v1/items")' in GATEWAY
+    assert 'provider === "capella_space" && (method !== "POST" || path !== "/catalog/search")' in GATEWAY
+
+
 def test_gateway_blocks_paid_openrouter_models_and_fallback_paths():
     assert 'model === "openrouter/free" || model.endsWith(":free")' in GATEWAY
     assert "payload.plugins !== undefined || payload.models !== undefined || payload.provider !== undefined" in GATEWAY

@@ -1272,9 +1272,9 @@ def run_extended_catalog_provider(
     # --- COMMERCIAL SATELLITE PROVIDERS (Credential-gated) ---
     commercial_specs = {
         "planet": ("PLANET_API_KEY", "https://api.planet.com/data/v1/quick-search", "POST"),
-        "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "POST"),
+        "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "GET"),
         "airbus": ("AIRBUS_API_KEY", "https://search.foundation.api.oneatlas.airbus.com/api/v2/opensearch", "GET"),
-        "iceye": ("ICEYE_API_KEY", "https://api.iceye.com/catalog/v1/items", "GET"),
+        "iceye": ("ICEYE_API_KEY", "https://api.iceye.com/api/catalog/v1/items", "GET"),
         "capella_space": ("CAPELLA_API_KEY", "https://api.capellaspace.com/catalog/search", "POST"),
         "blacksky": ("BLACKSKY_API_KEY", "https://api.blacksky.com/v1/catalog/search", "POST"),
     }
@@ -1284,7 +1284,7 @@ def run_extended_catalog_provider(
         gateway_session = bool(ctx.metadata.get("gateway_session"))
         if gateway_required and not gateway_session:
             raise RuntimeError(f"Commercial provider '{source}' requires a signed Supabase gateway session.")
-        if gateway_required and source != "planet":
+        if gateway_required and source not in {"planet", "maxar", "iceye", "capella_space"}:
             raise RuntimeError(f"Commercial provider '{source}' is not enabled on the authenticated gateway yet; direct credential use is disabled.")
         if source == "planet" and gateway_session:
             w, s, e, n = bbox
@@ -1298,6 +1298,29 @@ def run_extended_catalog_provider(
             fc = {"type": "FeatureCollection", "features": feats[:limit]}
             out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
             return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"planet: {len(fc['features'])} commercial scenes via authenticated gateway")
+        if gateway_required:
+            from core.provider_gateway import request_provider
+            if source == "maxar":
+                params = {"bbox": ",".join(str(v) for v in bbox), "limit": str(limit)}
+                if collection:
+                    params["collections"] = collection
+                res = request_provider(ctx.metadata, "maxar", "/discovery/v1/search", query=params)
+            elif source == "iceye":
+                params = {"bbox": ",".join(str(v) for v in bbox), "limit": str(limit)}
+                if collection:
+                    params["collections"] = collection
+                res = request_provider(ctx.metadata, "iceye", "/api/catalog/v1/items", query=params)
+            else:
+                payload = {"bbox": bbox, "limit": limit}
+                if collection:
+                    payload["collections"] = [collection]
+                res = request_provider(ctx.metadata, "capella_space", "/catalog/search", method="POST", payload=payload)
+            feats = res.get("features") or res.get("data") or []
+            if not isinstance(feats, list):
+                feats = []
+            fc = {"type": "FeatureCollection", "features": feats[:limit]}
+            out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
+            return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"{source}: {len(fc['features'])} commercial scenes via authenticated gateway")
         token = _resolve_credential(config, secret_key)
         if not token:
             return NodeResult(

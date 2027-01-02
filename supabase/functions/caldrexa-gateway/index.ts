@@ -27,7 +27,7 @@ const authClient = createClient(supabaseUrl, publicKey, {
 type Route = {
   origin: string;
   prefix: string;
-  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key" | "oauth_client" | "usgs_m2m";
+  auth: "platform" | "api_key" | "basic" | "bearer" | "maxar_api_key" | "optional_bearer" | "query_key" | "path_key" | "oauth_client" | "usgs_m2m";
   queryParam?: string;
   pathMarker?: string;
 };
@@ -42,11 +42,14 @@ const routes: Record<string, Route> = {
   },
   opentopography: { origin: "https://portal.opentopography.org", prefix: "/API/", auth: "query_key", queryParam: "API_Key" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
+  maxar: { origin: "https://api.maxar.com", prefix: "/discovery/v1/search", auth: "maxar_api_key" },
+  iceye: { origin: "https://api.iceye.com", prefix: "/api/catalog/v1/items", auth: "bearer" },
+  capella_space: { origin: "https://api.capellaspace.com", prefix: "/catalog/search", auth: "bearer" },
   sentinelhub: { origin: "https://services.sentinel-hub.com", prefix: "/api/v1/catalog/1.0.0/", auth: "oauth_client" },
   usgs_m2m: { origin: "https://m2m.cr.usgs.gov", prefix: "/api/api/json/stable/", auth: "usgs_m2m" },
 };
 const credentialProviders = new Set([
-  "airbus", "blacksky", "capella", "copernicus", "copernicus_dataspace", "earthdata", "iceye",
+  "airbus", "blacksky", "capella_space", "copernicus", "copernicus_dataspace", "earthdata", "iceye",
   "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub", "usgs_m2m",
 ]);
 
@@ -238,6 +241,15 @@ async function proxy(request: Request, userId: string): Promise<Response> {
       return json({ error: "paid add-ons, model fallbacks, and streaming are disabled" }, 403);
     }
   }
+  if (provider === "maxar" && (method !== "GET" || path !== "/discovery/v1/search")) {
+    return json({ error: "Maxar Discovery search route is not allowed" }, 400);
+  }
+  if (provider === "iceye" && (method !== "GET" || path !== "/api/catalog/v1/items")) {
+    return json({ error: "ICEYE catalog route is not allowed" }, 400);
+  }
+  if (provider === "capella_space" && (method !== "POST" || path !== "/catalog/search")) {
+    return json({ error: "Capella catalog route is not allowed" }, 400);
+  }
   const upstreamUrl = new URL(path, route.origin);
   if (upstreamUrl.origin !== route.origin || !upstreamUrl.pathname.startsWith(route.prefix)) {
     return json({ error: "provider origin or path is not allowed" }, 400);
@@ -393,6 +405,7 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   }
   if (route.auth === "platform" && !apiKey) return json({ error: "platform provider credential is not configured" }, 503);
   if (route.auth === "api_key") outboundHeaders.set("X-API-Key", apiKey);
+  if (route.auth === "maxar_api_key") outboundHeaders.set("maxar-api-key", apiKey);
   if (route.auth === "bearer") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "optional_bearer" && apiKey) outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
