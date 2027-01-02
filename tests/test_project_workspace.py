@@ -104,6 +104,36 @@ class TestProjectWorkspace(unittest.TestCase):
                     self.assertEqual(client.delete(f"/api/memory/{private_id}").status_code, 404)
                     self.assertEqual(client.delete(f"/api/memory/{global_id}").status_code, 404)
 
+    def test_legacy_owner_migration_previews_and_never_overwrites(self):
+        from core.project_store import claim_project_owner, get_project_owner
+        from scripts.migrate_project_owners import migrate_project_owners
+
+        with tempfile.TemporaryDirectory() as projects_root, \
+             patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": projects_root}, clear=False):
+            os.makedirs(os.path.join(projects_root, "legacy_a"))
+            os.makedirs(os.path.join(projects_root, "legacy_b"))
+            self.assertTrue(claim_project_owner("legacy_b", "existing@example.com"))
+
+            entries, valid = migrate_project_owners(
+                {"legacy_a": "owner@example.com", "legacy_b": "wrong@example.com"},
+                projects_root,
+                apply=True,
+            )
+            self.assertFalse(valid)
+            self.assertEqual(get_project_owner("legacy_a"), None)
+            self.assertEqual(get_project_owner("legacy_b"), "existing@example.com")
+            self.assertEqual(entries[0]["status"], "would_assign")
+            self.assertEqual(entries[1]["status"], "conflict")
+
+            preview, valid = migrate_project_owners({"legacy_a": "owner@example.com"}, projects_root)
+            self.assertTrue(valid)
+            self.assertEqual(preview[0]["status"], "would_assign")
+            self.assertIsNone(get_project_owner("legacy_a"))
+            applied, valid = migrate_project_owners({"legacy_a": "owner@example.com"}, projects_root, apply=True)
+            self.assertTrue(valid)
+            self.assertEqual(applied[0]["status"], "assigned")
+            self.assertEqual(get_project_owner("legacy_a"), "owner@example.com")
+
     def test_project_files_are_blocked_on_hosted_deployments(self):
         with patch.dict(os.environ, {"RENDER": "true", "AUTH_MODE": "local"}), TestClient(server.app) as client:
             calls = (
