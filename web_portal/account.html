@@ -100,16 +100,19 @@
         <button onclick="logout(this)" class="mono text-xs uppercase px-5 py-2.5 border border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition cursor-pointer shrink-0">Logout</button>
       </div>
 
-      <div class="bg-slate-900 text-white p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="space-y-1">
-          <div class="mono text-[10px] text-slate-500 uppercase font-bold">Desktop App Sign-In Code</div>
-          <h2 class="font-display text-xl font-bold uppercase">Connect Caldrexa AI Studio (.exe)</h2>
-          <p class="text-xs text-slate-600">Paste this unique code inside Caldrexa AI Studio on your PC to sign in instantly.</p>
+      <div class="bg-slate-50 border border-slate-200 p-6 md:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-1.5 max-w-xl">
+          <div class="mono text-[10px] text-slate-500 uppercase tracking-wider font-bold">Desktop App Sign-In Code</div>
+          <h2 class="font-display text-xl font-bold uppercase text-slate-900">Connect Caldrexa AI Studio (.exe)</h2>
+          <p class="text-xs text-slate-600 leading-relaxed">Paste this single-use code inside Caldrexa AI Studio on your PC to connect your account. Codes expire after 10 minutes.</p>
         </div>
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <code id="desktopCodeBox" class="mono text-lg font-bold tracking-wider px-4 py-2.5 bg-white text-emerald-700">CLX-....-....</code>
-          <button onclick="copyDesktopCode(this)" class="px-4 py-2.5 bg-white text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-100 cursor-pointer">Copy</button>
-          <button onclick="regenDesktopCode(this)" class="px-4 py-2.5 border border-white/40 text-white mono text-xs uppercase font-bold hover:bg-white hover:text-slate-900 cursor-pointer">New Code</button>
+        <div class="flex flex-col items-start lg:items-end gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <code id="desktopCodeBox" class="mono text-base sm:text-lg font-bold tracking-widest px-4 py-2.5 bg-white border border-slate-300 text-slate-900 rounded-lg select-all">CLX-....-....</code>
+            <button type="button" id="copyCodeBtn" onclick="copyDesktopCode(this)" class="px-4 py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 transition cursor-pointer rounded-lg">Copy</button>
+            <button type="button" id="regenCodeBtn" onclick="regenDesktopCode(this)" class="px-4 py-2.5 border border-slate-900 bg-white text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-900 hover:text-white transition cursor-pointer rounded-lg">New Code</button>
+          </div>
+          <div id="desktopCodeStatus" class="mono text-[11px] text-slate-500 min-h-[16px]"></div>
         </div>
       </div>
 
@@ -121,13 +124,13 @@
           </div>
           <div class="space-y-1.5 text-xs">
             <label class="block text-slate-500 mono">DISPLAY NAME</label>
-            <input id="editName" class="w-full px-4 py-2.5 border border-slate-200 bg-slate-900 text-white focus:border-slate-900 outline-none" />
+            <input id="editName" type="text" maxlength="120" placeholder="Your display name" class="w-full px-4 py-2.5 border border-slate-300 bg-white text-slate-900 focus:border-slate-900 outline-none rounded-lg" />
           </div>
           <div class="space-y-1.5 text-xs">
             <label class="block text-slate-500 mono">ACTIVE PLAN</label>
-            <div class="flex items-center justify-between gap-3 px-4 py-2.5 border border-slate-200 bg-slate-900 text-white">
+            <div class="flex items-center justify-between gap-3 px-4 py-2.5 border border-slate-300 bg-white text-slate-900 rounded-lg">
               <span id="currentPlanLabel" class="mono font-bold uppercase">Free ($0 / mo)</span>
-              <a href="/pricing" class="mono text-[11px] uppercase underline text-emerald-700 hover:text-emerald-300">Upgrade / Compare &rarr;</a>
+              <a href="/pricing" class="mono text-[11px] uppercase underline text-slate-700 hover:text-slate-900">Upgrade / Compare &rarr;</a>
             </div>
             <p class="text-[11px] text-slate-500">Plan changes are managed by Caldrexa billing or enterprise pilot onboarding.</p>
           </div>
@@ -152,7 +155,7 @@
             <div>Enterprise onboarding? <a href="/contact?topic=Enterprise%20Pilot" class="underline text-slate-900">Contact support</a></div>
             <div id="adminPortalLinkWrap" class="hidden"><a href="/admin" class="underline text-emerald-700 font-bold">Open Owner Admin Dashboard &rarr;</a></div>
             <div class="pt-2 border-t border-slate-200">
-              <button onclick="deleteOwnAccount(this)" class="mono text-[11px] uppercase text-red-400 hover:text-red-300 underline cursor-pointer">Delete My Account</button>
+              <button onclick="deleteOwnAccount(this)" class="mono text-[11px] uppercase text-red-700 hover:text-red-900 underline cursor-pointer">Delete My Account</button>
             </div>
           </div>
         </div>
@@ -165,9 +168,9 @@
             <h2 class="font-display font-bold text-lg uppercase">Account &amp; Policy Timeline</h2>
             <p class="text-xs text-slate-500">One-time Privacy Policy &amp; Terms acceptance record with timestamps.</p>
           </div>
-          <span id="timelinePolicyBadge" class="hidden px-2.5 py-1 border border-emerald-300/40 text-emerald-700 mono text-[10px] uppercase">Accepted Once</span>
+          <span id="timelinePolicyBadge" class="hidden px-2.5 py-1 border border-emerald-300 bg-emerald-50 text-emerald-700 mono text-[10px] uppercase">Accepted Once</span>
         </div>
-        <div id="oneTimeAcceptCard" class="hidden p-4 border border-amber-400/40 bg-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div id="oneTimeAcceptCard" class="hidden p-4 border border-amber-300 bg-amber-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div class="text-xs text-slate-700">
             Please accept our <a href="/privacy" class="underline text-slate-900">Privacy Policy</a> and <a href="/terms" class="underline text-slate-900">Terms of Use</a> once to complete your account record.
           </div>
@@ -311,14 +314,14 @@
       const list = document.getElementById('accountTimelineList');
       if (!list) return;
       const events = [];
-      if (p.created_at) events.push({ ts: p.created_at, title: 'Account Created', detail: `Account registered (${p.email || ''})`, color: 'bg-sky-400' });
+      if (p.created_at) events.push({ ts: p.created_at, title: 'Account Created', detail: `Account registered (${p.email || ''})`, color: 'bg-slate-900' });
       if (p.terms_accepted_at) events.push({ ts: p.terms_accepted_at, title: 'Privacy Policy & Terms Accepted', detail: 'One-time signup acceptance recorded (Policy v2026-01)', color: 'bg-emerald-600' });
       (logs || []).forEach(l => {
         if (l.accepted_at) {
           events.push({ ts: l.accepted_at, title: `Consent Logged (${l.consent_type || 'accepted'})`, detail: `Policy v${l.policy_version || '2026-01'}`, color: 'bg-emerald-600' });
         }
       });
-      if (p.last_login_at) events.push({ ts: p.last_login_at, title: 'Latest Sign-In', detail: 'Authenticated session', color: 'bg-white' });
+      if (p.last_login_at) events.push({ ts: p.last_login_at, title: 'Latest Sign-In', detail: 'Authenticated session', color: 'bg-slate-400' });
       events.sort((a, b) => new Date(b.ts) - new Date(a.ts));
       list.innerHTML = events.length
         ? events.map(ev => `
@@ -356,19 +359,36 @@
     async function regenDesktopCode(btn) {
       if (btn && btn.dataset.busy === '1') return;
       const orig = btn ? btn.textContent : '';
-      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Generating...'; }
+      const statusEl = document.getElementById('desktopCodeStatus');
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('opacity-60'); btn.textContent = 'Generating...'; }
+      if (statusEl) { statusEl.textContent = ''; statusEl.className = 'mono text-[11px] text-slate-500 min-h-[16px]'; }
       try {
         const r = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
         const d = await r.json().catch(() => ({}));
-        if (r.ok && d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+        if (!r.ok || !d.code) throw new Error(d.detail || 'Could not generate code.');
+        document.getElementById('desktopCodeBox').textContent = d.code;
+        if (statusEl) { statusEl.textContent = 'New code ready (expires in 10 minutes).'; statusEl.className = 'mono text-[11px] text-emerald-700 min-h-[16px]'; }
+      } catch (e) {
+        if (statusEl) { statusEl.textContent = e.message || 'Network error generating code.'; statusEl.className = 'mono text-[11px] text-rose-700 min-h-[16px]'; }
       } finally {
-        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = orig; }
+        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.classList.remove('opacity-60'); btn.textContent = orig; }
       }
     }
 
     function copyDesktopCode(btn) {
       const code = document.getElementById('desktopCodeBox').textContent.trim();
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).catch(() => {});
+      const statusEl = document.getElementById('desktopCodeStatus');
+      if (!code || code.includes('.') || code === 'ALREADY VIEWED') {
+        if (statusEl) { statusEl.textContent = 'Click New Code first to generate a fresh code.'; statusEl.className = 'mono text-[11px] text-amber-700 min-h-[16px]'; }
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      btn.textContent = 'Copied!';
+      if (statusEl) { statusEl.textContent = 'Copied to clipboard.'; statusEl.className = 'mono text-[11px] text-emerald-700 min-h-[16px]'; }
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+    });
       btn.textContent = 'Copied!';
       setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
     }

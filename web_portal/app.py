@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
@@ -62,7 +63,8 @@ _FALLBACK_POSTS = [
 
 _CFG_CACHE: dict[str, str] = {}
 _HTTP_SESSION = requests.Session()
-_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+_HTTP_RETRY = Retry(total=2, connect=2, read=1, backoff_factor=0.1, status_forcelist=[502, 503, 504], allowed_methods=["GET", "POST", "PATCH", "DELETE"])
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=_HTTP_RETRY)
 _HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
 _HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 _BG_POOL = ThreadPoolExecutor(max_workers=4)
@@ -1118,17 +1120,43 @@ def _no_store_json(payload: dict, status_code: int = 200, request: Request | Non
     return resp
 
 
+_DESKTOP_CODE_TTL_SECONDS = 600
+
+
+def _is_code_expired(created_at: str | None) -> bool:
+    if not created_at:
+        return True
+    try:
+        ts = dt.datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        return (dt.datetime.now(dt.timezone.utc) - ts).total_seconds() > _DESKTOP_CODE_TTL_SECONDS
+    except Exception:
+        return True
+
+
+def _get_user_plan(email: str) -> str:
+    rows = _sb_request("GET", f"caldrexa_users?email=eq.{urllib.parse.quote(email)}&select=plan&limit=1")
+    if isinstance(rows, list) and rows:
+        return (rows[0].get("plan") or "free").lower()
+    return "free"
+
+
 def _read_or_create_desktop_code(user: dict) -> dict:
     email = (user.get("email") or "").strip().lower()
     rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
     if isinstance(rows, list) and rows:
         rec = rows[0]
-        if rec.get("viewed_at"):
-            return {"code": None, "already_shown": True, "email": email}
-        _BG_POOL.submit(_sb_request, "PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", {"viewed_at": _now_iso()})
-        return {"code": rec["code"], "already_shown": False, "email": email}
+        if not _is_code_expired(rec.get("created_at")):
+            if rec.get("viewed_at"):
+                return {"code": None, "already_shown": True, "email": email, "expires_in": _DESKTOP_CODE_TTL_SECONDS}
+            _BG_POOL.submit(_sb_request, "PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", {"viewed_at": _now_iso()})
+            return {"code": rec["code"], "already_shown": False, "email": email, "expires_in": _DESKTOP_CODE_TTL_SECONDS}
+        # Clean up expired code before issuing a fresh one
+        _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
     code = _gen_desktop_code()
     now = _now_iso()
+    plan = _get_user_plan(email)
     _sb_request(
         "POST",
         "caldrexa_desktop_codes",
@@ -1137,13 +1165,13 @@ def _read_or_create_desktop_code(user: dict) -> dict:
             "email": email,
             "name": user.get("name") or email.split("@")[0],
             "picture": user.get("picture") or "",
-            "plan": "free",
+            "plan": plan,
             "created_at": now,
             "viewed_at": now,
         }],
         extra_headers={"Prefer": "return=minimal"},
     )
-    return {"code": code, "already_shown": False, "email": email}
+    return {"code": code, "already_shown": False, "email": email, "expires_in": _DESKTOP_CODE_TTL_SECONDS}
 
 
 @app.get("/api/account")
@@ -1262,10 +1290,12 @@ def regenerate_desktop_code(request: Request):
     email = (user.get("email") or "").strip().lower()
     if _is_user_banned(email):
         return _no_store_json({"detail": "Account suspended"}, status_code=403)
+    # Invalidate all previous unused codes for this account
     _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
     code = _gen_desktop_code()
     now = _now_iso()
-    _sb_request(
+    plan = _get_user_plan(email)
+    res = _sb_request(
         "POST",
         "caldrexa_desktop_codes",
         payload=[{
@@ -1273,13 +1303,15 @@ def regenerate_desktop_code(request: Request):
             "email": email,
             "name": user.get("name") or email.split("@")[0],
             "picture": user.get("picture") or "",
-            "plan": "free",
+            "plan": plan,
             "created_at": now,
             "viewed_at": now,
         }],
         extra_headers={"Prefer": "return=minimal"},
     )
-    return _no_store_json({"code": code, "email": email})
+    if res is None:
+        return _no_store_json({"detail": "Could not generate activation code. Please retry."}, status_code=503)
+    return _no_store_json({"code": code, "email": email, "expires_in": _DESKTOP_CODE_TTL_SECONDS})
 
 
 @app.post("/api/desktop-code/verify")
@@ -1289,23 +1321,40 @@ async def verify_desktop_code(request: Request):
     except Exception:
         body = {}
     code = (body.get("code") or "").strip().upper()
-    if not code or not code.startswith("CLX-"):
-        return JSONResponse({"valid": False, "detail": "Invalid code format (expected CLX-XXXX-XXXX)."}, status_code=400)
-    rows = _sb_request("GET", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}&limit=1")
-    if not isinstance(rows, list) or not rows:
-        return JSONResponse({"valid": False, "detail": "Invalid, expired, or already-used activation code."}, status_code=404)
-    rec = rows[0]
-    # Single-use: consume/delete immediately after verification
-    _sb_request("DELETE", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}")
-    return {
-        "valid": True,
-        "user": {
-            "email": rec.get("email"),
-            "name": rec.get("name"),
-            "picture": rec.get("picture"),
-            "plan": rec.get("plan") or "free",
-        },
+    if not code or not re.fullmatch(r"CLX-[A-Z0-9]{4}-[A-Z0-9]{4}", code):
+        return _no_store_json({"valid": False, "detail": "Invalid code format (expected CLX-XXXX-XXXX)."}, status_code=400)
+    # Atomically consume & return the code in one round-trip to prevent concurrent double-use
+    deleted = _sb_request(
+        "DELETE",
+        f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(code)}",
+        extra_headers={"Prefer": "return=representation"},
+    )
+    if not isinstance(deleted, list) or not deleted:
+        return _no_store_json({"valid": False, "detail": "Invalid, expired, or already-used activation code."}, status_code=404)
+    rec = deleted[0]
+    if _is_code_expired(rec.get("created_at")):
+        return _no_store_json({"valid": False, "detail": "Activation code has expired. Generate a new code in your Account dashboard."}, status_code=410)
+    email = (rec.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return _no_store_json({"valid": False, "detail": "Account suspended."}, status_code=403)
+    plan = _get_user_plan(email) or (rec.get("plan") or "free")
+    desktop_user = {
+        "email": email,
+        "name": rec.get("name") or email.split("@")[0],
+        "picture": rec.get("picture") or "",
+        "plan": plan,
+        "exp": int(time.time()) + 86400 * 30,
     }
+    return _no_store_json({
+        "valid": True,
+        "token": _encode_session_cookie(desktop_user),
+        "user": {
+            "email": email,
+            "name": desktop_user["name"],
+            "picture": desktop_user["picture"],
+            "plan": plan,
+        },
+    })
 
 
 def _sb_auth_request(method: str, path: str, payload: dict | None = None, bearer: str = "", timeout: int = 8):
