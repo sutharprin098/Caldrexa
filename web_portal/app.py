@@ -253,7 +253,7 @@ def _serve_html(filename: str) -> HTMLResponse:
     return HTMLResponse(
         content=content,
         headers={
-            "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+            "Cache-Control": "public, max-age=0, must-revalidate",
             "Vary": "Accept-Encoding",
         },
     )
