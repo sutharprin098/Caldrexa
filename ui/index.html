@@ -2313,16 +2313,20 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ node, input_data: {}, project_id: currentProjectId || null })
         });
-        const data = await resp.json();
+        let data = {};
+        try { data = await resp.json(); } catch (_) {}
+        const requestError = !resp.ok
+          ? (data.detail || data.error || `Request failed (HTTP ${resp.status})`)
+          : data.error;
         if (logsEl) {
           const logLines = (data.logs || []).map(l => `<div class="text-[#10B981]">${escapeInspectorText(l)}</div>`).join('');
-          const errHtml = data.error ? `<div class="p-2 rounded bg-[#EF4444]/10 text-[#EF4444]">Error: ${escapeInspectorText(data.error)}</div>` : '';
+          const errHtml = requestError ? `<div class="p-2 rounded bg-[#EF4444]/10 text-[#EF4444]">Error: ${escapeInspectorText(requestError)}</div>` : '';
           logsEl.innerHTML = `
-            <div class="text-[10px] text-[#71717A]">Status: <b class="text-[#10B981]">${escapeInspectorText(data.status)}</b> • ${data.duration_ms || 0}ms</div>
+            <div class="text-[10px] text-[#71717A]">Status: <b class="${requestError ? 'text-[#EF4444]' : 'text-[#10B981]'}">${escapeInspectorText(data.status || (requestError ? 'error' : 'unknown'))}</b> • ${data.duration_ms || 0}ms</div>
             ${errHtml}${logLines}
             <pre class="p-2 rounded-lg bg-[#18181B] text-[#FAFAFA] overflow-x-auto text-[10px]">${escapeInspectorText(JSON.stringify(data.output || data, null, 2))}</pre>`;
         }
-        showToast(data.error ? 'Node test error' : `Node tested in ${data.duration_ms || 0}ms`, !!data.error, 2000);
+        showToast(requestError ? `Node test error: ${requestError}` : `Node tested in ${data.duration_ms || 0}ms`, !!requestError, 3600);
       } catch (e) {
         if (logsEl) logsEl.innerHTML = `<div class="text-[#EF4444]">Test failed: ${e.message}</div>`;
       }

@@ -604,6 +604,25 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     self.assertEqual(len(test_step_posts), 1)
                     self.assertIn("mean_ndvi", test_step_posts[0]["node"]["data"]["generated_code"])
 
+                    # An authorization or validation failure is displayed as a
+                    # failed test, never as a successful zero millisecond run.
+                    page.route(
+                        "**/api/execute/test-step",
+                        lambda route: route.fulfill(
+                            status=403,
+                            content_type="application/json",
+                            body=json.dumps({"detail": "Project access denied"}),
+                        ),
+                    )
+                    page.click("#nodeInspectorDrawer button:has-text('Test')")
+                    page.wait_for_function(
+                        "() => (document.getElementById('inspectorBodyLogs')?.innerText || '').includes('Project access denied')",
+                        timeout=10000,
+                    )
+                    inspector_text = page.locator("#inspectorBodyLogs").inner_text()
+                    self.assertIn("Status: error", inspector_text)
+                    self.assertNotIn("Node tested in", inspector_text)
+
                     # Add 3rd node (Live Dashboard), persist, then test Undo & Redo buttons in UI!
                     page.evaluate(
                         """async () => {
