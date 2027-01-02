@@ -2596,11 +2596,23 @@ def api_select_bands(payload: Dict[str, Any]):
 async def upload_geo_or_data_file(file: UploadFile = File(...)):
     uploads_dir = UPLOAD_DIR
     safe_name = os.path.basename(file.filename or "upload.geojson")
-    dest = os.path.join(uploads_dir, f"{int(time.time())}_{safe_name}")
+    allowed_extensions = {
+        ".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc", ".geojson", ".json", ".shp", ".zip",
+        ".gpkg", ".kmz", ".kml", ".csv", ".tsv", ".xlsx", ".xls", ".parquet", ".gpq",
+        ".nc", ".nc4", ".h5", ".hdf", ".hdf5", ".las", ".laz", ".png", ".jpg", ".jpeg",
+        ".webp", ".bmp",
+    }
+    if os.path.splitext(safe_name)[1].lower() not in allowed_extensions:
+        raise HTTPException(status_code=415, detail="Unsupported local data file type")
+    os.makedirs(uploads_dir, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+    dest = os.path.join(uploads_dir, stored_name)
     total_bytes = 0
     max_upload_bytes = min(max(int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024))), 1024), 2 * 1024 * 1024 * 1024)
+    temp_path = None
     try:
-        with open(dest, "wb") as f:
+        fd, temp_path = tempfile.mkstemp(prefix=".data-upload-", suffix=".part", dir=uploads_dir)
+        with os.fdopen(fd, "wb") as f:
             while True:
                 chunk = await file.read(4 * 1024 * 1024)
                 if not chunk:
@@ -2609,11 +2621,16 @@ async def upload_geo_or_data_file(file: UploadFile = File(...)):
                 if total_bytes > max_upload_bytes:
                     raise HTTPException(status_code=413, detail=f"Upload exceeds the {max_upload_bytes} byte limit")
                 f.write(chunk)
-    except HTTPException:
-        if os.path.exists(dest):
-            os.unlink(dest)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, dest)
+    except Exception:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
         raise
-    return {"status": "uploaded", "filename": safe_name, "file_path": dest, "url": f"/user_uploads/{os.path.basename(dest)}", "bytes": total_bytes}
+    finally:
+        await file.close()
+    return {"status": "uploaded", "filename": stored_name, "file_path": dest, "url": f"/user_uploads/{stored_name}", "bytes": total_bytes}
 
 
 @app.get("/api/raster/preview")

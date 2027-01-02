@@ -111,3 +111,38 @@ def test_substudio_upload_is_atomic_bounded_and_uses_unique_names(tmp_path: Path
     assert Path(first_payload["file_path"]).read_bytes() == b"first"
     assert Path(second_payload["file_path"]).read_bytes() == b"second"
     assert len(list(upload_dir.iterdir())) == 2
+
+
+def test_data_upload_rejects_active_content_and_cleans_bounded_atomic_writes(tmp_path: Path, monkeypatch):
+    upload_dir = tmp_path / "data_uploads"
+    monkeypatch.setattr(server, "UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("CALDREXA_MAX_UPLOAD_BYTES", "1024")
+    with TestClient(server.app) as client:
+        active_content = client.post(
+            "/api/files/upload",
+            files={"file": ("preview.svg", b"<svg onload='alert(1)'/>", "image/svg+xml")},
+        )
+        assert active_content.status_code == 415
+        assert not upload_dir.exists() or list(upload_dir.iterdir()) == []
+
+        oversized = client.post(
+            "/api/files/upload",
+            files={"file": ("measurements.csv", b"x" * 1025, "text/csv")},
+        )
+        assert oversized.status_code == 413
+        assert list(upload_dir.iterdir()) == []
+
+        first = client.post(
+            "/api/files/upload",
+            files={"file": ("measurements.csv", b"first", "text/csv")},
+        )
+        second = client.post(
+            "/api/files/upload",
+            files={"file": ("measurements.csv", b"second", "text/csv")},
+        )
+    assert first.status_code == second.status_code == 200
+    first_payload, second_payload = first.json(), second.json()
+    assert first_payload["filename"] != second_payload["filename"]
+    assert Path(first_payload["file_path"]).read_bytes() == b"first"
+    assert Path(second_payload["file_path"]).read_bytes() == b"second"
+    assert len(list(upload_dir.iterdir())) == 2
