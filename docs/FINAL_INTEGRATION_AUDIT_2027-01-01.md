@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 05:07 UTC**.
+Last updated: **2027-01-02 05:12 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -39,7 +39,7 @@ Last updated: **2027-01-02 05:07 UTC**.
 
 ## Security and packaging
 
-- The recorded secret scan passed and `pip-audit` found no known vulnerabilities apart from one ignored advisory, `CVE-2026-137940`. The mitigation blocks generated-code access to `PIL.ImageMath`; Pillow’s upstream advisory lists 13.1.0 as patched, and the audited environment still awaits that release. Evidence: [`security_audit_current_2027_01_01.json`](validation_artifacts/security_audit_current_2027_01_01.json) and [`security_audit_2027_01_01.json`](validation_artifacts/security_audit_2027_01_01.json).
+- A fresh local dependency scan on 2027-01-02 found one known vulnerability: Pillow 13.0.0 / CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9). The affected operation is `PIL.ImageMath` integer divide/modulo on crafted mode-I images; the application does not call ImageMath, and generated-code policy blocks it. This is a documented mitigation, not a fixed dependency. The maintainer advisory names 13.1.0 as patched, but PyPI currently exposes 13.0.0 as its latest release, so raising the requirement now would make clean installs unsatisfiable. The dependency gate remains open. Evidence: [`pip_audit_local_2027_01_02.json`](validation_artifacts/pip_audit_local_2027_01_02.json), [`security_audit_current_2027_01_01.json`](validation_artifacts/security_audit_current_2027_01_01.json), and [`security_audit_2027_01_01.json`](validation_artifacts/security_audit_2027_01_01.json). The current tracked-file secret scan passed.
 - A clean `git archive` of source commit `c6ea1d4` built a wheel without warnings, installed into an isolated target, and ran outside the source tree. Packaged API health and `/api/gas/agents` both returned 200; the wheel exposed 15 local agents and imported the GAS client; `pip check` was clean; `LicenseRef-Proprietary`, `LICENSE`, and `THIRD_PARTY_NOTICES.md` were present. Evidence: [`wheel_packaging_current_head_2027_01_02.json`](validation_artifacts/wheel_packaging_current_head_2027_01_02.json). Local Docker API/worker/package-worker smoke evidence is in [`docker_runtime_smoke_2027_01_01.json`](validation_artifacts/docker_runtime_smoke_2027_01_01.json). These checks do not replace hosted CI or a deployed core API check.
 
 ## Removed files and branch scope
