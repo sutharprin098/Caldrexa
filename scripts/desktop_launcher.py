@@ -7,6 +7,7 @@ import os
 import sys
 import time
 import socket
+import ctypes
 import tempfile
 import threading
 import subprocess
@@ -57,7 +58,40 @@ def find_available_port(start_port=8765):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             if s.connect_ex(("127.0.0.1", port)) != 0:
                 return port
-    return start_port
+    return None
+
+
+def _show_startup_error(message):
+    if os.name == "nt":
+        try:
+            ctypes.windll.user32.MessageBoxW(None, message, "Caldrexa Studio", 0x10)
+            return
+        except Exception:
+            pass
+    print(message, file=sys.stderr)
+
+
+def _update_splash_text(message):
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.update_text(message)
+    except Exception:
+        pass
+
+
+def _acquire_instance_mutex():
+    """Return a retained Windows mutex handle, or None when another app owns it."""
+    if os.name != "nt":
+        return True
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.CreateMutexW(None, False, "Local\\CaldrexaStudioDesktopInstance")
+    if not handle:
+        raise OSError("Could not create the Caldrexa Studio instance mutex.")
+    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return None
+    return handle
 
 
 def start_backend_server(port):
@@ -71,6 +105,17 @@ def start_backend_server(port):
 
 
 def main():
+    try:
+        instance_handle = _acquire_instance_mutex()
+    except OSError as exc:
+        _close_splash()
+        _show_startup_error("Caldrexa Studio could not initialize its single-instance guard.\n\n" + str(exc))
+        return
+    if instance_handle is None:
+        _close_splash()
+        _show_startup_error("Caldrexa Studio is already running. Switch to the open Studio window.")
+        return
+
     log_dir = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Caldrexa")
     os.makedirs(log_dir, exist_ok=True)
     # A one-file PyInstaller app extracts to a temporary _MEIPASS directory.
@@ -88,15 +133,32 @@ def main():
         pass
 
     target_port = find_available_port(8765)
+    if target_port is None:
+        _close_splash()
+        _show_startup_error("Caldrexa Studio could not find an available local port (8765–8804). Close other local services and try again.")
+        return
+    _update_splash_text("Starting local services...")
     server_thread = threading.Thread(target=start_backend_server, args=(target_port,), daemon=True)
     server_thread.start()
 
+    healthy = False
+    _update_splash_text("Waiting for backend health check...")
     for _ in range(125):
         if is_engine_running(target_port):
+            healthy = True
             break
         time.sleep(0.2)
 
+    if not healthy:
+        _close_splash()
+        _show_startup_error(
+            "The Caldrexa backend did not become healthy, so Studio was not opened.\n\n"
+            "See the launcher log under %LOCALAPPDATA%\\Caldrexa\\launcher.log for details."
+        )
+        return
+
     app_url = f"http://127.0.0.1:{target_port}/001"
+    _update_splash_text("Backend ready. Opening Studio...")
     _close_splash()
 
     # Prefer native pywebview window (keeps process alive cleanly until closed)

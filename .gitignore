@@ -10,6 +10,7 @@ exports/
 logs/
 tmp_test/
 build/
+build_onedir/
 dist/
 *.egg-info/
 __pycache__/

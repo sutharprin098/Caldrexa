@@ -1,0 +1,72 @@
+{
+  "date_utc": "2027-01-02",
+  "version": "1.0.0",
+  "builder": {
+    "pyinstaller": "6.22.3",
+    "python": "3.11.15",
+    "application_mode": "Windows onedir, GUI/no-console bootloader"
+  },
+  "artifacts": {
+    "setup": {
+      "path": "dist/CaldrexaSetup.exe",
+      "bytes": 211189248,
+      "sha256": "06512B6A16390F24110F70080C60AB520F1725C0B26C9144FAB1602D16CC7A42"
+    },
+    "application_zip": {
+      "path": "dist/CaldrexaStudio-win64.zip",
+      "bytes": 211159513,
+      "sha256": "00673DF54A81CB96B47B149B631C9BD278E6E066E37500F8E10BECDA9C61E7EE"
+    },
+    "embedded_payload": {
+      "resource": "CaldrexaStudioPayload.zip",
+      "bytes": 211159513,
+      "sha256_matches_application_zip": true
+    }
+  },
+  "package_contents_verified": [
+    "Python application and runtime libraries",
+    "backend, core, UI, assets, dashboard skill",
+    "pyproj PROJ database"
+  ],
+  "isolated_install_smoke": {
+    "setup_exit_code": 0,
+    "installed_application_present": true,
+    "installed_dashboard_skill_present": true,
+    "api_health_status": 200,
+    "studio_route_status": 200,
+    "project_creation_and_flow_readback": true,
+    "project_persisted_after_app_restart": true,
+    "uninstall_removed_install_and_registration": true,
+    "previous_user_shortcuts_and_registry_restored": true,
+    "host_type": "existing Windows development host with a temporary install/profile; not a clean Windows VM"
+  },
+  "final_focused_regression": {
+    "command": ".venv/Scripts/python.exe -m pytest -q tests/test_desktop_persistent_storage.py tests/test_desktop_session.py tests/test_project_workspace.py tests/test_unified_studio_architecture.py tests/test_full_connectivity_audit.py::TestFullConnectivityAudit::test_real_playwright_browser_studio_e2e",
+    "passed": 28,
+    "warnings": 2,
+    "failures": 0,
+    "duration_seconds": 67.71
+  },
+  "earlier_full_suite": {
+    "passed": 412,
+    "subtests_passed": 17,
+    "warnings": 34,
+    "failures": 0,
+    "duration_seconds": 288.04,
+    "note": "Completed before the final Windows launcher/installer changes; the focused regression above ran after those source changes."
+  },
+  "additional_checks": {
+    "copyright_and_license_compliance": "passed",
+    "python_compileall_core_backend_scripts": "passed",
+    "git_diff_check": "passed"
+  },
+  "open_release_gates": [
+    "No clean Windows VM was available; live Google/Supabase authentication and online publishing were not verified from the installed package.",
+    "GitHub Actions remains blocked by repository billing; hosted CI did not run.",
+    "Render, Vercel, and Supabase production credentials/deployment are unavailable in this workspace.",
+    "Commercial satellite providers were not tested with authorized customer credentials; BlackSky remains fail-closed pending a verified API contract.",
+    "The independent 24-hour soak had not reached a complete audited run at this report time and was left untouched.",
+    "LLM/provider and infrastructure costs remain unmeasured."
+  ],
+  "production_ready": false
+}
