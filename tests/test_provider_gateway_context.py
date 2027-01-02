@@ -342,6 +342,45 @@ def test_supported_commercial_provider_uses_signed_gateway(monkeypatch):
     assert calls[0][1]["query"] == {"bbox": "77.0,28.0,78.0,29.0", "limit": "2", "collections": "wv03-vnir"}
 
 
+def test_iceye_uses_platform_catalog_via_signed_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={
+        "gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True,
+    })
+    calls = []
+    monkeypatch.setattr("core.provider_gateway.request_provider", lambda *args, **kwargs: calls.append((args, kwargs)) or {"data": [{"id": "scene-iceye"}]})
+    result = run_extended_catalog_provider("iceye", "sar-spot", [77.0, 28.0, 78.0, 29.0], 3, {}, ctx)
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0][1:3] == ("iceye", "/api/catalog/v1/items")
+    assert calls[0][1]["query"] == {"bbox": "77.0,28.0,78.0,29.0", "limit": "3", "collections": "sar-spot"}
+
+
+def test_local_iceye_exchanges_oauth_credentials_before_catalog_request(monkeypatch):
+    calls = []
+    def request(url, **kwargs):
+        calls.append((url, kwargs))
+        if url == "https://auth.iceye.com/oauth/token":
+            return {"data": {"access_token": "temporary-access-token"}}
+        return {"data": {"data": [{"id": "scene-iceye"}]}}
+    monkeypatch.setattr("core.universal_data_engine.request_json", request)
+    credential = json.dumps({
+        "client_id": "iceye-client", "client_secret": "iceye-secret",
+        "token_url": "https://auth.iceye.com/oauth/token",
+    })
+    result = run_extended_catalog_provider(
+        "iceye", "sar-spot", [77.0, 28.0, 78.0, 29.0], 3,
+        {"ICEYE_OAUTH_CREDENTIALS": credential},
+        ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={}),
+    )
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0] == "https://auth.iceye.com/oauth/token"
+    assert calls[0][1]["headers"]["Authorization"].startswith("Basic ")
+    assert calls[1][0] == "https://platform.iceye.com/api/catalog/v1/items"
+    assert calls[1][1]["headers"]["Authorization"] == "Bearer temporary-access-token"
+
+
 def test_unverified_commercial_provider_fails_closed_on_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={
@@ -361,6 +400,7 @@ def test_pipeline_context_seals_planet_credential_for_gateway(monkeypatch):
     suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
     node = {"id": "data-planet", "type": "data", "data": {"config": {"source": "planet", "secret_name": "PLANET_API_KEY"}}}
     maxar_node = {"id": "data-maxar", "type": "data", "data": {"config": {"source": "maxar", "secret_name": "MAXAR_API_KEY"}}}
+    iceye_node = {"id": "data-iceye", "type": "data", "data": {"config": {"source": "iceye", "secret_name": "ICEYE_OAUTH_CREDENTIALS"}}}
     with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
          patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
          patch("core.secrets_vault.get_secret", side_effect=lambda name: {
@@ -368,18 +408,23 @@ def test_pipeline_context_seals_planet_credential_for_gateway(monkeypatch):
              f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
              "PLANET_API_KEY": "planet-user-secret",
              "MAXAR_API_KEY": "maxar-user-secret",
+             "ICEYE_OAUTH_CREDENTIALS": json.dumps({"client_id": "iceye-client", "client_secret": "iceye-secret", "token_url": "https://auth.iceye.com/oauth/token"}),
          }.get(name, "")), \
          patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
          patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
              captured.update({"owner": owner, "access": access, "refresh": refresh, "credentials": credentials}) or "v1.sealed"
          )):
-        context = server._bind_workflow_gateway_context([node, maxar_node], {}, request)
+        context = server._bind_workflow_gateway_context([node, maxar_node, iceye_node], {}, request)
 
     assert context["gateway_required"] is True
     assert context["gateway_session"] == "v1.sealed"
-    assert captured["credentials"] == {"planet": "planet-user-secret", "maxar": "maxar-user-secret"}
+    assert captured["credentials"] == {
+        "planet": "planet-user-secret", "maxar": "maxar-user-secret",
+        "iceye": '{"client_id": "iceye-client", "client_secret": "iceye-secret", "token_url": "https://auth.iceye.com/oauth/token"}',
+    }
     assert "planet-user-secret" not in json.dumps(context)
     assert "maxar-user-secret" not in json.dumps(context)
+    assert "iceye-secret" not in json.dumps(context)
 
 
 def test_pipeline_context_seals_optional_earthdata_credential(monkeypatch):

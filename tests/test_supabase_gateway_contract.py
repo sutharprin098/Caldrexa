@@ -39,7 +39,9 @@ def test_gateway_restricts_upstream_hosts_and_enforces_request_quotas():
 def test_commercial_catalog_routes_are_fixed_to_documented_hosts_and_paths():
     assert 'maxar: { origin: "https://api.maxar.com", prefix: "/discovery/v1/search", auth: "maxar_api_key" }' in GATEWAY
     assert 'if (route.auth === "maxar_api_key") outboundHeaders.set("maxar-api-key", apiKey);' in GATEWAY
-    assert 'iceye: { origin: "https://api.iceye.com", prefix: "/api/catalog/v1/items", auth: "bearer" }' in GATEWAY
+    assert 'iceye: { origin: "https://platform.iceye.com", prefix: "/api/catalog/v1/items", auth: "iceye_oauth_client" }' in GATEWAY
+    assert 'tokenEndpoint.hostname.endsWith(".iceye.com")' in GATEWAY
+    assert 'if (route.auth === "iceye_oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);' in GATEWAY
     assert 'capella_space: { origin: "https://api.capellaspace.com", prefix: "/catalog/search", auth: "bearer" }' in GATEWAY
     assert 'provider === "maxar" && (method !== "GET" || path !== "/discovery/v1/search")' in GATEWAY
     assert 'provider === "iceye" && (method !== "GET" || path !== "/api/catalog/v1/items")' in GATEWAY

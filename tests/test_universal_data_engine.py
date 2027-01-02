@@ -193,7 +193,7 @@ def test_sqlite_and_credential_blocked_reporting(tmp_path: Path):
         ("planet", "PLANET_API_KEY"),
         ("maxar", "MAXAR_API_KEY"),
         ("airbus", "AIRBUS_API_KEY"),
-        ("iceye", "ICEYE_API_KEY"),
+        ("iceye", "ICEYE_OAUTH_CREDENTIALS"),
         ("capella_space", "CAPELLA_API_KEY"),
         ("blacksky", "BLACKSKY_API_KEY"),
         ("opentopography", "OPENTOPOGRAPHY_API_KEY"),

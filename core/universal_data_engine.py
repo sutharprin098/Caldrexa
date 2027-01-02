@@ -15,6 +15,7 @@ Provides one unified connector & discovery layer behind the single Universal
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import io
 import json
@@ -1274,7 +1275,7 @@ def run_extended_catalog_provider(
         "planet": ("PLANET_API_KEY", "https://api.planet.com/data/v1/quick-search", "POST"),
         "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "GET"),
         "airbus": ("AIRBUS_API_KEY", "https://search.foundation.api.oneatlas.airbus.com/api/v2/opensearch", "GET"),
-        "iceye": ("ICEYE_API_KEY", "https://api.iceye.com/api/catalog/v1/items", "GET"),
+        "iceye": ("ICEYE_OAUTH_CREDENTIALS", "https://platform.iceye.com/api/catalog/v1/items", "GET"),
         "capella_space": ("CAPELLA_API_KEY", "https://api.capellaspace.com/catalog/search", "POST"),
         "blacksky": ("BLACKSKY_API_KEY", "https://api.blacksky.com/v1/catalog/search", "POST"),
     }
@@ -1328,6 +1329,26 @@ def run_extended_catalog_provider(
                 error=f"{secret_key} is required to query commercial provider '{source}'. Add your authorized credential in Secrets Vault.",
             )
         headers = {"Authorization": f"api-key {token}" if source == "planet" else f"Bearer {token}"}
+        if source == "iceye":
+            try:
+                iceye_credentials = json.loads(token)
+                client_id = str(iceye_credentials.get("client_id") or "")
+                client_secret = str(iceye_credentials.get("client_secret") or "")
+                token_url = str(iceye_credentials.get("token_url") or "")
+                if not (client_id and client_secret and token_url):
+                    raise ValueError
+                encoded = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
+                token_result = request_json(
+                    token_url, method="POST",
+                    headers={"Authorization": f"Basic {encoded}", "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                    body="grant_type=client_credentials", timeout=15.0, retries=0, max_response_bytes=32_768,
+                ).get("data") or {}
+                access_token = token_result.get("access_token") if isinstance(token_result, dict) else None
+                if not access_token:
+                    raise RuntimeError("ICEYE OAuth token response did not include an access token")
+                headers = {"Authorization": f"Bearer {access_token}"}
+            except Exception as exc:
+                return NodeResult(status="failed", error=f"ICEYE OAuth authentication failed: {str(exc)[:200]}")
         body = None
         if method == "POST":
             if source == "planet":
@@ -1339,7 +1360,7 @@ def run_extended_catalog_provider(
             else:
                 body = {"bbox": bbox, "collections": [collection] if collection else None, "limit": limit}
         res = request_json(endpoint, method=method, headers=headers, body=body, timeout=25.0).get("data") or {}
-        feats = res.get("features") or []
+        feats = res.get("features") or res.get("data") or []
         fc = {"type": "FeatureCollection", "features": feats[:limit]}
         out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"{source}: {len(fc['features'])} commercial scenes")

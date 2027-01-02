@@ -2994,7 +2994,7 @@ def _bind_workflow_gateway_context(
                 "opentopography": "OPENTOPOGRAPHY_API_KEY",
                 "planet": "PLANET_API_KEY",
                 "maxar": "MAXAR_API_KEY",
-                "iceye": "ICEYE_API_KEY",
+                "iceye": "ICEYE_OAUTH_CREDENTIALS",
                 "capella_space": "CAPELLA_API_KEY",
             }
             for provider in providers.intersection(provider_secret_keys):
