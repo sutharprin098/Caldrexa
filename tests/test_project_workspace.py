@@ -58,7 +58,7 @@ class TestProjectWorkspace(unittest.TestCase):
             self.assertEqual(read.json()["content"], "VALUE = 7\n")
 
     def test_project_files_are_blocked_on_hosted_deployments(self):
-        with patch.dict(os.environ, {"RENDER": "true"}), TestClient(server.app) as client:
+        with patch.dict(os.environ, {"RENDER": "true", "AUTH_MODE": "local"}), TestClient(server.app) as client:
             calls = (
                 client.post("/api/projects/open", json={"project_dir": "hosted"}),
                 client.get("/api/projects/files", params={"project_dir": "hosted"}),
@@ -71,8 +71,25 @@ class TestProjectWorkspace(unittest.TestCase):
                 client.get("/api/local/fs/list", params={"path": "C:/"}),
                 client.get("/api/local/fs/read", params={"path": "C:/Windows/win.ini"}),
                 client.post("/api/local/fs/write", json={"path": "C:/hosted.txt", "content": "x"}),
+                client.get("/api/connections/load"),
+                client.post("/api/connections/save", json={}),
+                client.delete("/api/connections/reset"),
+                client.post("/api/connections/test-alert"),
+                client.post("/api/connections/test-gee"),
+                client.get("/api/secrets"),
+                client.post("/api/secrets", json={"name": "HOSTED_TEST", "value": "x"}),
+                client.delete("/api/secrets/HOSTED_TEST"),
+                client.post("/api/replicate/test"),
+                client.post("/api/ai/providers", json={"provider": "openai", "api_key": "x"}),
+                client.post("/api/ai/providers/test", json={"provider": "openai"}),
+                client.delete("/api/ai/providers/openai"),
+                client.post("/api/ai/active", json={"provider": "openai"}),
+                client.post("/api/openrouter/config", json={"api_key": "x"}),
+                client.post("/api/freellmapi/config", json={"api_key": "x"}),
+                client.post("/api/openrouter/test"),
+                client.post("/api/freellmapi/test"),
             )
-        self.assertEqual([response.status_code for response in calls], [403] * 8)
+        self.assertEqual([response.status_code for response in calls], [403] * 25)
 
     def test_legacy_swarm_and_unsandboxed_project_test_routes_are_removed(self):
         with TestClient(server.app) as client:

@@ -777,13 +777,15 @@ def get_ai_providers():
     return {"providers": provider_status()}
 
 @app.post("/api/ai/providers")
-def save_ai_provider(req: AiProviderConfigRequest):
+def save_ai_provider(req: AiProviderConfigRequest, request: Request):
+    _require_local_project_workspace(request)
     from core.ai_providers import save_provider_key
     try: return {"status": "saved", **save_provider_key(req.provider, req.api_key, req.model)}
     except ValueError as exc: raise HTTPException(status_code=400, detail=str(exc))
 
 @app.post("/api/ai/providers/test")
-def test_ai_provider(req: AiProviderConfigRequest):
+def test_ai_provider(req: AiProviderConfigRequest, request: Request):
+    _require_local_project_workspace(request)
     from core.ai_providers import test_provider_connection
     try:
         return test_provider_connection(req.provider, req.model)
@@ -791,7 +793,8 @@ def test_ai_provider(req: AiProviderConfigRequest):
         raise HTTPException(status_code=400, detail=str(exc))
 
 @app.delete("/api/ai/providers/{provider}")
-def delete_ai_provider(provider: str):
+def delete_ai_provider(provider: str, request: Request):
+    _require_local_project_workspace(request)
     from core.ai_providers import remove_provider_key
     try:
         return {"status": "removed", **remove_provider_key(provider)}
@@ -799,7 +802,8 @@ def delete_ai_provider(provider: str):
         raise HTTPException(status_code=400, detail=str(exc))
 
 @app.post("/api/ai/active")
-def set_active_ai_provider(req: AiProviderConfigRequest):
+def set_active_ai_provider(req: AiProviderConfigRequest, request: Request):
+    _require_local_project_workspace(request)
     from core.ai_providers import set_active_provider
     try:
         return {"status": "ok", **set_active_provider(req.provider, req.model)}
@@ -915,7 +919,8 @@ def get_openrouter_models():
     return get_freellmapi_models()
 
 @app.post("/api/openrouter/config")
-def save_openrouter_config(req: OpenRouterConfigRequest):
+def save_openrouter_config(req: OpenRouterConfigRequest, request: Request):
+    _require_local_project_workspace(request)
     openrouter.save_config(req.api_key or "", req.model or "")
     return {
         "status": "saved",
@@ -925,7 +930,8 @@ def save_openrouter_config(req: OpenRouterConfigRequest):
     }
 
 @app.post("/api/freellmapi/config")
-def save_freellmapi_config(req: OpenRouterConfigRequest):
+def save_freellmapi_config(req: OpenRouterConfigRequest, request: Request):
+    _require_local_project_workspace(request)
     openrouter.freellmapi.save_config(req.api_key or "", req.model or "")
     openrouter.model = openrouter.freellmapi.model
     return {
@@ -948,10 +954,12 @@ def test_openrouter(request: Request):
             return {"status": "success", "provider": "OpenRouter gateway", "preview": reply}
         except Exception as exc:
             raise HTTPException(status_code=int(getattr(exc, "status_code", 502)), detail=str(exc)) from exc
+    _require_local_project_workspace(request)
     return openrouter.test_connection()
 
 @app.post("/api/freellmapi/test")
-def test_freellmapi():
+def test_freellmapi(request: Request):
+    _require_local_project_workspace(request)
     return openrouter.freellmapi.test_connection()
 
 @app.post("/api/openrouter/chat")
@@ -2063,7 +2071,8 @@ def _mask(val: Optional[str]) -> str:
     return val or ""
 
 @app.post("/api/connections/save")
-def save_connections(req: ConnectionsRequest):
+def save_connections(req: ConnectionsRequest, request: Request):
+    _require_local_project_workspace(request)
     existing: Dict[str, Any] = {}
     if os.path.exists(CONNECTIONS_FILE):
         try:
@@ -2086,7 +2095,8 @@ def save_connections(req: ConnectionsRequest):
 
 
 @app.post("/api/connections/test-alert")
-def test_alert_connections():
+def test_alert_connections(request: Request):
+    _require_local_project_workspace(request)
     from core.nodes.base import ExecutionContext
     from core.nodes.pipeline_nodes import OutputNode
 
@@ -2105,7 +2115,8 @@ def test_alert_connections():
     }
 
 @app.get("/api/connections/load")
-def load_connections():
+def load_connections(request: Request):
+    _require_local_project_workspace(request)
     if os.path.exists(CONNECTIONS_FILE):
         try:
             with open(CONNECTIONS_FILE, "r", encoding="utf-8") as f:
@@ -2133,14 +2144,16 @@ def load_connections():
     return {"configured": False, "openrouter_model": "", "supabase_url": "", "custom_apis": []}
 
 @app.delete("/api/connections/reset")
-def reset_connections():
+def reset_connections(request: Request):
+    _require_local_project_workspace(request)
     if os.path.exists(CONNECTIONS_FILE):
         os.remove(CONNECTIONS_FILE)
     return {"status": "reset", "message": "All connections cleared"}
 
 
 @app.post("/api/connections/test-gee")
-def test_gee_connection():
+def test_gee_connection(request: Request):
+    _require_local_project_workspace(request)
     from core.gee_auth import get_gee_credentials, initialize_gee
 
     try:
@@ -3342,14 +3355,16 @@ _INTERNAL_SECRET_NAMES = {
 
 
 @app.get("/api/secrets")
-def api_list_secrets():
+def api_list_secrets(request: Request):
+    _require_local_project_workspace(request)
     from core.secrets_vault import list_secrets
     rows = [s for s in list_secrets() if str(s.get("name") or "").upper() not in _INTERNAL_SECRET_NAMES]
     return {"secrets": rows}
 
 
 @app.post("/api/secrets")
-def api_set_secret(req: SecretUpsertRequest):
+def api_set_secret(req: SecretUpsertRequest, request: Request):
+    _require_local_project_workspace(request)
     from core.secrets_vault import set_secret
     try:
         saved = set_secret(req.name, req.value)
@@ -3359,7 +3374,8 @@ def api_set_secret(req: SecretUpsertRequest):
 
 
 @app.post("/api/replicate/test")
-def api_test_replicate_connection():
+def api_test_replicate_connection(request: Request):
+    _require_local_project_workspace(request)
     """Validate the backend-only Replicate credential without running a model."""
     from core.secrets_vault import get_secret
     from core.nodes.engines import ExternalModelEngine
@@ -3383,7 +3399,8 @@ def api_test_replicate_connection():
 
 
 @app.delete("/api/secrets/{name}")
-def api_delete_secret(name: str):
+def api_delete_secret(name: str, request: Request):
+    _require_local_project_workspace(request)
     from core.secrets_vault import delete_secret
     return {"status": "deleted" if delete_secret(name) else "not_found", "name": name.upper()}
 

@@ -81,7 +81,7 @@ class TestGeeAuth(unittest.TestCase):
             gee_auth,
             "get_gee_credentials",
             return_value=("service@example.iam.gserviceaccount.com", self.key_path, "gee-project"),
-        ):
+        ), patch("backend.server._require_local_project_workspace"):
             response = client.post("/api/connections/test-gee")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "connected")
@@ -89,7 +89,9 @@ class TestGeeAuth(unittest.TestCase):
 
     def test_connection_test_endpoint_exposes_configuration_error(self):
         client = TestClient(app)
-        with patch.object(gee_auth, "initialize_gee", side_effect=RuntimeError("invalid service account")):
+        with patch.object(gee_auth, "initialize_gee", side_effect=RuntimeError("invalid service account")), patch(
+            "backend.server._require_local_project_workspace"
+        ):
             response = client.post("/api/connections/test-gee")
         self.assertEqual(response.status_code, 400)
         self.assertIn("invalid service account", response.json()["detail"])

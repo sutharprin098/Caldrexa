@@ -674,7 +674,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
 
         from core.nodes.engines import ExternalModelEngine
         with patch("core.secrets_vault.get_secret", return_value="r8_test_token"), \
-                patch.object(ExternalModelEngine, "request_replicate", return_value={"id": "acct_1", "username": "tester"}):
+                patch.object(ExternalModelEngine, "request_replicate", return_value={"id": "acct_1", "username": "tester"}), \
+                patch("backend.server._require_local_project_workspace"):
             response = TestClient(app).post("/api/replicate/test")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "connected")
