@@ -1,0 +1,17 @@
+{
+  "timestamp_utc": "2027-01-02T04:03:17Z",
+  "git_commit": "8a2edf4",
+  "command": "git archive HEAD; python -m pip wheel --no-deps --no-build-isolation",
+  "python": "3.11.15 project venv",
+  "wheel": "caldrexa-1.0.0-py3-none-any.whl",
+  "wheel_size_bytes": 17653003,
+  "wheel_sha256": "8e510acaabe5f4d5d9d3b9e209f58b323a1e09097f439f7c7368096033d86fd4",
+  "isolated_target_install": "passed",
+  "run_outside_source_tree": true,
+  "api_health_status": 200,
+  "universal_data_engine_import": "passed",
+  "pip_check": "No broken requirements found",
+  "license_expression": "LicenseRef-Proprietary",
+  "license_file_present": true,
+  "third_party_notices_present": true
+}
