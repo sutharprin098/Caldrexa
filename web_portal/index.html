@@ -330,7 +330,7 @@
             <div id="heroEmail" class="text-[11px] mono text-slate-500 truncate"></div>
           </div>
           <a href="/account" class="mono text-[11px] uppercase border border-slate-300 px-2.5 py-1 text-slate-800 hover:bg-slate-900 hover:text-white transition">Account</a>
-          <button onclick="logoutGoogle()" class="mono text-[11px] uppercase bg-slate-900 text-white px-2.5 py-1 font-bold cursor-pointer hover:bg-slate-800">Logout</button>
+          <button onclick="logoutGoogle(this)" class="mono text-[11px] uppercase bg-slate-900 text-white px-2.5 py-1 font-bold cursor-pointer hover:bg-slate-800">Logout</button>
         </div>
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -340,6 +340,7 @@
             <span>&rarr;</span>
           </a>
           <a id="heroGoogleBtn" href="/api/auth/google/login"
+             onclick="if(this.dataset.busy==='1')return false; this.dataset.busy='1'; this.classList.add('opacity-75','pointer-events-none'); this.querySelector('span').textContent='Connecting...'; return true;"
              class="mono text-xs uppercase tracking-wider border border-slate-900 bg-white/80 text-slate-900 rounded-lg px-6 py-3.5 hover:bg-slate-900 hover:text-white transition inline-flex items-center gap-2">
             <span>Continue with Google</span>
           </a>
@@ -1234,9 +1235,10 @@
         }
       } catch (e) {}
     }
-    async function logoutGoogle() {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      window.location.reload();
+    async function logoutGoogle(btn) {
+      if (btn && btn.dataset.busy === '1') return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Logging out...'; }
+      try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { window.location.reload(); }
     }
     if ('requestIdleCallback' in window) {
       requestIdleCallback(() => checkAuth(), { timeout: 1200 });

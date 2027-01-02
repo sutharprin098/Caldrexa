@@ -22,6 +22,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
+import requests
+from requests.adapters import HTTPAdapter
 
 BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Caldrexa Web & Auth Broker", docs_url=None, redoc_url=None)
@@ -58,16 +60,28 @@ _FALLBACK_POSTS = [
 ]
 
 
+_CFG_CACHE: dict[str, str] = {}
+_HTTP_SESSION = requests.Session()
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+_HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
+_HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
+_BG_POOL = ThreadPoolExecutor(max_workers=4)
+
+
 def _get_cfg(key: str) -> str:
     val = (os.environ.get(key) or "").strip()
     if val:
         return val
+    if key in _CFG_CACHE:
+        return _CFG_CACHE[key]
     try:
         root_str = str(BASE_DIR.parent)
         if root_str not in sys.path:
             sys.path.insert(0, root_str)
         from core import secrets_vault
-        return (secrets_vault.get_secret(key) or "").strip()
+        resolved = (secrets_vault.get_secret(key) or "").strip()
+        _CFG_CACHE[key] = resolved
+        return resolved
     except Exception:
         return ""
 
@@ -82,10 +96,14 @@ def _supabase_cfg():
     return url, key
 
 
+def _supabase_auth_key() -> str:
+    return _get_cfg("SUPABASE_ANON_KEY") or _get_cfg("SUPABASE_SERVICE_ROLE_KEY")
+
+
 _SB_LAST_ERROR = ""
 
 
-def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeout: int = 5):
+def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeout: int = 6):
     global _SB_LAST_ERROR
     url, key = _supabase_cfg()
     if not url or not key:
@@ -99,28 +117,22 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeou
         headers["Authorization"] = f"Bearer {key}"
     if extra_headers:
         headers.update(extra_headers)
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
+    target_url = f"{url}/rest/v1/{path.lstrip('/')}"
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+        resp = _HTTP_SESSION.request(method, target_url, json=payload, headers=headers, timeout=timeout)
+        if 200 <= resp.status_code < 300:
             _SB_LAST_ERROR = ""
-            return json.loads(raw) if raw else []
-    except urllib.error.HTTPError as exc:
-        try:
-            err_body = exc.read().decode("utf-8")
-        except Exception:
-            err_body = str(exc)
-        if exc.code == 404 and "PGRST205" in err_body:
+            return resp.json() if resp.text else []
+        err_body = resp.text or str(resp.status_code)
+        if resp.status_code == 404 and "PGRST205" in err_body:
             try:
                 from core.supabase_schema import ensure_supabase_schema
                 boot = ensure_supabase_schema()
                 if boot.get("status") == "ready":
-                    retry_req = urllib.request.Request(f"{url}/rest/v1/{path.lstrip('/')}", data=data, headers=headers, method=method)
-                    with urllib.request.urlopen(retry_req, timeout=timeout) as retry_resp:
-                        raw = retry_resp.read().decode("utf-8")
+                    retry_resp = _HTTP_SESSION.request(method, target_url, json=payload, headers=headers, timeout=timeout)
+                    if 200 <= retry_resp.status_code < 300:
                         _SB_LAST_ERROR = ""
-                        return json.loads(raw) if raw else []
+                        return retry_resp.json() if retry_resp.text else []
             except Exception:
                 pass
             _SB_LAST_ERROR = (
@@ -128,7 +140,7 @@ def _sb_request(method: str, path: str, payload=None, extra_headers=None, timeou
                 "Run scripts/supabase_schema.sql in Supabase SQL Editor or update SUPABASE_ACCESS_TOKEN."
             )
             return None
-        _SB_LAST_ERROR = f"HTTP {exc.code}: {err_body[:300]}"
+        _SB_LAST_ERROR = f"HTTP {resp.status_code}: {err_body[:300]}"
         return None
     except Exception as exc:
         _SB_LAST_ERROR = str(exc)
@@ -165,13 +177,14 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
         "POST",
         "caldrexa_users?on_conflict=email",
         payload=[row],
-        extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+        extra_headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
     )
     if first_terms:
-        _sb_request(
+        _BG_POOL.submit(
+            _sb_request,
             "POST",
             "caldrexa_consent_logs",
-            payload=[{
+            [{
                 "email": email,
                 "consent_type": cookie_consent or "account_signup",
                 "policy_version": "2026-01",
@@ -181,21 +194,61 @@ def _upsert_user(user_obj: dict, cookie_consent: str = "", terms_accepted: bool 
         )
 
 
-_FALLBACK_SESSION_SECRET = os.urandom(32).hex()
+_SESSION_SECRET_CACHE = ""
 
 
 def _session_secret() -> str:
-    return (
+    global _SESSION_SECRET_CACHE
+    if _SESSION_SECRET_CACHE:
+        return _SESSION_SECRET_CACHE
+    sec = (
         _get_cfg("CALDREXA_AUTH_BROKER_SESSION_SECRET")
         or _get_cfg("SESSION_SECRET")
         or _get_cfg("GOOGLE_CLIENT_SECRET")
         or _get_cfg("SUPABASE_SERVICE_ROLE_KEY")
-        or _FALLBACK_SESSION_SECRET
+        or _get_cfg("SUPABASE_ACCESS_TOKEN")
     )
+    if not sec:
+        sec = hashlib.sha256(f"caldrexa-portal::{BASE_DIR}".encode("utf-8")).hexdigest()
+    _SESSION_SECRET_CACHE = sec
+    return sec
+
+
+def _is_https(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _set_auth_cookie(resp, request: Request, user_obj: dict) -> str:
+    cookie_val = _encode_session_cookie(user_obj)
+    resp.set_cookie(
+        "caldrexa_user",
+        cookie_val,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=_is_https(request),
+        max_age=86400 * 30,
+    )
+    return cookie_val
+
+
+def _clear_auth_cookie(resp, request: Request):
+    resp.delete_cookie("caldrexa_user", path="/", samesite="lax")
+
+
+def _should_refresh_session(user_obj: dict | None) -> bool:
+    if not isinstance(user_obj, dict):
+        return False
+    exp = user_obj.get("exp")
+    if not isinstance(exp, (int, float)):
+        return False
+    # Sliding refresh when fewer than 7 days remain
+    return (exp - time.time()) < (86400 * 7)
 
 
 def _encode_session_cookie(user_obj: dict) -> str:
-    b64 = base64.urlsafe_b64encode(json.dumps(user_obj).encode("utf-8")).decode("utf-8")
+    b64 = base64.urlsafe_b64encode(json.dumps(user_obj, separators=(",", ":")).encode("utf-8")).decode("utf-8")
     return f"{b64}.{_sign(b64, _session_secret())}"
 
 
@@ -1056,19 +1109,58 @@ async def record_consent(request: Request):
     return resp
 
 
+def _no_store_json(payload: dict, status_code: int = 200, request: Request | None = None, refresh_user: dict | None = None) -> JSONResponse:
+    resp = JSONResponse(payload, status_code=status_code, headers={"Cache-Control": "no-store"})
+    if request is not None and refresh_user and _should_refresh_session(refresh_user):
+        refreshed = dict(refresh_user)
+        refreshed["exp"] = int(time.time()) + 86400 * 30
+        _set_auth_cookie(resp, request, refreshed)
+    return resp
+
+
+def _read_or_create_desktop_code(user: dict) -> dict:
+    email = (user.get("email") or "").strip().lower()
+    rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
+    if isinstance(rows, list) and rows:
+        rec = rows[0]
+        if rec.get("viewed_at"):
+            return {"code": None, "already_shown": True, "email": email}
+        _BG_POOL.submit(_sb_request, "PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", {"viewed_at": _now_iso()})
+        return {"code": rec["code"], "already_shown": False, "email": email}
+    code = _gen_desktop_code()
+    now = _now_iso()
+    _sb_request(
+        "POST",
+        "caldrexa_desktop_codes",
+        payload=[{
+            "code": code,
+            "email": email,
+            "name": user.get("name") or email.split("@")[0],
+            "picture": user.get("picture") or "",
+            "plan": "free",
+            "created_at": now,
+            "viewed_at": now,
+        }],
+        extra_headers={"Prefer": "return=minimal"},
+    )
+    return {"code": code, "already_shown": False, "email": email}
+
+
 @app.get("/api/account")
-def get_account(request: Request):
+def get_account(request: Request, include_code: int = 0):
     user = _current_user(request)
     consent_cookie = request.cookies.get("caldrexa_consent") or ""
     if not user:
-        return {"signed_in": False, "is_admin": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []}
+        return _no_store_json({"signed_in": False, "is_admin": False, "user": None, "consent_cookie": consent_cookie, "consent_logs": []})
     email = (user.get("email") or "").strip().lower()
     q_email = urllib.parse.quote(email)
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_prof = pool.submit(_sb_request, "GET", f"caldrexa_users?email=eq.{q_email}&select=*")
         f_logs = pool.submit(_sb_request, "GET", f"caldrexa_consent_logs?email=eq.{q_email}&order=accepted_at.desc&limit=10")
+        f_code = pool.submit(_read_or_create_desktop_code, user) if include_code else None
         profile_rows = f_prof.result() or []
         logs = f_logs.result() or []
+        code_info = f_code.result() if f_code else None
     profile = profile_rows[0] if isinstance(profile_rows, list) and profile_rows else {
         "email": email,
         "name": user.get("name"),
@@ -1076,7 +1168,7 @@ def get_account(request: Request):
         "plan": "free",
     }
     is_banned = bool(profile.get("is_banned"))
-    return {
+    payload = {
         "signed_in": True,
         "is_admin": _is_admin(request) and not is_banned,
         "banned": is_banned,
@@ -1086,6 +1178,9 @@ def get_account(request: Request):
         "consent_cookie": consent_cookie,
         "consent_logs": logs if isinstance(logs, list) else [],
     }
+    if code_info is not None and not is_banned:
+        payload["desktop_code"] = code_info
+    return _no_store_json(payload, request=request, refresh_user=None if is_banned else user)
 
 
 def _is_user_banned(email: str) -> bool:
@@ -1152,42 +1247,21 @@ def _gen_desktop_code() -> str:
 def get_desktop_code(request: Request):
     user = _current_user(request)
     if not user:
-        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+        return _no_store_json({"detail": "Sign in first"}, status_code=401)
     email = (user.get("email") or "").strip().lower()
     if _is_user_banned(email):
-        return JSONResponse({"detail": "Account suspended"}, status_code=403)
-    rows = _sb_request("GET", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}&order=created_at.desc&limit=1")
-    if isinstance(rows, list) and rows:
-        rec = rows[0]
-        if rec.get("viewed_at"):
-            return {"code": None, "already_shown": True, "email": email}
-        _sb_request("PATCH", f"caldrexa_desktop_codes?code=eq.{urllib.parse.quote(rec['code'])}", payload={"viewed_at": _now_iso()})
-        return {"code": rec["code"], "email": email}
-    code = _gen_desktop_code()
-    now = _now_iso()
-    _sb_request(
-        "POST",
-        "caldrexa_desktop_codes",
-        payload=[{
-            "code": code,
-            "email": email,
-            "name": user.get("name") or email.split("@")[0],
-            "picture": user.get("picture") or "",
-            "plan": "free",
-            "created_at": now,
-            "viewed_at": now,
-        }],
-        extra_headers={"Prefer": "return=representation"},
-    )
-    return {"code": code, "email": email}
+        return _no_store_json({"detail": "Account suspended"}, status_code=403)
+    return _no_store_json(_read_or_create_desktop_code(user))
 
 
 @app.post("/api/desktop-code/regenerate")
 def regenerate_desktop_code(request: Request):
     user = _current_user(request)
     if not user:
-        return JSONResponse({"detail": "Sign in first"}, status_code=401)
+        return _no_store_json({"detail": "Sign in first"}, status_code=401)
     email = (user.get("email") or "").strip().lower()
+    if _is_user_banned(email):
+        return _no_store_json({"detail": "Account suspended"}, status_code=403)
     _sb_request("DELETE", f"caldrexa_desktop_codes?email=eq.{urllib.parse.quote(email)}")
     code = _gen_desktop_code()
     now = _now_iso()
@@ -1203,9 +1277,9 @@ def regenerate_desktop_code(request: Request):
             "created_at": now,
             "viewed_at": now,
         }],
-        extra_headers={"Prefer": "return=representation"},
+        extra_headers={"Prefer": "return=minimal"},
     )
-    return {"code": code, "email": email}
+    return _no_store_json({"code": code, "email": email})
 
 
 @app.post("/api/desktop-code/verify")
@@ -1234,15 +1308,153 @@ async def verify_desktop_code(request: Request):
     }
 
 
+def _sb_auth_request(method: str, path: str, payload: dict | None = None, bearer: str = "", timeout: int = 8):
+    sb_url, sb_key = _supabase_cfg()
+    auth_key = _supabase_auth_key() or sb_key
+    if not sb_url or not auth_key:
+        return None, 503, "Authentication service is not configured"
+    headers = {"apikey": auth_key, "Content-Type": "application/json"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    try:
+        resp = _HTTP_SESSION.request(
+            method,
+            f"{sb_url}/auth/v1/{path.lstrip('/')}",
+            json=payload,
+            headers=headers,
+            timeout=timeout,
+        )
+        data = resp.json() if resp.text else {}
+        if 200 <= resp.status_code < 300:
+            return data, resp.status_code, ""
+        msg = data.get("error_description") or data.get("msg") or data.get("message") or data.get("error") or "Authentication failed"
+        return data, resp.status_code, str(msg)
+    except Exception as exc:
+        return None, 502, str(exc)
+
+
+@app.post("/api/auth/login")
+async def email_login(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    next_url = body.get("next") if body.get("next") in ("/auth", "/account", "/admin", "/download") else "/account"
+    if not email or "@" not in email or not password:
+        return _no_store_json({"detail": "Email and password are required."}, status_code=400)
+
+    data, status_code, err = _sb_auth_request("POST", "token?grant_type=password", {"email": email, "password": password})
+    if data is None:
+        return _no_store_json({"detail": err}, status_code=status_code)
+    if status_code >= 400:
+        return _no_store_json({"detail": err or "Invalid email or password."}, status_code=401 if status_code in (400, 401) else status_code)
+
+    su = data.get("user") or {}
+    meta = su.get("user_metadata") or {}
+    user_email = (su.get("email") or email).strip().lower()
+    if _is_user_banned(user_email):
+        return _no_store_json({"detail": "Account suspended."}, status_code=403)
+
+    user_obj = {
+        "email": user_email,
+        "name": meta.get("full_name") or meta.get("name") or user_email.split("@")[0],
+        "picture": meta.get("avatar_url") or meta.get("picture") or "",
+        "exp": int(time.time()) + 86400 * 30,
+    }
+    consent_cookie = request.cookies.get("caldrexa_consent") or ""
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
+    resp = _no_store_json({"status": "ok", "user": user_obj, "redirect": next_url})
+    _set_auth_cookie(resp, request, user_obj)
+    return resp
+
+
+@app.post("/api/auth/signup")
+async def email_signup(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
+    name = (body.get("name") or "").strip()[:120]
+    next_url = body.get("next") if body.get("next") in ("/auth", "/account", "/admin", "/download") else "/account"
+    if not email or "@" not in email or "." not in email.split("@")[-1]:
+        return _no_store_json({"detail": "Please enter a valid email address."}, status_code=400)
+    if len(password) < 6:
+        return _no_store_json({"detail": "Password must be at least 6 characters."}, status_code=400)
+
+    payload = {"email": email, "password": password}
+    if name:
+        payload["data"] = {"full_name": name, "name": name}
+    data, status_code, err = _sb_auth_request("POST", "signup", payload)
+    if data is None:
+        return _no_store_json({"detail": err}, status_code=status_code)
+    if status_code >= 400:
+        return _no_store_json({"detail": err or "Could not create account."}, status_code=status_code)
+
+    access_token = (data.get("access_token") or "").strip()
+    su = data.get("user") or {}
+    meta = su.get("user_metadata") or {}
+    user_email = (su.get("email") or email).strip().lower()
+    user_obj = {
+        "email": user_email,
+        "name": name or meta.get("full_name") or meta.get("name") or user_email.split("@")[0],
+        "picture": meta.get("avatar_url") or meta.get("picture") or "",
+        "exp": int(time.time()) + 86400 * 30,
+    }
+    consent_cookie = request.cookies.get("caldrexa_consent") or "account_signup"
+    _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
+    if not access_token:
+        return _no_store_json({
+            "status": "confirmation_required",
+            "message": "Account created. Please check your email to confirm before signing in.",
+        })
+    resp = _no_store_json({"status": "ok", "user": user_obj, "redirect": next_url})
+    _set_auth_cookie(resp, request, user_obj)
+    return resp
+
+
+@app.post("/api/auth/reset-password")
+async def reset_password(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    email = (body.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return _no_store_json({"detail": "Please enter a valid email address."}, status_code=400)
+    origin = str(request.base_url).rstrip("/")
+    if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
+        origin = "https://" + origin[len("http://"):]
+    _, status_code, err = _sb_auth_request("POST", "recover", {"email": email, "redirect_to": f"{origin}/auth"})
+    if status_code == 503:
+        return _no_store_json({"detail": err}, status_code=503)
+    return _no_store_json({
+        "status": "ok",
+        "message": "If an account exists for that email, a password reset link has been sent.",
+    })
+
+
 @app.get("/api/auth/google/status")
-def google_status(request: Request):
+def google_status(request: Request, include_code: int = 0):
     cid, csec = _google_cfg()
     sb_url, sb_key = _supabase_cfg()
-    return {
+    user = _current_user(request)
+    payload = {
         "configured": bool((cid and csec) or (sb_url and sb_key)),
+        "email_auth_configured": bool(sb_url and (_supabase_auth_key() or sb_key)),
         "mode": "supabase_google" if (sb_url and (_get_cfg("AUTH_MODE").lower() == "supabase" or not (cid and csec))) else "cloud_broker",
-        "user": _current_user(request),
+        "user": user,
     }
+    if include_code and user and user.get("email"):
+        email = (user.get("email") or "").strip().lower()
+        if _is_user_banned(email):
+            payload["banned"] = True
+        else:
+            payload["desktop_code"] = _read_or_create_desktop_code(user)
+    return _no_store_json(payload, request=request, refresh_user=user)
 
 
 @app.get("/api/auth/google/login")
@@ -1250,8 +1462,10 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = "", s
     if not desktop_redirect and not switch:
         existing_user = _current_user(request)
         if existing_user and existing_user.get("email"):
-            target_next = next if next in ("/auth", "/account", "/admin", "/download") else "/account"
-            return RedirectResponse(url=target_next, status_code=302)
+            email = (existing_user.get("email") or "").strip().lower()
+            if not _is_user_banned(email):
+                target_next = next if next in ("/auth", "/account", "/admin", "/download") else "/account"
+                return RedirectResponse(url=target_next, status_code=302, headers={"Cache-Control": "no-store"})
 
     cid, csec = _google_cfg()
     sb_url, _ = _supabase_cfg()
@@ -1265,13 +1479,13 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = "", s
         if desktop_redirect and _is_safe_local_callback(desktop_redirect):
             cb = f"{cb}?desktop_redirect={urllib.parse.quote(desktop_redirect)}"
         params = urllib.parse.urlencode({"provider": "google", "redirect_to": cb})
-        resp = RedirectResponse(url=f"{sb_url}/auth/v1/authorize?{params}")
+        resp = RedirectResponse(url=f"{sb_url}/auth/v1/authorize?{params}", headers={"Cache-Control": "no-store"})
         if next in ("/auth", "/account", "/admin", "/download"):
-            resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+            resp.set_cookie("caldrexa_next", next, path="/", httponly=True, samesite="lax", secure=_is_https(request), max_age=600)
         return resp
 
     if not cid or not csec:
-        return RedirectResponse(url="/?oauth=not_configured")
+        return RedirectResponse(url="/?oauth=not_configured", headers={"Cache-Control": "no-store"})
     redirect_uri = f"{origin}/api/auth/google/callback"
     state_val = ""
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
@@ -1288,9 +1502,9 @@ def google_login(request: Request, desktop_redirect: str = "", next: str = "", s
         params["prompt"] = "select_account"
     if state_val:
         params["state"] = state_val
-    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}")
+    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}", headers={"Cache-Control": "no-store"})
     if next in ("/auth", "/account", "/admin", "/download"):
-        resp.set_cookie("caldrexa_next", next, httponly=True, samesite="lax", max_age=600)
+        resp.set_cookie("caldrexa_next", next, path="/", httponly=True, samesite="lax", secure=_is_https(request), max_age=600)
     return resp
 
 
@@ -1343,7 +1557,7 @@ def supabase_auth_callback(desktop_redirect: str = ""):
 async def supabase_auth_session(request: Request):
     sb_url, sb_key = _supabase_cfg()
     if not sb_url or not sb_key:
-        return JSONResponse({"detail": "Supabase not configured"}, status_code=503)
+        return _no_store_json({"detail": "Supabase not configured"}, status_code=503)
     try:
         body = await request.json()
     except Exception:
@@ -1351,20 +1565,14 @@ async def supabase_auth_session(request: Request):
     access_token = (body.get("access_token") or "").strip()
     desktop_redirect = (body.get("desktop_redirect") or "").strip()
     if not access_token:
-        return JSONResponse({"detail": "Missing access_token"}, status_code=400)
-    try:
-        req = urllib.request.Request(
-            f"{sb_url}/auth/v1/user",
-            headers={"apikey": sb_key, "Authorization": f"Bearer {access_token}"},
-        )
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            su = json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return JSONResponse({"detail": "Invalid Supabase token"}, status_code=401)
+        return _no_store_json({"detail": "Missing access_token"}, status_code=400)
+    su, scode, _ = _sb_auth_request("GET", "user", bearer=access_token, timeout=10)
+    if not su or scode >= 400:
+        return _no_store_json({"detail": "Invalid Supabase token"}, status_code=401)
     meta = su.get("user_metadata") or {}
     email = (su.get("email") or "").strip().lower()
     if not email:
-        return JSONResponse({"detail": "Email not found in Supabase user"}, status_code=400)
+        return _no_store_json({"detail": "Email not found in Supabase user"}, status_code=400)
     user_obj = {
         "email": email,
         "name": meta.get("full_name") or meta.get("name") or email.split("@")[0],
@@ -1375,13 +1583,13 @@ async def supabase_auth_session(request: Request):
     _upsert_user(user_obj, cookie_consent=consent_cookie, terms_accepted=True, user_agent=request.headers.get("user-agent") or "")
     cookie_val = _encode_session_cookie(user_obj)
     if desktop_redirect and _is_safe_local_callback(desktop_redirect):
-        return {"redirect": desktop_redirect, "broker_token": cookie_val}
+        return _no_store_json({"redirect": desktop_redirect, "broker_token": cookie_val})
     next_url = request.cookies.get("caldrexa_next")
     if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
-    resp = JSONResponse({"redirect": next_url})
+    resp = _no_store_json({"redirect": next_url})
     resp.delete_cookie("caldrexa_next", path="/")
-    resp.set_cookie("caldrexa_user", cookie_val, path="/", httponly=True, samesite="lax", max_age=86400 * 30)
+    _set_auth_cookie(resp, request, user_obj)
     return resp
 
 
@@ -1389,33 +1597,37 @@ async def supabase_auth_session(request: Request):
 def google_callback(request: Request, code: str = "", state: str = ""):
     cid, csec = _google_cfg()
     if not cid or not csec or not code:
-        return RedirectResponse(url="/?oauth=error")
+        return RedirectResponse(url="/?oauth=error", headers={"Cache-Control": "no-store"})
     origin = str(request.base_url).rstrip("/")
     if origin.startswith("http://") and "127.0.0.1" not in origin and "localhost" not in origin:
         origin = "https://" + origin[len("http://"):]
     redirect_uri = f"{origin}/api/auth/google/callback"
-    body = urllib.parse.urlencode({
-        "code": code,
-        "client_id": cid,
-        "client_secret": csec,
-        "redirect_uri": redirect_uri,
-        "grant_type": "authorization_code",
-    }).encode("utf-8")
     try:
-        req_tok = urllib.request.Request("https://oauth2.googleapis.com/token", data=body, method="POST")
-        with urllib.request.urlopen(req_tok, timeout=15) as rt:
-            tok = json.loads(rt.read().decode("utf-8"))
-        req_usr = urllib.request.Request(
+        rt = _HTTP_SESSION.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": cid,
+                "client_secret": csec,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            timeout=12,
+        )
+        rt.raise_for_status()
+        tok = rt.json()
+        ru = _HTTP_SESSION.get(
             "https://www.googleapis.com/oauth2/v2/userinfo",
             headers={"Authorization": f"Bearer {tok['access_token']}"},
+            timeout=12,
         )
-        with urllib.request.urlopen(req_usr, timeout=15) as ru:
-            uinfo = json.loads(ru.read().decode("utf-8"))
+        ru.raise_for_status()
+        uinfo = ru.json()
     except Exception:
-        return RedirectResponse(url="/?oauth=failed")
+        return RedirectResponse(url="/?oauth=failed", headers={"Cache-Control": "no-store"})
 
     user_obj = {
-        "email": uinfo.get("email"),
+        "email": (uinfo.get("email") or "").strip().lower(),
         "name": uinfo.get("name"),
         "picture": uinfo.get("picture"),
         "exp": int(time.time()) + 86400 * 30,
@@ -1430,25 +1642,27 @@ def google_callback(request: Request, code: str = "", state: str = ""):
             raw_b64, sig = state.rsplit(".", 1)
             if hmac.compare_digest(sig, _sign(raw_b64, csec)):
                 st_obj = json.loads(base64.urlsafe_b64decode(raw_b64.encode("utf-8")).decode("utf-8"))
+                ts = st_obj.get("ts", 0)
                 target = st_obj.get("r", "")
-                if _is_safe_local_callback(target):
-                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': cookie_val})}")
+                if (time.time() - ts) <= 900 and _is_safe_local_callback(target):
+                    return RedirectResponse(url=f"{target}?{urllib.parse.urlencode({'token': cookie_val})}", headers={"Cache-Control": "no-store"})
         except Exception:
             pass
 
     next_url = request.cookies.get("caldrexa_next")
     if next_url not in ("/auth", "/account", "/admin", "/download"):
         next_url = "/account"
-    resp = RedirectResponse(url=next_url)
+    resp = RedirectResponse(url=next_url, headers={"Cache-Control": "no-store"})
     resp.delete_cookie("caldrexa_next", path="/")
-    resp.set_cookie("caldrexa_user", cookie_val, path="/", httponly=True, samesite="lax", max_age=86400 * 30)
+    _set_auth_cookie(resp, request, user_obj)
     return resp
 
 
 @app.post("/api/auth/logout")
-def logout():
-    resp = JSONResponse({"status": "logged_out"})
-    resp.delete_cookie("caldrexa_user")
+def logout(request: Request):
+    resp = _no_store_json({"status": "logged_out"})
+    _clear_auth_cookie(resp, request)
+    resp.delete_cookie("caldrexa_next", path="/")
     return resp
 
 

@@ -1,5 +1,5 @@
 <!--
-  Copyright © 2026 Caldrexa. All rights reserved.
+  Copyright © 2027 Caldrexa AI. All rights reserved.
   Proprietary and confidential software.
   Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 -->
@@ -8,69 +8,118 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Desktop Sign-In — Caldrexa AI</title>
+  <title>Sign In — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
   <link rel="stylesheet" href="/styles.css?v=1" />
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
     .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.03em; }
     .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-      button { border-radius: 8px; }
+    button { border-radius: 8px; }
   </style>
-  <!-- Vercel Web Analytics -->
   <script>
     window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body class="antialiased min-h-screen flex items-center justify-center p-4 bg-white text-slate-900 selection:bg-slate-900 selection:text-white">
-  <div class="w-full max-w-md bg-slate-50 border border-slate-200 p-8 space-y-6">
+  <div class="w-full max-w-md bg-slate-50 border border-slate-200 p-7 sm:p-8 space-y-6">
     <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <a href="/" class="flex items-center gap-3">
         <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-8 h-8 object-cover border border-slate-300" />
         <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA AI</span>
       </a>
-      <span class="mono text-[10px] px-2.5 py-1 bg-slate-900 text-white font-bold uppercase">DESKTOP AUTH</span>
+      <span class="mono text-[10px] px-2.5 py-1 bg-slate-900 text-white font-bold uppercase">AUTH</span>
+    </div>
+
+    <!-- Loading / Error -->
+    <div id="authLoading" class="py-8 text-center mono text-xs text-slate-500 uppercase tracking-wider">
+      Checking session...
+    </div>
+    <div id="authLoadError" class="hidden p-4 bg-white border border-rose-300 text-center space-y-3">
+      <p id="authLoadErrorMsg" class="text-xs text-rose-700">Unable to reach authentication service.</p>
+      <button type="button" onclick="initAuthPage()" class="px-4 py-2 bg-slate-900 text-white mono text-[11px] uppercase font-bold cursor-pointer">Retry</button>
     </div>
 
     <!-- Signed Out -->
     <div id="authSignedOut" class="hidden space-y-5">
-      <div class="space-y-2">
-        <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Link Caldrexa AI Studio</h1>
+      <div class="space-y-1.5">
+        <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Caldrexa AI</h1>
         <p class="text-xs text-slate-600 leading-relaxed">
-          Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
+          Sign in with one click to manage your workspace or link Caldrexa AI Studio.
         </p>
       </div>
-      <label class="flex items-start gap-2.5 p-3 bg-white border border-slate-200 text-[11px] text-slate-700 cursor-pointer">
-        <input id="signupPolicyCheck" type="checkbox" class="mt-0.5 accent-slate-900 cursor-pointer" onchange="const b=document.getElementById('googleSignupBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
-        <span>I accept the <a href="/privacy" target="_blank" class="underline text-slate-900">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-slate-900">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-slate-900">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-slate-900">Refund Policy</a>.</span>
-      </label>
-      <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth" aria-disabled="true"
-         onclick="if(!document.getElementById('signupPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
-         class="w-full py-3.5 bg-slate-900 text-white mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition opacity-40 pointer-events-none">
-        <span>Continue with Google</span>
+
+      <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth"
+         onclick="return startGoogleAuth(this);"
+         class="w-full py-3.5 bg-slate-900 text-white mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition rounded-lg">
+        <span id="googleBtnLabel">Continue with Google</span>
         <span>&rarr;</span>
       </a>
+
+      <div class="flex items-center gap-3 text-[10px] mono uppercase text-slate-400">
+        <div class="h-px bg-slate-200 flex-1"></div>
+        <span>Or with email</span>
+        <div class="h-px bg-slate-200 flex-1"></div>
+      </div>
+
+      <!-- Mode Tabs -->
+      <div class="grid grid-cols-3 border border-slate-200 bg-white text-[11px] mono uppercase">
+        <button type="button" id="tabLogin" onclick="setAuthTab('login')" class="py-2 font-bold bg-slate-900 text-white cursor-pointer rounded-none">Sign In</button>
+        <button type="button" id="tabSignup" onclick="setAuthTab('signup')" class="py-2 text-slate-600 hover:text-slate-900 cursor-pointer rounded-none">Sign Up</button>
+        <button type="button" id="tabReset" onclick="setAuthTab('reset')" class="py-2 text-slate-600 hover:text-slate-900 cursor-pointer rounded-none">Reset</button>
+      </div>
+
+      <form id="emailAuthForm" onsubmit="return submitEmailAuth(event)" class="space-y-3">
+        <div id="nameFieldWrap" class="hidden space-y-1">
+          <label for="authNameInput" class="block mono text-[10px] uppercase text-slate-500">Full Name</label>
+          <input id="authNameInput" type="text" autocomplete="name" placeholder="Your name"
+                 class="w-full px-3.5 py-2.5 bg-white border border-slate-200 text-xs text-slate-900 focus:border-slate-900 outline-none" />
+        </div>
+        <div class="space-y-1">
+          <label for="authEmailInput" class="block mono text-[10px] uppercase text-slate-500">Email</label>
+          <input id="authEmailInput" type="email" required autocomplete="email" placeholder="you@company.com"
+                 class="w-full px-3.5 py-2.5 bg-white border border-slate-200 text-xs text-slate-900 focus:border-slate-900 outline-none" />
+        </div>
+        <div id="passwordFieldWrap" class="space-y-1">
+          <label for="authPasswordInput" class="block mono text-[10px] uppercase text-slate-500">Password</label>
+          <input id="authPasswordInput" type="password" autocomplete="current-password" minlength="6" placeholder="••••••••"
+                 class="w-full px-3.5 py-2.5 bg-white border border-slate-200 text-xs text-slate-900 focus:border-slate-900 outline-none" />
+        </div>
+
+        <div id="emailAuthFeedback" class="hidden p-2.5 text-xs border"></div>
+
+        <button id="emailSubmitBtn" type="submit"
+                class="w-full py-3 border border-slate-900 bg-white text-slate-900 hover:bg-slate-900 hover:text-white mono text-xs uppercase font-bold transition cursor-pointer">
+          Sign In with Email
+        </button>
+      </form>
+
+      <p class="text-[11px] text-slate-500 leading-relaxed text-center">
+        By continuing, you accept the <a href="/privacy" target="_blank" class="underline text-slate-800">Privacy Policy</a>,
+        <a href="/terms" target="_blank" class="underline text-slate-800">Terms of Use</a>,
+        <a href="/cookies" target="_blank" class="underline text-slate-800">Cookie Policy</a>, and
+        <a href="/refund" target="_blank" class="underline text-slate-800">Refund Policy</a>.
+      </p>
     </div>
 
     <!-- Signed In -->
     <div id="authSignedIn" class="hidden space-y-5">
       <div class="flex items-center gap-3 p-3 bg-white border border-slate-200">
-        <img id="authAvatar" src="/logo.png" class="w-10 h-10 object-cover border border-slate-300" />
+        <img id="authAvatar" src="/logo.png" alt="Avatar" width="40" height="40" class="w-10 h-10 object-cover border border-slate-300" />
         <div class="min-w-0 flex-1">
           <div id="authName" class="text-sm font-bold uppercase truncate"></div>
           <div id="authEmail" class="text-xs mono text-emerald-700 truncate"></div>
         </div>
-        <a href="/account" class="mono text-[11px] uppercase text-slate-600 hover:text-slate-900">Account</a>
+        <a href="/account" class="mono text-[11px] uppercase text-slate-700 hover:text-slate-900 underline">Account</a>
       </div>
 
       <div id="codeReadyBox" class="hidden p-5 bg-white border border-emerald-300 space-y-3 text-center">
         <div class="mono text-[10px] text-emerald-700 uppercase font-bold">One-Time Activation Code (Shown Once)</div>
         <div id="oneTimeCode" class="mono text-2xl font-bold tracking-widest text-slate-900 py-1">CLX-....-....</div>
         <p class="text-[11px] text-slate-500">Copy this code and paste it into Caldrexa AI Studio. It can only be viewed and used once.</p>
-        <button onclick="copyCode(this)" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
+        <button type="button" onclick="copyCode(this)" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
           Copy Code
         </button>
       </div>
@@ -78,50 +127,188 @@
       <div id="codeUsedBox" class="hidden p-5 bg-white border border-slate-200 space-y-3 text-center">
         <div class="font-display text-sm font-bold uppercase">Previous code already shown or used</div>
         <p class="text-xs text-slate-500">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
-        <button onclick="generateFreshCode()" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
+        <button id="regenCodeBtn" type="button" onclick="generateFreshCode(this)" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
           Generate New One-Time Code
         </button>
+      </div>
+
+      <div id="codeErrorBox" class="hidden p-3 bg-white border border-rose-300 text-xs text-rose-700 text-center"></div>
+
+      <div class="flex items-center justify-between pt-1 text-[11px] mono uppercase text-slate-500">
+        <a href="/api/auth/google/login?next=/auth&switch=1" class="hover:text-slate-900 underline">Switch Google Account</a>
+        <button type="button" onclick="logoutUser(this)" class="hover:text-slate-900 underline cursor-pointer">Sign Out</button>
       </div>
     </div>
   </div>
 
   <script>
-    async function initAuthPage() {
-      const r = await fetch('/api/auth/google/status');
-      const d = await r.json();
-      if (!d.user) {
-        document.getElementById('authSignedOut').classList.remove('hidden');
-        return;
-      }
-      document.getElementById('authSignedIn').classList.remove('hidden');
-      document.getElementById('authAvatar').src = d.user.picture || '/logo.png';
-      document.getElementById('authName').textContent = d.user.name || 'Caldrexa User';
-      document.getElementById('authEmail').textContent = d.user.email || '';
+    let authMode = 'login';
+    let authBusy = false;
 
-      const cr = await fetch('/api/desktop-code');
-      const cd = await cr.json();
-      if (cd.code) {
-        document.getElementById('oneTimeCode').textContent = cd.code;
-        document.getElementById('codeReadyBox').classList.remove('hidden');
-      } else {
-        document.getElementById('codeUsedBox').classList.remove('hidden');
+    function setAuthTab(mode) {
+      authMode = mode;
+      const tabs = { login: 'tabLogin', signup: 'tabSignup', reset: 'tabReset' };
+      Object.entries(tabs).forEach(([k, id]) => {
+        const el = document.getElementById(id);
+        el.className = k === mode
+          ? 'py-2 font-bold bg-slate-900 text-white cursor-pointer rounded-none'
+          : 'py-2 text-slate-600 hover:text-slate-900 cursor-pointer rounded-none';
+      });
+      document.getElementById('nameFieldWrap').classList.toggle('hidden', mode !== 'signup');
+      document.getElementById('passwordFieldWrap').classList.toggle('hidden', mode === 'reset');
+      const pwd = document.getElementById('authPasswordInput');
+      pwd.required = mode !== 'reset';
+      pwd.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+      document.getElementById('emailSubmitBtn').textContent =
+        mode === 'signup' ? 'Create Account' : mode === 'reset' ? 'Send Reset Link' : 'Sign In with Email';
+      const fb = document.getElementById('emailAuthFeedback');
+      fb.classList.add('hidden');
+    }
+
+    function showFeedback(msg, isError) {
+      const fb = document.getElementById('emailAuthFeedback');
+      fb.textContent = msg;
+      fb.className = isError
+        ? 'p-2.5 text-xs border border-rose-300 bg-rose-50 text-rose-700'
+        : 'p-2.5 text-xs border border-emerald-300 bg-emerald-50 text-emerald-800';
+      fb.classList.remove('hidden');
+    }
+
+    function startGoogleAuth(btn) {
+      if (btn.dataset.busy === '1') return false;
+      btn.dataset.busy = '1';
+      btn.classList.add('opacity-75', 'pointer-events-none');
+      document.getElementById('googleBtnLabel').textContent = 'Connecting to Google...';
+      return true;
+    }
+
+    async function submitEmailAuth(e) {
+      e.preventDefault();
+      if (authBusy) return false;
+      const btn = document.getElementById('emailSubmitBtn');
+      const origText = btn.textContent;
+      const email = document.getElementById('authEmailInput').value.trim();
+      const password = document.getElementById('authPasswordInput').value;
+      const name = document.getElementById('authNameInput').value.trim();
+
+      authBusy = true;
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+      btn.textContent = authMode === 'signup' ? 'Creating account...' : authMode === 'reset' ? 'Sending...' : 'Signing in...';
+
+      try {
+        const endpoint = authMode === 'signup' ? '/api/auth/signup' : authMode === 'reset' ? '/api/auth/reset-password' : '/api/auth/login';
+        const payload = authMode === 'reset' ? { email } : { email, password, name, next: '/auth' };
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showFeedback(data.detail || 'Authentication failed. Please check your details.', true);
+          return false;
+        }
+        if (data.status === 'confirmation_required' || authMode === 'reset') {
+          showFeedback(data.message || 'Check your email to continue.', false);
+          return false;
+        }
+        await initAuthPage();
+      } catch (err) {
+        showFeedback('Network error. Please check your connection and try again.', true);
+      } finally {
+        authBusy = false;
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+        btn.textContent = origText;
+      }
+      return false;
+    }
+
+    async function initAuthPage() {
+      const loadingEl = document.getElementById('authLoading');
+      const errEl = document.getElementById('authLoadError');
+      const outEl = document.getElementById('authSignedOut');
+      const inEl = document.getElementById('authSignedIn');
+      errEl.classList.add('hidden');
+      loadingEl.classList.remove('hidden');
+      outEl.classList.add('hidden');
+      inEl.classList.add('hidden');
+
+      try {
+        const r = await fetch('/api/auth/google/status?include_code=1', { cache: 'no-store' });
+        if (!r.ok) throw new Error('Status check failed');
+        const d = await r.json();
+        loadingEl.classList.add('hidden');
+        if (!d.user) {
+          outEl.classList.remove('hidden');
+          return;
+        }
+        inEl.classList.remove('hidden');
+        document.getElementById('authAvatar').src = d.user.picture || '/logo.png';
+        document.getElementById('authName').textContent = d.user.name || 'Caldrexa User';
+        document.getElementById('authEmail').textContent = d.user.email || '';
+
+        const cd = d.desktop_code || {};
+        if (cd.code) {
+          document.getElementById('oneTimeCode').textContent = cd.code;
+          document.getElementById('codeReadyBox').classList.remove('hidden');
+          document.getElementById('codeUsedBox').classList.add('hidden');
+        } else {
+          document.getElementById('codeReadyBox').classList.add('hidden');
+          document.getElementById('codeUsedBox').classList.remove('hidden');
+        }
+      } catch (err) {
+        loadingEl.classList.add('hidden');
+        errEl.classList.remove('hidden');
       }
     }
 
-    async function generateFreshCode() {
-      const cr = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
-      const cd = await cr.json();
-      if (cd.code) {
+    async function generateFreshCode(btn) {
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      btn.disabled = true;
+      const orig = btn.textContent;
+      btn.textContent = 'Generating...';
+      document.getElementById('codeErrorBox').classList.add('hidden');
+      try {
+        const cr = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
+        const cd = await cr.json().catch(() => ({}));
+        if (!cr.ok || !cd.code) throw new Error(cd.detail || 'Could not generate code');
         document.getElementById('codeUsedBox').classList.add('hidden');
         document.getElementById('oneTimeCode').textContent = cd.code;
         document.getElementById('codeReadyBox').classList.remove('hidden');
+      } catch (err) {
+        const eb = document.getElementById('codeErrorBox');
+        eb.textContent = err.message || 'Network error generating code.';
+        eb.classList.remove('hidden');
+      } finally {
+        btn.dataset.busy = '0';
+        btn.disabled = false;
+        btn.textContent = orig;
       }
     }
 
     function copyCode(btn) {
-      navigator.clipboard.writeText(document.getElementById('oneTimeCode').textContent.trim());
+      const code = document.getElementById('oneTimeCode').textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
       btn.textContent = 'Copied! Paste in Caldrexa AI Studio';
-      setTimeout(() => btn.textContent = 'Copy Code', 2500);
+      setTimeout(() => { btn.textContent = 'Copy Code'; }, 2200);
+    }
+
+    async function logoutUser(btn) {
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      btn.textContent = 'Signing out...';
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } finally {
+        await initAuthPage();
+        btn.dataset.busy = '0';
+        btn.textContent = 'Sign Out';
+      }
     }
 
     initAuthPage();

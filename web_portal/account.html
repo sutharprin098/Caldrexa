@@ -62,17 +62,27 @@
   </header>
 
   <main class="max-w-4xl w-full mx-auto px-5 md:px-10 py-14 space-y-6 flex-1">
+    <div id="accountLoading" class="bg-slate-50 border border-slate-200 p-10 text-center mono text-xs text-slate-500 uppercase tracking-wider">
+      Loading account...
+    </div>
+    <div id="accountError" class="hidden bg-slate-50 border border-rose-300 p-8 text-center space-y-3">
+      <div class="text-xs text-rose-700">Unable to load account details. Please check your connection.</div>
+      <button type="button" onclick="loadAccount()" class="px-5 py-2 bg-slate-900 text-white mono text-xs uppercase font-bold cursor-pointer">Retry</button>
+    </div>
+
     <div id="signedOutView" class="hidden bg-slate-50 border border-slate-200 p-12 text-center space-y-5">
-      <img src="/logo.png" alt="Caldrexa" width="32" height="32" decoding="async" class="w-12 h-12 mx-auto border border-slate-300" />
+      <img src="/logo.png" alt="Caldrexa" width="48" height="48" decoding="async" class="w-12 h-12 mx-auto border border-slate-300" />
       <h1 class="font-display text-3xl font-bold uppercase tracking-tight">Sign in to Your Caldrexa Account</h1>
       <p class="text-sm text-slate-600 max-w-md mx-auto">Manage your profile, active plan, and desktop studio activation codes in one place.</p>
-      <label class="max-w-md mx-auto flex items-start gap-2.5 p-3 bg-white border border-slate-200 text-left text-[11px] text-slate-700 cursor-pointer">
-        <input id="accPolicyCheck" type="checkbox" class="mt-0.5 accent-slate-900 cursor-pointer" onchange="const b=document.getElementById('accGoogleBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
-        <span>I accept the <a href="/privacy" target="_blank" class="underline text-slate-900">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-slate-900">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-slate-900">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-slate-900">Refund Policy</a>.</span>
-      </label>
-      <a id="accGoogleBtn" href="/api/auth/google/login" aria-disabled="true"
-         onclick="if(!document.getElementById('accPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
-         class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 transition opacity-40 pointer-events-none">Continue with Google &rarr;</a>
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        <a id="accGoogleBtn" href="/api/auth/google/login"
+           onclick="if(this.dataset.busy==='1')return false; this.dataset.busy='1'; this.classList.add('opacity-75','pointer-events-none'); this.textContent='Connecting to Google...'; return true;"
+           class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 transition rounded-lg">Continue with Google &rarr;</a>
+        <a href="/auth" class="inline-flex items-center gap-2 px-6 py-3 border border-slate-900 text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-900 hover:text-white transition rounded-lg">Email Sign In</a>
+      </div>
+      <p class="text-[11px] text-slate-500 max-w-md mx-auto">
+        By continuing, you accept our <a href="/privacy" target="_blank" class="underline text-slate-800">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-slate-800">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-slate-800">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-slate-800">Refund Policy</a>.
+      </p>
     </div>
 
     <div id="signedInView" class="hidden space-y-6">
@@ -87,7 +97,7 @@
             <div id="accEmail" class="text-xs mono text-slate-500 truncate mt-0.5"></div>
           </div>
         </div>
-        <button onclick="logout()" class="mono text-xs uppercase px-5 py-2.5 border border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition cursor-pointer shrink-0">Logout</button>
+        <button onclick="logout(this)" class="mono text-xs uppercase px-5 py-2.5 border border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition cursor-pointer shrink-0">Logout</button>
       </div>
 
       <div class="bg-slate-900 text-white p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -98,8 +108,8 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <code id="desktopCodeBox" class="mono text-lg font-bold tracking-wider px-4 py-2.5 bg-white text-emerald-700">CLX-....-....</code>
-          <button onclick="copyDesktopCode(this)" class="px-4 py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">Copy</button>
-          <button onclick="regenDesktopCode()" class="px-4 py-2.5 border border-black text-black mono text-xs uppercase font-bold hover:bg-white hover:text-slate-900 cursor-pointer">New Code</button>
+          <button onclick="copyDesktopCode(this)" class="px-4 py-2.5 bg-white text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-100 cursor-pointer">Copy</button>
+          <button onclick="regenDesktopCode(this)" class="px-4 py-2.5 border border-white/40 text-white mono text-xs uppercase font-bold hover:bg-white hover:text-slate-900 cursor-pointer">New Code</button>
         </div>
       </div>
 
@@ -123,7 +133,7 @@
           </div>
           <div id="termsStatusRow" class="text-[11px] mono text-slate-500 hidden"></div>
           <div class="flex items-center gap-3 pt-1">
-            <button onclick="saveProfile()" class="mono text-xs uppercase px-5 py-2.5 bg-slate-900 text-white font-bold hover:bg-slate-800 cursor-pointer">Save Changes</button>
+            <button onclick="saveProfile(this)" class="mono text-xs uppercase px-5 py-2.5 bg-slate-900 text-white font-bold hover:bg-slate-800 cursor-pointer">Save Changes</button>
             <span id="saveMsg" class="text-xs mono text-emerald-700 hidden"></span>
           </div>
         </div>
@@ -142,7 +152,7 @@
             <div>Enterprise onboarding? <a href="/contact?topic=Enterprise%20Pilot" class="underline text-slate-900">Contact support</a></div>
             <div id="adminPortalLinkWrap" class="hidden"><a href="/admin" class="underline text-emerald-700 font-bold">Open Owner Admin Dashboard &rarr;</a></div>
             <div class="pt-2 border-t border-slate-200">
-              <button onclick="deleteOwnAccount()" class="mono text-[11px] uppercase text-red-400 hover:text-red-300 underline cursor-pointer">Delete My Account</button>
+              <button onclick="deleteOwnAccount(this)" class="mono text-[11px] uppercase text-red-400 hover:text-red-300 underline cursor-pointer">Delete My Account</button>
             </div>
           </div>
         </div>
@@ -161,7 +171,7 @@
           <div class="text-xs text-slate-700">
             Please accept our <a href="/privacy" class="underline text-slate-900">Privacy Policy</a> and <a href="/terms" class="underline text-slate-900">Terms of Use</a> once to complete your account record.
           </div>
-          <button onclick="acceptTermsOnce()" class="px-4 py-2 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer shrink-0">Accept Once</button>
+          <button onclick="acceptTermsOnce(this)" class="px-4 py-2 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer shrink-0">Accept Once</button>
         </div>
         <div id="accountTimelineList" class="space-y-3 border-l border-slate-200 pl-5 ml-2 text-xs"></div>
       </div>
@@ -238,49 +248,63 @@
     };
 
     async function loadAccount() {
-      const r = await fetch('/api/account');
-      const d = await r.json();
-      if (!d.signed_in) {
-        document.getElementById('signedOutView').classList.remove('hidden');
-        return;
+      const loadingEl = document.getElementById('accountLoading');
+      const errEl = document.getElementById('accountError');
+      const outEl = document.getElementById('signedOutView');
+      const inEl = document.getElementById('signedInView');
+      errEl.classList.add('hidden');
+      loadingEl.classList.remove('hidden');
+      outEl.classList.add('hidden');
+      inEl.classList.add('hidden');
+      try {
+        const r = await fetch('/api/account?include_code=1', { cache: 'no-store' });
+        if (!r.ok) throw new Error('Account fetch failed');
+        const d = await r.json();
+        loadingEl.classList.add('hidden');
+        if (!d.signed_in) { outEl.classList.remove('hidden'); return; }
+        if (d.banned) {
+          outEl.innerHTML = `
+            <div class="mono text-xs text-red-500 font-bold uppercase">Account Suspended</div>
+            <h1 class="font-display text-2xl font-bold uppercase">Access Restricted</h1>
+            <p id="banReasonText" class="text-xs text-slate-600 max-w-md mx-auto"></p>
+            <button onclick="logout(this)" class="px-5 py-2.5 border border-slate-900 text-slate-900 mono text-xs uppercase cursor-pointer">Logout</button>
+          `;
+          document.getElementById('banReasonText').textContent = d.ban_reason
+            ? `Reason: ${d.ban_reason}`
+            : 'Your account has been suspended by the Caldrexa administrator.';
+          outEl.classList.remove('hidden');
+          return;
+        }
+        inEl.classList.remove('hidden');
+        const p = d.profile || {};
+        const plan = (p.plan || 'free').toLowerCase();
+        document.getElementById('accAvatar').src = p.picture || d.user.picture || '/logo.png';
+        document.getElementById('accName').textContent = p.name || d.user.name || 'Caldrexa User';
+        document.getElementById('accEmail').textContent = p.email || d.user.email || '';
+        document.getElementById('accPlanBadge').textContent = `${plan.toUpperCase()} PLAN`;
+        document.getElementById('currentPlanLabel').textContent = PLAN_LABELS[plan] || `${plan.toUpperCase()} PLAN`;
+        document.getElementById('editName').value = p.name || d.user.name || '';
+        if (p.terms_accepted_at) {
+          localStorage.setItem('caldrexa_cookie_consent', p.cookie_consent || 'accepted_all');
+          const tr = document.getElementById('termsStatusRow');
+          tr.textContent = `Privacy & Terms accepted (${new Date(p.terms_accepted_at).toLocaleString()})`;
+          tr.classList.remove('hidden');
+          document.getElementById('timelinePolicyBadge').classList.remove('hidden');
+          document.getElementById('oneTimeAcceptCard').classList.add('hidden');
+        } else {
+          document.getElementById('oneTimeAcceptCard').classList.remove('hidden');
+        }
+        renderAccountTimeline(p, d.consent_logs || []);
+        if (d.is_admin) document.getElementById('adminPortalLinkWrap').classList.remove('hidden');
+        if (d.desktop_code && d.desktop_code.code) {
+          document.getElementById('desktopCodeBox').textContent = d.desktop_code.code;
+        } else if (d.desktop_code && d.desktop_code.already_shown) {
+          document.getElementById('desktopCodeBox').textContent = 'ALREADY VIEWED';
+        }
+      } catch (err) {
+        loadingEl.classList.add('hidden');
+        errEl.classList.remove('hidden');
       }
-      if (d.banned) {
-        const box = document.getElementById('signedOutView');
-        box.innerHTML = `
-          <div class="mono text-xs text-red-400 font-bold uppercase">Account Suspended</div>
-          <h1 class="font-display text-2xl font-bold uppercase">Access Restricted</h1>
-          <p id="banReasonText" class="text-xs text-slate-600 max-w-md mx-auto"></p>
-          <button onclick="logout()" class="px-5 py-2.5 border border-slate-900 text-slate-900 mono text-xs uppercase cursor-pointer">Logout</button>
-        `;
-        document.getElementById('banReasonText').textContent = d.ban_reason
-          ? `Reason: ${d.ban_reason}`
-          : 'Your account has been suspended by the Caldrexa administrator.';
-        box.classList.remove('hidden');
-        return;
-      }
-      document.getElementById('signedInView').classList.remove('hidden');
-      const p = d.profile || {};
-      const plan = (p.plan || 'free').toLowerCase();
-      document.getElementById('accAvatar').src = p.picture || d.user.picture || '/logo.png';
-      document.getElementById('accName').textContent = p.name || d.user.name || 'Caldrexa User';
-      document.getElementById('accEmail').textContent = p.email || d.user.email || '';
-      document.getElementById('accPlanBadge').textContent = `${plan.toUpperCase()} PLAN`;
-      document.getElementById('currentPlanLabel').textContent = PLAN_LABELS[plan] || `${plan.toUpperCase()} PLAN`;
-      document.getElementById('editName').value = p.name || d.user.name || '';
-      if (p.terms_accepted_at) {
-        localStorage.setItem('caldrexa_cookie_consent', p.cookie_consent || 'accepted_all');
-        const tr = document.getElementById('termsStatusRow');
-        tr.textContent = `Privacy & Terms accepted (${new Date(p.terms_accepted_at).toLocaleString()})`;
-        tr.classList.remove('hidden');
-        document.getElementById('timelinePolicyBadge').classList.remove('hidden');
-      } else {
-        document.getElementById('oneTimeAcceptCard').classList.remove('hidden');
-      }
-      renderAccountTimeline(p, d.consent_logs || []);
-      if (d.is_admin) {
-        document.getElementById('adminPortalLinkWrap').classList.remove('hidden');
-      }
-      loadDesktopCode();
     }
 
     function renderAccountTimeline(p, logs) {
@@ -291,12 +315,7 @@
       if (p.terms_accepted_at) events.push({ ts: p.terms_accepted_at, title: 'Privacy Policy & Terms Accepted', detail: 'One-time signup acceptance recorded (Policy v2026-01)', color: 'bg-emerald-600' });
       (logs || []).forEach(l => {
         if (l.accepted_at) {
-          events.push({
-            ts: l.accepted_at,
-            title: `Consent Logged (${l.consent_type || 'accepted'})`,
-            detail: `Policy v${l.policy_version || '2026-01'}`,
-            color: 'bg-emerald-600'
-          });
+          events.push({ ts: l.accepted_at, title: `Consent Logged (${l.consent_type || 'accepted'})`, detail: `Policy v${l.policy_version || '2026-01'}`, color: 'bg-emerald-600' });
         }
       });
       if (p.last_login_at) events.push({ ts: p.last_login_at, title: 'Latest Sign-In', detail: 'Authenticated session', color: 'bg-white' });
@@ -314,47 +333,99 @@
         : '<div class="text-slate-500 mono text-[11px]">No timeline events recorded yet.</div>';
     }
 
-    async function acceptTermsOnce() {
-      await fetch('/api/consent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ consent_type: 'account_signup', accept_terms: true, policy_version: '2026-01' })
-      });
-      window.location.reload();
-    }
-
-    async function loadDesktopCode() {
+    async function acceptTermsOnce(btn) {
+      if (btn && btn.dataset.busy === '1') return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Saving...'; }
       try {
-        const r = await fetch('/api/desktop-code');
-        const d = await r.json();
-        if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
-      } catch (e) {}
+        const r = await fetch('/api/consent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ consent_type: 'account_signup', accept_terms: true, policy_version: '2026-01' })
+        });
+        if (!r.ok) throw new Error('Failed');
+        document.getElementById('oneTimeAcceptCard').classList.add('hidden');
+        document.getElementById('timelinePolicyBadge').classList.remove('hidden');
+        const tr = document.getElementById('termsStatusRow');
+        tr.textContent = `Privacy & Terms accepted (${new Date().toLocaleString()})`;
+        tr.classList.remove('hidden');
+      } catch (e) {
+        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = 'Accept Once'; }
+      }
     }
 
-    async function regenDesktopCode() {
-      const r = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
-      const d = await r.json();
-      if (d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+    async function regenDesktopCode(btn) {
+      if (btn && btn.dataset.busy === '1') return;
+      const orig = btn ? btn.textContent : '';
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Generating...'; }
+      try {
+        const r = await fetch('/api/desktop-code/regenerate', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.code) document.getElementById('desktopCodeBox').textContent = d.code;
+      } finally {
+        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = orig; }
+      }
     }
 
     function copyDesktopCode(btn) {
-      navigator.clipboard.writeText(document.getElementById('desktopCodeBox').textContent.trim());
+      const code = document.getElementById('desktopCodeBox').textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).catch(() => {});
       btn.textContent = 'Copied!';
-      setTimeout(() => btn.textContent = 'Copy', 1500);
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
     }
 
-    async function saveProfile() {
-      const r = await fetch('/api/account', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('editName').value
-        })
-      });
+    async function saveProfile(btn) {
+      if (btn && btn.dataset.busy === '1') return;
+      const orig = btn ? btn.textContent : '';
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Saving...'; }
+      const newName = document.getElementById('editName').value.trim();
       const m = document.getElementById('saveMsg');
-      m.classList.remove('hidden');
-      m.textContent = r.ok ? 'Profile saved!' : 'Could not save.';
-      if (r.ok) loadAccount();
+      try {
+        const r = await fetch('/api/account', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName })
+        });
+        m.classList.remove('hidden');
+        if (r.ok) {
+          m.textContent = 'Profile saved!';
+          if (newName) document.getElementById('accName').textContent = newName;
+        } else {
+          m.textContent = 'Could not save.';
+        }
+      } catch (e) {
+        m.classList.remove('hidden');
+        m.textContent = 'Network error.';
+      } finally {
+        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = orig; }
+      }
+    }
+
+    async function logout(btn) {
+      if (btn && btn.dataset.busy === '1') return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Logging out...'; }
+      try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { window.location.href = '/'; }
+    }
+
+    async function deleteOwnAccount(btn) {
+      if (!confirm('Are you sure you want to permanently delete your Caldrexa account? This cannot be undone.')) return;
+      if (btn && btn.dataset.busy === '1') return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'Deleting...'; }
+      try {
+        const r = await fetch('/api/account', { method: 'DELETE' });
+        if (r.ok) {
+          localStorage.removeItem('caldrexa_cookie_consent');
+          window.location.href = '/';
+        } else {
+          alert('Could not delete account. Please try again.');
+          if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = 'Delete My Account'; }
+        }
+      } catch (e) {
+        alert('Network error. Please try again.');
+        if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = 'Delete My Account'; }
+      }
+    }
+
+    loadAccount();
     }
 
     async function logout() {
