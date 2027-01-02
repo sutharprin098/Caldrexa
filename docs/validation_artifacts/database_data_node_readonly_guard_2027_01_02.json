@@ -1,22 +1,18 @@
 {
   "date": "2027-01-02",
   "scope": "Extended database Data-node read-only SQL guard",
-  "command": ".venv\\Scripts\\python.exe -m pytest -q tests/test_universal_data_engine.py -k sql_guard",
-  "result": "5 passed, 10 deselected, zero failures in 1.75 seconds",
+  "command": ".venv\\Scripts\\python.exe -m pytest -q tests/test_universal_data_engine.py -k 'sql_guard or postgresql_data_query or mysql_data_query'",
+  "result": "7 passed, 10 deselected, zero failures in 1.73 seconds",
   "coverage": [
     "rejects UPDATE and DELETE before credential lookup",
     "rejects stacked statements",
     "accepts a single SELECT with a semicolon inside a string and trailing comment",
-    "accepts a read-only WITH query"
-  ],
-  "implementation": [
-    "PostgreSQL/PostGIS Data-node connections use a read-only transaction and a 30-second statement timeout",
-    "MySQL Data-node connections start a read-only transaction and use bounded connection timeouts",
-    "both paths roll back and close instead of committing"
+    "accepts a read-only WITH query",
+    "checks PostgreSQL read-only transaction, timeout, bounded fetch, and rollback calls",
+    "checks MySQL read-only transaction, connection timeouts, bounded fetch, rollback, and close calls"
   ],
   "limitations": [
-    "live PostgreSQL and MySQL connections were not available for integration verification",
-    "the full data-engine module was interrupted after completing test bodies without emitting a pytest summary; no full-suite result is claimed"
+    "database driver behavior was verified with mocks; live PostgreSQL and MySQL integration was not available",
+    "complete test suite was not run for this change"
   ]
 }
-

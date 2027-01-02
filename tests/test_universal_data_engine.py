@@ -8,6 +8,8 @@ import json
 import os
 import sqlite3
 import struct
+import sys
+import types
 import urllib.error
 from pathlib import Path
 
@@ -42,6 +44,74 @@ def test_data_node_sql_guard_rejects_writes_and_stacked_statements(sql, monkeypa
 def test_read_only_sql_guard_allows_query_semicolons_in_literals_and_comments():
     assert _validate_read_only_sql("SELECT ';' AS value; -- trailing comment") == "SELECT ';' AS value; -- trailing comment"
     assert _validate_read_only_sql("WITH rows AS (SELECT 1) SELECT * FROM rows")
+
+
+def test_postgresql_data_query_uses_read_only_transaction(monkeypatch, tmp_path):
+    calls = []
+
+    class Cursor:
+        description = [("value",)]
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql): calls.append(("sql", sql))
+        def fetchmany(self, limit): calls.append(("fetchmany", limit)); return [{"value": 3}]
+
+    class Connection:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def set_session(self, **kwargs): calls.append(("session", kwargs))
+        def cursor(self, **kwargs): calls.append(("cursor", kwargs)); return Cursor()
+        def rollback(self): calls.append(("rollback",))
+
+    pg = types.ModuleType("psycopg2")
+    pg.connect = lambda *args, **kwargs: (calls.append(("connect", args, kwargs)) or Connection())
+    pg.extras = types.SimpleNamespace(RealDictCursor=object())
+    monkeypatch.setitem(sys.modules, "psycopg2", pg)
+    monkeypatch.setitem(sys.modules, "psycopg2.extras", pg.extras)
+    result = run_extended_database(
+        {"db_provider": "postgresql", "POSTGRES_URL": "postgres://example/db", "sql": "SELECT 3"},
+        ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)),
+    )
+
+    assert result.status == "success"
+    assert calls[0][2]["options"] == "-c statement_timeout=30000"
+    assert ("session", {"readonly": True, "autocommit": False}) in calls
+    assert ("fetchmany", 2000) in calls
+    assert ("rollback",) in calls
+
+
+def test_mysql_data_query_starts_read_only_transaction_and_rolls_back(monkeypatch, tmp_path):
+    calls = []
+
+    class Cursor:
+        description = [("value",)]
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql): calls.append(("sql", sql))
+        def fetchmany(self, limit): calls.append(("fetchmany", limit)); return [{"value": 4}]
+
+    class Connection:
+        def cursor(self): return Cursor()
+        def rollback(self): calls.append(("rollback",))
+        def close(self): calls.append(("close",))
+
+    mysql = types.ModuleType("pymysql")
+    mysql.connect = lambda **kwargs: (calls.append(("connect", kwargs)) or Connection())
+    mysql.cursors = types.SimpleNamespace(DictCursor=object())
+    monkeypatch.setitem(sys.modules, "pymysql", mysql)
+    result = run_extended_database(
+        {"db_provider": "mysql", "MYSQL_URL": "mysql://user:pass@example/db", "sql": "SELECT 4"},
+        ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)),
+    )
+
+    assert result.status == "success"
+    assert ("sql", "START TRANSACTION READ ONLY") in calls
+    assert ("sql", "SELECT 4") in calls
+    assert ("fetchmany", 2000) in calls
+    assert ("rollback",) in calls and ("close",) in calls
+    connection_options = calls[0][1]
+    assert connection_options["connect_timeout"] == 8
+    assert connection_options["read_timeout"] == 30
 
 
 def test_single_universal_data_node_and_full_provider_coverage():
