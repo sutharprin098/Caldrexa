@@ -13,7 +13,7 @@ import secrets as _secrets
 import uuid
 import tempfile
 from typing import Dict, List, Any, Optional
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -183,6 +183,15 @@ def _require_control_role(request: Request, allowed: set[str]) -> None:
         raise HTTPException(status_code=403, detail="This control-plane action requires an operator or administrator role")
 
 
+def _has_configured_api_token(request: Request) -> bool:
+    configured = os.environ.get("CALDREXA_API_TOKEN", "").strip()
+    if not configured:
+        return False
+    authorization = request.headers.get("authorization", "")
+    supplied = authorization[7:].strip() if authorization.lower().startswith("bearer ") else request.headers.get("x-caldrexa-token", "")
+    return _secrets.compare_digest(supplied, configured)
+
+
 def _bind_run_owner(context: Dict[str, Any], request: Request) -> Dict[str, Any]:
     """Bind an execution to the verified signed-in user, never caller context."""
     run_context = dict(context or {})
@@ -210,6 +219,45 @@ def _require_run_owner(request: Request, run_id: str, store=None) -> None:
     context = get_context(run_id) if callable(get_context) else {}
     if str((context or {}).get("run_owner") or "").strip().lower() != email:
         raise HTTPException(status_code=404, detail="Workflow run not found")
+
+
+def _project_owner_email(project_id: str) -> Optional[str]:
+    from core.project_store import get_project_owner
+    return get_project_owner(project_id)
+
+
+def _claim_project_for_user(project_id: str, request: Request) -> None:
+    if not _is_hosted_runtime():
+        return
+    user = _desktop_cookie_user(request)
+    email = str((user or {}).get("email") or "").strip().lower()
+    if not email:
+        if _control_role(request) == "admin":
+            return
+        raise HTTPException(status_code=401, detail="Sign in to create a project.")
+    from core.project_store import claim_project_owner
+    if not claim_project_owner(project_id, email):
+        raise HTTPException(status_code=409, detail="Project is already assigned to another account.")
+
+
+def _require_project_owner(request: Request, project_id: str) -> None:
+    if not _is_hosted_runtime():
+        return
+    if _control_role(request) == "admin":
+        return
+    user = _desktop_cookie_user(request)
+    email = str((user or {}).get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=401, detail="Sign in to access this project.")
+    owner = _project_owner_email(project_id)
+    if not owner or owner != email:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+
+def _require_project_route_owner(request: Request) -> None:
+    project_id = request.path_params.get("project_id")
+    if project_id:
+        _require_project_owner(request, project_id)
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.abspath(os.path.expandvars(os.path.expanduser(
@@ -263,6 +311,7 @@ class DynamicExecutionRequest(BaseModel):
     inputs: Optional[Dict[str, Any]] = None
     user_files: Optional[List[str]] = None
     config: Optional[Dict[str, Any]] = None
+    project_id: Optional[str] = None
 
 class PipelineExecutionRequest(BaseModel):
     nodes: List[Dict[str, Any]]
@@ -295,6 +344,7 @@ class WorkflowResumeRequest(BaseModel):
 class TestStepRequest(BaseModel):
     node: Dict[str, Any]
     input_data: Optional[Dict[str, Any]] = None
+    project_id: Optional[str] = None
 
 class PythonPackageInstallRequest(BaseModel):
     package: str
@@ -339,6 +389,7 @@ class SaveAnnotationsRequest(BaseModel):
     image_name: str
     annotations: List[Dict[str, Any]]
     export_format: str = "geojson"
+    project_id: Optional[str] = None
 
 @app.get("/api/health")
 def health_check():
@@ -379,6 +430,11 @@ def autonomous_modify(req: AutonomousModifyRequest, request: Request):
 @app.post("/api/agent/execute")
 def autonomous_execute(req: AutonomousExecuteRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    context_project = str((req.context or {}).get("project_id") or "").strip()
+    if _is_hosted_runtime() and not context_project:
+        raise HTTPException(status_code=400, detail="Select an owned project before executing a workflow.")
+    if context_project:
+        _require_project_owner(request, context_project)
     from core.autonomous_agent import AutonomousWorkflowAgent
     agent = AutonomousWorkflowAgent(executor=pipeline_executor)
 
@@ -396,7 +452,9 @@ def autonomous_execute(req: AutonomousExecuteRequest, request: Request):
     return agent.execute_with_repair({"nodes": req.nodes, "edges": req.edges}, req.context, repair, req.max_repairs)
 
 @app.get("/api/active-flow")
-def get_active_flow():
+def get_active_flow(request: Request):
+    if _is_hosted_runtime() and _control_role(request) != "admin":
+        return {"hash": "", "flow": None}
     if os.path.exists(ACTIVE_FLOW_FILE):
         try:
             with open(ACTIVE_FLOW_FILE, "r", encoding="utf-8") as f:
@@ -408,6 +466,8 @@ def get_active_flow():
 @app.post("/api/active-flow")
 def set_active_flow(flow: Dict[str, Any], request: Request):
     _require_control_role(request, {"admin", "operator"})
+    if _is_hosted_runtime() and _control_role(request) != "admin":
+        raise HTTPException(status_code=403, detail="Use an owned project flow in hosted Studio.")
     return _persist_active_flow(flow)
 
 
@@ -430,12 +490,21 @@ def synthesize_complete_flow(req: SynthesizeRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
     if not req.prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    project_id = str((req.context or {}).get("project_id") or "").strip()
+    if _is_hosted_runtime() and not project_id:
+        raise HTTPException(status_code=400, detail="Select an owned project before synthesizing a workflow.")
+    if project_id:
+        _require_project_owner(request, project_id)
     flow = compiler.synthesize_flow(req.prompt)
-    _persist_active_flow(flow)
+    if _is_hosted_runtime():
+        from core.project_store import save_project_flow
+        flow = save_project_flow(project_id, flow)
+    else:
+        _persist_active_flow(flow)
     try:
         from core.project_store import sanitize_project_id
         from core.version_store import commit_revision
-        pid = sanitize_project_id(flow.get("project_id") or (req.context or {}).get("project_id") or "default", "default")
+        pid = sanitize_project_id(project_id or flow.get("project_id") or "default", "default")
         commit_revision(pid, flow=flow, actor="synthesize_flow", prompt=req.prompt[:300], summary=flow.get("flow_title") or "Synthesized workflow")
     except Exception:
         pass
@@ -456,6 +525,10 @@ def synthesize_custom_node(req: SynthesizeRequest, request: Request):
 @app.post("/api/execute/dynamic")
 def execute_dynamic_code(req: DynamicExecutionRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    if _is_hosted_runtime() and not req.project_id:
+        raise HTTPException(status_code=400, detail="Select an owned project before running code.")
+    if req.project_id:
+        _require_project_owner(request, req.project_id)
     from core.verigeo.runtime import VeriGeoRuntimeMiddleware
     res = compiler.execute_custom_code(
         python_code=req.code,
@@ -479,11 +552,20 @@ def execute_dynamic_code(req: DynamicExecutionRequest, request: Request):
 @app.post("/api/execute/pipeline")
 def execute_pipeline(req: PipelineExecutionRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    context_project = str((req.context or {}).get("project_id") or "").strip()
+    if _is_hosted_runtime() and not context_project:
+        raise HTTPException(status_code=400, detail="Select an owned project before executing a workflow.")
+    if context_project:
+        _require_project_owner(request, context_project)
     return pipeline_executor.execute_graph(req.nodes, req.edges, req.context)
 
 @app.post("/api/execute/test-step")
 def execute_test_step(req: TestStepRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    if _is_hosted_runtime() and not req.project_id:
+        raise HTTPException(status_code=400, detail="Select an owned project before testing this node.")
+    if req.project_id:
+        _require_project_owner(request, req.project_id)
     from core.log_redaction import redact_log_message
     start = time.time()
     node = dict(req.node or {})
@@ -503,6 +585,7 @@ def execute_test_step(req: TestStepRequest, request: Request):
                 "max_parallel_workers": 1,
                 "mode": "agent",
                 "include_previews": True,
+                "project_id": req.project_id,
             },
         )
         duration_ms = round((time.time() - start) * 1000, 1)
@@ -584,14 +667,23 @@ def get_python_package_install(install_id: str, request: Request):
 
 
 @app.post("/api/substudio/upload-image")
-async def upload_custom_image(request: Request, file: UploadFile = File(...), node_id: str = Form(...)):
+async def upload_custom_image(
+    request: Request, file: UploadFile = File(...), node_id: str = Form(...), project_id: Optional[str] = Form(None)
+):
     _require_control_role(request, {"operator", "admin"})
     safe_name = os.path.basename(file.filename or "image.png").replace(" ", "_")
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename")
     if os.path.splitext(safe_name)[1].lower() not in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}:
         raise HTTPException(status_code=415, detail="Only raster image uploads are supported")
-    upload_root = os.path.realpath(UPLOAD_DIR)
+    if _is_hosted_runtime():
+        if not project_id:
+            raise HTTPException(status_code=400, detail="Select an owned project before uploading training imagery.")
+        _require_project_owner(request, project_id)
+        from core.project_store import get_project_subdir
+        upload_root = os.path.realpath(get_project_subdir(project_id, "training_uploads"))
+    else:
+        upload_root = os.path.realpath(UPLOAD_DIR)
     os.makedirs(upload_root, exist_ok=True)
     file_name = f"{uuid.uuid4().hex}_{safe_name}"
     file_path = os.path.realpath(os.path.join(upload_root, file_name))
@@ -630,7 +722,8 @@ async def upload_custom_image(request: Request, file: UploadFile = File(...), no
         "size_bytes": total_size,
         "node_id": node_id,
         "file_path": file_path,
-        "web_url": f"/user_uploads/{safe_name}",
+        "web_url": (f"/api/projects/{project_id}/training-upload/{file_name}" if _is_hosted_runtime()
+                    else f"/user_uploads/{safe_name}"),
         "message": "Image loaded into Caldrexa Sub-Studio for real-time labeling and model training."
     }
 
@@ -648,7 +741,14 @@ def train_custom_model(req: TrainModelRequest):
 @app.post("/api/substudio/save-annotations")
 def save_annotations(req: SaveAnnotationsRequest, request: Request):
     _require_control_role(request, {"operator", "admin"})
-    annot_dir = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "annotations"))
+    if _is_hosted_runtime():
+        if not req.project_id:
+            raise HTTPException(status_code=400, detail="Select an owned project before saving annotations.")
+        _require_project_owner(request, req.project_id)
+        from core.project_store import get_project_subdir
+        annot_dir = os.path.realpath(get_project_subdir(req.project_id, "annotations"))
+    else:
+        annot_dir = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "annotations"))
     os.makedirs(annot_dir, exist_ok=True)
     safe_img = os.path.basename(req.image_name or "image")
     base_name = re.sub(r"[^a-zA-Z0-9_-]", "_", os.path.splitext(safe_img)[0]) or "image"
@@ -691,8 +791,9 @@ def list_saved_flows():
     return {"flows": [f.replace(".json", "") for f in os.listdir(flows_dir) if f.endswith(".json")]}
 
 @app.get("/api/scientific/metrics")
-def get_scientific_metrics(project_id: Optional[str] = None):
+def get_scientific_metrics(request: Request, project_id: Optional[str] = None):
     if project_id:
+        _require_project_owner(request, project_id)
         from core.project_store import get_project_subdir
         ver_root = get_project_subdir(project_id, "verifications")
         reports = []
@@ -708,14 +809,17 @@ def get_scientific_metrics(project_id: Optional[str] = None):
     return {"status": "pending", "message": "Supply project_id or execute a workflow with VeriGeo verification enabled."}
 
 @app.get("/api/scientific/literature")
-def get_scientific_literature(q: Optional[str] = None, limit: int = 5, project_id: Optional[str] = None):
+def get_scientific_literature(request: Request, q: Optional[str] = None, limit: int = 5, project_id: Optional[str] = None):
+    if project_id:
+        _require_project_owner(request, project_id)
     from core.scientific_literature import ScientificLiteratureEngine
     if not q:
         return {"results": [], "message": "Provide a query parameter 'q' to search live OpenAlex/Crossref literature."}
     return {"results": ScientificLiteratureEngine(project_id=project_id).search_literature(q, limit=limit)}
 
 @app.post("/api/scientific/generate-dossier")
-def generate_scientific_dossier(project_id: str = "default"):
+def generate_scientific_dossier(request: Request, project_id: str = "default"):
+    _require_project_owner(request, project_id)
     from core.project_store import load_project_flow
     from core.report_generator import DynamicReportGenerator
     flow = load_project_flow(project_id) or {}
@@ -1037,7 +1141,7 @@ class ChatMessageRequest(BaseModel):
     web_search: Optional[bool] = None
 
 @app.post("/api/chat/upload")
-async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
+async def upload_chat_attachment(request: Request, file: UploadFile = File(...), project_id: Optional[str] = Form(None)):
     allowed_exts = {".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".kmz", ".kml", ".geojson", ".gpkg"}
     orig_name = os.path.basename(file.filename or "upload")
     _, ext = os.path.splitext(orig_name.lower())
@@ -1045,9 +1149,12 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
         raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Allowed: PDF, DOC/DOCX, TXT, MD, CSV, JSON, KMZ/KML/GeoJSON and images.")
 
     if project_id:
+        _require_project_owner(request, project_id)
         from core.project_store import get_project_subdir
         target_dir = get_project_subdir(project_id, "uploads")
     else:
+        if _is_hosted_runtime():
+            raise HTTPException(status_code=400, detail="Select an owned project before uploading an attachment.")
         target_dir = UPLOAD_DIR
     os.makedirs(target_dir, exist_ok=True)
     safe_name = f"{int(time.time())}_{uuid.uuid4().hex[:12]}_{orig_name.replace(' ', '_')}"
@@ -1097,7 +1204,7 @@ def _validate_chat_attachments(req: ChatMessageRequest) -> None:
     image_bytes = 0
     max_total_bytes = 100 * 1024 * 1024
     max_image_bytes = 24 * 1024 * 1024
-    roots = [os.path.realpath(UPLOAD_DIR)]
+    roots = [] if _is_hosted_runtime() else [os.path.realpath(UPLOAD_DIR)]
     if req.project_id:
         from core.project_store import get_project_subdir
         roots.append(os.path.realpath(get_project_subdir(req.project_id, "uploads")))
@@ -1171,6 +1278,8 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    if req.project_id:
+        _require_project_owner(request, req.project_id)
     _validate_chat_attachments(req)
     _log_chat_to_cloud(req.project_id, "user", req.mode or "auto", req.model, req.message)
     try:
@@ -1186,6 +1295,8 @@ def chat_message_handler(req: ChatMessageRequest, request: Request):
 @app.post("/api/chat/message/stream")
 async def chat_message_stream_handler(req: ChatMessageRequest, request: Request):
     _require_control_role(request, {"admin", "operator"})
+    if req.project_id:
+        _require_project_owner(request, req.project_id)
     from fastapi.responses import StreamingResponse
     import asyncio
     import threading
@@ -1328,6 +1439,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
         from core.project_store import append_project_chat, load_project_flow, sanitize_project_id
         from core.version_store import ensure_baseline_revision
         agent_pid = sanitize_project_id(req.project_id, "") or f"agent_{int(time.time())}"
+        if _is_hosted_runtime() and not req.project_id:
+            _claim_project_for_user(agent_pid, request)
         if req.current_nodes:
             ensure_baseline_revision(
                 agent_pid,
@@ -1606,7 +1719,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
     is_clear_cmd = agent_kind == "clear"
     if is_clear_cmd:
         empty_flow = {"nodes": [], "edges": [], "flow_title": "Empty Canvas"}
-        _persist_active_flow(empty_flow)
+        if not _is_hosted_runtime():
+            _persist_active_flow(empty_flow)
         clear_pid = ""
         if req.project_id:
             from core.project_store import sanitize_project_id, save_project_flow, load_project_flow
@@ -1666,6 +1780,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
                 if not req.project_id:
                     pid = sanitize_project_id(n.get("data", {}).get("config", {}).get("project_id"), pid)
                 break
+        if _is_hosted_runtime():
+            _require_project_owner(request, pid)
         from core.dashboard_synthesizer import infer_dashboard_theme, update_project_dashboard
         from core.dashboard_actions import apply_dashboard_instruction
         requested_theme = infer_dashboard_theme(prompt)
@@ -1723,6 +1839,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
     # 2. Execution Command
     is_exec_cmd = agent_kind == "execute"
     if is_exec_cmd:
+        if _is_hosted_runtime() and not req.project_id:
+            raise HTTPException(status_code=400, detail="Select an owned project before executing this workflow.")
         target_nodes = req.current_nodes or []
         target_edges = req.current_edges or []
         if not target_nodes:
@@ -1854,7 +1972,10 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
 
     # 3. Workflow Synthesis with Local Ollama + Persistent Memory
     llm_reply = ""
-    mem_ctx = memory_store.build_system_context(project_id=req.project_id)
+    mem_ctx = memory_store.build_system_context(
+        project_id=req.project_id,
+        include_shared=not _is_hosted_runtime(),
+    )
     system_prompt = (
         "You are Caldrexa OS, an autonomous geospatial AI operating system and workflow synthesizer. "
         "Interpret the user's complete request once, preserve the requested intent, and execute it end-to-end using the existing node registry and worker queue. "
@@ -1938,6 +2059,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
         if not flow_pid:
             from core.dashboard_synthesizer import next_project_id
             flow_pid = next_project_id(preferred=flow.get("flow_title") or prompt[:32])
+            _claim_project_for_user(flow_pid, request)
         # A follow-up must not rename the project unless the user explicitly
         # requested a rename. Keep the persisted title and dashboard identity.
         from core.project_store import load_project_flow
@@ -2034,6 +2156,8 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
         flow["execution_plan"]["status"] = "blocked"
         flow["execution_plan"]["canExecute"] = False
     new_pid = sanitize_project_id(flow.get("project_id") or active_pid, active_pid)
+    if _is_hosted_runtime() and not req.project_id and not active_pid:
+        _claim_project_for_user(new_pid, request)
     save_project_flow(new_pid, flow)
     try:
         from core.version_store import commit_revision
@@ -3032,8 +3156,13 @@ def enqueue_pipeline_run(req: PipelineExecutionRequest, request: Request):
     if not req.nodes:
         raise HTTPException(status_code=400, detail="Pipeline has no nodes")
     try:
-        _preflight_external_credentials(req.nodes)
         run_context = dict(req.context or {})
+        project_id = str(run_context.get("project_id") or "").strip()
+        if _is_hosted_runtime() and not project_id:
+            raise HTTPException(status_code=400, detail="Select an owned project before executing a workflow.")
+        if project_id:
+            _require_project_owner(request, project_id)
+        _preflight_external_credentials(req.nodes)
         if req.connections:
             run_context["connections"] = req.connections
         run_context = _bind_workflow_gateway_context(req.nodes, run_context, request)
@@ -3063,6 +3192,8 @@ def _bind_workflow_gateway_context(
     """Attach encrypted user gateway state to supported workflow and chat calls."""
     import hashlib
     run_context = _bind_run_owner(context or {}, request) if request is not None else dict(context or {})
+    if request is not None and run_context.get("project_id"):
+        _require_project_owner(request, str(run_context["project_id"]))
     # Never accept an identity or token envelope from client-controlled context.
     run_context.pop("gateway_owner", None)
     run_context.pop("gateway_session", None)
@@ -3490,21 +3621,54 @@ class MemoryCreateRequest(BaseModel):
 
 
 @app.get("/api/memory")
-def get_ai_memories(limit: int = 30, project_id: Optional[str] = None):
+def get_ai_memories(request: Request, limit: int = 30, project_id: Optional[str] = None):
+    if project_id:
+        _require_project_owner(request, project_id)
+    if _is_hosted_runtime() and not project_id and _control_role(request) != "admin":
+        user = _desktop_cookie_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="Sign in to access project memory.")
+        email = str(user.get("email") or "").strip().lower()
+        from core.project_store import list_projects
+        owned_ids = [str(p.get("project_id") or "") for p in list_projects()
+                     if _project_owner_email(str(p.get("project_id") or "")) == email]
+        memories_by_id = {}
+        chats = []
+        for pid in owned_ids:
+            for row in memory_store.list_memories(limit=limit, project_id=pid, include_shared=False):
+                memories_by_id[row.get("id")] = row
+            chats.extend(memory_store.get_chat_history(limit=20, project_id=pid))
+        return {"memories": sorted(memories_by_id.values(), key=lambda row: row.get("id", 0), reverse=True)[:limit],
+                "chat_history": chats[-20:]}
     return {
-        "memories": memory_store.list_memories(limit=limit, project_id=project_id),
+        "memories": memory_store.list_memories(
+            limit=limit, project_id=project_id,
+            include_shared=not (_is_hosted_runtime() and _control_role(request) != "admin"),
+        ),
         "chat_history": memory_store.get_chat_history(limit=20, project_id=project_id),
     }
 
 
 @app.post("/api/memory")
-def add_ai_memory(req: MemoryCreateRequest):
+def add_ai_memory(req: MemoryCreateRequest, request: Request):
+    if req.project_id:
+        _require_project_owner(request, req.project_id)
+    elif _is_hosted_runtime() and _control_role(request) != "admin":
+        raise HTTPException(status_code=403, detail="Choose an owned project before saving memory.")
     mid = memory_store.add_memory(req.content, category=req.category, project_id=req.project_id)
     return {"status": "saved", "id": mid}
 
 
 @app.delete("/api/memory/{memory_id}")
-def delete_ai_memory(memory_id: int):
+def delete_ai_memory(memory_id: int, request: Request):
+    memory = memory_store.get_memory(memory_id)
+    if not memory:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    project_id = memory.get("project_id")
+    if project_id:
+        _require_project_owner(request, str(project_id))
+    elif _is_hosted_runtime() and _control_role(request) != "admin":
+        raise HTTPException(status_code=404, detail="Memory not found")
     ok = memory_store.delete_memory(memory_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Memory not found")
@@ -3514,8 +3678,8 @@ def delete_ai_memory(memory_id: int):
 # ============================================================
 # PER-PROJECT AI-GENERATED DASHBOARD APPS (/{project_id}/dashboard)
 # ============================================================
-@app.get("/{project_id}/dashboard", response_class=HTMLResponse)
-@app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse)
+@app.get("/{project_id}/dashboard", response_class=HTMLResponse, dependencies=[Depends(_require_project_route_owner)])
+@app.get("/apps/{project_id}/dashboard", response_class=HTMLResponse, dependencies=[Depends(_require_project_route_owner)])
 def serve_project_dashboard(project_id: str):
     from core.dashboard_synthesizer import get_project_dir, strip_platform_dashboard_chrome, _prepare_dashboard_html, _validate_dashboard_runtime, synthesize_project_dashboard
     from core.project_store import load_project_flow
@@ -3634,7 +3798,7 @@ def serve_project_dashboard(project_id: str):
     return HTMLResponse(content=dashboard_html, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
-@app.get("/api/apps/{project_id}/live")
+@app.get("/api/apps/{project_id}/live", dependencies=[Depends(_require_project_route_owner)])
 def get_project_live_data(project_id: str):
     from core.dashboard_synthesizer import get_dashboard_build
     from core.project_store import load_project_live, load_project_alerts
@@ -3674,7 +3838,7 @@ def get_project_live_data(project_id: str):
         "run": {"run_id": run.get("run_id"), "status": run.get("status")} if run else None,
     }
 
-@app.get("/api/projects/{project_id}/checkpoints")
+@app.get("/api/projects/{project_id}/checkpoints", dependencies=[Depends(_require_project_route_owner)])
 def get_project_checkpoints(project_id: str):
     run = job_store.get_latest_run_for_project(project_id)
     if not run:
@@ -3691,7 +3855,9 @@ def get_project_checkpoints(project_id: str):
     return {"project_id": project_id, "run_id": run.get("run_id"), "status": run.get("status"), "checkpoints": checkpoints}
 
 @app.post("/api/data/search")
-def search_real_data(req: DataSearchRequest):
+def search_real_data(req: DataSearchRequest, request: Request):
+    _require_control_role(request, {"operator", "admin"})
+    _require_project_owner(request, req.project_id)
     from core.data_lake import search_stac
     if len(req.bbox) != 4:
         raise HTTPException(status_code=422, detail="bbox must contain [minLon, minLat, maxLon, maxLat].")
@@ -3703,7 +3869,8 @@ def search_real_data(req: DataSearchRequest):
         raise HTTPException(status_code=502, detail=f"Real data search failed: {exc}") from exc
 
 @app.post("/api/data/download")
-def download_real_data(req: DataDownloadRequest):
+def download_real_data(req: DataDownloadRequest, request: Request):
+    _require_project_owner(request, req.project_id)
     from core.data_lake import download_asset
     try:
         manifest = download_asset(req.project_id, req.url, req.filename, req.metadata)
@@ -3713,12 +3880,12 @@ def download_real_data(req: DataDownloadRequest):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Real data download failed: {exc}") from exc
 
-@app.get("/api/data/assets/{project_id}")
+@app.get("/api/data/assets/{project_id}", dependencies=[Depends(_require_project_route_owner)])
 def list_real_data_assets(project_id: str):
     from core.data_lake import list_manifests
     return {"project_id": project_id, "assets": list_manifests(project_id)}
 
-@app.get("/api/data/manifest/{project_id}/{asset_id}")
+@app.get("/api/data/manifest/{project_id}/{asset_id}", dependencies=[Depends(_require_project_route_owner)])
 def get_real_data_manifest(project_id: str, asset_id: str):
     from core.data_lake import get_manifest
     manifest = get_manifest(project_id, asset_id)
@@ -3726,7 +3893,7 @@ def get_real_data_manifest(project_id: str, asset_id: str):
         raise HTTPException(status_code=404, detail="Data manifest not found.")
     return manifest
 
-@app.get("/api/data/file/{project_id}/{asset_id}")
+@app.get("/api/data/file/{project_id}/{asset_id}", dependencies=[Depends(_require_project_route_owner)])
 def download_verified_data_file(project_id: str, asset_id: str):
     from core.data_lake import get_manifest
     manifest = get_manifest(project_id, asset_id)
@@ -3740,7 +3907,20 @@ def download_verified_data_file(project_id: str, asset_id: str):
         media_type=manifest.get("media_type") or "application/octet-stream",
     )
 
-@app.get("/api/projects/{project_id}/verification")
+
+@app.get("/api/projects/{project_id}/training-upload/{filename}", dependencies=[Depends(_require_project_route_owner)])
+def get_project_training_upload(project_id: str, filename: str):
+    from core.project_store import get_project_subdir
+    safe_name = os.path.basename(filename)
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=404, detail="Training upload not found")
+    root = os.path.realpath(get_project_subdir(project_id, "training_uploads"))
+    path = os.path.realpath(os.path.join(root, safe_name))
+    if os.path.commonpath([path, root]) != root or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Training upload not found")
+    return FileResponse(path, filename=safe_name, media_type="application/octet-stream")
+
+@app.get("/api/projects/{project_id}/verification", dependencies=[Depends(_require_project_route_owner)])
 def get_project_verification_reports(project_id: str):
     from core.project_store import get_project_subdir
     ver_root = get_project_subdir(project_id, "verifications")
@@ -3756,7 +3936,7 @@ def get_project_verification_reports(project_id: str):
     return {"project_id": project_id, "count": len(reports), "reports": reports}
 
 
-@app.post("/api/projects/{project_id}/report")
+@app.post("/api/projects/{project_id}/report", dependencies=[Depends(_require_project_route_owner)])
 def generate_project_report(project_id: str):
     from core.project_store import load_project_flow
     from core.report_generator import DynamicReportGenerator
@@ -3786,13 +3966,13 @@ def generate_project_report(project_id: str):
     )
 
 
-@app.get("/api/projects/{project_id}/revisions")
+@app.get("/api/projects/{project_id}/revisions", dependencies=[Depends(_require_project_route_owner)])
 def api_list_project_revisions(project_id: str):
     from core.version_store import list_revisions
     return list_revisions(project_id)
 
 
-@app.get("/api/projects/{project_id}/revisions/diff")
+@app.get("/api/projects/{project_id}/revisions/diff", dependencies=[Depends(_require_project_route_owner)])
 def api_diff_project_revisions(project_id: str, from_rev: str, to_rev: str):
     from core.version_store import diff_revisions
     try:
@@ -3801,7 +3981,7 @@ def api_diff_project_revisions(project_id: str, from_rev: str, to_rev: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@app.post("/api/projects/{project_id}/undo")
+@app.post("/api/projects/{project_id}/undo", dependencies=[Depends(_require_project_route_owner)])
 def api_undo_project(project_id: str):
     from core.version_store import undo
     try:
@@ -3810,7 +3990,7 @@ def api_undo_project(project_id: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@app.post("/api/projects/{project_id}/redo")
+@app.post("/api/projects/{project_id}/redo", dependencies=[Depends(_require_project_route_owner)])
 def api_redo_project(project_id: str):
     from core.version_store import redo
     try:
@@ -3819,7 +3999,7 @@ def api_redo_project(project_id: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@app.post("/api/projects/{project_id}/rollback/{rev_id}")
+@app.post("/api/projects/{project_id}/rollback/{rev_id}", dependencies=[Depends(_require_project_route_owner)])
 def api_rollback_project(project_id: str, rev_id: str):
     from core.version_store import rollback
     try:
@@ -3834,6 +4014,7 @@ async def api_run_autonomous_agent(request: Request):
     from core.autonomous_engine import AutonomousGeospatialEngine
     body = await request.json()
     project_id = str(body.get("project_id") or "default").strip()
+    _require_project_owner(request, project_id)
     prompt = str(body.get("prompt") or body.get("message") or "").strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="prompt is required")
@@ -3853,6 +4034,7 @@ async def api_run_autonomous_agent_stream(request: Request):
     from core.autonomous_engine import AutonomousGeospatialEngine
     body = await request.json()
     project_id = str(body.get("project_id") or "default").strip()
+    _require_project_owner(request, project_id)
     prompt = str(body.get("prompt") or body.get("message") or "").strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="prompt is required")
@@ -3900,6 +4082,7 @@ async def api_approve_agent_resource_budget(request: Request):
     from core.budget_approval import pending_budget_approvals
     from core.project_store import sanitize_project_id
 
+    _require_control_role(request, {"operator", "admin"})
     origin = request.headers.get("origin")
     if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
         raise HTTPException(status_code=403, detail="Budget approvals must come from this Caldrexa origin.")
@@ -3908,6 +4091,7 @@ async def api_approve_agent_resource_budget(request: Request):
     approval_id = str(body.get("approval_id") or "").strip()
     if not project_id or not approval_id:
         raise HTTPException(status_code=422, detail="project_id and approval_id are required.")
+    _require_project_owner(request, project_id)
     pending = pending_budget_approvals.consume(approval_id, project_id)
     if not pending or pending.get("tool_name") != "fetch_cog_window":
         raise HTTPException(status_code=404, detail="This budget approval is invalid, expired, or already used.")
@@ -3935,7 +4119,7 @@ async def api_approve_agent_resource_budget(request: Request):
     }
 
 
-@app.post("/api/projects/{project_id}/dashboard/verify")
+@app.post("/api/projects/{project_id}/dashboard/verify", dependencies=[Depends(_require_project_route_owner)])
 def api_verify_dashboard_browser(project_id: str, request: Request):
     from core.browser_verifier import BrowserDashboardVerifier
     port = int(os.environ.get("CALDREXA_PORT") or os.environ.get("PORT") or 8765)
@@ -3947,13 +4131,20 @@ def api_verify_dashboard_browser(project_id: str, request: Request):
 # ISOLATED PROJECT WORKSPACE APIs (/api/projects/...)
 # ============================================================
 @app.get("/api/projects/list")
-def api_list_isolated_projects():
+def api_list_isolated_projects(request: Request):
     from core.project_store import list_projects
-    return {"projects": list_projects()}
+    projects = list_projects()
+    if _is_hosted_runtime() and _control_role(request) != "admin":
+        user = _desktop_cookie_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="Sign in to list projects.")
+        email = str(user.get("email") or "").strip().lower()
+        projects = [p for p in projects if _project_owner_email(str(p.get("project_id") or "")) == email]
+    return {"projects": projects}
 
 
 @app.post("/api/projects/create")
-def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
+def api_create_isolated_project(request: Request, req: Optional[ProjectCreateRequest] = None):
     from core.dashboard_synthesizer import next_project_id
     from core.project_store import save_project_flow
     requested_name = req.name if req else None
@@ -3963,6 +4154,7 @@ def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
     if len(name) > 80:
         raise HTTPException(status_code=422, detail="Project name must be 80 characters or fewer.")
     pid = next_project_id(preferred=name) if name else next_project_id()
+    _claim_project_for_user(pid, request)
     flow = save_project_flow(
         pid,
         {"flow_title": name or f"Workspace • {pid}", "nodes": [], "edges": []},
@@ -3970,7 +4162,7 @@ def api_create_isolated_project(req: Optional[ProjectCreateRequest] = None):
     return {"status": "created", "project_id": pid, "url": f"/{pid}", "flow": flow}
 
 
-@app.get("/api/projects/{project_id}/flow")
+@app.get("/api/projects/{project_id}/flow", dependencies=[Depends(_require_project_route_owner)])
 def api_get_isolated_flow(project_id: str):
     from core.project_store import load_project_flow, load_project_chat
     return {
@@ -4017,6 +4209,9 @@ def _project_schedule_loop():
                 hhmm = time.strftime("%H:%M")
                 today = time.strftime("%Y-%m-%d")
                 for pid in os.listdir(projects_root):
+                    project_owner = _project_owner_email(pid) if _is_hosted_runtime() else None
+                    if _is_hosted_runtime() and not project_owner:
+                        continue
                     flow_file = os.path.join(projects_root, pid, "flow.json")
                     if not os.path.exists(flow_file):
                         continue
@@ -4051,12 +4246,18 @@ def _project_schedule_loop():
                                         "SELECT COUNT(*) FROM pipeline_runs WHERE status IN ('queued','running')"
                                     ).fetchone()[0]
                             if not active and total_active < 2:
-                                execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"schedule:{iv}"})
+                                run_context = {"project_id": pid, "trigger": f"schedule:{iv}"}
+                                if _is_hosted_runtime():
+                                    run_context["run_owner"] = project_owner or ""
+                                execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), run_context)
                     elif iv == "daily_at_time" and sched.get("run_at_time"):
                         if hhmm == sched["run_at_time"] and _schedule_last_day.get(pid) != today:
                             _schedule_last_day[pid] = today
                             _schedule_last_run[pid] = now
-                            execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), {"project_id": pid, "trigger": f"daily:{hhmm}"})
+                            run_context = {"project_id": pid, "trigger": f"daily:{hhmm}"}
+                            if _is_hosted_runtime():
+                                run_context["run_owner"] = project_owner or ""
+                            execution_store.enqueue_pipeline(flow["nodes"], flow.get("edges", []), run_context)
         except Exception as exc:
             logging.getLogger("CaldrexaAPI").warning("Schedule loop error: %s", exc)
         time.sleep(5)
@@ -4067,7 +4268,7 @@ if os.environ.get("CALDREXA_DISABLE_SCHEDULER", "").strip().lower() not in {"1",
     threading.Thread(target=_project_schedule_loop, daemon=True, name="caldrexa-schedule-runner").start()
 
 
-@app.get("/api/projects/{project_id}/schedule")
+@app.get("/api/projects/{project_id}/schedule", dependencies=[Depends(_require_project_route_owner)])
 def api_get_project_schedule(project_id: str):
     from core.project_store import load_project_flow
     flow = load_project_flow(project_id)
@@ -4080,7 +4281,7 @@ def api_get_project_schedule(project_id: str):
     }
 
 
-@app.post("/api/projects/{project_id}/flow")
+@app.post("/api/projects/{project_id}/flow", dependencies=[Depends(_require_project_route_owner)])
 def api_save_isolated_flow(project_id: str, flow: Dict[str, Any]):
     from core.project_store import save_project_flow
     from core.version_store import commit_if_flow_changed
@@ -4097,7 +4298,7 @@ def api_save_isolated_flow(project_id: str, flow: Dict[str, Any]):
     return {"status": "saved", "project_id": project_id, "flow": saved, "schedule": sched}
 
 
-@app.post("/api/apps/{project_id}/run")
+@app.post("/api/apps/{project_id}/run", dependencies=[Depends(_require_project_route_owner)])
 def run_project_app_pipeline(project_id: str, request: Request, payload: Optional[Dict[str, Any]] = None):
     _require_control_role(request, {"operator", "admin"})
     from core.ai_workflow_planner import build_execution_plan
@@ -4123,7 +4324,7 @@ def run_project_app_pipeline(project_id: str, request: Request, payload: Optiona
     return {"status": "queued", "project_id": project_id, "run_id": run_id}
 
 
-@app.get("/{project_id}/designer", response_class=HTMLResponse)
+@app.get("/{project_id}/designer", response_class=HTMLResponse, dependencies=[Depends(_require_project_route_owner)])
 def serve_visual_designer(project_id: str):
     designer_file = os.path.join(UI_DIR, "designer.html")
     if os.path.exists(designer_file):
@@ -4132,7 +4333,7 @@ def serve_visual_designer(project_id: str):
     raise HTTPException(status_code=404, detail="Designer UI not found")
 
 
-@app.get("/api/projects/{project_id}/designer")
+@app.get("/api/projects/{project_id}/designer", dependencies=[Depends(_require_project_route_owner)])
 def get_project_designer_layout(project_id: str):
     from core.dashboard_synthesizer import get_project_dir
     from core.project_store import load_project_flow
@@ -4150,7 +4351,7 @@ def get_project_designer_layout(project_id: str):
     return layout
 
 
-@app.post("/api/projects/{project_id}/designer/publish")
+@app.post("/api/projects/{project_id}/designer/publish", dependencies=[Depends(_require_project_route_owner)])
 def publish_project_designer(project_id: str, payload: Dict[str, Any]):
     import html as _html
     from core.dashboard_synthesizer import get_project_dir, _inject_bridge
@@ -4868,9 +5069,21 @@ def api_provision_render_service(payload: Dict[str, Any], request: Request):
 
 
 @app.post("/api/projects/{project_id}/import-bundle")
-def api_import_project_bundle(project_id: str, payload: Dict[str, Any]):
+def api_import_project_bundle(project_id: str, payload: Dict[str, Any], request: Request):
     from core.project_store import get_project_root, sanitize_project_id, save_project_flow
     pid = sanitize_project_id(project_id)
+    _require_control_role(request, {"operator", "admin"})
+    owner = _project_owner_email(pid)
+    if owner:
+        _require_project_owner(request, pid)
+    else:
+        transferred_owner = str(request.headers.get("x-caldrexa-project-owner") or "").strip().lower()
+        if transferred_owner and _has_configured_api_token(request):
+            from core.project_store import claim_project_owner
+            if not claim_project_owner(pid, transferred_owner):
+                raise HTTPException(status_code=409, detail="Project is already assigned to another account.")
+        else:
+            _claim_project_for_user(pid, request)
     pdir = get_project_root(pid)
     if isinstance(payload.get("flow"), dict):
         save_project_flow(pid, payload["flow"])
@@ -4891,8 +5104,8 @@ def api_import_project_bundle(project_id: str, payload: Dict[str, Any]):
     return {"status": "imported", "project_id": pid, "studio_url": f"/{pid}", "dashboard_url": f"/{pid}/dashboard"}
 
 
-@app.post("/api/projects/{project_id}/push-to-cloud")
-def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
+@app.post("/api/projects/{project_id}/push-to-cloud", dependencies=[Depends(_require_project_route_owner)])
+def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any], request: Request):
     import urllib.request
     from core.project_store import get_project_root, sanitize_project_id, load_project_flow
     cloud_url = (payload.get("cloud_url") or "").strip().rstrip("/")
@@ -4901,6 +5114,7 @@ def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
     pid = sanitize_project_id(project_id)
     target_pid = sanitize_project_id(payload.get("target_project_id") or pid, fallback=pid)
     pdir = get_project_root(pid)
+    source_owner = _project_owner_email(pid) or str((_desktop_cookie_user(request) or {}).get("email") or "").strip().lower()
 
     def _read_json_opt(rel):
         fp = os.path.join(pdir, rel)
@@ -4922,7 +5136,12 @@ def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
     req = urllib.request.Request(
         f"{cloud_url}/api/projects/{target_pid}/import-bundle",
         data=json.dumps(bundle).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {os.environ['CALDREXA_API_TOKEN']}"}
+               if os.environ.get("CALDREXA_API_TOKEN", "").strip() else {}),
+            **({"X-Caldrexa-Project-Owner": source_owner} if source_owner else {}),
+        },
         method="POST",
     )
     try:
@@ -4937,8 +5156,8 @@ def api_push_project_to_cloud(project_id: str, payload: Dict[str, Any]):
     }
 
 
-@app.post("/api/projects/{project_id}/publish-online")
-def api_publish_project_online(project_id: str, payload: Dict[str, Any]):
+@app.post("/api/projects/{project_id}/publish-online", dependencies=[Depends(_require_project_route_owner)])
+def api_publish_project_online(project_id: str, payload: Dict[str, Any], request: Request):
     """One-click cloud publish orchestration.
 
     Existing Render services are reused. A newly provisioned service is reported
@@ -4954,11 +5173,11 @@ def api_publish_project_online(project_id: str, payload: Dict[str, Any]):
                     "service_url": cloud_url, "message": "Cloud service is being created. Retry publish when it is ready."}
     if not cloud_url:
         raise HTTPException(status_code=502, detail="Cloud service URL was not returned by the provider.")
-    result = api_push_project_to_cloud(project_id, {"cloud_url": cloud_url})
+    result = api_push_project_to_cloud(project_id, {"cloud_url": cloud_url}, request)
     return {**result, "status": "published", "service_url": cloud_url}
 
 
-@app.get("/api/projects/{project_id}/export-zip")
+@app.get("/api/projects/{project_id}/export-zip", dependencies=[Depends(_require_project_route_owner)])
 def api_export_project_zip(project_id: str):
     import io, zipfile
     from fastapi.responses import StreamingResponse
@@ -4969,6 +5188,8 @@ def api_export_project_zip(project_id: str):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(pdir):
             for fn in files:
+                if fn == ".owner.json":
+                    continue
                 full = os.path.join(root, fn)
                 rel = os.path.relpath(full, pdir)
                 zf.write(full, arcname=os.path.join(pid, rel))
@@ -5916,7 +6137,7 @@ def apply_delta_update():
     return {"status": "updated", "version": latest, "updated_files": updated}
 
 
-@app.post("/api/apps/{project_id}/report-error")
+@app.post("/api/apps/{project_id}/report-error", dependencies=[Depends(_require_project_route_owner)])
 async def report_dashboard_runtime_error(project_id: str, request: Request):
     """Capture dashboard JS runtime errors and trigger AI auto-repair (bolt/dyad loop)."""
     try:

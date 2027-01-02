@@ -1716,11 +1716,23 @@
       }
 
       try {
-        fetch(`${API_BASE}/api/active-flow`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes, edges })
-        }).catch(() => {});
+        if (!currentProjectId && window.location.protocol !== 'file:') {
+          const created = await fetch(`${API_BASE}/api/projects/create`, { method: 'POST' });
+          const project = await created.json();
+          if (!created.ok || !project.project_id) throw new Error(project.detail || 'Could not create a project for this workflow');
+          currentProjectId = project.project_id;
+          window.history.replaceState({}, '', `/${encodeURIComponent(currentProjectId)}`);
+          refreshProjectSwitcher();
+        }
+        const projectId = currentProjectId || workspaceSlug || null;
+        if (projectId) {
+          const saved = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}/flow`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ flow_title: workflowTitle, nodes, edges })
+          });
+          if (!saved.ok) throw new Error('Could not save this workflow to its project');
+        }
 
         const enqueueResp = await fetch(`${API_BASE}/api/jobs/run-pipeline`, {
           method: 'POST',
@@ -1731,7 +1743,7 @@
             // The worker uses this project scope for verified downloads. A
             // data node must finish its download before JobStore releases any
             // dependent downstream node.
-            context: { project_id: currentProjectId || workspaceSlug || null, source: 'studio' }
+            context: { project_id: projectId, source: 'studio' }
           })
         });
         const enqueueData = await enqueueResp.json();
@@ -2283,6 +2295,14 @@
     async function testInspectedNode() {
       const node = nodes.find(n => n.id === _inspectedNodeId);
       if (!node) return;
+      if (!currentProjectId && window.location.protocol !== 'file:') {
+        const created = await fetch(`${API_BASE}/api/projects/create`, { method: 'POST' });
+        const project = await created.json();
+        if (!created.ok || !project.project_id) throw new Error(project.detail || 'Could not create a project for this node test');
+        currentProjectId = project.project_id;
+        window.history.replaceState({}, '', `/${encodeURIComponent(currentProjectId)}`);
+        refreshProjectSwitcher();
+      }
       saveInspectorConfig(true);
       switchInspectorView('logs');
       const logsEl = document.getElementById('inspectorBodyLogs');
@@ -2291,7 +2311,7 @@
         const resp = await fetch(`${API_BASE}/api/execute/test-step`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ node, input_data: {} })
+          body: JSON.stringify({ node, input_data: {}, project_id: currentProjectId || null })
         });
         const data = await resp.json();
         if (logsEl) {

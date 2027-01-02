@@ -57,6 +57,53 @@ class TestProjectWorkspace(unittest.TestCase):
             self.assertEqual(read.status_code, 200)
             self.assertEqual(read.json()["content"], "VALUE = 7\n")
 
+    def test_hosted_projects_are_bound_to_signed_account(self):
+        from core import dashboard_synthesizer, project_store
+
+        with tempfile.TemporaryDirectory() as projects_root, \
+             patch.dict(os.environ, {"RENDER": "true", "CALDREXA_PROJECTS_DIR": projects_root}, clear=False), \
+             patch.object(dashboard_synthesizer, "PROJECTS_ROOT", projects_root), \
+             patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+             TestClient(server.app) as client:
+            created = client.post("/api/projects/create", json={"name": "private-work"})
+            self.assertEqual(created.status_code, 200, created.text)
+            project_id = created.json()["project_id"]
+            self.assertEqual(project_store.get_project_owner(project_id), "owner@example.com")
+            self.assertEqual(client.get(f"/api/projects/{project_id}/flow").status_code, 200)
+            self.assertEqual(len(client.get("/api/projects/list").json()["projects"]), 1)
+
+            with patch.object(server, "_desktop_cookie_user", return_value={"email": "other@example.com"}):
+                self.assertEqual(client.get(f"/api/projects/{project_id}/flow").status_code, 404)
+                self.assertEqual(client.get("/api/projects/list").json()["projects"], [])
+                denied_run = client.post("/api/agent/run", json={"project_id": project_id, "prompt": "inspect private"})
+                self.assertEqual(denied_run.status_code, 404)
+
+    def test_hosted_memory_is_scoped_to_owned_projects(self):
+        from core import dashboard_synthesizer, project_store
+        from core.memory_store import MemoryStore
+
+        with tempfile.TemporaryDirectory() as root:
+            projects_root = os.path.join(root, "projects")
+            os.makedirs(projects_root)
+            memory = MemoryStore(os.path.join(root, "memory.sqlite"))
+            with patch.dict(os.environ, {"RENDER": "true", "CALDREXA_PROJECTS_DIR": projects_root}, clear=False), \
+                 patch.object(dashboard_synthesizer, "PROJECTS_ROOT", projects_root), \
+                 patch.object(server, "memory_store", memory), \
+                 patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
+                 TestClient(server.app) as client:
+                created = client.post("/api/projects/create", json={"name": "memory-project"})
+                self.assertEqual(created.status_code, 200, created.text)
+                project_id = created.json()["project_id"]
+                global_id = memory.add_memory("Do not reveal shared legacy memory", project_id=None)
+                private_id = memory.add_memory("Private project memory", project_id=project_id)
+                visible = client.get("/api/memory", params={"project_id": project_id}).json()["memories"]
+                self.assertEqual([item["id"] for item in visible], [private_id])
+
+                with patch.object(server, "_desktop_cookie_user", return_value={"email": "other@example.com"}):
+                    self.assertEqual(client.get("/api/memory", params={"project_id": project_id}).status_code, 404)
+                    self.assertEqual(client.delete(f"/api/memory/{private_id}").status_code, 404)
+                    self.assertEqual(client.delete(f"/api/memory/{global_id}").status_code, 404)
+
     def test_project_files_are_blocked_on_hosted_deployments(self):
         with patch.dict(os.environ, {"RENDER": "true", "AUTH_MODE": "local"}), TestClient(server.app) as client:
             calls = (

@@ -444,8 +444,9 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
-             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
-            response = TestClient(app).post("/api/chat/message", json={
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             TestClient(app) as client:
+            response = client.post("/api/chat/message", json={
                 "message": "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.",
                 "mode": "action", "project_id": "qa_add_prompt", "current_nodes": nodes, "current_edges": edges,
             })

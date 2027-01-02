@@ -121,16 +121,17 @@ class MemoryStore:
         query: str,
         limit: int = 10,
         project_id: Optional[str] = None,
+        include_shared: bool = True,
     ) -> List[Dict[str, Any]]:
         """Semantic/keyword recall via SQLite FTS5 with safe LIKE fallback."""
         tokens = [t for t in re.findall(r"[\w]{2,}", query or "") if len(t) <= 64][:12]
         if not tokens:
-            return self.list_memories(limit=limit, project_id=project_id)
+            return self.list_memories(limit=limit, project_id=project_id, include_shared=include_shared)
         with self._lock, self._connect() as conn:
             if self._fts_enabled:
                 fts_query = " OR ".join(f'"{t}"' for t in tokens)
                 try:
-                    if project_id:
+                    if project_id and include_shared:
                         rows = conn.execute(
                             """
                             SELECT m.* FROM memories_fts f
@@ -141,6 +142,18 @@ class MemoryStore:
                             """,
                             (fts_query, project_id, limit),
                         ).fetchall()
+                    elif project_id:
+                        rows = conn.execute(
+                            """
+                            SELECT m.* FROM memories_fts f
+                            JOIN memories m ON m.id = f.rowid
+                            WHERE memories_fts MATCH ? AND m.project_id = ?
+                            ORDER BY rank LIMIT ?
+                            """,
+                            (fts_query, project_id, limit),
+                        ).fetchall()
+                    elif not include_shared:
+                        return []
                     else:
                         rows = conn.execute(
                             """
@@ -157,24 +170,43 @@ class MemoryStore:
                     pass
             like_clauses = " OR ".join("content LIKE ?" for _ in tokens)
             params: List[Any] = [f"%{t}%" for t in tokens]
-            if project_id:
+            if project_id and include_shared:
                 sql = f"SELECT * FROM memories WHERE ({like_clauses}) AND (project_id IS NULL OR project_id = ?) ORDER BY id DESC LIMIT ?"
                 params.extend([project_id, limit])
+            elif project_id:
+                sql = f"SELECT * FROM memories WHERE ({like_clauses}) AND project_id = ? ORDER BY id DESC LIMIT ?"
+                params.extend([project_id, limit])
+            elif not include_shared:
+                return []
             else:
                 sql = f"SELECT * FROM memories WHERE ({like_clauses}) ORDER BY id DESC LIMIT ?"
                 params.append(limit)
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
-    def list_memories(self, limit: int = 30, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_memories(
+        self, limit: int = 30, project_id: Optional[str] = None, include_shared: bool = True
+    ) -> List[Dict[str, Any]]:
         with self._lock, self._connect() as conn:
-            if project_id:
+            if project_id and include_shared:
                 rows = conn.execute(
                     "SELECT * FROM memories WHERE project_id IS NULL OR project_id = ? ORDER BY id DESC LIMIT ?",
                     (project_id, limit),
                 ).fetchall()
+            elif project_id:
+                rows = conn.execute(
+                    "SELECT * FROM memories WHERE project_id = ? ORDER BY id DESC LIMIT ?",
+                    (project_id, limit),
+                ).fetchall()
+            elif not include_shared:
+                rows = []
             else:
                 rows = conn.execute("SELECT * FROM memories ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    def get_memory(self, memory_id: int) -> Optional[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        return dict(row) if row else None
 
     def delete_memory(self, memory_id: int) -> bool:
         with self._lock, self._connect() as conn:
@@ -208,9 +240,18 @@ class MemoryStore:
         error_text: str,
         limit: int = 5,
         project_id: Optional[str] = None,
+        include_shared: bool = True,
     ) -> List[Dict[str, Any]]:
         tokens = [t for t in re.findall(r"[\w]{3,}", error_text or "")][:8]
         with self._lock, self._connect() as conn:
+            if not tokens and project_id and not include_shared:
+                rows = conn.execute(
+                    "SELECT * FROM episodic_lessons WHERE project_id = ? ORDER BY id DESC LIMIT ?",
+                    (project_id, limit),
+                ).fetchall()
+                return [dict(r) for r in rows]
+            if not tokens and not include_shared:
+                return []
             if not tokens:
                 rows = conn.execute(
                     "SELECT * FROM episodic_lessons ORDER BY id DESC LIMIT ?", (limit,)
@@ -220,9 +261,14 @@ class MemoryStore:
             params: List[Any] = []
             for t in tokens:
                 params.extend([f"%{t}%", f"%{t}%"])
-            if project_id:
+            if project_id and include_shared:
                 sql = f"SELECT * FROM episodic_lessons WHERE ({clauses}) AND (project_id IS NULL OR project_id = ?) ORDER BY verified DESC, id DESC LIMIT ?"
                 params.extend([project_id, limit])
+            elif project_id:
+                sql = f"SELECT * FROM episodic_lessons WHERE ({clauses}) AND project_id = ? ORDER BY verified DESC, id DESC LIMIT ?"
+                params.extend([project_id, limit])
+            elif not include_shared:
+                return []
             else:
                 sql = f"SELECT * FROM episodic_lessons WHERE ({clauses}) ORDER BY verified DESC, id DESC LIMIT ?"
                 params.append(limit)
@@ -259,8 +305,10 @@ class MemoryStore:
         """No hardcoded entity lists; explicit memory writes go through add_memory / agent tool."""
         _ = (prompt, project_id)
 
-    def build_system_context(self, project_id: Optional[str] = None, query: str = "") -> str:
-        mems = self.search_memories(query, limit=12, project_id=project_id) if query else self.list_memories(limit=15, project_id=project_id)
+    def build_system_context(
+        self, project_id: Optional[str] = None, query: str = "", include_shared: bool = True
+    ) -> str:
+        mems = self.search_memories(query, limit=12, project_id=project_id, include_shared=include_shared) if query else self.list_memories(limit=15, project_id=project_id, include_shared=include_shared)
         if not mems:
             return ""
         lines = [f"- [{m['category']}] {m['content']}" for m in mems]

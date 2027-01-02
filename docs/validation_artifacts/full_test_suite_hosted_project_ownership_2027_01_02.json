@@ -1,0 +1,15 @@
+{
+  "created_at_utc": "2027-01-02",
+  "command": ".venv\\Scripts\\python.exe -m pytest -q",
+  "result": "passed",
+  "tests_passed": 400,
+  "subtests_passed": 17,
+  "failures": 0,
+  "warnings": 34,
+  "duration_seconds": 272.22,
+  "focused": {
+    "project_workspace_upload_memory_agent_gateway": "83 passed",
+    "test_client_cleanup_regression": "2 passed"
+  },
+  "scope": "Signed-account project ownership across hosted project APIs, data files, workflows, memory, chat uploads, and agent execution"
+}
