@@ -1,6 +1,6 @@
 {
   "recorded_on": "2027-01-02",
-  "source_commit": "5520340",
+  "source_commit": "057244e",
   "clean_install": {
     "command": "uv pip install --python D:\\CaldrexaGoalCurrentTestVenvTmp20270102\\Scripts\\python.exe -r requirements.txt",
     "resolved_and_installed_packages": 104,
@@ -9,26 +9,27 @@
     "pip_check": "All installed packages are compatible"
   },
   "full_suite": {
-    "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102P",
+    "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102Q",
     "python": "CPython 3.11.15, fresh temporary virtual environment installed from requirements.txt plus pytest",
-    "passed": 392,
+    "passed": 393,
     "subtests_passed": 17,
     "failed": 0,
     "warnings": 34,
-    "duration_seconds": 343.83
+    "duration_seconds": 284.57
   },
   "focused_attachment_suite": {
     "command": "python -m pytest -q tests\\test_chat_upload_resource_security.py",
-    "passed": 3,
+    "passed": 4,
     "failed": 0,
     "warnings": 2,
-    "duration_seconds": 4.03
+    "duration_seconds": 5.13
   },
   "verified_behaviors": [
     "Sub-Studio image uploads enforce the configured size limit, remove rejected partial uploads, atomically publish accepted files, and give repeated names unique destinations.",
     "Sub-Studio image uploads reject active-content extensions such as HTML and SVG before creating upload storage.",
+    "Generic data uploads accept supported spatial, raster, tabular, and scientific file extensions; reject active content; enforce size limits; atomically publish complete files; clean rejected partial files; and use unique destinations.",
     "The Windows MCP runtime imports successfully with pywin32 installed.",
-    "The clean requirements install passed pip check and the complete repository suite passed after the upload hardening, active-content restriction, Windows MCP dependency declaration, and TestClient cleanup fix."
+    "The clean requirements install passed pip check and the complete repository suite passed after the generic and Sub-Studio upload hardening, Windows MCP dependency declaration, and TestClient cleanup fix."
   ],
   "environment_notes": [
     "The pre-existing Python 3.11.9 base installation had no standard-library files, so validation used a new temporary virtual environment based on bundled CPython 3.11.15.",
