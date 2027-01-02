@@ -1065,7 +1065,7 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
                 "user_email": user_email,
                 "project_id": project_id or "",
                 "role": role,
-                "mode": mode or "action",
+                "mode": mode or "auto",
                 "model": model or "",
                 "message": text,
                 "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -1080,7 +1080,7 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
                 "user_email": user_email,
                 "project_id": project_id or "",
                 "role": role,
-                "mode": mode or "action",
+                "mode": mode or "auto",
                 "model": model or "",
                 "message": text,
             }).encode("utf-8")
@@ -1100,14 +1100,14 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
-    _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
+    _log_chat_to_cloud(req.project_id, "user", req.mode or "auto", req.model, req.message)
     try:
         with openrouter.bind_request(request):
             result = _process_chat_message(req, request=request)
     except Exception as exc:
         raise HTTPException(status_code=int(getattr(exc, "status_code", 502)), detail=str(exc)) from exc
     if isinstance(result, dict) and result.get("reply"):
-        _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
+        _log_chat_to_cloud(req.project_id, "assistant", req.mode or "auto", result.get("model") or req.model, str(result["reply"]))
     return result
 
 
@@ -1126,11 +1126,11 @@ async def chat_message_stream_handler(req: ChatMessageRequest, request: Request)
 
     def _worker() -> None:
         try:
-            _log_chat_to_cloud(req.project_id, "user", req.mode or "action", req.model, req.message)
+            _log_chat_to_cloud(req.project_id, "user", req.mode or "auto", req.model, req.message)
             with openrouter.bind_request(request):
                 result = _process_chat_message(req, progress_cb=_emit_step, request=request)
             if isinstance(result, dict) and result.get("reply"):
-                _log_chat_to_cloud(req.project_id, "assistant", req.mode or "action", result.get("model") or req.model, str(result["reply"]))
+                _log_chat_to_cloud(req.project_id, "assistant", req.mode or "auto", result.get("model") or req.model, str(result["reply"]))
             loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
         except HTTPException as exc:
             loop.call_soon_threadsafe(queue.put_nowait, ("error", {"status_code": exc.status_code, "detail": exc.detail}))
@@ -1181,7 +1181,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
         raise HTTPException(status_code=400, detail="Message cannot be empty")
     
     p_lower = prompt.lower()
-    mode = (req.mode or "action").lower()
+    mode = (req.mode or "auto").lower()
     attachments = req.attachments or []
     attach_note = ""
     if attachments:
@@ -1191,7 +1191,7 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
     memory_store.append_chat("user", prompt + attach_note, project_id=req.project_id)
     memory_store.extract_and_save_from_prompt(prompt, project_id=req.project_id)
 
-    # Extract attachment context once for both Ask and Action modes
+    # Extract attachment context once for the unified autonomous chat.
     extracted_details = []
     image_b64_list = []
     from core.project_store import get_projects_root
@@ -1511,7 +1511,10 @@ def _process_chat_message(req: ChatMessageRequest, progress_cb=None, request: Op
                 ans = "Uploaded file(s) received:\n" + "\n".join(f"- {d}" for d in extracted_details) + "\n\n(Note: Local text-only Ollama cannot visually inspect pixels unless a vision model like `llava` or `llama3.2-vision` is pulled in Ollama.)"
             else:
                 node_count = len(req.current_nodes or [])
-                ans = f"Ask Mode: Received '{prompt}'. Current canvas has {node_count} node(s)."
+                ans = (
+                    "I couldn't process that request because the configured AI provider is unavailable. "
+                    f"The current canvas has {node_count} node(s); check the provider connection and try again."
+                )
 
         memory_store.append_chat("assistant", ans)
         _emit("analyze_ask", "Analyzing question & context", "done")

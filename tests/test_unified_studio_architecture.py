@@ -95,6 +95,13 @@ def test_studio_palette_and_manual_expose_only_six_universal_nodes():
     assert "Action & Ask" not in studio
     assert "Action mode" not in studio
     assert "Ask mode" not in studio
+    manual_ai = manual[manual.index('id="ai-keys"'):manual.index('id="local-access"')]
+    assert "Ask Mode" not in manual_ai
+
+    portal_docs = (repo_root / "web_portal" / "docs.html").read_text(encoding="utf-8")
+    tutorial = portal_docs[portal_docs.index('id="tut-pipeline"'):portal_docs.index("</section>", portal_docs.index('id="tut-pipeline"'))]
+    assert "Action</em> mode" not in tutorial
+    assert all(f"<strong>{label}</strong>" in tutorial for label in ("Trigger", "Data", "Processing", "Output"))
 
 
 def test_capability_driven_global_feeds_never_require_spurious_bbox():
