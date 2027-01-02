@@ -270,7 +270,23 @@ class CaldrexaWorker:
                         result_dict["status"] = "failed"
                         result_dict["error"] = f"VeriGeo verification failed: {err_msg}"
                 except Exception as vg_exc:
-                    ctx.log(f"VeriGeo verification error: {vg_exc}", "warning")
+                    # Scientific verification is mandatory on this worker path:
+                    # a verifier crash must never turn unverified output into a
+                    # successful result. Keep exception details out of logs,
+                    # where third-party errors may include request credentials.
+                    verification_error = "VeriGeo verification could not be completed; node output was rejected"
+                    result_dict["status"] = "failed"
+                    result_dict["error"] = verification_error
+                    result_dict["verigeo_verification"] = {
+                        "ok": False,
+                        "scientifically_verified": False,
+                        "structural_checks_only": False,
+                        "accuracy_status": "verification_error",
+                        "error_count": 1,
+                        "warning_count": 0,
+                        "repairs": [],
+                    }
+                    ctx.log(f"{verification_error} ({type(vg_exc).__name__})", "error")
             result_dict = enrich_result_with_items(result_dict)
             finished_at = time.time()
             resource_end = _resource_snapshot()
