@@ -2216,12 +2216,6 @@
       showToast('Canvas cleared', false, 1600);
     }
 
-    const PYTHON_STARTERS = {
-      blank: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
-      api_chart: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    features = (data.get("geojson") or {}).get("features") or data.get("features") or []\n    return {\n        "metrics": {"count": len(features)},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
-      risk_scorer: `def run(inputs, config, ctx):\n    data = inputs.get("data") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`
-    };
-
     async function aiWritePythonForNode() {
       const instruction = prompt('Describe what this Python block should do (LLM will write the code):');
       if (!instruction || !instruction.trim()) return;
@@ -2244,15 +2238,6 @@
         }
       } catch (e) {
         showToast('AI code failed: ' + e.message, true, 2500);
-      }
-    }
-
-    function applyPythonStarter(key) {
-      if (!key || !PYTHON_STARTERS[key]) return;
-      const ta = document.querySelector('#inspectorBodyConfig textarea[data-cfg-key="code"]');
-      if (ta) {
-        ta.value = PYTHON_STARTERS[key];
-        showToast(`Loaded '${key}' Python starter`, false, 1500);
       }
     }
 
@@ -2600,21 +2585,15 @@
         const val = cfg[f.name] !== undefined ? cfg[f.name] : (f.default ?? '');
         const showWhenAttr = f.show_when ? `data-show-when='${JSON.stringify(f.show_when).replace(/'/g, "&#39;")}'` : '';
         if (f.field_type === 'code' || f.field_type === 'geojson') {
-          const starterBar = f.name === 'code' ? `
-            <div class="flex items-center gap-1.5">
+          const codeAction = f.name === 'code' ? `
+            <div class="flex items-center">
               <button type="button" onclick="aiWritePythonForNode()" class="px-2 py-0.5 rounded bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">AI Write Code</button>
-              <select onchange="applyPythonStarter(this.value);this.value='';" class="px-2 py-0.5 rounded border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[10px] outline-none">
-                <option value="">+ Starter Python</option>
-                <option value="blank">Blank Custom</option>
-                <option value="api_chart">Transform Data → Chart</option>
-                <option value="risk_scorer">Risk Scorer + Alert</option>
-              </select>
             </div>` : '';
           return `
             <div class="space-y-1" ${showWhenAttr}>
               <div class="flex items-center justify-between gap-2">
                 <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
-                ${starterBar}
+                ${codeAction}
               </div>
               <textarea data-cfg-key="${f.name}" rows="9" class="w-full p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-[11px] outline-none focus:border-[#F472B6]">${String(val).replace(/</g, '&lt;')}</textarea>
             </div>`;

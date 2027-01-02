@@ -573,6 +573,9 @@ class TestFullConnectivityAudit(unittest.TestCase):
                         '        "summary": "Computed 2 verified NDVI station points"\n'
                         "    }\n"
                     )
+                    self.assertEqual(page.get_by_role("button", name="AI Write Code").count(), 1)
+                    self.assertEqual(page.locator('#inspectorBodyConfig select option:has-text("Starter Python")').count(), 0)
+                    self.assertEqual(page.locator('#inspectorBodyConfig select option[value="risk_scorer"]').count(), 0)
                     page.fill('#inspectorBodyConfig textarea[data-cfg-key="code"]', custom_py)
                     page.click("#nodeInspectorDrawer button:has-text('Save')")
                     page.wait_for_timeout(300)
