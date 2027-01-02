@@ -637,6 +637,52 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     self.assertEqual(redo_state["response"].get("status"), "success", f"Second redo had no stored revision: {redo_state}")
                     self.assertEqual({"nodes": redo_state["nodes"], "edges": redo_state["edges"]}, {"nodes": 3, "edges": 2})
 
+                    # A real Studio user must approve an over-budget cloud
+                    # download before the durable worker run resumes.
+                    budget_state = {"resumed": False, "resume_posts": [], "dialogs": []}
+                    budget_node_id = page.evaluate("() => nodes[0].id")
+                    page.route(
+                        "**/api/jobs/run-pipeline",
+                        lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"run_id": "run_approval_e2e"})),
+                    )
+                    def _budget_run(route):
+                        if route.request.method == "POST":
+                            payload = json.loads(route.request.post_data or "{}")
+                            budget_state["resume_posts"].append(payload)
+                            budget_state["resumed"] = True
+                            route.fulfill(status=200, content_type="application/json", body=json.dumps({"status": "running", "run_id": "run_approval_e2e"}))
+                            return
+                        if budget_state["resumed"]:
+                            job = {
+                                "node_id": budget_node_id, "status": "completed", "attempt": 2,
+                                "result": {"outputs": {"data": {"metrics": {"transferred_bytes": 2 * 1024 * 1024}}}},
+                                "logs": [],
+                            }
+                            status = "completed"
+                        else:
+                            job = {
+                                "node_id": budget_node_id, "status": "waiting", "attempt": 1,
+                                "resume_token": "opaque_budget_resume_token",
+                                "result": {"outputs": {"wait": {"mode": "approval", "budget_details": {
+                                    "project_id": "e2e_browser_proj", "provider": "aws_s3", "bucket": "science-data",
+                                    "object_key": "dem/elevation.tif", "budget": "download_size", "requested_bytes": 2 * 1024 * 1024,
+                                }}}},
+                                "logs": [],
+                            }
+                            status = "waiting"
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"run_id": "run_approval_e2e", "status": status, "jobs": [job]}))
+                    page.route("**/api/jobs/run/run_approval_e2e", _budget_run)
+                    page.route("**/api/jobs/run/run_approval_e2e/resume", _budget_run)
+                    page.on("dialog", lambda dialog: (budget_state["dialogs"].append(dialog.message), dialog.accept()))
+                    page.evaluate("() => { window.__budgetRunPromise = executeWorkflow(true); }")
+                    budget_button = page.get_by_role("button", name="Approve this download")
+                    budget_button.wait_for(timeout=10000)
+                    budget_button.click()
+                    page.evaluate("() => window.__budgetRunPromise")
+                    self.assertEqual(budget_state["resume_posts"], [{"token": "opaque_budget_resume_token"}])
+                    self.assertIn("elevation.tif", budget_state["dialogs"][0])
+                    self.assertIn("2.00 MiB", budget_state["dialogs"][0])
+
                     # Execute full 3-node pipeline so OutputDashboardNode renders live dashboard
                     exec_res = page.evaluate(
                         """async () => {

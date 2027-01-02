@@ -110,6 +110,10 @@ class CaldrexaWorker:
             cancel_check=lambda: self._stop_event.is_set() or self.store.is_run_cancelled(run_id),
             metadata=self.store.get_run_context(run_id),
         )
+        # A user-supplied workflow context can never grant a budget override.
+        # The marker is restored below only from an authenticated, one-use
+        # resume of this exact waiting job.
+        ctx.metadata.pop("_resource_budget_approval", None)
         gateway_session_before = ctx.metadata.get("gateway_session")
         node_started_at = time.time()
         resource_start = _resource_snapshot()
@@ -138,6 +142,22 @@ class CaldrexaWorker:
             # moment, so saved workflows never contain plaintext credentials.
             from core.secrets_vault import resolve_secrets
             config = resolve_secrets(config)
+
+            if bool(job.get("resume_requested")):
+                try:
+                    previous_result = json.loads(job.get("result_json") or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    previous_result = {}
+                previous_wait = (previous_result.get("outputs") or {}).get("wait") if isinstance(previous_result, dict) else None
+                wait_meta = previous_result.get("executionData") if isinstance(previous_result, dict) else None
+                approval_details = previous_wait.get("budget_details") if isinstance(previous_wait, dict) else None
+                if (isinstance(wait_meta, dict) and wait_meta.get("waitMode") == "approval"
+                        and isinstance(approval_details, dict)
+                        and str(approval_details.get("project_id") or "") == str(ctx.metadata.get("project_id") or "")
+                        and str(approval_details.get("provider") or "") == str(config.get("storage_provider") or "aws_s3").strip().lower()
+                        and str(approval_details.get("bucket") or "") == str(config.get("bucket") or "").strip()
+                        and str(approval_details.get("object_key") or "") == str(config.get("object_key") or "").strip()):
+                    ctx.metadata["_resource_budget_approval"] = dict(approval_details)
 
             upstream = self.store.get_upstream_outputs(run_id, deps)
             resolved_inputs: Dict[str, Any] = {}

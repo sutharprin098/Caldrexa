@@ -1092,7 +1092,24 @@ class DataNode(BaseNode):
             return self._run_api_adapter(inputs, config, ctx)
         if adapter == "cloud_storage":
             from core.universal_data_engine import run_cloud_storage
-            return run_cloud_storage(config, ctx, out_port="data")
+            from core.data_lake import ResourceBudgetExceeded
+            try:
+                return run_cloud_storage(config, ctx, out_port="data")
+            except ResourceBudgetExceeded as exc:
+                details = {
+                    **exc.budget_details,
+                    "project_id": str(ctx.metadata.get("project_id") or ""),
+                    "provider": str(config.get("storage_provider") or "aws_s3").strip().lower(),
+                    "bucket": str(config.get("bucket") or "").strip(),
+                    "object_key": str(config.get("object_key") or "").strip(),
+                }
+                return NodeResult(
+                    status="waiting",
+                    outputs={"wait": {"mode": "approval", "budget_details": details, "message": str(exc)}},
+                    metrics={"needs_approval": True, "budget_details": details},
+                    summary="Cloud download paused; user approval is required to exceed the configured resource budget.",
+                    error=None,
+                )
         if adapter == "database":
             db_prov = str(config.get("db_provider") or "sqlite").strip().lower()
             if db_prov in {"postgresql", "postgis", "mysql", "mongodb"}:

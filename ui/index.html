@@ -1776,7 +1776,48 @@
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
               else if (job.status === 'waiting') {
-                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
+                const waiting = job.result?.outputs?.wait || {};
+                if (waiting.mode === 'approval' && job.resume_token) {
+                  if (statusBadge.dataset.approvalToken !== job.resume_token) {
+                    statusBadge.replaceChildren();
+                    const label = document.createElement('span');
+                    label.className = 'text-amber-600 dark:text-amber-400 font-bold';
+                    label.textContent = 'Resource approval required';
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'ml-2 rounded bg-amber-500 px-2 py-1 text-white text-[10px] font-semibold';
+                    button.textContent = 'Approve this download';
+                    button.addEventListener('click', async () => {
+                      const details = waiting.budget_details || {};
+                      const requested = Number(details.requested_bytes || 0);
+                      const budget = String(details.budget || 'resource');
+                      const resource = `${String(details.provider || 'cloud')}://${String(details.bucket || '')}/${String(details.object_key || '')}`;
+                      const sizeText = requested > 0 ? `\nRequested transfer: ${(requested / (1024 * 1024)).toFixed(2)} MiB` : '';
+                      if (!window.confirm(`Approve this exact cloud object download?\nProject: ${String(details.project_id || currentProjectId)}\nObject: ${resource}\nBudget: ${budget}${sizeText}\nThe approval applies once to this object.`)) return;
+                      button.disabled = true;
+                      button.textContent = 'Resuming…';
+                      try {
+                        const response = await fetch(`${API_BASE}/api/jobs/run/${encodeURIComponent(runId)}/resume`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ token: job.resume_token })
+                        });
+                        const payload = await response.json().catch(() => ({}));
+                        if (!response.ok) throw new Error(payload.detail || 'Approval could not resume this run.');
+                        showToast('Download approved; the workflow is resuming.', false, 3500);
+                      } catch (error) {
+                        button.disabled = false;
+                        button.textContent = 'Approve this download';
+                        showToast(error.message || 'Approval failed.', true, 5000);
+                      }
+                    });
+                    statusBadge.append(label, button);
+                    statusBadge.dataset.approvalToken = job.resume_token;
+                  }
+                } else {
+                  delete statusBadge.dataset.approvalToken;
+                  statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
+                }
               }
               else if (job.status === 'running') {
                 const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));

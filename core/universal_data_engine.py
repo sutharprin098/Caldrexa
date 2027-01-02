@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import csv
+import hashlib
+import itertools
 import io
 import json
 import logging
@@ -24,6 +26,7 @@ import math
 import os
 import re
 import struct
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -539,15 +542,120 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
     return NodeResult(status="failed", error=f"Unsupported database provider '{provider}'.")
 
 
-def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
+def _cloud_download_budget(ctx: ExecutionContext, requested_bytes: int, *, approved_bytes: int = 0) -> None:
+    """Check a bounded cloud-object transfer against download and project disk limits."""
+    from core.data_lake import ResourceBudgetExceeded, _budget_limits, _project_disk_usage_bytes
+
+    limits = _budget_limits()
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    used_disk = _project_disk_usage_bytes(project_id) if project_id else 0
+    allowed_bytes = max(0, int(approved_bytes or 0))
+    if allowed_bytes and requested_bytes > allowed_bytes:
+        raise ResourceBudgetExceeded(
+            "Cloud object size changed after approval; a new approval is required.",
+            {"requested_bytes": requested_bytes, "approved_bytes": allowed_bytes, "budget": "approved_transfer_size"},
+        )
+    download_over = not allowed_bytes and requested_bytes > limits["max_download_bytes"]
+    disk_over = not allowed_bytes and used_disk + requested_bytes > limits["max_project_disk_bytes"]
+    if download_over or disk_over:
+        budget = "download_size" if download_over else "project_disk"
+        limit = limits["max_download_bytes"] if download_over else limits["max_project_disk_bytes"] - used_disk
+        raise ResourceBudgetExceeded(
+            f"Cloud object size ({requested_bytes} bytes) exceeds the {budget.replace('_', ' ')} budget ({max(0, limit)} bytes); explicit approval required.",
+            {
+                "requested_bytes": requested_bytes,
+                "limit_bytes": max(0, limit),
+                "used_disk_bytes": used_disk,
+                "project_id": project_id,
+                "budget": budget,
+            },
+        )
+
+
+def _save_cloud_chunks(chunks: Any, dest: str, ctx: ExecutionContext, *, expected_bytes: Optional[int] = None,
+                       approved_bytes: int = 0) -> int:
+    """Stream an object to a project-scoped temp file with enforced byte budgets."""
+    from core.data_lake import ResourceBudgetExceeded, _budget_limits, _project_disk_usage_bytes
+
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    limits = _budget_limits()
+    used_disk = _project_disk_usage_bytes(project_id) if project_id else 0
+    if expected_bytes is not None:
+        _cloud_download_budget(ctx, int(expected_bytes), approved_bytes=approved_bytes)
+    fd, partial = tempfile.mkstemp(prefix=".cloud-download-", suffix=".part", dir=os.path.dirname(dest))
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            for chunk in chunks:
+                if not chunk:
+                    continue
+                next_size = size + len(chunk)
+                projected_disk = used_disk + next_size
+                if approved_bytes and next_size > approved_bytes:
+                    raise ResourceBudgetExceeded(
+                        "Cloud object exceeded the byte count shown for approval; a new approval is required.",
+                        {"requested_bytes": next_size, "approved_bytes": approved_bytes, "budget": "approved_transfer_size"},
+                    )
+                if not approved_bytes and next_size > limits["max_download_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Cloud object exceeded the download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": next_size, "limit_bytes": limits["max_download_bytes"], "budget": "download_size"},
+                    )
+                if not approved_bytes and projected_disk > limits["max_project_disk_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Cloud object would exceed the project disk budget ({limits['max_project_disk_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": next_size, "used_disk_bytes": used_disk, "limit_bytes": limits["max_project_disk_bytes"], "budget": "project_disk"},
+                    )
+                output.write(chunk)
+                size = next_size
+        if expected_bytes is not None and size != int(expected_bytes):
+            raise IOError(f"Incomplete cloud object: expected {expected_bytes} bytes, received {size}.")
+        if size <= 0:
+            raise IOError("Cloud object is empty.")
+        os.replace(partial, dest)
+        return size
+    except Exception:
+        try:
+            os.unlink(partial)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data", *,
+                      approved_bytes: int = 0) -> NodeResult:
     """List or read objects from AWS S3, MinIO, Google Cloud Storage, or Azure Blob Storage."""
     cfg = resolve_secrets(config)
     provider = str(cfg.get("storage_provider") or "aws_s3").strip().lower()
     bucket = str(cfg.get("bucket") or "").strip()
     object_key = str(cfg.get("object_key") or "").strip()
     prefix = str(cfg.get("prefix") or "").strip()
+    listing_limit = max(1, min(int(cfg.get("limit") or 100), 1000))
     if not bucket:
         return NodeResult(status="failed", error="Cloud Storage adapter requires 'bucket'.")
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    if object_key and not project_id:
+        return NodeResult(status="failed", error="Cloud object downloads require a project_id for isolated storage and disk budgeting.")
+    approval = ctx.metadata.get("_resource_budget_approval")
+    if not isinstance(approval, dict) or any((
+        str(approval.get("project_id") or "") != project_id,
+        str(approval.get("provider") or "") != provider,
+        str(approval.get("bucket") or "") != bucket,
+        str(approval.get("object_key") or "") != object_key,
+    )):
+        approval = {}
+    approved_bytes = max(0, int(approval.get("requested_bytes") or 0))
+    dest_dir = ""
+    if object_key:
+        from core.project_store import get_project_subdir
+        project_data_dir = get_project_subdir(project_id, "data")
+        dest_dir = os.path.join(project_data_dir, "cloud_objects")
+        os.makedirs(dest_dir, exist_ok=True)
+    safe_object_name = ""
+    if object_key:
+        digest = hashlib.sha256(f"{bucket}\0{object_key}".encode("utf-8")).hexdigest()[:16]
+        safe_object_name = f"{digest}_{os.path.basename(object_key)}"
 
     if provider in {"aws_s3", "minio"}:
         try:
@@ -564,11 +672,21 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
             return NodeResult(status="failed", error=f"{provider.upper()} requires {need} in Secrets Vault.")
         s3 = boto3.client("s3", endpoint_url=endpoint, aws_access_key_id=ak, aws_secret_access_key=sk)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            s3.download_file(bucket, object_key, dest)
-            out = {"provider": provider, "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            head = s3.head_object(Bucket=bucket, Key=object_key)
+            expected_bytes = int(head.get("ContentLength") or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            response = s3.get_object(Bucket=bucket, Key=object_key)
+            body = response["Body"]
+            try:
+                dest = os.path.join(dest_dir, safe_object_name)
+                size_bytes = _save_cloud_chunks(body.iter_chunks(chunk_size=1024 * 1024), dest, ctx,
+                                                expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            finally:
+                body.close()
+            out = {"provider": provider, "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded {provider}://{bucket}/{object_key}")
-        resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=int(cfg.get("limit") or 100))
+        resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=listing_limit)
         objs = [{"key": o["Key"], "size": o["Size"], "last_modified": str(o["LastModified"])} for o in resp.get("Contents", [])]
         out = {"provider": provider, "bucket": bucket, "objects": objs, "metrics": {"object_count": len(objs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"{provider.upper()}: {len(objs)} objects in {bucket}")
@@ -584,11 +702,18 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
         client = storage.Client.from_service_account_info(json.loads(creds_json)) if creds_json.strip().startswith("{") else storage.Client()
         bkt = client.bucket(bucket)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            bkt.blob(object_key).download_to_filename(dest)
-            out = {"provider": "gcs", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            blob = bkt.blob(object_key)
+            blob.reload()
+            expected_bytes = int(blob.size or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            dest = os.path.join(dest_dir, safe_object_name)
+            with blob.open("rb") as stream:
+                size_bytes = _save_cloud_chunks(iter(lambda: stream.read(1024 * 1024), b""), dest, ctx,
+                                                expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            out = {"provider": "gcs", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded gs://{bucket}/{object_key}")
-        blobs = [{"key": b.name, "size": b.size} for b in list(client.list_blobs(bucket, prefix=prefix, max_results=int(cfg.get("limit") or 100)))]
+        blobs = [{"key": b.name, "size": b.size} for b in itertools.islice(client.list_blobs(bucket, prefix=prefix, max_results=listing_limit), listing_limit)]
         out = {"provider": "gcs", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"GCS: {len(blobs)} blobs in {bucket}")
 
@@ -603,12 +728,18 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
         svc = BlobServiceClient.from_connection_string(conn_str)
         container = svc.get_container_client(bucket)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            with open(dest, "wb") as f:
-                f.write(container.download_blob(object_key).readall())
-            out = {"provider": "azure_blob", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            blob = container.get_blob_client(object_key)
+            expected_bytes = int(blob.get_blob_properties().size or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            dest = os.path.join(dest_dir, safe_object_name)
+            size_bytes = _save_cloud_chunks(blob.download_blob().chunks(), dest, ctx,
+                                            expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            out = {"provider": "azure_blob", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded azure://{bucket}/{object_key}")
-        blobs = [{"key": b.name, "size": b.size} for b in list(container.list_blobs(name_starts_with=prefix or None))[:100]]
+        blobs = [{"key": b.name, "size": b.size} for b in itertools.islice(
+            container.list_blobs(name_starts_with=prefix or None, results_per_page=listing_limit), listing_limit
+        )]
         out = {"provider": "azure_blob", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Azure Blob: {len(blobs)} blobs")
 
