@@ -298,15 +298,15 @@ class TestCoreNodeArchitecture(unittest.TestCase):
 
             from fastapi.testclient import TestClient
             from backend.server import app
-            client = TestClient(app)
-            dash_resp = client.get(flow["dashboard_url"])
-            self.assertEqual(dash_resp.status_code, 200)
-            self.assertIn(pid, dash_resp.text)
-            # AI-generated dashboards may choose different responsive sizing
-            # classes; the stable runtime contract is the map mount itself.
-            self.assertIn('id="map"', dash_resp.text)
-            live_resp = client.get(f"/api/apps/{pid}/live")
-            self.assertEqual(live_resp.status_code, 200)
+            with TestClient(app) as client:
+                dash_resp = client.get(flow["dashboard_url"])
+                self.assertEqual(dash_resp.status_code, 200)
+                self.assertIn(pid, dash_resp.text)
+                # AI-generated dashboards may choose different responsive sizing
+                # classes; the stable runtime contract is the map mount itself.
+                self.assertIn('id="map"', dash_resp.text)
+                live_resp = client.get(f"/api/apps/{pid}/live")
+                self.assertEqual(live_resp.status_code, 200)
 
     def test_ai_synthesizer_builds_supabase_sql_without_cloud_deploy_node(self):
         from unittest.mock import patch

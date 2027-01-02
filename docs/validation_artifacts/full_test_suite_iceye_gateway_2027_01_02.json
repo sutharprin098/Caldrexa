@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T04:54:14Z",
+  "git_commit": "b6d95ab1e535d514f3331e4b645d11f7660fff69",
+  "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102C",
+  "python": "3.11.15 project venv at D:\\CaldrexaGoalPackage20270101\\venv",
+  "exit_code": 0,
+  "passed": 384,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 308.10,
+  "scope": "Entire repository suite after correcting ICEYE to its OAuth 2.0 client-credentials flow and platform.iceye.com catalog endpoint, including local and signed-gateway regression coverage. Dedicated pytest temp root avoided collisions with the durable soak process."
+}

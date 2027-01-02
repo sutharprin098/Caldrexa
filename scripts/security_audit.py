@@ -22,9 +22,10 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|auth[_-]?token|password)\s*[:=]\s*['\"][A-Za-z0-9_./+=-]{16,}['\"]"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 ]
-# Pillow 13.1.0 fixes this ImageMath-only issue but is not on PyPI until its
-# scheduled 2027-01-02 release. Caldrexa blocks PIL.ImageMath in sandbox code
-# while allowing Pillow's image decoding and rendering APIs.
+# The Pillow advisory is fixed upstream but no fixed release is available on
+# PyPI as of 2027-01-02. Caldrexa blocks PIL.ImageMath in sandbox code while
+# allowing Pillow's image decoding and rendering APIs; the dependency gate
+# remains open until a fixed PyPI release can be installed and verified.
 TEMPORARILY_MITIGATED_ADVISORIES = ("CVE-2026-137940",)
 ALLOW_NAMES = {".env.example", "config.example.json"}
 

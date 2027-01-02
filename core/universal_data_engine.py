@@ -15,13 +15,18 @@ Provides one unified connector & discovery layer behind the single Universal
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
+import hashlib
+import itertools
 import io
 import json
 import logging
+import math
 import os
 import re
 import struct
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -189,15 +194,63 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
 
     # 1. GeoParquet / Parquet
     if ext in {".geoparquet", ".parquet"}:
+        bbox_filter = None
+        bbox_filter_source = None
+        if config.get("bbox") is not None and str(config.get("bbox")).strip():
+            try:
+                bbox_filter = parse_and_validate_bbox(config.get("bbox"))
+            except ValueError as exc:
+                return NodeResult(status="failed", error=f"Invalid GeoParquet AOI: {exc}")
+        if bbox_filter:
+            try:
+                import pyarrow.parquet as pq
+                parquet_metadata = pq.ParquetFile(fp).metadata.metadata or {}
+            except Exception as exc:
+                return NodeResult(
+                    status="failed",
+                    error=f"Could not inspect GeoParquet metadata for AOI filtering: {type(exc).__name__}",
+                )
+            if b"geo" not in parquet_metadata:
+                if ext != ".geoparquet":
+                    return None
+                return NodeResult(status="failed", error="GeoParquet AOI filtering requires valid geospatial metadata.")
+            try:
+                geo_metadata = json.loads(parquet_metadata[b"geo"].decode("utf-8"))
+                geometry_metadata = geo_metadata["columns"][geo_metadata["primary_column"]]
+                source_crs_value = geometry_metadata.get("crs")
+                from pyproj import CRS, Transformer
+                source_crs = (
+                    CRS.from_json_dict(source_crs_value)
+                    if isinstance(source_crs_value, dict)
+                    else CRS.from_user_input(source_crs_value or "OGC:CRS84")
+                )
+                transformer = Transformer.from_crs("OGC:CRS84", source_crs, always_xy=True)
+                bbox_filter_source = transformer.transform_bounds(*bbox_filter, densify_pts=21)
+                if not all(math.isfinite(float(value)) for value in bbox_filter_source):
+                    raise ValueError("transformed AOI contains non-finite coordinates")
+            except Exception as exc:
+                return NodeResult(
+                    status="failed",
+                    error=f"Could not transform the WGS84 AOI to the GeoParquet CRS: {type(exc).__name__}",
+                )
         try:
             import geopandas as gpd
-            gdf = gpd.read_parquet(fp)
+            if bbox_filter:
+                gdf = gpd.read_parquet(fp, bbox=tuple(bbox_filter_source))
+            else:
+                gdf = gpd.read_parquet(fp)
             if gdf.crs and gdf.crs.to_epsg() != 4326:
                 gdf = gdf.to_crs(epsg=4326)
+            if bbox_filter:
+                from shapely.geometry import box
+                gdf = gdf.clip(box(*bbox_filter))
             total = len(gdf)
             gdf_prev = gdf.head(2500)
             fc = json.loads(gdf_prev.to_json())
             metrics = {"feature_count": int(total), "columns": len(gdf.columns), "format": "geoparquet"}
+            if bbox_filter:
+                metrics["aoi_bbox"] = bbox_filter
+                metrics["aoi_bbox_source_crs"] = [float(value) for value in bbox_filter_source]
             out = {
                 "type": "FeatureCollection",
                 "features": fc.get("features") or [],
@@ -215,7 +268,15 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
                 metrics=metrics,
                 summary=f"GeoParquet: {os.path.basename(fp)} ({total} features)",
             )
-        except Exception:
+        except Exception as exc:
+            if bbox_filter:
+                return NodeResult(
+                    status="failed",
+                    error=(
+                        "GeoParquet AOI filtering could not be honored; refusing to load the full file. "
+                        f"{type(exc).__name__}"
+                    ),
+                )
             # Non-spatial Parquet -> fallback to pandas tabular loader
             return None
 
@@ -384,6 +445,58 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
 # EXTENDED DATABASES & CLOUD OBJECT STORAGE
 # ============================================================
 
+def _validate_read_only_sql(sql: str) -> str:
+    """Reject non-query and stacked statements before opening a Data-node DB connection.
+
+    Database-side read-only transactions remain the enforcement boundary, since SQL
+    grammar (especially WITH clauses) cannot be safely classified with a regex.
+    """
+    query = str(sql or "").strip()
+    if not query:
+        raise ValueError("A read-only SQL query is required.")
+    # Count statement separators outside quoted strings, identifiers, and comments.
+    i = 0
+    state = "normal"
+    separators = 0
+    while i < len(query):
+        ch = query[i]
+        nxt = query[i + 1] if i + 1 < len(query) else ""
+        if state == "line_comment":
+            if ch in "\r\n":
+                state = "normal"
+        elif state == "block_comment":
+            if ch == "*" and nxt == "/":
+                state = "normal"
+                i += 1
+        elif state in {"single", "double", "backtick"}:
+            quote = {"single": "'", "double": '"', "backtick": "`"}[state]
+            if ch == "\\" and state == "single": i += 1
+            elif ch == quote:
+                if nxt == quote: i += 1
+                else: state = "normal"
+        else:
+            if ch == "-" and nxt == "-":
+                state = "line_comment"
+                i += 1
+            elif ch == "/" and nxt == "*":
+                state = "block_comment"
+                i += 1
+            elif ch == "'": state = "single"
+            elif ch == '"': state = "double"
+            elif ch == "`": state = "backtick"
+            elif ch == ";": separators += 1
+        i += 1
+    # A single final semicolon is harmless; comments/whitespace after it are fine.
+    if separators > 1 or (
+        separators == 1
+        and not re.search(r";\s*(?:(?:--[^\r\n]*)|(?:/\*.*?\*/\s*))*$", query, re.S)
+    ):
+        raise ValueError("Only one read-only SQL statement is allowed.")
+    stripped = re.sub(r"(?s)/\*.*?\*/|--[^\r\n]*", " ", query).strip()
+    if not re.match(r"(?is)^(SELECT|WITH|SHOW|DESCRIBE|DESC|EXPLAIN)\b", stripped):
+        raise ValueError("Data-node database queries must be read-only (SELECT/WITH/SHOW/DESCRIBE/EXPLAIN).")
+    return query
+
 def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
     """Execute queries against PostgreSQL, PostGIS, MySQL, MongoDB (while SQLite/Supabase are handled cleanly)."""
     cfg = resolve_secrets(config)
@@ -391,6 +504,10 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
     sql = str(cfg.get("sql") or "").strip()
 
     if provider in {"postgresql", "postgis"}:
+        try:
+            sql = _validate_read_only_sql(sql)
+        except ValueError as exc:
+            return NodeResult(status="failed", error=str(exc))
         conn_str = _resolve_credential(cfg, "POSTGRES_URL", "DATABASE_URL", "POSTGIS_URL")
         if not conn_str:
             return NodeResult(status="failed", error="PostgreSQL/PostGIS requires POSTGRES_URL or DATABASE_URL in Secrets Vault.")
@@ -399,11 +516,12 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
             import psycopg2.extras
         except ImportError:
             return NodeResult(status="failed", error="Missing driver 'psycopg2'. Install 'psycopg2-binary' in Caldrexa Packages.")
-        with psycopg2.connect(conn_str) as conn:
+        with psycopg2.connect(conn_str, options="-c statement_timeout=30000") as conn:
+            conn.set_session(readonly=True, autocommit=False)
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute(sql)
                 rows = [dict(r) for r in cur.fetchmany(2000)] if cur.description else []
-                conn.commit()
+            conn.rollback()
         feats = []
         for r in rows:
             for gkey in ("geojson", "geom_geojson", "geometry"):
@@ -422,6 +540,10 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
         return NodeResult(status="success", outputs={out_port: out}, preview={"type": "geojson", "geojson": fc} if fc else None, metrics=out["metrics"], summary=f"{provider}: {len(rows)} rows")
 
     if provider == "mysql":
+        try:
+            sql = _validate_read_only_sql(sql)
+        except ValueError as exc:
+            return NodeResult(status="failed", error=str(exc))
         conn_url = _resolve_credential(cfg, "MYSQL_URL", "MYSQL_CONNECTION_STRING")
         if not conn_url:
             return NodeResult(status="failed", error="MySQL requires MYSQL_URL (mysql://user:pass@host:port/db) in Secrets Vault.")
@@ -437,12 +559,16 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
             password=parsed.password or "",
             database=parsed.path.lstrip("/"),
             cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=8,
+            read_timeout=30,
+            write_timeout=8,
         )
         try:
             with conn.cursor() as cur:
+                cur.execute("START TRANSACTION READ ONLY")
                 cur.execute(sql)
                 rows = list(cur.fetchmany(2000)) if cur.description else []
-            conn.commit()
+            conn.rollback()
         finally:
             conn.close()
         out = {"provider": "mysql", "rows": rows, "metrics": {"row_count": len(rows)}}
@@ -481,15 +607,120 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
     return NodeResult(status="failed", error=f"Unsupported database provider '{provider}'.")
 
 
-def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
+def _cloud_download_budget(ctx: ExecutionContext, requested_bytes: int, *, approved_bytes: int = 0) -> None:
+    """Check a bounded cloud-object transfer against download and project disk limits."""
+    from core.data_lake import ResourceBudgetExceeded, _budget_limits, _project_disk_usage_bytes
+
+    limits = _budget_limits()
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    used_disk = _project_disk_usage_bytes(project_id) if project_id else 0
+    allowed_bytes = max(0, int(approved_bytes or 0))
+    if allowed_bytes and requested_bytes > allowed_bytes:
+        raise ResourceBudgetExceeded(
+            "Cloud object size changed after approval; a new approval is required.",
+            {"requested_bytes": requested_bytes, "approved_bytes": allowed_bytes, "budget": "approved_transfer_size"},
+        )
+    download_over = not allowed_bytes and requested_bytes > limits["max_download_bytes"]
+    disk_over = not allowed_bytes and used_disk + requested_bytes > limits["max_project_disk_bytes"]
+    if download_over or disk_over:
+        budget = "download_size" if download_over else "project_disk"
+        limit = limits["max_download_bytes"] if download_over else limits["max_project_disk_bytes"] - used_disk
+        raise ResourceBudgetExceeded(
+            f"Cloud object size ({requested_bytes} bytes) exceeds the {budget.replace('_', ' ')} budget ({max(0, limit)} bytes); explicit approval required.",
+            {
+                "requested_bytes": requested_bytes,
+                "limit_bytes": max(0, limit),
+                "used_disk_bytes": used_disk,
+                "project_id": project_id,
+                "budget": budget,
+            },
+        )
+
+
+def _save_cloud_chunks(chunks: Any, dest: str, ctx: ExecutionContext, *, expected_bytes: Optional[int] = None,
+                       approved_bytes: int = 0) -> int:
+    """Stream an object to a project-scoped temp file with enforced byte budgets."""
+    from core.data_lake import ResourceBudgetExceeded, _budget_limits, _project_disk_usage_bytes
+
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    limits = _budget_limits()
+    used_disk = _project_disk_usage_bytes(project_id) if project_id else 0
+    if expected_bytes is not None:
+        _cloud_download_budget(ctx, int(expected_bytes), approved_bytes=approved_bytes)
+    fd, partial = tempfile.mkstemp(prefix=".cloud-download-", suffix=".part", dir=os.path.dirname(dest))
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            for chunk in chunks:
+                if not chunk:
+                    continue
+                next_size = size + len(chunk)
+                projected_disk = used_disk + next_size
+                if approved_bytes and next_size > approved_bytes:
+                    raise ResourceBudgetExceeded(
+                        "Cloud object exceeded the byte count shown for approval; a new approval is required.",
+                        {"requested_bytes": next_size, "approved_bytes": approved_bytes, "budget": "approved_transfer_size"},
+                    )
+                if not approved_bytes and next_size > limits["max_download_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Cloud object exceeded the download budget ({limits['max_download_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": next_size, "limit_bytes": limits["max_download_bytes"], "budget": "download_size"},
+                    )
+                if not approved_bytes and projected_disk > limits["max_project_disk_bytes"]:
+                    raise ResourceBudgetExceeded(
+                        f"Cloud object would exceed the project disk budget ({limits['max_project_disk_bytes']} bytes); explicit approval required.",
+                        {"requested_bytes": next_size, "used_disk_bytes": used_disk, "limit_bytes": limits["max_project_disk_bytes"], "budget": "project_disk"},
+                    )
+                output.write(chunk)
+                size = next_size
+        if expected_bytes is not None and size != int(expected_bytes):
+            raise IOError(f"Incomplete cloud object: expected {expected_bytes} bytes, received {size}.")
+        if size <= 0:
+            raise IOError("Cloud object is empty.")
+        os.replace(partial, dest)
+        return size
+    except Exception:
+        try:
+            os.unlink(partial)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data", *,
+                      approved_bytes: int = 0) -> NodeResult:
     """List or read objects from AWS S3, MinIO, Google Cloud Storage, or Azure Blob Storage."""
     cfg = resolve_secrets(config)
     provider = str(cfg.get("storage_provider") or "aws_s3").strip().lower()
     bucket = str(cfg.get("bucket") or "").strip()
     object_key = str(cfg.get("object_key") or "").strip()
     prefix = str(cfg.get("prefix") or "").strip()
+    listing_limit = max(1, min(int(cfg.get("limit") or 100), 1000))
     if not bucket:
         return NodeResult(status="failed", error="Cloud Storage adapter requires 'bucket'.")
+    project_id = str(ctx.metadata.get("project_id") or "").strip()
+    if object_key and not project_id:
+        return NodeResult(status="failed", error="Cloud object downloads require a project_id for isolated storage and disk budgeting.")
+    approval = ctx.metadata.get("_resource_budget_approval")
+    if not isinstance(approval, dict) or any((
+        str(approval.get("project_id") or "") != project_id,
+        str(approval.get("provider") or "") != provider,
+        str(approval.get("bucket") or "") != bucket,
+        str(approval.get("object_key") or "") != object_key,
+    )):
+        approval = {}
+    approved_bytes = max(0, int(approval.get("requested_bytes") or 0))
+    dest_dir = ""
+    if object_key:
+        from core.project_store import get_project_subdir
+        project_data_dir = get_project_subdir(project_id, "data")
+        dest_dir = os.path.join(project_data_dir, "cloud_objects")
+        os.makedirs(dest_dir, exist_ok=True)
+    safe_object_name = ""
+    if object_key:
+        digest = hashlib.sha256(f"{bucket}\0{object_key}".encode("utf-8")).hexdigest()[:16]
+        safe_object_name = f"{digest}_{os.path.basename(object_key)}"
 
     if provider in {"aws_s3", "minio"}:
         try:
@@ -506,11 +737,21 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
             return NodeResult(status="failed", error=f"{provider.upper()} requires {need} in Secrets Vault.")
         s3 = boto3.client("s3", endpoint_url=endpoint, aws_access_key_id=ak, aws_secret_access_key=sk)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            s3.download_file(bucket, object_key, dest)
-            out = {"provider": provider, "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            head = s3.head_object(Bucket=bucket, Key=object_key)
+            expected_bytes = int(head.get("ContentLength") or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            response = s3.get_object(Bucket=bucket, Key=object_key)
+            body = response["Body"]
+            try:
+                dest = os.path.join(dest_dir, safe_object_name)
+                size_bytes = _save_cloud_chunks(body.iter_chunks(chunk_size=1024 * 1024), dest, ctx,
+                                                expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            finally:
+                body.close()
+            out = {"provider": provider, "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded {provider}://{bucket}/{object_key}")
-        resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=int(cfg.get("limit") or 100))
+        resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=listing_limit)
         objs = [{"key": o["Key"], "size": o["Size"], "last_modified": str(o["LastModified"])} for o in resp.get("Contents", [])]
         out = {"provider": provider, "bucket": bucket, "objects": objs, "metrics": {"object_count": len(objs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"{provider.upper()}: {len(objs)} objects in {bucket}")
@@ -526,11 +767,18 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
         client = storage.Client.from_service_account_info(json.loads(creds_json)) if creds_json.strip().startswith("{") else storage.Client()
         bkt = client.bucket(bucket)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            bkt.blob(object_key).download_to_filename(dest)
-            out = {"provider": "gcs", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            blob = bkt.blob(object_key)
+            blob.reload()
+            expected_bytes = int(blob.size or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            dest = os.path.join(dest_dir, safe_object_name)
+            with blob.open("rb") as stream:
+                size_bytes = _save_cloud_chunks(iter(lambda: stream.read(1024 * 1024), b""), dest, ctx,
+                                                expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            out = {"provider": "gcs", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded gs://{bucket}/{object_key}")
-        blobs = [{"key": b.name, "size": b.size} for b in list(client.list_blobs(bucket, prefix=prefix, max_results=int(cfg.get("limit") or 100)))]
+        blobs = [{"key": b.name, "size": b.size} for b in itertools.islice(client.list_blobs(bucket, prefix=prefix, max_results=listing_limit), listing_limit)]
         out = {"provider": "gcs", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"GCS: {len(blobs)} blobs in {bucket}")
 
@@ -545,12 +793,18 @@ def run_cloud_storage(config: Dict[str, Any], ctx: ExecutionContext, out_port: s
         svc = BlobServiceClient.from_connection_string(conn_str)
         container = svc.get_container_client(bucket)
         if object_key:
-            dest = os.path.join(ctx.work_dir, os.path.basename(object_key))
-            with open(dest, "wb") as f:
-                f.write(container.download_blob(object_key).readall())
-            out = {"provider": "azure_blob", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": os.path.getsize(dest)}}
+            blob = container.get_blob_client(object_key)
+            expected_bytes = int(blob.get_blob_properties().size or 0) or None
+            if expected_bytes is not None:
+                _cloud_download_budget(ctx, expected_bytes, approved_bytes=approved_bytes)
+            dest = os.path.join(dest_dir, safe_object_name)
+            size_bytes = _save_cloud_chunks(blob.download_blob().chunks(), dest, ctx,
+                                            expected_bytes=expected_bytes, approved_bytes=approved_bytes)
+            out = {"provider": "azure_blob", "bucket": bucket, "object_key": object_key, "file_path": dest, "metrics": {"size_bytes": size_bytes, "transferred_bytes": size_bytes}}
             return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Downloaded azure://{bucket}/{object_key}")
-        blobs = [{"key": b.name, "size": b.size} for b in list(container.list_blobs(name_starts_with=prefix or None))[:100]]
+        blobs = [{"key": b.name, "size": b.size} for b in itertools.islice(
+            container.list_blobs(name_starts_with=prefix or None, results_per_page=listing_limit), listing_limit
+        )]
         out = {"provider": "azure_blob", "bucket": bucket, "objects": blobs, "metrics": {"object_count": len(blobs)}}
         return NodeResult(status="success", outputs={out_port: out}, metrics=out["metrics"], summary=f"Azure Blob: {len(blobs)} blobs")
 
@@ -1215,9 +1469,9 @@ def run_extended_catalog_provider(
     # --- COMMERCIAL SATELLITE PROVIDERS (Credential-gated) ---
     commercial_specs = {
         "planet": ("PLANET_API_KEY", "https://api.planet.com/data/v1/quick-search", "POST"),
-        "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "POST"),
+        "maxar": ("MAXAR_API_KEY", "https://api.maxar.com/discovery/v1/search", "GET"),
         "airbus": ("AIRBUS_API_KEY", "https://search.foundation.api.oneatlas.airbus.com/api/v2/opensearch", "GET"),
-        "iceye": ("ICEYE_API_KEY", "https://api.iceye.com/catalog/v1/items", "GET"),
+        "iceye": ("ICEYE_OAUTH_CREDENTIALS", "https://platform.iceye.com/api/catalog/v1/items", "GET"),
         "capella_space": ("CAPELLA_API_KEY", "https://api.capellaspace.com/catalog/search", "POST"),
         "blacksky": ("BLACKSKY_API_KEY", "https://api.blacksky.com/v1/catalog/search", "POST"),
     }
@@ -1227,7 +1481,7 @@ def run_extended_catalog_provider(
         gateway_session = bool(ctx.metadata.get("gateway_session"))
         if gateway_required and not gateway_session:
             raise RuntimeError(f"Commercial provider '{source}' requires a signed Supabase gateway session.")
-        if gateway_required and source != "planet":
+        if gateway_required and source not in {"planet", "maxar", "airbus", "iceye", "capella_space"}:
             raise RuntimeError(f"Commercial provider '{source}' is not enabled on the authenticated gateway yet; direct credential use is disabled.")
         if source == "planet" and gateway_session:
             w, s, e, n = bbox
@@ -1241,6 +1495,35 @@ def run_extended_catalog_provider(
             fc = {"type": "FeatureCollection", "features": feats[:limit]}
             out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
             return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"planet: {len(fc['features'])} commercial scenes via authenticated gateway")
+        if gateway_required:
+            from core.provider_gateway import request_provider
+            if source == "maxar":
+                params = {"bbox": ",".join(str(v) for v in bbox), "limit": str(limit)}
+                if collection:
+                    params["collections"] = collection
+                res = request_provider(ctx.metadata, "maxar", "/discovery/v1/search", query=params)
+            elif source == "iceye":
+                params = {"bbox": ",".join(str(v) for v in bbox), "limit": str(limit)}
+                if collection:
+                    params["collections"] = collection
+                res = request_provider(ctx.metadata, "iceye", "/api/catalog/v1/items", query=params)
+            elif source == "airbus":
+                params = {"bbox": ",".join(str(v) for v in bbox), "itemsPerPage": str(limit), "startPage": "1", "workspace": "public"}
+                constellation = {"pneo": "PNEO", "phr": "PHR", "spot": "SPOT"}.get(str(collection or "").lower())
+                if constellation:
+                    params["constellation"] = constellation
+                res = request_provider(ctx.metadata, "airbus", "/api/v2/opensearch", query=params)
+            else:
+                payload = {"bbox": bbox, "limit": limit}
+                if collection:
+                    payload["collections"] = [collection]
+                res = request_provider(ctx.metadata, "capella_space", "/catalog/search", method="POST", payload=payload)
+            feats = res.get("features") or res.get("data") or []
+            if not isinstance(feats, list):
+                feats = []
+            fc = {"type": "FeatureCollection", "features": feats[:limit]}
+            out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
+            return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"{source}: {len(fc['features'])} commercial scenes via authenticated gateway")
         token = _resolve_credential(config, secret_key)
         if not token:
             return NodeResult(
@@ -1248,6 +1531,40 @@ def run_extended_catalog_provider(
                 error=f"{secret_key} is required to query commercial provider '{source}'. Add your authorized credential in Secrets Vault.",
             )
         headers = {"Authorization": f"api-key {token}" if source == "planet" else f"Bearer {token}"}
+        if source == "airbus":
+            try:
+                token_result = request_json(
+                    "https://authenticate.foundation.api.oneatlas.airbus.com/auth/realms/IDP/protocol/openid-connect/token",
+                    method="POST", headers={"Cache-Control": "no-cache", "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                    body=urllib.parse.urlencode({"apikey": token, "grant_type": "api_key", "client_id": "IDP"}),
+                    timeout=15.0, retries=0, max_response_bytes=32_768,
+                ).get("data") or {}
+                access_token = token_result.get("access_token") if isinstance(token_result, dict) else None
+                if not access_token:
+                    raise RuntimeError("Airbus OneAtlas authentication returned no access token")
+                headers = {"Authorization": f"Bearer {access_token}"}
+            except Exception as exc:
+                return NodeResult(status="failed", error=f"Airbus OneAtlas authentication failed: {str(exc)[:200]}")
+        if source == "iceye":
+            try:
+                iceye_credentials = json.loads(token)
+                client_id = str(iceye_credentials.get("client_id") or "")
+                client_secret = str(iceye_credentials.get("client_secret") or "")
+                token_url = str(iceye_credentials.get("token_url") or "")
+                if not (client_id and client_secret and token_url):
+                    raise ValueError
+                encoded = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
+                token_result = request_json(
+                    token_url, method="POST",
+                    headers={"Authorization": f"Basic {encoded}", "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                    body="grant_type=client_credentials", timeout=15.0, retries=0, max_response_bytes=32_768,
+                ).get("data") or {}
+                access_token = token_result.get("access_token") if isinstance(token_result, dict) else None
+                if not access_token:
+                    raise RuntimeError("ICEYE OAuth token response did not include an access token")
+                headers = {"Authorization": f"Bearer {access_token}"}
+            except Exception as exc:
+                return NodeResult(status="failed", error=f"ICEYE OAuth authentication failed: {str(exc)[:200]}")
         body = None
         if method == "POST":
             if source == "planet":
@@ -1258,8 +1575,14 @@ def run_extended_catalog_provider(
                 }
             else:
                 body = {"bbox": bbox, "collections": [collection] if collection else None, "limit": limit}
+        if source == "airbus":
+            params = {"bbox": ",".join(str(v) for v in bbox), "itemsPerPage": str(limit), "startPage": "1", "workspace": "public"}
+            constellation = {"pneo": "PNEO", "phr": "PHR", "spot": "SPOT"}.get(str(collection or "").lower())
+            if constellation:
+                params["constellation"] = constellation
+            endpoint = f"{endpoint}?{urllib.parse.urlencode(params)}"
         res = request_json(endpoint, method=method, headers=headers, body=body, timeout=25.0).get("data") or {}
-        feats = res.get("features") or []
+        feats = res.get("features") or res.get("data") or []
         fc = {"type": "FeatureCollection", "features": feats[:limit]}
         out = {"type": "FeatureCollection", "features": fc["features"], "geojson": fc, "metrics": {"scene_count": len(fc["features"])}}
         return NodeResult(status="success", outputs={"data": out}, preview={"type": "geojson", "geojson": fc}, metrics=out["metrics"], summary=f"{source}: {len(fc['features'])} commercial scenes")

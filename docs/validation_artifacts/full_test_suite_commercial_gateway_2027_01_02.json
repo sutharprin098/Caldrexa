@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T04:41:39Z",
+  "git_commit": "ad9557769d4835a2aee79fcf112d6200a07305ff",
+  "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102B",
+  "python": "3.11.15 project venv at D:\\CaldrexaGoalPackage20270101\\venv",
+  "exit_code": 0,
+  "passed": 382,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 346.24,
+  "scope": "Entire repository suite after routing verified commercial catalog providers through authenticated per-user credential gateway, adding workflow credential sealing, widening Windows spawned fixture startup allowance to 60 seconds, and installing the matching Playwright Chromium runtime. Dedicated pytest temp root avoided collisions with the durable soak process."
+}

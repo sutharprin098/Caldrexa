@@ -63,8 +63,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
-             patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages, \
-             patch("backend.server.agent_orchestrator.prebuild_node_sandbox_pages"):
+             patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages:
             response = TestClient(app).post("/api/chat/message", json={
                 "message": "Build a 25-node weather workflow in Delhi", "mode": "action",
             })
@@ -445,8 +444,9 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
         edges = [{"source": "python", "target": "dashboard", "sourceHandle": "result", "targetHandle": "result"}]
         with tempfile.TemporaryDirectory() as tmp, \
              patch.dict(os.environ, {"CALDREXA_PROJECTS_DIR": tmp}), \
-             patch("core.ai_router.AIRouterClient.is_configured", return_value=False):
-            response = TestClient(app).post("/api/chat/message", json={
+             patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
+             TestClient(app) as client:
+            response = client.post("/api/chat/message", json={
                 "message": "Add an AI / LLM Prompt node after Geospatial & AI Python to summarize the top 3 at-risk hospitals.",
                 "mode": "action", "project_id": "qa_add_prompt", "current_nodes": nodes, "current_edges": edges,
             })
@@ -675,7 +675,8 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
 
         from core.nodes.engines import ExternalModelEngine
         with patch("core.secrets_vault.get_secret", return_value="r8_test_token"), \
-                patch.object(ExternalModelEngine, "request_replicate", return_value={"id": "acct_1", "username": "tester"}):
+                patch.object(ExternalModelEngine, "request_replicate", return_value={"id": "acct_1", "username": "tester"}), \
+                patch("backend.server._require_local_project_workspace"):
             response = TestClient(app).post("/api/replicate/test")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "connected")

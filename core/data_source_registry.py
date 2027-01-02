@@ -662,10 +662,10 @@ CATALOG_SOURCE_CAPABILITIES: Dict[str, Dict[str, Any]] = {
         "collections": ["sar-spot", "sar-strip", "sar-scan"],
         "required_params": ["source", "bbox"],
         "optional_params": ["collection", "limit", "datetime"],
-        "requires_credentials": ["ICEYE_API_KEY"],
+        "requires_credentials": ["ICEYE_OAUTH_CREDENTIALS"],
         "output_kind": "geojson",
         "tags": ["commercial", "iceye", "sar", "radar", "x_band"],
-        "description": "Commercial ICEYE X-band SAR catalog via authorized ICEYE_API_KEY.",
+        "description": "Commercial ICEYE SAR catalog via encrypted OAuth credentials JSON containing client_id, client_secret, and token_url.",
     },
     "capella_space": {
         "source": "capella_space",

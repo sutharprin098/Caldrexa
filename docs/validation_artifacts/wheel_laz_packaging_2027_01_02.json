@@ -1,0 +1,9 @@
+{
+  "date": "2027-01-02",
+  "command": "uv build --wheel --out-dir build\\laz_release_clean",
+  "result": "wheel built successfully",
+  "wheel": "caldrexa-1.0.0-py3-none-any.whl",
+  "metadata_check": "Requires-Dist: laspy[lazrs]<3,>=2.5",
+  "bytecode_members": [],
+  "build_note": "The worktree build emitted a setuptools warning for the ignored web_portal/__pycache__ directory; the wheel contains no .pyc or .pyo members."
+}

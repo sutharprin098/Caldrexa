@@ -16,6 +16,8 @@ def _read(rel: str) -> str:
 def test_removed_hardcoded_modules_stay_deleted():
     assert not (ROOT / "core" / "agents" / "prompt_to_flow.py").exists()
     assert not (ROOT / "core" / "scientific_burn_severity.py").exists()
+    assert not (ROOT / "core" / "agent_orchestrator.py").exists()
+    assert not (ROOT / "core" / "agents" / "multi_agent_swarm.py").exists()
 
 
 def test_no_hardcoded_templates_or_mocks_in_core_backend_ui():
@@ -27,8 +29,6 @@ def test_no_hardcoded_templates_or_mocks_in_core_backend_ui():
         "core/automation_daemon.py": ["PASS-0001", "satellite_passes_processed"],
         "core/memory_store.py": ['("mumbai", "delhi", "pune"'],
         "core/web_search.py": ["_SEARCH_TRIGGERS"],
-        "core/agent_orchestrator.py": ["dn_b10", "chandra", "gepang"],
-        "core/agents/multi_agent_swarm.py": ["Drone Aerial Telemetry Streamer", "time.sleep(0.1)"],
         "core/nodes/pipeline_nodes.py": ["isAirportDash", "Passenger airplane viewed from above.", "core.ndvi_processing", "aircraft_type"],
         "ui/index.html": ["28.6139, 77.2090", "39.4699", "32.25", "Sample 1", "peak = round(max(scores) if scores else 0.72"],
         "ui/designer.html": ["const DASHBOARD_TEMPLATES ="],

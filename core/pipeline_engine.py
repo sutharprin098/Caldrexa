@@ -68,7 +68,6 @@ class CaldrexaPipelineExecutor:
         max_retries = max(0, int(context.get("max_retries", 0) or 0))
         max_workers = max(1, min(int(context.get("max_parallel_workers", 4) or 4), 16))
         # Scientific verification is mandatory on every pipeline execution path.
-        verify_verigeo = True
 
         node_map = {n["id"]: n for n in nodes}
         node_titles = {
@@ -102,7 +101,7 @@ class CaldrexaPipelineExecutor:
                 return node_id, {"node_id": node_id, "node_title": node_title, "status": "skipped", "summary": "Node disabled", "timestamp": time.strftime("%H:%M:%S")}, None, False, False, None
 
             incoming = [e for e in edges if e.get("target") == node_id]
-            input_data, has_active_binding = self._gather_inputs(node_id, incoming, results, skipped_nodes)
+            input_data, has_active_binding = self._gather_inputs(node_id, incoming, results, skipped_nodes, context)
             if incoming and not has_active_binding:
                 skipped_nodes.add(node_id)
                 return node_id, {"node_id": node_id, "node_title": node_title, "status": "skipped", "summary": "Skipped inactive conditional branch", "timestamp": time.strftime("%H:%M:%S")}, None, False, False, None
@@ -146,32 +145,27 @@ class CaldrexaPipelineExecutor:
                         log_entry["status"] = "skipped"
                         skipped_nodes.add(node_id)
                     else:
-                        if verify_verigeo:
-                            try:
-                                from core.verigeo.runtime import VeriGeoRuntimeMiddleware
-                                verifier = VeriGeoRuntimeMiddleware(
-                                    repair_policy=str(context.get("verigeo_repair_policy") or "safe"),
-                                    project_id=context.get("project_id"),
-                                    run_id=context["run_id"],
-                                )
-                                node_output, vr = verifier.verify_and_repair_node_output(
-                                    node_id, node_output, context_meta=context
-                                )
-                                vr_dict = vr.to_dict()
-                                log_entry["verigeo"] = {
-                                    "ok": vr.ok,
-                                    "errors": len(vr.errors),
-                                    "warnings": len(vr.warnings),
-                                    "repairs": len(vr.repairs),
-                                }
-                                strict_cfg = str(node_config.get("strict_verigeo") or "").lower() in {"1", "true", "yes"}
-                                if not vr.ok and (context.get("verigeo_strict", False) or strict_cfg):
-                                    raise RuntimeError(
-                                        "VeriGeo scientific verification failed: "
-                                        + "; ".join(f.message for f in vr.errors[:3])
-                                    )
-                            except ImportError:
-                                pass
+                        from core.verigeo.runtime import VeriGeoRuntimeMiddleware
+                        verifier = VeriGeoRuntimeMiddleware(
+                            repair_policy=str(context.get("verigeo_repair_policy") or "safe"),
+                            project_id=context.get("project_id"),
+                            run_id=context["run_id"],
+                        )
+                        node_output, vr = verifier.verify_and_repair_node_output(
+                            node_id, node_output, context_meta=context
+                        )
+                        vr_dict = vr.to_dict()
+                        log_entry["verigeo"] = {
+                            "ok": vr.ok,
+                            "errors": len(vr.errors),
+                            "warnings": len(vr.warnings),
+                            "repairs": len(vr.repairs),
+                        }
+                        if not vr.ok:
+                            raise RuntimeError(
+                                "VeriGeo scientific verification failed: "
+                                + "; ".join(f.message for f in vr.errors[:3])
+                            )
                         if isinstance(node_output, dict):
                             enriched = enrich_result_with_items({"outputs": node_output})
                             log_entry.setdefault("executionData", enriched.get("executionData"))
@@ -316,6 +310,8 @@ class CaldrexaPipelineExecutor:
             if node_res.status != "success":
                 raise RuntimeError(node_res.error or f"Node '{node_title}' failed")
             log_entry.update({"summary": node_res.summary, "metrics": node_res.metrics})
+            if context.get("include_previews"):
+                log_entry["preview"] = node_res.preview
             return node_res.outputs
         gas_agent_id = node_data.get("gas_agent") or node.get("gas_agent")
         if gas_agent_id or node.get("type") == "gas_agent":
@@ -386,12 +382,20 @@ class CaldrexaPipelineExecutor:
         incoming_edges: List[Dict[str, Any]],
         results: Dict[str, Any],
         skipped_nodes: Set[str],
+        context: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Dict[str, Any], bool]:
         from core.nodes.base import merge_input_values
 
+        # A one-node Studio test can supply explicit input values without
+        # inventing a synthetic upstream node. Seed values apply only to graph
+        # roots; connected nodes continue to receive data from their edges.
         inputs: Dict[str, Any] = {}
+        if not incoming_edges:
+            seed_inputs = (context or {}).get("initial_inputs")
+            if isinstance(seed_inputs, dict):
+                inputs.update(seed_inputs)
         upstream: Dict[str, Any] = {}
-        has_active_binding = False
+        has_active_binding = bool(inputs)
         for edge in incoming_edges:
             src_id = edge.get("source")
             if src_id in skipped_nodes or src_id not in results:

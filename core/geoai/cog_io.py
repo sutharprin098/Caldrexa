@@ -241,10 +241,16 @@ class AOIReader:
             return res
 
         cur = href
-        from core.data_lake import ResourceBudgetExceeded
+        from core.data_lake import ResourceBudgetExceeded, _VSI_NETWORK_STATS_LOCK
         for attempt in (0, 1):
             try:
-                res = self._read_uncached(cur, bounds, band, target_resolution_m, resampling, _grid, budget_approved=budget_approved)
+                if is_remote(cur):
+                    # Keep process-global GDAL network counters isolated from
+                    # a concurrent data-lake COG read that records byte usage.
+                    with _VSI_NETWORK_STATS_LOCK:
+                        res = self._read_uncached(cur, bounds, band, target_resolution_m, resampling, _grid, budget_approved=budget_approved)
+                else:
+                    res = self._read_uncached(cur, bounds, band, target_resolution_m, resampling, _grid, budget_approved=budget_approved)
                 break
             except (CogReadError, ResourceBudgetExceeded):
                 raise

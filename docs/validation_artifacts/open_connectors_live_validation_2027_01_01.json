@@ -1,8 +1,87 @@
 {
-  "timestamp_utc": "2027-01-01T03:53:29Z",
+  "timestamp_utc": "2027-01-01T15:35:44Z",
+  "git_commit": "4252157fbb82a8bcc2f79bf08753c3383589cb99",
   "command": "pytest -q tests/test_universal_data_engine.py::test_live_open_connectors_and_discovery",
   "status": "passed",
   "tests_passed": 1,
   "tests_failed": 0,
-  "scope": "Live open-provider discovery/protocol paths; not proof of all credentialed providers or every transfer format."
+  "live_providers_or_services_passed": 15,
+  "providers": [
+    {
+      "name": "USGS Earthquakes",
+      "source": "usgs_feeds",
+      "evidence": "all_day global feed returned at least one feature without bbox"
+    },
+    {
+      "name": "NASA EONET",
+      "source": "nasa_eonet",
+      "evidence": "all events request succeeded without bbox"
+    },
+    {
+      "name": "geoBoundaries",
+      "source": "geoboundaries",
+      "evidence": "CHE ADM0 returned at least one feature"
+    },
+    {
+      "name": "WorldPop",
+      "source": "worldpop",
+      "evidence": "live dataset discovery returned at least one dataset"
+    },
+    {
+      "name": "Open-Meteo",
+      "source": "open_meteo",
+      "evidence": "AOI weather request succeeded"
+    },
+    {
+      "name": "GloFAS",
+      "source": "glofas",
+      "evidence": "AOI catalog request succeeded"
+    },
+    {
+      "name": "NASA POWER",
+      "source": "nasa_power",
+      "evidence": "parameter metadata selected a live solar parameter and data request succeeded"
+    },
+    {
+      "name": "Copernicus Data Space",
+      "source": "copernicus_dataspace",
+      "evidence": "Sentinel-2 STAC search succeeded"
+    },
+    {
+      "name": "NASA Earthdata CMR",
+      "source": "nasa_earthdata",
+      "evidence": "HLSL30 CMR search succeeded"
+    },
+    {
+      "name": "Overture Maps",
+      "source": "overture_maps",
+      "evidence": "STAC catalog discovery succeeded"
+    },
+    {
+      "name": "Natural Earth",
+      "source": "natural_earth",
+      "evidence": "admin_0_countries request succeeded"
+    },
+    {
+      "name": "Geofabrik",
+      "source": "geofabrik",
+      "evidence": "Switzerland catalog request succeeded"
+    },
+    {
+      "name": "ECMWF",
+      "source": "ecmwf",
+      "evidence": "dataset discovery request succeeded"
+    },
+    {
+      "name": "NOAA",
+      "source": "noaa",
+      "evidence": "dataset discovery request succeeded"
+    },
+    {
+      "name": "AWS Earth Search",
+      "source": "aws_earth_search",
+      "evidence": "STAC protocol detection succeeded and sentinel-2-l2a collection was discovered"
+    }
+  ],
+  "scope": "Live read-only discovery/query calls to open providers and feeds. Does not verify credential-gated commercial providers, file transfer of every advertised format, or production deployment."
 }

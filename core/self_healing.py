@@ -257,6 +257,7 @@ class AutonomousSelfHealer:
 
             # Record failed configuration fingerprint so we NEVER re-run the exact same broken config
             pre_fp = compute_node_fingerprint(node, upstream_schemas)
+            already_failed = pre_fp in seen_set
             seen_set.add(pre_fp)
 
             # 1. Resource budget check — never silently override resource budgets
@@ -375,6 +376,18 @@ class AutonomousSelfHealer:
 
             # 6. Processing (Python / GIS) root-cause code repair using traceback + observed upstream schemas
             if ntype == "processing" and str(cfg.get("engine") or "python") == "python":
+                if already_failed:
+                    root_causes.append({
+                        "node_id": nid,
+                        "category": "processing_configuration_repeated_after_failure",
+                        "fingerprint": pre_fp,
+                        "error": err_msg,
+                    })
+                    user_guidance.append(
+                        f"Halted self-healing for '{ntitle}': this exact Processing configuration and observed input schema already failed. "
+                        "No unchanged AI repair was requested; inspect the failure or change the method before retrying."
+                    )
+                    continue
                 broken_code = str(cfg.get("code") or ndata.get("generated_code") or "")
                 root_causes.append({
                     "node_id": nid,
@@ -496,12 +509,14 @@ class AutonomousSelfHealer:
         # Verify new configuration fingerprint was NOT already attempted and failed!
         cand_by_id = {str(n.get("id")): n for n in candidate_nodes}
         all_already_seen = True
+        candidate_fingerprints: List[str] = []
         for upd in patches_update:
             uid = str(upd["id"])
             cnode = cand_by_id.get(uid)
             if cnode:
                 us = self._collect_upstream_schemas(uid, candidate_edges, run_id=run_id, inline_results=inline_results)
                 new_fp = compute_node_fingerprint(cnode, us)
+                candidate_fingerprints.append(new_fp)
                 if new_fp not in seen_set:
                     all_already_seen = False
         if all_already_seen:
@@ -515,6 +530,11 @@ class AutonomousSelfHealer:
                 "guidance": "Halted self-healing: candidate configuration matches an already-failed configuration fingerprint.",
                 "can_retry": False,
             }
+
+        # Remember the proposed candidate before returning it. If execution reports
+        # the same node/schema failed again, the next repair pass can stop before
+        # paying for another identical AI synthesis request.
+        seen_set.update(candidate_fingerprints)
 
         return {
             "status": "fixed",

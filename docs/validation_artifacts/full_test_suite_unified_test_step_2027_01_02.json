@@ -1,0 +1,28 @@
+{
+  "recorded_on": "2027-01-02",
+  "source_commit": "82836c6",
+  "full_suite": {
+    "command": "python -m pytest -q",
+    "python": "CPython 3.11.15, temporary environment installed from requirements.txt plus pytest",
+    "passed": 393,
+    "subtests_passed": 17,
+    "failed": 0,
+    "warnings": 34,
+    "duration_seconds": 201.60
+  },
+  "focused_test_step_suite": {
+    "command": "python -m pytest -q tests\\test_full_connectivity_audit.py tests\\test_python_packages.py tests\\test_project_workspace.py",
+    "passed": 24,
+    "subtests_passed": 3,
+    "failed": 0,
+    "warnings": 9,
+    "duration_seconds": 37.13
+  },
+  "verified_behaviors": [
+    "Studio's single-node test endpoint delegates execution to the unified pipeline executor.",
+    "Explicit seed inputs reach the tested root node through executor context.",
+    "Registered node tests and custom Python execution share the pipeline's mandatory VeriGeo and sandbox paths.",
+    "The Studio test response preserves node preview, metrics, and summary fields.",
+    "Invalid scientific output is rejected and generated-code logs remain redacted."
+  ]
+}

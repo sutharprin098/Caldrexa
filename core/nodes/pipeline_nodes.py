@@ -272,7 +272,7 @@ class TriggerNode(BaseNode):
 @register_node
 class DataNode(BaseNode):
     node_type = "data"
-    title = "Data Source"
+    title = "Data"
     category = "data"
     description = "Universal data connector: Satellite/STAC imagery, DEM, raster, vector, local files, SQL databases, REST APIs, and remote servers."
     icon = "database"
@@ -777,7 +777,14 @@ class DataNode(BaseNode):
         ext = os.path.splitext(fp)[1].lower()
         if ext in (".nc", ".nc4", ".h5", ".hdf5", ".he5", ".parquet", ".geoparquet", ".las", ".laz"):
             from core.universal_data_engine import load_extended_local_file
-            ext_res = load_extended_local_file(fp, ext, config, ctx)
+            local_config = dict(config)
+            if not local_config.get("bbox"):
+                bbox, bbox_error = DataSourceRegistry.resolve_available_bbox(inputs, local_config)
+                if bbox_error:
+                    return NodeResult(status="failed", error=f"Invalid local data AOI: {bbox_error}")
+                if bbox:
+                    local_config["bbox"] = bbox
+            ext_res = load_extended_local_file(fp, ext, local_config, ctx)
             if ext_res is not None:
                 return ext_res
 
@@ -1085,7 +1092,24 @@ class DataNode(BaseNode):
             return self._run_api_adapter(inputs, config, ctx)
         if adapter == "cloud_storage":
             from core.universal_data_engine import run_cloud_storage
-            return run_cloud_storage(config, ctx, out_port="data")
+            from core.data_lake import ResourceBudgetExceeded
+            try:
+                return run_cloud_storage(config, ctx, out_port="data")
+            except ResourceBudgetExceeded as exc:
+                details = {
+                    **exc.budget_details,
+                    "project_id": str(ctx.metadata.get("project_id") or ""),
+                    "provider": str(config.get("storage_provider") or "aws_s3").strip().lower(),
+                    "bucket": str(config.get("bucket") or "").strip(),
+                    "object_key": str(config.get("object_key") or "").strip(),
+                }
+                return NodeResult(
+                    status="waiting",
+                    outputs={"wait": {"mode": "approval", "budget_details": details, "message": str(exc)}},
+                    metrics={"needs_approval": True, "budget_details": details},
+                    summary="Cloud download paused; user approval is required to exceed the configured resource budget.",
+                    error=None,
+                )
         if adapter == "database":
             db_prov = str(config.get("db_provider") or "sqlite").strip().lower()
             if db_prov in {"postgresql", "postgis", "mysql", "mongodb"}:
@@ -1892,7 +1916,7 @@ class DataNode(BaseNode):
 @register_node
 class ProcessingNode(BaseNode):
     node_type = "processing"
-    title = "Python & AI Processing"
+    title = "Processing"
     category = "process"
     description = "Universal compute & AI engine: Python, GIS, remote sensing, AI/LLM reasoning, external ML/vision models (SAM3, Replicate), and custom algorithms."
     icon = "cpu"
@@ -2176,7 +2200,7 @@ class ProcessingNode(BaseNode):
 @register_node
 class LogicNode(BaseNode):
     node_type = "logic"
-    title = "Workflow Control"
+    title = "Logic"
     category = "control"
     description = "Conditions (If/Else), multi-way switch routing, bounded loops, fan-in merging, durable wait/pause, and reusable subworkflows."
     icon = "git-branch"
@@ -2479,7 +2503,7 @@ class LogicNode(BaseNode):
 @register_node
 class StorageNode(BaseNode):
     node_type = "storage"
-    title = "Data Storage"
+    title = "Storage"
     category = "storage"
     description = "Local storage & deduplication, SQL/Supabase database persistence, cloud artifact storage, and dataset caching."
     icon = "hard-drive"
@@ -2660,7 +2684,7 @@ class StorageNode(BaseNode):
 @register_node
 class OutputNode(BaseNode):
     node_type = "output"
-    title = "Dashboard"
+    title = "Output"
     category = "output"
     description = "Dynamic live dashboards, interactive maps, charts, tables, scientific reports, multi-channel alerts, and data exports."
     icon = "layout-dashboard"

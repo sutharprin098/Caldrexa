@@ -7,7 +7,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
-using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -134,9 +133,7 @@ namespace CaldrexaSetup
 
     public class SetupForm : Form
     {
-        // The setup executable is intentionally a small bootstrapper. GitHub's latest
-        // endpoint keeps it current without embedding a large application payload.
-        private const string DownloadUrl = "https://github.com/sutharprin098/Caldrexa-Releases/releases/latest/download/CaldrexaStudio-win64.zip";
+        private const string PayloadResourceName = "CaldrexaStudioPayload.zip";
         private string _installDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CaldrexaStudio"
@@ -152,15 +149,16 @@ namespace CaldrexaSetup
         private ModernButton _btnInstall;
         private ModernButton _btnCancel;
         private ModernButton _btnBrowse;
-        private WebClient _wc;
         private bool _isInstalling = false;
         private readonly bool _silent;
         private Point _dragStart;
         private bool _dragging = false;
 
-        public SetupForm(bool silent = false)
+        public SetupForm(bool silent = false, string installDir = null)
         {
             _silent = silent;
+            if (!string.IsNullOrWhiteSpace(installDir))
+                _installDir = Path.GetFullPath(installDir);
             Text = "Caldrexa Studio Setup";
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(560, 410);
@@ -254,7 +252,7 @@ namespace CaldrexaSetup
             };
             btnClose.Click += (s, e) =>
             {
-                if (_wc != null && _wc.IsBusy) _wc.CancelAsync();
+                if (_isInstalling) return;
                 Close();
             };
             btnClose.MouseEnter += (s, e) => { btnClose.ForeColor = Color.FromArgb(255, 140, 140); };
@@ -419,7 +417,7 @@ namespace CaldrexaSetup
             };
             _btnCancel.Click += (s, e) =>
             {
-                if (_wc != null && _wc.IsBusy) _wc.CancelAsync();
+                if (_isInstalling) return;
                 Close();
             };
 
@@ -438,36 +436,45 @@ namespace CaldrexaSetup
             _isInstalling = true;
             _btnInstall.Enabled = false;
             _btnInstall.Text = "Installing...";
+            _btnCancel.Enabled = false;
             _btnBrowse.Enabled = false;
             _chkDesktop.Enabled = false;
             _chkStartMenu.Enabled = false;
 
-            string zipPath = Path.Combine(Path.GetTempPath(), "CaldrexaStudio-win64.zip");
+            string zipPath = Path.Combine(Path.GetTempPath(), "CaldrexaStudio-win64-" + Guid.NewGuid().ToString("N") + ".zip");
             try
             {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)3072;
-                _statusLbl.Text = "Connecting to Caldrexa release server...";
-
-                using (_wc = new WebClient())
+                _statusLbl.Text = "Preparing bundled Caldrexa Studio runtime...";
+                using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResourceName))
                 {
-                    _wc.Headers.Add("User-Agent", "CaldrexaStudioSetup/1.0");
-                    _wc.DownloadProgressChanged += (s, ev) =>
+                    if (payload == null)
+                        throw new InvalidDataException("The Caldrexa Studio runtime is missing from this installer.");
+                    long totalBytes = payload.CanSeek ? payload.Length : 0;
+                    long copiedBytes = 0;
+                    byte[] buffer = new byte[1024 * 1024];
+                    using (FileStream output = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
-                        double mbDone = ev.BytesReceived / (1024.0 * 1024.0);
-                        double mbTotal = ev.TotalBytesToReceive > 0 ? ev.TotalBytesToReceive / (1024.0 * 1024.0) : 0;
-                        int pct = Math.Min(85, (int)(ev.ProgressPercentage * 0.85));
-                        _progress.Value = pct;
-                        _pctLbl.Text = pct + "%";
-                        _statusLbl.Text = mbTotal > 0
-                            ? string.Format("Downloading Caldrexa Studio... {0:F1} MB / {1:F1} MB", mbDone, mbTotal)
-                            : string.Format("Downloading Caldrexa Studio... {0:F1} MB", mbDone);
-                    };
-                    await _wc.DownloadFileTaskAsync(new Uri(DownloadUrl), zipPath);
+                        int read;
+                        while ((read = await payload.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                        {
+                            await output.WriteAsync(buffer, 0, read);
+                            copiedBytes += read;
+                            if (totalBytes > 0)
+                            {
+                                int pct = 5 + (int)(copiedBytes * 70L / totalBytes);
+                                _progress.Value = Math.Min(75, pct);
+                                _pctLbl.Text = _progress.Value + "%";
+                                _statusLbl.Text = string.Format("Preparing bundled runtime... {0:F1} MB / {1:F1} MB",
+                                    copiedBytes / (1024.0 * 1024.0), totalBytes / (1024.0 * 1024.0));
+                            }
+                        }
+                        await output.FlushAsync();
+                    }
                 }
 
                 _statusLbl.Text = "Extracting fast desktop runtime...";
-                _progress.Value = 88;
-                _pctLbl.Text = "88%";
+                _progress.Value = 78;
+                _pctLbl.Text = "78%";
 
                 await Task.Run(() =>
                 {
@@ -484,8 +491,8 @@ namespace CaldrexaSetup
                     ZipFile.ExtractToDirectory(zipPath, _installDir);
                 });
 
-                _progress.Value = 96;
-                _pctLbl.Text = "96%";
+                _progress.Value = 94;
+                _pctLbl.Text = "94%";
                 _statusLbl.Text = "Creating Desktop & Start Menu shortcuts...";
 
                 string exePath = Path.Combine(_installDir, "CaldrexaStudio.exe");
@@ -533,10 +540,12 @@ namespace CaldrexaSetup
                 _isInstalling = false;
                 _btnInstall.Enabled = true;
                 _btnInstall.Text = "Install Caldrexa Studio";
+                _btnCancel.Enabled = true;
                 _btnBrowse.Enabled = true;
                 _chkDesktop.Enabled = true;
                 _chkStartMenu.Enabled = true;
                 _statusLbl.Text = "Setup failed: " + ex.Message;
+                try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
                 if (_silent)
                 {
                     Environment.ExitCode = 1;
@@ -567,8 +576,17 @@ namespace CaldrexaSetup
         private void RegisterUninstaller(string exePath)
         {
             string uninstCmd = Path.Combine(_installDir, "uninstall.cmd");
+            string uninstVbs = Path.Combine(_installDir, "uninstall.vbs");
             string deskLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Caldrexa Studio.lnk");
             string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Caldrexa Studio");
+            File.WriteAllText(uninstVbs, string.Join("\r\n", new[]
+            {
+                "Dim fso, installDir",
+                "Set fso = CreateObject(\"Scripting.FileSystemObject\")",
+                "installDir = \"" + _installDir.Replace("\"", "\"\"") + "\"",
+                "WScript.Sleep 2000",
+                "If fso.FolderExists(installDir) Then fso.DeleteFolder installDir, True"
+            }));
             File.WriteAllText(uninstCmd, string.Join("\r\n", new[]
             {
                 "@echo off",
@@ -576,7 +594,7 @@ namespace CaldrexaSetup
                 "del /F /Q \"" + deskLink + "\" >nul 2>&1",
                 "rmdir /S /Q \"" + smDir + "\" >nul 2>&1",
                 "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CaldrexaStudio\" /f >nul 2>&1",
-                "start \"\" cmd /c \"timeout /t 2 >nul & rmdir /S /Q \\\"" + _installDir + "\\\"\""
+                "start \"\" wscript.exe //B //NoLogo \"" + uninstVbs + "\""
             }));
 
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\CaldrexaStudio"))
@@ -596,18 +614,23 @@ namespace CaldrexaSetup
         public static void Main(string[] args)
         {
             bool silent = false;
+            string installDir = null;
             if (args != null)
             {
-                foreach (var a in args)
+                for (int i = 0; i < args.Length; i++)
                 {
+                    string a = args[i];
                     if (string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase))
                         silent = true;
+                    else if ((string.Equals(a, "--install-dir", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(a, "/install-dir", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
+                        installDir = args[++i];
                 }
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(silent));
+            Application.Run(new SetupForm(silent, installDir));
         }
     }
 }

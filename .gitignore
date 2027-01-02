@@ -10,7 +10,9 @@ exports/
 logs/
 tmp_test/
 build/
+build_onedir/
 dist/
+*.egg-info/
 __pycache__/
 *.pyc
 *.pyo
@@ -18,3 +20,5 @@ __pycache__/
 .venv/
 venv/
 *.log
+# Durable soak supervisor runtime state is persisted locally but is not source evidence.
+docs/validation_artifacts/soak_supervisor/

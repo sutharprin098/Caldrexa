@@ -61,7 +61,7 @@ def test_window_range_origin(tmp_path, monkeypatch, ranges):
     process = ctx.Process(target=_serve_raster, args=(path, ranges, writer))
     process.start()
     try:
-        assert reader.poll(20)
+        assert reader.poll(60), f"HTTP fixture subprocess did not start (exit code {process.exitcode})"
         url = f"http://127.0.0.1:{reader.recv()}/source.tif?token=test"
         if not ranges:
             with pytest.raises(rasterio.errors.RasterioIOError):
@@ -72,6 +72,11 @@ def test_window_range_origin(tmp_path, monkeypatch, ranges):
         monkeypatch.setattr(data_lake, "_project_disk_usage_bytes", lambda project_id: 1024 * 1024)
         with pytest.raises(data_lake.ResourceBudgetExceeded, match="project disk budget"):
             data_lake.download_asset_window("test", url, bbox)
+        # Dataset inspection may perform a small header range read before the
+        # projected disk budget is known. Keep that rejected attempt separate
+        # from the successful asset's recorded byte total.
+        while reader.poll():
+            reader.recv()
         monkeypatch.setattr(data_lake, "_project_disk_usage_bytes", lambda project_id: 0)
         manifest = data_lake.download_asset_window("test", url, bbox)
         with rasterio.open(manifest["path"]) as src:
@@ -81,7 +86,10 @@ def test_window_range_origin(tmp_path, monkeypatch, ranges):
         while reader.poll():
             transfers.append(reader.recv())
         assert transfers and all(header for header, _ in transfers)
-        assert sum(size for _, size in transfers) < path.stat().st_size
+        transferred_bytes = sum(size for _, size in transfers)
+        assert transferred_bytes < path.stat().st_size
+        assert manifest["network_bytes_measured"] is True
+        assert manifest["network_bytes_transferred"] == transferred_bytes
     finally:
         process.terminate()
         process.join()

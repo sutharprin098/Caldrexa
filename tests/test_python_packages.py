@@ -239,6 +239,29 @@ class TestPythonPackages(unittest.TestCase):
         self.assertTrue(any("before failure" in line for line in response.json()["logs"]))
         self.assertTrue(any("RuntimeError: node failed" in line for line in response.json()["logs"]))
 
+    def test_test_step_uses_unified_executor_and_passes_seed_inputs(self):
+        node = {
+            "id": "test-python",
+            "type": "python_process",
+            "data": {
+                "node_type": "python_process",
+                "config": {
+                    "code": "def run(inputs, config, ctx):\n    return {'outputs': {'result': {'value': inputs.get('value')}}}\n"
+                },
+            },
+        }
+        with patch.object(server.pipeline_executor, "execute_graph", wraps=server.pipeline_executor.execute_graph) as execute_graph:
+            response = self.client.post(
+                "/api/execute/test-step",
+                json={"node": node, "input_data": {"value": 23}},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "success")
+        self.assertEqual(response.json()["output"]["result"]["value"], 23)
+        self.assertEqual(execute_graph.call_count, 1)
+        self.assertEqual(execute_graph.call_args.kwargs["context"]["initial_inputs"], {"value": 23})
+
 
 if __name__ == "__main__":
     unittest.main()

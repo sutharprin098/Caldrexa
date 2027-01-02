@@ -124,6 +124,16 @@ class TestScientificLiterature(unittest.TestCase):
         self.assertEqual(rows[0]["oa_url"], "https://repo.example/paper")
         self.assertEqual(rows[0]["oa_license"], "cc-by")
 
+    def test_crossref_extracts_plain_abstract_text(self):
+        payload = {"data": {"message": {"items": [{
+            "title": ["NDVI crop monitoring"],
+            "DOI": "10.1234/crossref-abstract",
+            "abstract": "<jats:abstract xmlns:jats=\"http://www.ncbi.nlm.nih.gov/JATS1\"><jats:p>We estimate NDVI &amp; crop yield.</jats:p></jats:abstract>",
+        }]}}}
+        with patch("core.scientific_literature.request_json", return_value=payload):
+            rows = ScientificLiteratureEngine()._search_crossref("NDVI crop monitoring", 5, 2)
+        self.assertEqual(rows[0]["abstract"], "We estimate NDVI & crop yield.")
+
     def test_duplicate_provider_metadata_is_merged_with_provenance(self):
         engine = ScientificLiteratureEngine()
         with patch.object(engine, "_search_openalex", return_value=[{"provider": "openalex", "title": "Topic Shared study", "doi": "10.1/shared"}]), \

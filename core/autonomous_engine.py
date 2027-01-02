@@ -78,8 +78,18 @@ class AutonomousGeospatialEngine:
                 "elapsed_seconds": round(time.monotonic() - started, 3),
             }
 
-        mem_ctx = self.memory.build_system_context(project_id=project_id, query=user_prompt)
-        lessons = self.memory.recall_lessons(user_prompt, limit=3, project_id=project_id)
+        hosted = any(
+            os.environ.get(key, "").strip().lower() in {"1", "true", "yes", "on"}
+            for key in ("RENDER", "VERCEL", "DYNO", "K_SERVICE", "WEBSITE_INSTANCE_ID", "CALDREXA_REMOTE_MODE")
+        ) \
+            or os.environ.get("CALDREXA_SITE_MODE", "").strip().lower() == "studio" \
+            or os.environ.get("CALDREXA_WEB_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+        mem_ctx = self.memory.build_system_context(
+            project_id=project_id, query=user_prompt, include_shared=not hosted
+        )
+        lessons = self.memory.recall_lessons(
+            user_prompt, limit=3, project_id=project_id, include_shared=not hosted
+        )
         lesson_ctx = ""
         if lessons:
             lesson_ctx = "VERIFIED PAST REPAIR LESSONS:\n" + "\n".join(

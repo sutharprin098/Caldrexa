@@ -68,6 +68,33 @@ def get_project_root(project_id: str) -> str:
     return path
 
 
+def get_project_owner(project_id: str) -> Optional[str]:
+    """Return the hosted account bound to a project, if it has an owner."""
+    owner = _read_json(os.path.join(get_project_root(project_id), ".owner.json"), {})
+    value = owner.get("email") if isinstance(owner, dict) else None
+    return str(value).strip().lower() if value else None
+
+
+def claim_project_owner(project_id: str, email: str) -> bool:
+    """Atomically bind an unowned project to one verified account."""
+    pid = sanitize_project_id(project_id)
+    normalized = str(email or "").strip().lower()
+    if not normalized:
+        return False
+    path = os.path.join(get_project_root(pid), ".owner.json")
+    with _project_lock(pid):
+        if os.path.lexists(path):
+            if os.path.islink(path) or not os.path.isfile(path):
+                return False
+            existing = _read_json(path, None)
+            if not isinstance(existing, dict):
+                return False
+            existing_email = str(existing.get("email") or "").strip().lower()
+            return bool(existing_email) and existing_email == normalized
+        _write_json(path, {"email": normalized, "created_at": time.time()})
+        return True
+
+
 import threading
 
 _PROJECT_LOCKS_GUARD = threading.Lock()

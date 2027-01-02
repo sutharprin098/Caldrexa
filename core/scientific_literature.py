@@ -509,6 +509,9 @@ class ScientificLiteratureEngine:
                 year = issued[0][0] if issued and issued[0] else None
                 journals = item.get("container-title") or []
                 doi = item.get("DOI") or ""
+                abstract_parser = _VisibleTextParser()
+                abstract_parser.feed(str(item.get("abstract") or ""))
+                abstract = " ".join(abstract_parser.parts).strip()
                 out.append(
                     {
                         "provider": "crossref",
@@ -519,7 +522,7 @@ class ScientificLiteratureEngine:
                         "doi": doi,
                         "url": f"https://doi.org/{doi}" if doi else (item.get("URL") or ""),
                         "cited_by_count": item.get("is-referenced-by-count"),
-                        "abstract": "",
+                        "abstract": abstract,
                     }
                 )
             return [r for r in out if r["title"]]

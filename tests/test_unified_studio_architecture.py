@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -29,13 +31,14 @@ def test_six_essential_core_nodes_and_legacy_migration():
     by_type = {c["node_type"]: c["title"] for c in catalog}
     assert by_type == {
         "trigger": "Trigger",
-        "data": "Data Source",
-        "storage": "Data Storage",
-        "processing": "Python & AI Processing",
-        "logic": "Workflow Control",
-        "output": "Dashboard",
+        "data": "Data",
+        "storage": "Storage",
+        "processing": "Processing",
+        "logic": "Logic",
+        "output": "Output",
     }
     assert "replicate_sam3" not in by_type
+
 
     # Verify legacy specialized nodes migrate cleanly without data loss
     legacy_nodes = [
@@ -61,6 +64,44 @@ def test_six_essential_core_nodes_and_legacy_migration():
     assert mapped["n5"]["type"] == "output" and mapped["n5"]["data"]["config"]["output_mode"] == "alert"
     assert mapped["n5"]["data"]["config"]["threshold"] == 3
     assert len(norm_edges) == 4
+
+
+def test_studio_palette_and_manual_expose_only_six_universal_nodes():
+    repo_root = Path(__file__).resolve().parents[1]
+    studio = (repo_root / "ui" / "index.html").read_text(encoding="utf-8")
+    quick_add_start = studio.index('id="emptyCanvasNotice"')
+    quick_add_end = studio.index("<!-- Execution Status Pill -->", quick_add_start)
+    quick_add = studio[quick_add_start:quick_add_end]
+    assert re.findall(
+        r"onclick=\"addCatalogNodeToCanvas\('(trigger|data|processing|logic|storage|output)'\)\"",
+        quick_add,
+    ) == ["trigger", "data", "processing", "logic", "storage", "output"]
+    assert "+ Alerts" not in quick_add
+    for obsolete_badge in ("DATA SOURCE", "PYTHON & AI", "CONTROL", "DASHBOARD", "ALERTS"):
+        assert f"label: '{obsolete_badge}'" not in studio
+
+    manual = (repo_root / "ui" / "manual.html").read_text(encoding="utf-8")
+    manual_start = manual.index('id="nodeGrid"')
+    manual_end = manual.index("</section>", manual_start)
+    node_grid = manual[manual_start:manual_end]
+    assert node_grid.count('class="node-card"') == 6
+    assert all(f"<h3>{label}</h3>" in node_grid for label in (
+        "Trigger", "Data", "Processing", "Logic", "Storage", "Output"
+    ))
+
+    # The first-run tour must teach the current universal-node and unified-chat UI.
+    assert "chhe universal building blocks" in studio
+    assert "Unified Caldrexa AI Chat" in studio
+    assert "Action & Ask" not in studio
+    assert "Action mode" not in studio
+    assert "Ask mode" not in studio
+    manual_ai = manual[manual.index('id="ai-keys"'):manual.index('id="local-access"')]
+    assert "Ask Mode" not in manual_ai
+
+    portal_docs = (repo_root / "web_portal" / "docs.html").read_text(encoding="utf-8")
+    tutorial = portal_docs[portal_docs.index('id="tut-pipeline"'):portal_docs.index("</section>", portal_docs.index('id="tut-pipeline"'))]
+    assert "Action</em> mode" not in tutorial
+    assert all(f"<strong>{label}</strong>" in tutorial for label in ("Trigger", "Data", "Processing", "Output"))
 
 
 def test_capability_driven_global_feeds_never_require_spurious_bbox():
@@ -167,6 +208,95 @@ def test_autonomous_self_healer_repairs_root_cause_preserves_thresholds_and_prev
         tampered[2] = {"id": "a1", "type": "alert", "data": {"config": {"condition": "gte", "metric_key": "max_magnitude", "threshold": 1.0}}}
         violation = _verify_immutable_requirements(imm, tampered)
         assert violation is not None and "threshold" in violation.lower()
+
+
+def test_self_healer_stops_for_budget_and_credential_setup_without_mutating_workflow():
+    node = {
+        "id": "p1",
+        "type": "processing",
+        "data": {"title": "Compute", "config": {"engine": "python", "code": "def run(inputs, config, ctx): return {}"}},
+    }
+    edges = []
+    healer = AutonomousSelfHealer()
+    normalized_node = normalize_workflow([node], edges)[0]
+
+    for project_id, error, category, guidance_fragment in (
+        ("heal_budget_gate", "ResourceBudgetExceeded: exceeds pixel budget", "resource_budget_exceeded", "approve"),
+        ("heal_credential_gate", "REPLICATE_API_TOKEN returned HTTP 401", "missing_credentials", "Secrets Vault"),
+    ):
+        reset_healing_fingerprints(project_id)
+        result = healer.diagnose_and_repair(
+            project_id=project_id,
+            nodes=[node],
+            edges=edges,
+            failed_jobs=[{"node_id": "p1", "error": error}],
+        )
+        assert result["status"] == "needs_setup"
+        assert result["can_retry"] is False
+        assert result["nodes"] == normalized_node
+        assert result["edges"] == edges
+        assert result["root_causes"][0]["category"] == category
+        assert guidance_fragment.lower() in result["guidance"].lower()
+
+
+def test_self_healer_applies_verified_minimal_repair_then_stops_repeating_failed_candidate():
+    project_id = "heal_repeated_candidate"
+    reset_healing_fingerprints(project_id)
+    nodes = [
+        {"id": "d1", "type": "data", "data": {"title": "USGS Feed", "config": {"adapter": "catalog", "source": "usgs_feeds", "collection": "all_day"}}},
+        {"id": "p1", "type": "processing", "data": {"title": "Compute", "config": {"engine": "python", "scientific_mode": False, "code": "def run(inputs, config, ctx):\n    return None\n"}}},
+        {"id": "a1", "type": "alert", "data": {"title": "Alert", "config": {"condition": "gte", "metric_key": "count", "threshold": 4.5}}},
+    ]
+    edges = [
+        {"source": "d1", "target": "p1", "sourceHandle": "data", "targetHandle": "data"},
+        {"source": "p1", "target": "a1", "sourceHandle": "result", "targetHandle": "data"},
+    ]
+    normalized_nodes, normalized_edges = normalize_workflow(nodes, edges)
+    fixed_code = (
+        "def run(inputs, config, ctx):\n"
+        "    metrics = {'count': 5}\n"
+        "    return {'outputs': {'result': {'metrics': metrics}}, 'metrics': metrics, 'summary': 'computed'}\n"
+    )
+
+    class RepairAI:
+        calls = 0
+        def is_configured(self):
+            return True
+        def chat_completion(self, *args, **kwargs):
+            self.calls += 1
+            return fixed_code
+
+    ai = RepairAI()
+    healer = AutonomousSelfHealer(ai_router=ai)
+    failure = [{"node_id": "p1", "error": "NameError: name 'metrics' is not defined", "logs": []}]
+
+    repaired = healer.diagnose_and_repair(project_id, nodes, edges, failure)
+
+    assert repaired["status"] == "fixed"
+    assert repaired["can_retry"] is True
+    assert next(n for n in repaired["nodes"] if n["id"] == "p1")["data"]["config"]["code"] == fixed_code.strip()
+    assert next(n for n in repaired["nodes"] if n["id"] == "d1") == normalized_nodes[0]
+    repaired_alert = next(n for n in repaired["nodes"] if n["id"] == "a1")
+    assert repaired_alert == normalized_nodes[2]
+    assert repaired["edges"] == normalized_edges
+    from core.nodes.base import ExecutionContext
+    from core.nodes.pipeline_nodes import ProcessingNode
+    with tempfile.TemporaryDirectory() as work_dir:
+        execution = ProcessingNode().run(
+            {"data": {"rows": [{"id": 1}]}},
+            next(n for n in repaired["nodes"] if n["id"] == "p1")["data"]["config"],
+            ExecutionContext(run_id="repair", job_id="repair", node_id="p1", work_dir=work_dir),
+        )
+    assert execution.status == "success"
+    assert execution.metrics == {"count": 5}
+
+    repeated = healer.diagnose_and_repair(project_id, repaired["nodes"], edges, failure)
+
+    assert repeated["status"] == "needs_setup"
+    assert repeated["can_retry"] is False
+    assert repeated["root_causes"][0]["category"] == "processing_configuration_repeated_after_failure"
+    assert "no unchanged ai repair was requested" in repeated["guidance"].lower()
+    assert ai.calls == 1
 
 
 def test_unified_chat_answers_questions_on_empty_canvas_without_manual_mode():

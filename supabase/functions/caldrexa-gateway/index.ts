@@ -27,7 +27,7 @@ const authClient = createClient(supabaseUrl, publicKey, {
 type Route = {
   origin: string;
   prefix: string;
-  auth: "platform" | "api_key" | "basic" | "bearer" | "optional_bearer" | "query_key" | "path_key" | "oauth_client" | "usgs_m2m";
+  auth: "platform" | "api_key" | "basic" | "bearer" | "maxar_api_key" | "airbus_api_key" | "optional_bearer" | "query_key" | "path_key" | "oauth_client" | "iceye_oauth_client" | "usgs_m2m";
   queryParam?: string;
   pathMarker?: string;
 };
@@ -42,11 +42,15 @@ const routes: Record<string, Route> = {
   },
   opentopography: { origin: "https://portal.opentopography.org", prefix: "/API/", auth: "query_key", queryParam: "API_Key" },
   planet: { origin: "https://api.planet.com", prefix: "/data/v1/", auth: "basic" },
+  maxar: { origin: "https://api.maxar.com", prefix: "/discovery/v1/search", auth: "maxar_api_key" },
+  airbus: { origin: "https://search.foundation.api.oneatlas.airbus.com", prefix: "/api/v2/opensearch", auth: "airbus_api_key" },
+  iceye: { origin: "https://platform.iceye.com", prefix: "/api/catalog/v1/items", auth: "iceye_oauth_client" },
+  capella_space: { origin: "https://api.capellaspace.com", prefix: "/catalog/search", auth: "bearer" },
   sentinelhub: { origin: "https://services.sentinel-hub.com", prefix: "/api/v1/catalog/1.0.0/", auth: "oauth_client" },
   usgs_m2m: { origin: "https://m2m.cr.usgs.gov", prefix: "/api/api/json/stable/", auth: "usgs_m2m" },
 };
 const credentialProviders = new Set([
-  "airbus", "blacksky", "capella", "copernicus", "copernicus_dataspace", "earthdata", "iceye",
+  "airbus", "blacksky", "capella_space", "copernicus", "copernicus_dataspace", "earthdata", "iceye",
   "maxar", "nasa_firms", "openaq", "opentopography", "planet", "sentinelhub", "usgs_m2m",
 ]);
 
@@ -72,9 +76,11 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: outputHeaders });
 }
 
-function decodeBase64(value: string): Uint8Array {
+function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const raw = atob(value);
-  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+  const decoded = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let index = 0; index < raw.length; index += 1) decoded[index] = raw.charCodeAt(index);
+  return decoded;
 }
 
 function encodeBase64(value: Uint8Array): string {
@@ -238,6 +244,18 @@ async function proxy(request: Request, userId: string): Promise<Response> {
       return json({ error: "paid add-ons, model fallbacks, and streaming are disabled" }, 403);
     }
   }
+  if (provider === "maxar" && (method !== "GET" || path !== "/discovery/v1/search")) {
+    return json({ error: "Maxar Discovery search route is not allowed" }, 400);
+  }
+  if (provider === "airbus" && (method !== "GET" || path !== "/api/v2/opensearch")) {
+    return json({ error: "Airbus OneAtlas search route is not allowed" }, 400);
+  }
+  if (provider === "iceye" && (method !== "GET" || path !== "/api/catalog/v1/items")) {
+    return json({ error: "ICEYE catalog route is not allowed" }, 400);
+  }
+  if (provider === "capella_space" && (method !== "POST" || path !== "/catalog/search")) {
+    return json({ error: "Capella catalog route is not allowed" }, 400);
+  }
   const upstreamUrl = new URL(path, route.origin);
   if (upstreamUrl.origin !== route.origin || !upstreamUrl.pathname.startsWith(route.prefix)) {
     return json({ error: "provider origin or path is not allowed" }, 400);
@@ -306,6 +324,109 @@ async function proxy(request: Request, userId: string): Promise<Response> {
       apiKey = m2mToken;
     } catch {
       return json({ error: "USGS M2M authentication failed" }, 502);
+    }
+  } else if (route.auth === "airbus_api_key") {
+    const stored = await credentialFor(userId, provider);
+    if (typeof stored !== "string") return json({ error: "user API key is required for this provider" }, 401);
+    const apiCredential = credentialToken(stored);
+    await reserveQuota(userId, provider);
+    quotaReserved = true;
+    const tokenBody = new URLSearchParams({ apikey: apiCredential, grant_type: "api_key", client_id: "IDP" }).toString();
+    auxiliaryInputBytes = new TextEncoder().encode(tokenBody).byteLength;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      let tokenResponse: Response;
+      try {
+        tokenResponse = await fetch("https://authenticate.foundation.api.oneatlas.airbus.com/auth/realms/IDP/protocol/openid-connect/token", {
+          method: "POST", redirect: "error",
+          headers: { "Cache-Control": "no-cache", "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: tokenBody, signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!tokenResponse.ok) {
+        await tokenResponse.body?.cancel();
+        return json({ error: "Airbus OneAtlas authentication failed" }, 502);
+      }
+      const tokenBytes = await readBounded(tokenResponse.body, 32_768).catch(() => null);
+      if (!tokenBytes) return json({ error: "Airbus OneAtlas authentication response exceeded 32 KiB" }, 502);
+      auxiliaryOutputBytes = tokenBytes.byteLength;
+      const tokenPayload: unknown = JSON.parse(new TextDecoder().decode(tokenBytes));
+      if (!tokenPayload || typeof tokenPayload !== "object" || Array.isArray(tokenPayload)) {
+        return json({ error: "Airbus OneAtlas authentication response was invalid" }, 502);
+      }
+      const accessToken = (tokenPayload as Record<string, unknown>).access_token;
+      if (typeof accessToken !== "string" || !accessToken) return json({ error: "Airbus OneAtlas authentication returned no access token" }, 502);
+      apiKey = accessToken;
+    } catch {
+      return json({ error: "Airbus OneAtlas authentication failed" }, 502);
+    }
+  } else if (route.auth === "iceye_oauth_client") {
+    const stored = await credentialFor(userId, provider);
+    if (typeof stored !== "string") return json({ error: "user OAuth credentials are required for this provider" }, 401);
+    let clientId = "";
+    let clientSecret = "";
+    let tokenUrl = "";
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        clientId = typeof record.client_id === "string" ? record.client_id : "";
+        clientSecret = typeof record.client_secret === "string" ? record.client_secret : "";
+        tokenUrl = typeof record.token_url === "string" ? record.token_url : "";
+      }
+    } catch {
+      return json({ error: "stored ICEYE OAuth credential format is invalid" }, 400);
+    }
+    if (!clientId || !clientSecret || !tokenUrl) return json({ error: "stored ICEYE OAuth credential format is invalid" }, 400);
+    let tokenEndpoint: URL;
+    try {
+      tokenEndpoint = new URL(tokenUrl);
+      if (tokenEndpoint.protocol !== "https:" || !(tokenEndpoint.hostname === "iceye.com" || tokenEndpoint.hostname.endsWith(".iceye.com")) ||
+        tokenEndpoint.username || tokenEndpoint.password || tokenEndpoint.port || tokenEndpoint.search || tokenEndpoint.hash) {
+        return json({ error: "ICEYE token URL must be an HTTPS ICEYE endpoint" }, 400);
+      }
+    } catch {
+      return json({ error: "stored ICEYE token URL is invalid" }, 400);
+    }
+    await reserveQuota(userId, provider);
+    quotaReserved = true;
+    const tokenBody = "grant_type=client_credentials";
+    auxiliaryInputBytes = new TextEncoder().encode(tokenBody).byteLength;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      let tokenResponse: Response;
+      try {
+        tokenResponse = await fetch(tokenEndpoint, {
+          method: "POST", redirect: "error",
+          headers: {
+            "Authorization": `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+            "Cache-Control": "no-cache", "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json",
+          },
+          body: tokenBody, signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!tokenResponse.ok) {
+        await tokenResponse.body?.cancel();
+        return json({ error: "ICEYE OAuth token request failed" }, 502);
+      }
+      const tokenBytes = await readBounded(tokenResponse.body, 32_768).catch(() => null);
+      if (!tokenBytes) return json({ error: "ICEYE OAuth response exceeded 32 KiB" }, 502);
+      auxiliaryOutputBytes = tokenBytes.byteLength;
+      const tokenPayload: unknown = JSON.parse(new TextDecoder().decode(tokenBytes));
+      if (!tokenPayload || typeof tokenPayload !== "object" || Array.isArray(tokenPayload)) {
+        return json({ error: "ICEYE OAuth response was invalid" }, 502);
+      }
+      const accessToken = (tokenPayload as Record<string, unknown>).access_token;
+      if (typeof accessToken !== "string" || !accessToken) return json({ error: "ICEYE OAuth response had no access token" }, 502);
+      apiKey = accessToken;
+    } catch {
+      return json({ error: "ICEYE OAuth token request failed" }, 502);
     }
   } else if (route.auth === "oauth_client") {
     const stored = await credentialFor(userId, provider);
@@ -393,11 +514,14 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   }
   if (route.auth === "platform" && !apiKey) return json({ error: "platform provider credential is not configured" }, 503);
   if (route.auth === "api_key") outboundHeaders.set("X-API-Key", apiKey);
+  if (route.auth === "maxar_api_key") outboundHeaders.set("maxar-api-key", apiKey);
+  if (route.auth === "airbus_api_key") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "bearer") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "optional_bearer" && apiKey) outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "basic") outboundHeaders.set("Authorization", `Basic ${btoa(`${apiKey}:` )}`);
   if (route.auth === "platform") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
+  if (route.auth === "iceye_oauth_client") outboundHeaders.set("Authorization", `Bearer ${apiKey}`);
   if (route.auth === "usgs_m2m") outboundHeaders.set("X-Auth-Token", apiKey);
 
   let upstream: Response | null = null;
@@ -439,7 +563,9 @@ async function proxy(request: Request, userId: string): Promise<Response> {
   resultHeaders.set("X-Caldrexa-Input-Bytes", String(inputBytes));
   resultHeaders.set("X-Caldrexa-Output-Bytes", String(output.byteLength));
   resultHeaders.set("X-Caldrexa-Upstream-Status", String(upstream.status));
-  return new Response(output, { status: upstream.status, headers: resultHeaders });
+  const responseBody = new ArrayBuffer(output.byteLength);
+  new Uint8Array(responseBody).set(output);
+  return new Response(responseBody, { status: upstream.status, headers: resultHeaders });
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {

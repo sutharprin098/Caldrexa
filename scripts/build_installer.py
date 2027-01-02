@@ -13,6 +13,7 @@ def build_onedir_and_setup():
     launcher = os.path.join(base_dir, "scripts", "desktop_launcher.py")
     ui_dir = os.path.join(base_dir, "ui")
     assets_dir = os.path.join(base_dir, "assets")
+    skills_dir = os.path.join(base_dir, "skills")
     icon_file = os.path.join(assets_dir, "app_icon.ico")
     splash_file = os.path.join(assets_dir, "splash.png")
     dist_dir = os.path.join(base_dir, "dist")
@@ -31,6 +32,7 @@ def build_onedir_and_setup():
         f"--splash={splash_file}",
         f"--add-data={ui_dir};ui",
         f"--add-data={assets_dir};assets",
+        f"--add-data={skills_dir};skills",
         f"--add-data={os.path.join(base_dir, 'core')};core",
         f"--add-data={os.path.join(base_dir, 'backend')};backend",
         f"--add-data={os.path.join(base_dir, 'LICENSE')};.",
@@ -87,14 +89,15 @@ def build_onedir_and_setup():
 
     csc = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     cs_src = os.path.join(base_dir, "installer", "CaldrexaStudioSetup.cs")
-    setup_exe = os.path.join(dist_dir, "CaldrexaStudioSetup.exe")
-    print(f"[3/3] Compiling tiny native Windows installer -> {setup_exe}...")
+    setup_exe = os.path.join(dist_dir, "CaldrexaSetup.exe")
+    print(f"[3/3] Compiling self-contained Windows installer -> {setup_exe}...")
     subprocess.run([
         csc,
         "/target:winexe",
         "/optimize+",
         f"/win32icon:{icon_file}",
         f"/out:{setup_exe}",
+        f"/resource:{zip_path},CaldrexaStudioPayload.zip",
         "/r:System.Windows.Forms.dll",
         "/r:System.Drawing.dll",
         "/r:System.IO.Compression.dll",

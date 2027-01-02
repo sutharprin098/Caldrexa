@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T05:07:26Z",
+  "git_commit": "1de4bf364270b30ad445a930af7170be7330a629",
+  "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102D",
+  "python": "3.11.15 project venv at D:\\CaldrexaGoalPackage20270101\\venv",
+  "exit_code": 0,
+  "passed": 386,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 349.53,
+  "scope": "Entire repository suite after adding Airbus OneAtlas API-key exchange, fixed search route and AOI/page/constellation filters to both signed-gateway and local execution, plus Deno type-check fixes for the Supabase Edge Function. Dedicated pytest temp root avoided collisions with the durable soak process."
+}

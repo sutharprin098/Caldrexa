@@ -1,0 +1,32 @@
+{
+  "date": "2027-01-02",
+  "pillow_version": "13.1.0",
+  "requirement": "Pillow>=13.1.0",
+  "audits": [
+    {
+      "command": "uvx --from pip-audit pip-audit --requirement requirements.txt",
+      "result": "No known vulnerabilities found"
+    },
+    {
+      "command": "uvx --from pip-audit pip-audit --path .venv\\Lib\\site-packages",
+      "result": "No known vulnerabilities found"
+    },
+    {
+      "command": ".venv\\Scripts\\python.exe scripts/security_audit.py --skip-dependencies",
+      "result": "Secret scan passed"
+    },
+    {
+      "command": "uv pip check --python .venv\\Scripts\\python.exe",
+      "result": "All installed packages are compatible"
+    },
+    {
+      "command": ".venv\\Scripts\\python.exe scripts/check_copyright.py",
+      "result": "Copyright and license compliance check passed"
+    },
+    {
+      "command": ".venv\\Scripts\\python.exe -m compileall -q core backend scripts",
+      "result": "Passed"
+    }
+  ],
+  "security_note": "Pillow 13.1.0 resolves CVE-2026-137940; the generated-code ImageMath restriction remains defense in depth."
+}

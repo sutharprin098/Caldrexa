@@ -1,0 +1,40 @@
+{
+  "checked_at_utc": "2027-01-01T16:10:08Z",
+  "repository": "sutharprin098/Caldrexa",
+  "repo_actions_permissions": {
+    "enabled": true,
+    "allowed_actions": "all"
+  },
+  "actions_secrets": [],
+  "actions_variables": [],
+  "failed_runs": [
+    {
+      "run_id": 53128061968,
+      "job_id": 164521427925,
+      "head_branch": "refactor/unified-autonomous-platform",
+      "head_sha": "f9f920852507ff46560d976d7df2f1333016662b",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": [],
+      "annotation": "The job was not started because your account is locked due to a billing issue."
+    },
+    {
+      "run_id": 53128057987,
+      "job_id": 164521438498,
+      "head_branch": "refactor/unified-autonomous-platform",
+      "head_sha": "f9f920852507ff46560d976d7df2f1333016662b",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": [],
+      "annotation": "The job was not started because your account is locked due to a billing issue."
+    }
+  ],
+  "pr_18": {
+    "state": "OPEN",
+    "head_branch": "refactor/unified-autonomous-platform",
+    "head_sha": "f9f920852507ff46560d976d7df2f1333016662b",
+    "base_branch": "main"
+  },
+  "local_commit": "164ca339703a313a74a3db47faa36dd1df20d597",
+  "conclusion": "Hosted CI cannot run while GitHub reports this account is locked for billing. The repository also has no deployment Actions secrets or variables."
+}

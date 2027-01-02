@@ -3,9 +3,13 @@
 # Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
 """Project-scoped real-data storage, manifests, and verified downloads."""
 import hashlib
+import ctypes
+import glob
 import json
 import os
+from pathlib import Path
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -23,6 +27,75 @@ class ResourceBudgetExceeded(RuntimeError):
         super().__init__(message)
         self.needs_approval = True
         self.budget_details = budget_details or {}
+
+
+_VSI_NETWORK_STATS_LOCK = threading.Lock()
+_VSI_NETWORK_STATS_LIBRARY = None
+
+
+def _vsi_network_stats_api():
+    """Load GDAL's process-level /vsicurl byte counters when available.
+
+    Rasterio wheels bundle GDAL, so locate that same library rather than
+    importing a separately installed ``osgeo`` package. Older/system GDAL
+    builds may not export the statistics API; callers then report that the
+    network count is unavailable instead of treating output-file size as wire
+    traffic.
+    """
+    global _VSI_NETWORK_STATS_LIBRARY
+    if _VSI_NETWORK_STATS_LIBRARY is False:
+        return None
+    if _VSI_NETWORK_STATS_LIBRARY is not None:
+        return _VSI_NETWORK_STATS_LIBRARY
+    try:
+        import rasterio
+        package_dir = Path(rasterio.__file__).resolve().parent
+        patterns = ("gdal*.dll", "libgdal*.so*", "libgdal*.dylib")
+        candidates = []
+        for pattern in patterns:
+            candidates.extend(glob.glob(str(package_dir.parent / "rasterio.libs" / pattern)))
+        # Some system installs expose the symbols from the already loaded
+        # Rasterio extension rather than a separately bundled GDAL library.
+        candidates.append(str(Path(rasterio._base.__file__).resolve()))
+        for candidate in candidates:
+            try:
+                library = ctypes.CDLL(candidate)
+                reset = library.VSINetworkStatsReset
+                get_stats = library.VSINetworkStatsGetAsSerializedJSON
+                free = library.VSIFree
+                reset.argtypes = []
+                reset.restype = None
+                get_stats.argtypes = [ctypes.c_void_p]
+                get_stats.restype = ctypes.c_void_p
+                free.argtypes = [ctypes.c_void_p]
+                free.restype = None
+                _VSI_NETWORK_STATS_LIBRARY = (library, reset, get_stats, free)
+                return _VSI_NETWORK_STATS_LIBRARY
+            except (OSError, AttributeError):
+                continue
+    except (ImportError, OSError):
+        pass
+    _VSI_NETWORK_STATS_LIBRARY = False
+    return None
+
+
+def _vsi_downloaded_bytes(stats_api) -> Optional[int]:
+    """Return GDAL's physical HTTP GET bytes for the current serialized read."""
+    if not stats_api:
+        return None
+    _, _, get_stats, free = stats_api
+    pointer = get_stats(None)
+    if not pointer:
+        return None
+    try:
+        payload = json.loads(ctypes.string_at(pointer).decode("utf-8"))
+    finally:
+        free(pointer)
+    value = payload.get("methods", {}).get("GET", {}).get("downloaded_bytes")
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
 
 
 def _budget_limits() -> Dict[str, int]:
@@ -291,8 +364,9 @@ def download_asset_window(
     from rasterio.windows import Window, from_bounds, intersection
 
     started = time.time()
+    network_bytes = None
     if progress_callback:
-        progress_callback({"status": "started", "downloaded_bytes": 0, "total_bytes": 0, "percent": None})
+        progress_callback({"status": "started", "downloaded_bytes": 0, "output_bytes": 0, "total_bytes": 0, "percent": None})
     try:
         def _read_window(active_url: str):
             vsi_url = active_url if active_url.startswith("/vsicurl/") else f"/vsicurl/{active_url}"
@@ -303,6 +377,7 @@ def download_asset_window(
                 CPL_VSIL_CURL_NON_CACHED="YES",
                 GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                 CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff",
+                CPL_VSIL_NETWORK_STATS_ENABLED="YES",
                 GDAL_HTTP_MAX_RETRY="3",
                 GDAL_HTTP_RETRY_DELAY="1",
             ):
@@ -355,16 +430,26 @@ def download_asset_window(
                     )
                     return array, profile, list(source.descriptions), source.crs, source.res, window
 
-        for attempt in range(1, 4):
+        stats_api = _vsi_network_stats_api()
+        # GDAL's counters are process-global. Serialize this measured range-read
+        # section so another data-lake COG request cannot mix its bytes into
+        # this asset's provenance.
+        with _VSI_NETWORK_STATS_LOCK:
+            if stats_api:
+                stats_api[1]()
             try:
-                array, profile, descriptions, source_crs, source_resolution, window = _read_window(download_url)
-                break
-            except rasterio.errors.RasterioIOError:
-                if attempt >= 3 or not is_planetary_computer_asset:
-                    raise
-                download_url = _sign_planetary_computer_url(url)
-                if progress_callback:
-                    progress_callback({"status": "retrying", "downloaded_bytes": 0, "total_bytes": 0, "percent": None, "attempt": attempt + 1})
+                for attempt in range(1, 4):
+                    try:
+                        array, profile, descriptions, source_crs, source_resolution, window = _read_window(download_url)
+                        break
+                    except rasterio.errors.RasterioIOError:
+                        if attempt >= 3 or not is_planetary_computer_asset:
+                            raise
+                        download_url = _sign_planetary_computer_url(url)
+                        if progress_callback:
+                            progress_callback({"status": "retrying", "downloaded_bytes": 0, "output_bytes": 0, "total_bytes": 0, "percent": None, "attempt": attempt + 1})
+            finally:
+                network_bytes = _vsi_downloaded_bytes(stats_api)
 
         with rasterio.open(partial, "w", **profile) as target:
             target.write(array)
@@ -385,7 +470,14 @@ def download_asset_window(
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         if progress_callback:
-            progress_callback({"status": "verified", "downloaded_bytes": size, "total_bytes": size, "percent": 100.0})
+            progress_callback({
+                "status": "verified",
+                "downloaded_bytes": network_bytes if network_bytes is not None else size,
+                "output_bytes": size,
+                "network_bytes_measured": network_bytes is not None,
+                "total_bytes": network_bytes if network_bytes is not None else size,
+                "percent": 100.0,
+            })
         os.replace(partial, raw_path)
     except Exception:
         if os.path.exists(partial):
@@ -399,6 +491,8 @@ def download_asset_window(
         "source_url": url,
         "download_url": download_url,
         "size_bytes": size,
+        "network_bytes_transferred": network_bytes,
+        "network_bytes_measured": network_bytes is not None,
         "sha256": digest.hexdigest(),
         "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "duration_seconds": round(time.time() - started, 3),

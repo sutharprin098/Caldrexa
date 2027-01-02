@@ -75,6 +75,25 @@ class TestDesktopSession(unittest.TestCase):
         self.assertEqual(logout_response.status_code, 200)
         self.assertFalse(account_response.json()["signed_in"])
 
+    def test_hosted_account_never_uses_or_clears_shared_legacy_session(self):
+        user = {
+            "email": "other-user@example.com",
+            "name": "Other User",
+            "exp": int(time.time()) + 3600,
+        }
+        with self._patch_vault_paths(), patch.dict(os.environ, {"RENDER": "true"}), patch.object(
+            server, "_desktop_sb_req", return_value=None
+        ):
+            secrets_vault.set_secret("CALDREXA_DESKTOP_SESSION", json.dumps(user))
+            account_response = self.client.get("/api/account")
+            logout_response = self.client.post("/api/auth/logout")
+            stored_session = secrets_vault.get_secret("CALDREXA_DESKTOP_SESSION")
+
+        self.assertEqual(account_response.status_code, 200)
+        self.assertFalse(account_response.json()["signed_in"])
+        self.assertEqual(logout_response.status_code, 200)
+        self.assertEqual(stored_session, json.dumps(user))
+
     def test_forged_unsigned_desktop_cookie_is_rejected(self):
         user = {"email": "attacker@example.com", "exp": int(time.time()) + 3600}
         forged = base64.urlsafe_b64encode(json.dumps(user).encode()).decode()

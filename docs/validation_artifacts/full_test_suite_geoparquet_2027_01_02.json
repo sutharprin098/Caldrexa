@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T03:46:34Z",
+  "git_commit": "d5470e7",
+  "command": "python -m pytest -q",
+  "python": "3.11.15 project venv",
+  "exit_code": 0,
+  "passed": 380,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 287.99,
+  "scope": "Entire repository suite after upstream-AOI filtering and WGS84-to-source-CRS transformation for local GeoParquet; also verifies the GeoPandas 1.0 minimum for bbox filtering."
+}

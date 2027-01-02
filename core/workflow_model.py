@@ -32,7 +32,7 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "n8n-nodes-base.webhook": "trigger",
     "n8n-nodes-base.scheduleTrigger": "trigger",
     "n8n-nodes-base.manualTrigger": "trigger",
-    # 2. Data Source
+    # 2. Data
     "data": "data",
     "data_source": "data",
     "local_data": "data",
@@ -40,7 +40,7 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "api_request": "data",
     "http_api": "data",
     "n8n-nodes-base.httpRequest": "data",
-    # 3. Python & AI Processing
+    # 3. Processing
     "processing": "processing",
     "python_process": "processing",
     "custom_python": "processing",
@@ -48,7 +48,7 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "ai_prompt": "processing",
     "replicate_sam3": "processing",
     "gas_agent": "processing",
-    # 4. Workflow Control
+    # 4. Logic
     "logic": "logic",
     "workflow_control": "logic",
     "condition_if": "logic",
@@ -61,11 +61,11 @@ LEGACY_NODE_TYPE_MAP: Dict[str, str] = {
     "wait": "logic",
     "human_approval": "logic",
     "subworkflow": "logic",
-    # 5. Data Storage
+    # 5. Storage
     "storage": "storage",
     "data_storage": "storage",
     "supabase_database": "storage",
-    # 6. Dashboard & Alerts
+    # 6. Output
     "output": "output",
     "dashboard": "output",
     "output_dashboard": "output",

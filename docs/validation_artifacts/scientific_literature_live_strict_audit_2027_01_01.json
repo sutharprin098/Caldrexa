@@ -1,0 +1,583 @@
+{
+  "started_at_utc": "2027-01-01T15:10:07Z",
+  "surface": "live OpenAlex, Crossref, Europe PMC, and arXiv APIs",
+  "ranking": "deterministic title/abstract query-term coverage; not semantic similarity",
+  "required_providers": [
+    "arxiv",
+    "crossref",
+    "europe_pmc",
+    "openalex"
+  ],
+  "observed_providers": [
+    "arxiv",
+    "crossref",
+    "europe_pmc",
+    "openalex"
+  ],
+  "europe_pmc_open_access_retrieved": true,
+  "open_access_full_text_retrieved": true,
+  "arxiv_open_access_retrieval": {
+    "status": "retrieved",
+    "title": "Analysis of Interpolation based Image In-painting Approaches",
+    "doi": "",
+    "text_characters": 41016,
+    "latency_s": 6.531
+  },
+  "ok": true,
+  "queries": [
+    {
+      "query": "soil moisture drought remote sensing crop yield",
+      "latency_s": 8.781,
+      "result_count": 8,
+      "providers": [
+        "crossref",
+        "openalex"
+      ],
+      "provider_counts": {
+        "openalex": 8,
+        "crossref": 8,
+        "europe_pmc": 8,
+        "arxiv": 8
+      },
+      "valid_metadata": true,
+      "cache_hit_on_repeat": true,
+      "cached_result_count": 8,
+      "cached_latency_s": 0.0,
+      "open_access_retrieval": {
+        "status": "retrieved",
+        "provider": "europe_pmc",
+        "doi": "10.3390/plants15223505",
+        "license": "cc by",
+        "text_characters": 67432,
+        "reason": null,
+        "candidate_attempts": [
+          {
+            "doi": "10.3390/plants15223505",
+            "status": "retrieved",
+            "reason": null
+          }
+        ],
+        "latency_s": 2.406
+      },
+      "citation_verification": {
+        "doi": "10.1016/j.agwat.2020.106168",
+        "registered": true,
+        "doi_match": true,
+        "title_similarity": 1.0,
+        "title_match": true,
+        "source_first_author": "Vera Potopová",
+        "registered_first_author": "Vera Potopová",
+        "author_match": true,
+        "latency_s": 1.172
+      },
+      "records": [
+        {
+          "provider": "openalex",
+          "title": "Statistical modelling of drought-related yield losses using soil moisture-vegetation remote sensing and multiscalar indices in the south-eastern Europe",
+          "authors": "Vera Potopová, Miroslav Trnka, Pavel Hamouz, Josef Soukup, Tudor Castraveţ",
+          "journal": "Agricultural Water Management",
+          "year": 2020,
+          "doi": "10.1016/j.agwat.2020.106168",
+          "url": "https://doi.org/10.1016/j.agwat.2020.106168",
+          "full_text_url": "https://ibn.idsi.md/vizualizare_articol/103103",
+          "oa_url": "https://ibn.idsi.md/vizualizare_articol/103103",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "other-oa",
+          "relevance_score": 0.9214
+        },
+        {
+          "provider": "openalex",
+          "title": "Assimilation of SMOS Soil Moisture for Quantifying Drought Impacts on Crop Yield in Agricultural Regions",
+          "authors": "Subit Chakrabarti, Tara Bongiovanni, Jasmeet Judge, Lincoln Zotarelli, Cimélio Bayer",
+          "journal": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+          "year": 2014,
+          "doi": "10.1109/jstars.2014.2315999",
+          "url": "https://doi.org/10.1109/jstars.2014.2315999",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.8429
+        },
+        {
+          "provider": "crossref",
+          "title": "Passive Microwave Remote Sensing of Soil Moisture and Regional Drought Monitoring",
+          "authors": "Thomas J. Jackson",
+          "journal": "Monitoring and Predicting Agricultural Drought",
+          "year": 2005,
+          "doi": "10.1093/oso/9780195162349.003.0014",
+          "url": "https://doi.org/10.1093/oso/9780195162349.003.0014",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.7143
+        },
+        {
+          "provider": "crossref",
+          "title": "Soil Moisture–Vegetation Stress–Based Agricultural Drought Index Integrating Remote Sensing–Derived Soil Moisture and Vegetation Indices",
+          "authors": "Gurjeet Singh, Deepak Singh Bisht",
+          "journal": "Integrated Drought Management, Volume 2",
+          "year": 2023,
+          "doi": "10.1201/9781003276548-24",
+          "url": "https://doi.org/10.1201/9781003276548-24",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.7143
+        },
+        {
+          "provider": "crossref",
+          "title": "A Multiscale Remote-Sensing Assessment of Root-Zone Soil Moisture, Evapotranspiration and Canopy Moisture Stress Across Uruguay During the 2020–2023 Drought",
+          "authors": "Lucas Vituri Santarosa, Andrés Hirigoyen",
+          "journal": "Remote Sensing",
+          "year": 2026,
+          "doi": "10.3390/rs18213809",
+          "url": "https://doi.org/10.3390/rs18213809",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.7143
+        },
+        {
+          "provider": "openalex",
+          "title": "Remote Sensing of Soil Moisture: An Overview in Relation to Coastal Soils",
+          "authors": "Victor Klemas, Charles W. Finkl, Nijad Kabbara",
+          "journal": "Journal of Coastal Research",
+          "year": 2014,
+          "doi": "10.2112/jcoastres-d-13-00072.1",
+          "url": "https://doi.org/10.2112/jcoastres-d-13-00072.1",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.7
+        },
+        {
+          "provider": "openalex",
+          "title": "Establishment of a Comprehensive Drought Monitoring Index Based on Multisource Remote Sensing Data and Agricultural Drought Monitoring",
+          "authors": "Zhaoxu Zhang, Wei Xu, Zhenwei Shi, Qiming Qin",
+          "journal": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+          "year": 2021,
+          "doi": "10.1109/jstars.2021.3052194",
+          "url": "https://doi.org/10.1109/jstars.2021.3052194",
+          "full_text_url": "https://ieeexplore.ieee.org/ielx7/4609443/9314330/09325523.pdf",
+          "oa_url": "https://doi.org/10.1109/jstars.2021.3052194",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by-nc-nd",
+          "relevance_score": 0.6857
+        },
+        {
+          "provider": "openalex",
+          "title": "Flash drought impact US crop yield",
+          "authors": "Liu, Weihang",
+          "journal": "Figshare",
+          "year": 2025,
+          "doi": "10.6084/m9.figshare.30539345",
+          "url": "https://doi.org/10.6084/m9.figshare.30539345",
+          "full_text_url": "https://figshare.com/articles/dataset/Flash_drought_impact_US_crop_yield/30539345",
+          "oa_url": "https://figshare.com/articles/dataset/Flash_drought_impact_US_crop_yield/30539345",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.6857
+        }
+      ]
+    },
+    {
+      "query": "urban heat island satellite public health",
+      "latency_s": 9.563,
+      "result_count": 8,
+      "providers": [
+        "crossref",
+        "europe_pmc",
+        "openalex"
+      ],
+      "provider_counts": {
+        "openalex": 8,
+        "crossref": 8,
+        "europe_pmc": 8,
+        "arxiv": 8
+      },
+      "valid_metadata": true,
+      "cache_hit_on_repeat": true,
+      "cached_result_count": 8,
+      "cached_latency_s": 0.0,
+      "open_access_retrieval": {
+        "status": "retrieved",
+        "provider": "europe_pmc",
+        "doi": "10.1007/s00704-026-06604-1",
+        "license": "cc by",
+        "text_characters": 64714,
+        "reason": null,
+        "candidate_attempts": [
+          {
+            "doi": "10.3389/phrs.2026.1610226",
+            "status": "unavailable",
+            "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+          },
+          {
+            "doi": "10.1007/s40572-026-00553-7",
+            "status": "unavailable",
+            "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+          },
+          {
+            "doi": "10.1088/2752-5309/aebbe2",
+            "status": "unavailable",
+            "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+          },
+          {
+            "doi": "10.1097/ee9.0000000000000539",
+            "status": "unavailable",
+            "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+          },
+          {
+            "doi": "10.1007/s00704-026-06604-1",
+            "status": "retrieved",
+            "reason": null
+          }
+        ],
+        "latency_s": 18.703
+      },
+      "citation_verification": {
+        "doi": "10.21203/rs.3.rs-11004626/v1",
+        "registered": true,
+        "doi_match": true,
+        "title_similarity": 1.0,
+        "title_match": true,
+        "source_first_author": "Pradyut Kumar Mondal",
+        "registered_first_author": "Pradyut Kumar Mondal",
+        "author_match": true,
+        "latency_s": 1.437
+      },
+      "records": [
+        {
+          "provider": "openalex",
+          "title": "Impact of Parks Cool Island Effect on Urban Heat Islands and Public Health on Jabalpur City (2015 - 2025)",
+          "authors": "Pradyut Kumar Mondal, Rambooshan Tiwari",
+          "journal": "Research Square",
+          "year": 2026,
+          "doi": "10.21203/rs.3.rs-11004626/v1",
+          "url": "https://doi.org/10.21203/rs.3.rs-11004626/v1",
+          "full_text_url": "https://www.researchsquare.com/article/rs-11004626/latest.pdf",
+          "oa_url": "https://doi.org/10.21203/rs.3.rs-11004626/v1",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.9083
+        },
+        {
+          "provider": "crossref",
+          "title": "Spatial Risk Assessment of Urban Heat Island and its Impacts on Public Health in Dhaka City",
+          "authors": "Md.  Abu Ryhan, Md. Humayun Kabir",
+          "journal": "",
+          "year": 2024,
+          "doi": "10.2139/ssrn.4760899",
+          "url": "https://doi.org/10.2139/ssrn.4760899",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.8333
+        },
+        {
+          "provider": "openalex",
+          "title": "Crowdsourced air temperatures contrast satellite measures of the urban heat island and its mechanisms",
+          "authors": "Zander Samuel Venter, TC Chakraborty, Xuhui Lee",
+          "journal": "Science Advances",
+          "year": 2021,
+          "doi": "10.1126/sciadv.abb9569",
+          "url": "https://doi.org/10.1126/sciadv.abb9569",
+          "full_text_url": "https://doi.org/10.1126/sciadv.abb9569",
+          "oa_url": "https://doi.org/10.1126/sciadv.abb9569",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by-nc",
+          "relevance_score": 0.8167
+        },
+        {
+          "provider": "openalex",
+          "title": "Modeling Urban Heat Island Intensity Using Satellite Imagery and Machine Learning",
+          "authors": "Rohit Ramesh",
+          "journal": "TechRxiv",
+          "year": 2025,
+          "doi": "10.36227/techrxiv.175245451.17819970/v1",
+          "url": "https://doi.org/10.36227/techrxiv.175245451.17819970/v1",
+          "full_text_url": "https://www.techrxiv.org/doi/pdf/10.36227/techrxiv.175245451.17819970/v1",
+          "oa_url": "https://doi.org/10.36227/techrxiv.175245451.17819970/v1",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.8167
+        },
+        {
+          "provider": "openalex",
+          "title": "A new Global Navigation Satellite System (GNSS) based method for urban heat island intensity monitoring",
+          "authors": "Jorge Méndez-Astudillo, Lawrence Lau, Yu-Ting Tang, Terry J. Moore",
+          "journal": "International Journal of Applied Earth Observation and Geoinformation",
+          "year": 2020,
+          "doi": "10.1016/j.jag.2020.102222",
+          "url": "https://doi.org/10.1016/j.jag.2020.102222",
+          "full_text_url": "https://www.sciencedirect.com/science/article/pii/S0303243420308655/pdf",
+          "oa_url": "https://doi.org/10.1016/j.jag.2020.102222",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.7417
+        },
+        {
+          "provider": "europe_pmc",
+          "title": "Building Climate-Resilient and Sustainable Cities in Sub-Saharan Africa: Synergistic Urban Heat Island Mitigation through Cool Pavements, Green Roofs, and Biodiversity",
+          "authors": "Esdras MN, Bo X, Daru GR.",
+          "journal": "",
+          "year": "2026",
+          "doi": "10.21203/rs.3.rs-10020206/v1",
+          "url": "https://europepmc.org/article/PPR/PPR1277868",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": false,
+          "oa_license": "cc by",
+          "relevance_score": 0.725
+        },
+        {
+          "provider": "openalex",
+          "title": "Satellite Data Assimilation for Urban Heat Island Modeling",
+          "authors": "Ulugbek Jumaev, Feruza Holikulova, Ilkhom Ganiev, Dilshodakhon Qodirova, Dilafruz Hasanova",
+          "journal": "Springer Proceedings in Physics",
+          "year": 2026,
+          "doi": "10.1007/978-3-032-29524-8_15",
+          "url": "https://doi.org/10.1007/978-3-032-29524-8_15",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.6667
+        },
+        {
+          "provider": "crossref",
+          "title": "Satellite based observations for Surface level Urban Heat Island over Bhubaneswar: A case study",
+          "authors": "Bharath Kumar Dudam",
+          "journal": "5th International Conference on Countermeasures to Urban Heat Islands",
+          "year": 2022,
+          "doi": "10.37285/bsp.ic2uhi.13",
+          "url": "https://doi.org/10.37285/bsp.ic2uhi.13",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.6667
+        }
+      ]
+    },
+    {
+      "query": "malaria spatial epidemiology climate",
+      "latency_s": 9.766,
+      "result_count": 8,
+      "providers": [
+        "crossref",
+        "openalex"
+      ],
+      "provider_counts": {
+        "openalex": 8,
+        "crossref": 8,
+        "europe_pmc": 8,
+        "arxiv": 8
+      },
+      "valid_metadata": true,
+      "cache_hit_on_repeat": true,
+      "cached_result_count": 8,
+      "cached_latency_s": 0.016,
+      "open_access_retrieval": {
+        "status": "retrieved",
+        "provider": "europe_pmc",
+        "doi": "10.1136/bmjgh-2025-021003",
+        "license": "cc by-nc",
+        "text_characters": 90197,
+        "reason": null,
+        "candidate_attempts": [
+          {
+            "doi": "10.1136/bmjopen-2026-126053",
+            "status": "unavailable",
+            "reason": "API returned HTTP 403: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+          },
+          {
+            "doi": "10.1136/bmjgh-2025-021003",
+            "status": "retrieved",
+            "reason": null
+          }
+        ],
+        "latency_s": 4.875
+      },
+      "citation_verification": {
+        "doi": "10.1016/j.heliyon.2023.e15252",
+        "registered": true,
+        "doi_match": true,
+        "title_similarity": 1.0,
+        "title_match": true,
+        "source_first_author": "Teshager Zerihun Nigussie",
+        "registered_first_author": "Teshager Zerihun Nigussie",
+        "author_match": true,
+        "latency_s": 1.797
+      },
+      "records": [
+        {
+          "provider": "openalex",
+          "title": "Seasonal and spatial variations of malaria transmissions in northwest Ethiopia: Evaluating climate and environmental effects using generalized additive model",
+          "authors": "Teshager Zerihun Nigussie, Temesgen T. Zewotir, Essey Kebede Muluneh",
+          "journal": "Heliyon",
+          "year": 2023,
+          "doi": "10.1016/j.heliyon.2023.e15252",
+          "url": "https://doi.org/10.1016/j.heliyon.2023.e15252",
+          "full_text_url": "https://www.cell.com/article/S2405844023024593/pdf",
+          "oa_url": "https://doi.org/10.1016/j.heliyon.2023.e15252",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.8625
+        },
+        {
+          "provider": "crossref",
+          "title": "Integrating DHS/MIS Biomarkers with 34 Years of CHIRPS-NDVI Climate Data for Malaria Risk Prediction in Nigeria: A Machine Learning and Spatial Mapping Approach",
+          "authors": "Daniel Onimisi",
+          "journal": "",
+          "year": 2025,
+          "doi": "10.64898/2025.12.14.25342244",
+          "url": "https://doi.org/10.64898/2025.12.14.25342244",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.75
+        },
+        {
+          "provider": "crossref",
+          "title": "Climate Change and Malaria Epidemiology",
+          "authors": "Charles Arokiyaraj, Amit Kumar",
+          "journal": "Malaria Treatment and Genetic Anomalies",
+          "year": 2026,
+          "doi": "10.1201/9781003731368-4",
+          "url": "https://doi.org/10.1201/9781003731368-4",
+          "full_text_url": null,
+          "oa_url": null,
+          "is_open_access": false,
+          "abstract_only": true,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.75
+        },
+        {
+          "provider": "openalex",
+          "title": "Spatial and temporal epidemiology of malaria in extra-Amazonian regions of Brazil",
+          "authors": "Camila Lorenz, Flávia Virginio, Breno Souza de Aguiar, Lincoln Suesdek, Francisco Chiaravalloti Neto",
+          "journal": "Malaria Journal",
+          "year": 2015,
+          "doi": "10.1186/s12936-015-0934-6",
+          "url": "https://doi.org/10.1186/s12936-015-0934-6",
+          "full_text_url": "https://malariajournal.biomedcentral.com/counter/pdf/10.1186/s12936-015-0934-6",
+          "oa_url": "https://doi.org/10.1186/s12936-015-0934-6",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.75
+        },
+        {
+          "provider": "openalex",
+          "title": "Climate and Epidemiology of Malaria in Port Harcourt Region, Nigeria",
+          "authors": "Vincent Ezikornwor Weli, Sunday Ighovie Efe",
+          "journal": "American Journal of Climate Change",
+          "year": 2015,
+          "doi": "10.4236/ajcc.2015.41004",
+          "url": "https://doi.org/10.4236/ajcc.2015.41004",
+          "full_text_url": "https://content.scirp.org/pdf/ajcc_2015031213143031.pdf",
+          "oa_url": "https://doi.org/10.4236/ajcc.2015.41004",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.75
+        },
+        {
+          "provider": "openalex",
+          "title": "The changing climate and the changing malaria, the double health challenge",
+          "authors": "Isaac Boadu",
+          "journal": "International Journal of Advanced Community Medicine",
+          "year": 2019,
+          "doi": "10.33545/comed.2019.v2.i1a.02",
+          "url": "https://doi.org/10.33545/comed.2019.v2.i1a.02",
+          "full_text_url": "https://www.comedjournal.com/articles/32/1-3-14-133.pdf",
+          "oa_url": "https://doi.org/10.33545/comed.2019.v2.i1a.02",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": null,
+          "relevance_score": 0.725
+        },
+        {
+          "provider": "openalex",
+          "title": "Bayesian modelling of the effect of climate on malaria in Burundi",
+          "authors": "Hermenegilde Nkurunziza, Albrecht Gebhardt, Jürgen Pilz",
+          "journal": "Malaria Journal",
+          "year": 2010,
+          "doi": "10.1186/1475-2875-9-114",
+          "url": "https://doi.org/10.1186/1475-2875-9-114",
+          "full_text_url": "https://malariajournal.biomedcentral.com/counter/pdf/10.1186/1475-2875-9-114",
+          "oa_url": "https://doi.org/10.1186/1475-2875-9-114",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.725
+        },
+        {
+          "provider": "openalex",
+          "title": "Temperate climate malaria in nineteenth century Denmark",
+          "authors": "Mathias Mølbak Ingholt, Tzu Tung Chen, Franziska Hildebrandt, Rasmus Kristoffer Pedersen, Lone Simonsen",
+          "journal": "BMC Infectious Diseases",
+          "year": 2022,
+          "doi": "10.1186/s12879-022-07422-2",
+          "url": "https://doi.org/10.1186/s12879-022-07422-2",
+          "full_text_url": "https://bmcinfectdis.biomedcentral.com/counter/pdf/10.1186/s12879-022-07422-2",
+          "oa_url": "https://doi.org/10.1186/s12879-022-07422-2",
+          "is_open_access": true,
+          "abstract_only": false,
+          "is_preprint": null,
+          "oa_license": "cc-by",
+          "relevance_score": 0.725
+        }
+      ]
+    }
+  ]
+}

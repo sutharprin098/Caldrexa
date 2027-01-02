@@ -1,0 +1,28 @@
+{
+  "timestamp_utc": "2027-01-02T03:06:44Z",
+  "source_commit": "c6ea1d4",
+  "source_snapshot": "git archive HEAD, clean extraction outside worktree",
+  "wheel": "caldrexa-1.0.0-py3-none-any.whl",
+  "wheel_size_bytes": 17650956,
+  "wheel_sha256": "c55056362fad8f5620155fe1589f5d1f0ac4945c9b9c7e38eea177bdc20bdbcc",
+  "build_exit_code": 0,
+  "build_warnings": [],
+  "isolated_target_install": true,
+  "runtime_working_directory": "D:\\",
+  "source_tree_on_python_path": false,
+  "license_expression": "LicenseRef-Proprietary",
+  "license_files": ["LICENSE", "THIRD_PARTY_NOTICES.md"],
+  "wheel_content": {
+    "gas_client_present": true,
+    "bundled_local_agent_modules": 15,
+    "ui_index_present": true,
+    "web_portal_index_present": true
+  },
+  "runtime_checks": {
+    "api_health_status": 200,
+    "gas_agents_route_status": 200,
+    "gas_agents_discovered": 15,
+    "gas_client_imported": true,
+    "pip_check": "No broken requirements found"
+  }
+}

@@ -699,14 +699,10 @@
           </div>
         </div>
         <div class="flex items-center justify-between gap-1.5 pt-0.5">
-          <button onclick="runProjectTestsFromUI()" id="btnRunProjTests" class="flex-1 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
-            Run Tests
-          </button>
           <button onclick="openProjectDashboardWindow()" class="flex-1 py-1 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
             Dashboard
           </button>
         </div>
-        <div id="projectTestBadge" class="hidden text-[10px] font-mono px-2 py-1 rounded-lg bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]"></div>
         <div class="pt-2 mt-1 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1.5">
           <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Local Workspace</div>
           <div class="flex gap-1">
@@ -795,26 +791,29 @@
           Visual Block Coding Studio
         </span>
         <h2 class="text-2xl sm:text-3xl font-bold text-[#18181B] dark:text-[#FAFAFA] tracking-tight">
-          Build Any Data, Python &amp; GIS Pipeline
+          Build a Workflow with Six Universal Nodes
         </h2>
         <p class="text-sm text-[#71717A] max-w-lg mt-2 leading-relaxed">
-          Add blocks from the left palette, connect them, configure each step, and run your pipeline — with no AI dependency required.
+          Add Trigger, Data, Processing, Logic, Storage, and Output nodes from the catalog. Connect each step and run your workflow.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5 pointer-events-auto">
+          <button type="button" onclick="addCatalogNodeToCanvas('trigger')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Trigger
+          </button>
           <button type="button" onclick="addCatalogNodeToCanvas('data')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Data Source
+            + Data
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('processing')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
-            + Python &amp; AI
+            + Processing
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('logic')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#10B981] text-xs font-mono font-semibold cursor-pointer transition">
-            + Workflow Control
+            + Logic
+          </button>
+          <button type="button" onclick="addCatalogNodeToCanvas('storage')" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F472B6] text-xs font-mono font-semibold cursor-pointer transition">
+            + Storage
           </button>
           <button type="button" onclick="addCatalogNodeToCanvas('output')" class="px-3.5 py-2 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] text-xs font-mono font-semibold cursor-pointer transition">
-            + Dashboard
-          </button>
-          <button type="button" onclick="addCatalogNodeToCanvas('output', { output_mode: 'alert', title: 'Alerts' })" class="px-3.5 py-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#18181B] hover:border-[#F59E0B] text-xs font-mono font-semibold cursor-pointer transition">
-            + Alerts
+            + Output
           </button>
         </div>
       </div>
@@ -1234,26 +1233,26 @@
       const cfg = nodeOrType?.data?.config || {};
       if (t.includes('trigger') || c.includes('trigger')) return { color: '#F472B6', label: 'TRIGGER' };
       if (t === 'data' || t === 'local_data' || t === 'http_request' || t === 'api_request' || t === 'data_source' || c === 'data') {
-        if (cfg.adapter === 'local' || t === 'local_data') return { color: '#0EA5E9', label: 'LOCAL DATA' };
-        if (cfg.adapter === 'api' || t === 'http_request' || t === 'api_request') return { color: '#0284C7', label: 'API DATA' };
-        return { color: '#18181B', label: 'DATA SOURCE' };
+        if (cfg.adapter === 'local' || t === 'local_data') return { color: '#0EA5E9', label: 'DATA' };
+        if (cfg.adapter === 'api' || t === 'http_request' || t === 'api_request') return { color: '#0284C7', label: 'DATA' };
+        return { color: '#18181B', label: 'DATA' };
       }
       if (t === 'logic' || t === 'workflow_control' || t === 'condition_if' || t === 'switch_router' || t === 'merge' || t === 'loop' || t === 'wait' || t === 'human_approval' || c.includes('control') || c.includes('logic')) {
-        return { color: '#8B5CF6', label: 'CONTROL' };
+        return { color: '#8B5CF6', label: 'LOGIC' };
       }
       if (t === 'storage' || t === 'data_storage' || t === 'supabase_database' || c.includes('storage')) {
         return { color: '#10B981', label: 'STORAGE' };
       }
       if (t === 'alert' || c === 'alert' || (t === 'output' && cfg.output_mode === 'alert')) {
-        return { color: '#F59E0B', label: 'ALERTS' };
+        return { color: '#F59E0B', label: 'OUTPUT' };
       }
       if (t === 'output' || t === 'output_dashboard' || c === 'output') {
-        return { color: '#F472B6', label: 'DASHBOARD' };
+        return { color: '#F472B6', label: 'OUTPUT' };
       }
       if (t === 'processing' && (cfg.engine === 'ai_llm' || cfg.engine === 'external_model')) {
-        return { color: '#EC4899', label: 'AI / MODEL' };
+        return { color: '#EC4899', label: 'PROCESSING' };
       }
-      return { color: '#18181B', label: 'PYTHON & AI' };
+      return { color: '#18181B', label: 'PROCESSING' };
     }
 
     function getBlockSummary(node) {
@@ -1717,11 +1716,23 @@
       }
 
       try {
-        fetch(`${API_BASE}/api/active-flow`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes, edges })
-        }).catch(() => {});
+        if (!currentProjectId && window.location.protocol !== 'file:') {
+          const created = await fetch(`${API_BASE}/api/projects/create`, { method: 'POST' });
+          const project = await created.json();
+          if (!created.ok || !project.project_id) throw new Error(project.detail || 'Could not create a project for this workflow');
+          currentProjectId = project.project_id;
+          window.history.replaceState({}, '', `/${encodeURIComponent(currentProjectId)}`);
+          refreshProjectSwitcher();
+        }
+        const projectId = currentProjectId || workspaceSlug || null;
+        if (projectId) {
+          const saved = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(projectId)}/flow`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ flow_title: workflowTitle, nodes, edges })
+          });
+          if (!saved.ok) throw new Error('Could not save this workflow to its project');
+        }
 
         const enqueueResp = await fetch(`${API_BASE}/api/jobs/run-pipeline`, {
           method: 'POST',
@@ -1732,7 +1743,7 @@
             // The worker uses this project scope for verified downloads. A
             // data node must finish its download before JobStore releases any
             // dependent downstream node.
-            context: { project_id: currentProjectId || workspaceSlug || null, source: 'studio' }
+            context: { project_id: projectId, source: 'studio' }
           })
         });
         const enqueueData = await enqueueResp.json();
@@ -1773,7 +1784,48 @@
             if (statusBadge) {
               if (job.status === 'queued' || job.status === 'pending') statusBadge.innerHTML = `<span class="text-[#71717A] font-mono">${job.status}</span>`;
               else if (job.status === 'waiting') {
-                statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
+                const waiting = job.result?.outputs?.wait || {};
+                if (waiting.mode === 'approval' && job.resume_token) {
+                  if (statusBadge.dataset.approvalToken !== job.resume_token) {
+                    statusBadge.replaceChildren();
+                    const label = document.createElement('span');
+                    label.className = 'text-amber-600 dark:text-amber-400 font-bold';
+                    label.textContent = 'Resource approval required';
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'ml-2 rounded bg-amber-500 px-2 py-1 text-white text-[10px] font-semibold';
+                    button.textContent = 'Approve this download';
+                    button.addEventListener('click', async () => {
+                      const details = waiting.budget_details || {};
+                      const requested = Number(details.requested_bytes || 0);
+                      const budget = String(details.budget || 'resource');
+                      const resource = `${String(details.provider || 'cloud')}://${String(details.bucket || '')}/${String(details.object_key || '')}`;
+                      const sizeText = requested > 0 ? `\nRequested transfer: ${(requested / (1024 * 1024)).toFixed(2)} MiB` : '';
+                      if (!window.confirm(`Approve this exact cloud object download?\nProject: ${String(details.project_id || currentProjectId)}\nObject: ${resource}\nBudget: ${budget}${sizeText}\nThe approval applies once to this object.`)) return;
+                      button.disabled = true;
+                      button.textContent = 'Resuming…';
+                      try {
+                        const response = await fetch(`${API_BASE}/api/jobs/run/${encodeURIComponent(runId)}/resume`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ token: job.resume_token })
+                        });
+                        const payload = await response.json().catch(() => ({}));
+                        if (!response.ok) throw new Error(payload.detail || 'Approval could not resume this run.');
+                        showToast('Download approved; the workflow is resuming.', false, 3500);
+                      } catch (error) {
+                        button.disabled = false;
+                        button.textContent = 'Approve this download';
+                        showToast(error.message || 'Approval failed.', true, 5000);
+                      }
+                    });
+                    statusBadge.append(label, button);
+                    statusBadge.dataset.approvalToken = job.resume_token;
+                  }
+                } else {
+                  delete statusBadge.dataset.approvalToken;
+                  statusBadge.innerHTML = `<span class="text-amber-500 font-bold">Waiting for timer</span>`;
+                }
               }
               else if (job.status === 'running') {
                 const latestLog = (job.logs || []).slice().reverse().find(log => /download progress|waiting for verified raster/i.test(String(log.message || '')));
@@ -2176,12 +2228,6 @@
       showToast('Canvas cleared', false, 1600);
     }
 
-    const PYTHON_STARTERS = {
-      blank: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
-      api_chart: `def run(inputs, config, ctx):\n    data = inputs.get("data") or inputs.get("result") or {}\n    features = (data.get("geojson") or {}).get("features") or data.get("features") or []\n    return {\n        "metrics": {"count": len(features)},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`,
-      risk_scorer: `def run(inputs, config, ctx):\n    data = inputs.get("data") or {}\n    return {\n        "metrics": data.get("metrics", {}) if isinstance(data, dict) else {},\n        "geojson": data.get("geojson") if isinstance(data, dict) else None,\n    }\n`
-    };
-
     async function aiWritePythonForNode() {
       const instruction = prompt('Describe what this Python block should do (LLM will write the code):');
       if (!instruction || !instruction.trim()) return;
@@ -2204,15 +2250,6 @@
         }
       } catch (e) {
         showToast('AI code failed: ' + e.message, true, 2500);
-      }
-    }
-
-    function applyPythonStarter(key) {
-      if (!key || !PYTHON_STARTERS[key]) return;
-      const ta = document.querySelector('#inspectorBodyConfig textarea[data-cfg-key="code"]');
-      if (ta) {
-        ta.value = PYTHON_STARTERS[key];
-        showToast(`Loaded '${key}' Python starter`, false, 1500);
       }
     }
 
@@ -2258,6 +2295,14 @@
     async function testInspectedNode() {
       const node = nodes.find(n => n.id === _inspectedNodeId);
       if (!node) return;
+      if (!currentProjectId && window.location.protocol !== 'file:') {
+        const created = await fetch(`${API_BASE}/api/projects/create`, { method: 'POST' });
+        const project = await created.json();
+        if (!created.ok || !project.project_id) throw new Error(project.detail || 'Could not create a project for this node test');
+        currentProjectId = project.project_id;
+        window.history.replaceState({}, '', `/${encodeURIComponent(currentProjectId)}`);
+        refreshProjectSwitcher();
+      }
       saveInspectorConfig(true);
       switchInspectorView('logs');
       const logsEl = document.getElementById('inspectorBodyLogs');
@@ -2266,18 +2311,22 @@
         const resp = await fetch(`${API_BASE}/api/execute/test-step`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ node, input_data: {} })
+          body: JSON.stringify({ node, input_data: {}, project_id: currentProjectId || null })
         });
-        const data = await resp.json();
+        let data = {};
+        try { data = await resp.json(); } catch (_) {}
+        const requestError = !resp.ok
+          ? (data.detail || data.error || `Request failed (HTTP ${resp.status})`)
+          : data.error;
         if (logsEl) {
           const logLines = (data.logs || []).map(l => `<div class="text-[#10B981]">${escapeInspectorText(l)}</div>`).join('');
-          const errHtml = data.error ? `<div class="p-2 rounded bg-[#EF4444]/10 text-[#EF4444]">Error: ${escapeInspectorText(data.error)}</div>` : '';
+          const errHtml = requestError ? `<div class="p-2 rounded bg-[#EF4444]/10 text-[#EF4444]">Error: ${escapeInspectorText(requestError)}</div>` : '';
           logsEl.innerHTML = `
-            <div class="text-[10px] text-[#71717A]">Status: <b class="text-[#10B981]">${escapeInspectorText(data.status)}</b> • ${data.duration_ms || 0}ms</div>
+            <div class="text-[10px] text-[#71717A]">Status: <b class="${requestError ? 'text-[#EF4444]' : 'text-[#10B981]'}">${escapeInspectorText(data.status || (requestError ? 'error' : 'unknown'))}</b> • ${data.duration_ms || 0}ms</div>
             ${errHtml}${logLines}
             <pre class="p-2 rounded-lg bg-[#18181B] text-[#FAFAFA] overflow-x-auto text-[10px]">${escapeInspectorText(JSON.stringify(data.output || data, null, 2))}</pre>`;
         }
-        showToast(data.error ? 'Node test error' : `Node tested in ${data.duration_ms || 0}ms`, !!data.error, 2000);
+        showToast(requestError ? `Node test error: ${requestError}` : `Node tested in ${data.duration_ms || 0}ms`, !!requestError, 3600);
       } catch (e) {
         if (logsEl) logsEl.innerHTML = `<div class="text-[#EF4444]">Test failed: ${e.message}</div>`;
       }
@@ -2560,21 +2609,15 @@
         const val = cfg[f.name] !== undefined ? cfg[f.name] : (f.default ?? '');
         const showWhenAttr = f.show_when ? `data-show-when='${JSON.stringify(f.show_when).replace(/'/g, "&#39;")}'` : '';
         if (f.field_type === 'code' || f.field_type === 'geojson') {
-          const starterBar = f.name === 'code' ? `
-            <div class="flex items-center gap-1.5">
+          const codeAction = f.name === 'code' ? `
+            <div class="flex items-center">
               <button type="button" onclick="aiWritePythonForNode()" class="px-2 py-0.5 rounded bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] font-semibold cursor-pointer">AI Write Code</button>
-              <select onchange="applyPythonStarter(this.value);this.value='';" class="px-2 py-0.5 rounded border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#18181B] font-mono text-[10px] outline-none">
-                <option value="">+ Starter Python</option>
-                <option value="blank">Blank Custom</option>
-                <option value="api_chart">Transform Data → Chart</option>
-                <option value="risk_scorer">Risk Scorer + Alert</option>
-              </select>
             </div>` : '';
           return `
             <div class="space-y-1" ${showWhenAttr}>
               <div class="flex items-center justify-between gap-2">
                 <label class="block font-mono text-[10px] uppercase text-[#71717A]">${f.label || f.name}</label>
-                ${starterBar}
+                ${codeAction}
               </div>
               <textarea data-cfg-key="${f.name}" rows="9" class="w-full p-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#18181B] text-[#FAFAFA] font-mono text-[11px] outline-none focus:border-[#F472B6]">${String(val).replace(/</g, '&lt;')}</textarea>
             </div>`;
@@ -4199,35 +4242,6 @@
       }
     }
 
-    async function runProjectTestsFromUI() {
-      if (!activeProjectDir) {
-        await openOrCreateProjectFromUI();
-      }
-      const badge = document.getElementById('projectTestBadge');
-      if (badge) {
-        badge.classList.remove('hidden');
-        badge.innerText = 'Running automated tests...';
-      }
-      try {
-        const resp = await fetch(`${API_BASE}/api/projects/run-tests`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_dir: activeProjectDir })
-        });
-        const res = await resp.json();
-        if (badge) {
-          badge.innerText = res.passed
-            ? `TESTS PASSED (${res.duration_ms} ms)`
-            : `TESTS FAILED`;
-          badge.className = res.passed
-            ? 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B]'
-            : 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626]';
-        }
-      } catch (e) {
-        if (badge) badge.innerText = 'Test error: ' + e.message;
-      }
-    }
-
     function openProjectDashboardWindow() {
       if (!activeProjectDir) {
         showToast('Open or create a project first.');
@@ -4235,38 +4249,6 @@
       }
       const url = `${API_BASE}/api/projects/dashboard?project_dir=${encodeURIComponent(activeProjectDir)}`;
       window.open(url, 'caldrexa_project_dashboard', 'width=1180,height=780,resizable=yes,scrollbars=yes');
-    }
-
-    async function runAgentSwarmOnProject(objective) {
-      if (!activeProjectDir) {
-        const slug = (objective.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28) || 'ai-project').replace(/^-|-$/g, '');
-        await openOrCreateProjectFromUI(slug);
-      }
-      try {
-        const resp = await fetch(`${API_BASE}/api/agents/run-swarm`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_dir: activeProjectDir, objective })
-        });
-        const res = await resp.json();
-        if (res && res.files) {
-          renderProjectFiles(res.files);
-          toggleProjectSidebar(true);
-        }
-        const badge = document.getElementById('projectTestBadge');
-        if (badge && res.test_result) {
-          badge.classList.remove('hidden');
-          badge.innerText = res.test_result.passed
-            ? `READY TO DEPLOY • TESTS PASSED (${res.test_result.duration_ms} ms)`
-            : `TESTS FAILED`;
-        }
-        if (res && res.agent_trace) {
-          const traceHtml = res.agent_trace.map(t => `<div class="text-[10px] font-mono"><span class="font-semibold">[${t.agent}]</span> ${t.detail}</div>`).join('');
-          appendChatMessage('bot', `<div class="space-y-1"><div class="font-semibold text-[11px]">Multi-Agent Build &amp; Verification (${res.status.toUpperCase()})</div>${traceHtml}</div>`);
-        }
-      } catch (e) {
-        console.error('Swarm error', e);
-      }
     }
 
     async function openAccountModal() {
@@ -4459,7 +4441,7 @@
       {
         selector: '#coreNodesSidebar',
         title: '1. Core Nodes Library',
-        desc: 'Yahan sabhi building blocks hain: Triggers (Schedule/Webhook), Data & GIS (Earth Engine, Raster, HTTP), Compute (Python, AI Agent), aur Outputs (Dashboard, Email/Telegram Alerts). Kisi bhi node ko drag karke canvas par rakhein.'
+        desc: 'Yahan chhe universal building blocks hain: Trigger, Data, Processing, Logic, Storage, aur Output. Data node se local files, satellite imagery, APIs, aur databases connect karein; Processing mein Python, GIS, remote sensing, aur AI chala sakte hain. Kisi node ko canvas par drag karein.'
       },
       {
         selector: 'main',
@@ -4468,8 +4450,8 @@
       },
       {
         selector: '#aiChatDrawer',
-        title: '3. Caldrexa AI Chat (Action & Ask)',
-        desc: 'Action mode mein Caldrexa AI aapke liye poora GIS/data workflow khud bana deta hai. Ask mode mein aap uploaded files, satellite data, ya real-time web info ke baare mein sawaal pooch sakte hain.'
+        title: '3. Unified Caldrexa AI Chat',
+        desc: 'Ek hi chat mein Caldrexa AI se sawaal poochhein, workflows banwayein aur edit karein, unhe run karein, aur errors debug ya repair karein. Aap files attach karke unke data ke baare mein bhi pooch sakte hain.'
       },
       {
         selector: '#chatModelSelect',

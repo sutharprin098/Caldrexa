@@ -11,6 +11,17 @@ python -m uvicorn backend.server:app --host 127.0.0.1 --port 8765
 
 Open <http://127.0.0.1:8765>.
 
+## Windows installation
+
+Once the release is published, download `CaldrexaSetup.exe` from the Caldrexa
+Studio release and run it. The self-contained setup installs per-user under
+`%LOCALAPPDATA%\CaldrexaStudio`; Python, GIS runtimes and Node.js do not need a
+separate installation. For a portable install, extract
+`CaldrexaStudio-win64.zip` and run `CaldrexaStudio.exe` from the extracted
+folder. Application data, projects and credentials are stored under
+`%LOCALAPPDATA%\Caldrexa`, separately from the install directory, so upgrades
+and restarts preserve them.
+
 The local dashboard uses the official single-host OpenStreetMap tile endpoint
 by default and includes the required attribution. Set `CALDREXA_MAP_TILE_URL`
 to a permitted OSM-compatible or self-hosted provider for production traffic.
@@ -81,8 +92,14 @@ Open the Studio `Publish` button and provide a Render API key. Supabase
 credentials are read from the encrypted Secrets vault. The Render Blueprint
 provisions the Caldrexa web/API service and a GIS background worker; Supabase
 stores SQL-managed metadata and project files. The same node graph and Python
-worker contract are used locally and in the cloud. Vercel is not part of the
-runtime or node catalog.
+worker contract are used locally and in the cloud. When the web/auth portal is
+served from Vercel, set its `CALDREXA_API_URL` environment variable to the
+HTTPS origin of the Render API service (for example,
+`https://caldrexa-os.onrender.com`). The portal forwards API routes that it does
+not handle itself, including streaming responses, to that service. If the API
+origin is unset or invalid, those requests return a JSON 503 response instead
+of the portal HTML page. The GIS worker continues to execute jobs through the
+private queue; the portal is not the execution runtime.
 Architecture, persistence, and node contract references are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATABASE.md`](docs/DATABASE.md), and [`docs/NODE_CONTRACTS.md`](docs/NODE_CONTRACTS.md).
 
 ## License & Copyright

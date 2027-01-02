@@ -1,0 +1,16 @@
+{
+  "snapshot_utc": "2027-01-01T17:52:21Z",
+  "log_file": "soak_24h_goal_verified_2027_01_01.jsonl",
+  "records": 500,
+  "first_cycle": 1,
+  "first_cycle_utc": "2027-01-01T09:20:18Z",
+  "last_cycle": 500,
+  "last_cycle_utc": "2027-01-01T17:51:35Z",
+  "cycle_sequence_contiguous": true,
+  "all_records_ok": true,
+  "max_cumulative_failures": 0.0,
+  "observed_elapsed_seconds": 30677.0,
+  "min_record_interval_seconds": 60.0,
+  "max_record_interval_seconds": 91.0,
+  "process_still_live": true
+}

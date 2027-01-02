@@ -1,0 +1,12 @@
+{
+  "checked_at_utc": "2027-01-01T16:15:42Z",
+  "command": "python scripts/security_audit.py",
+  "secret_scan": "passed",
+  "dependency_scan": {
+    "tool": "pip-audit",
+    "result": "No known vulnerabilities found, 1 ignored",
+    "ignored_advisory": "CVE-2026-137940",
+    "mitigation": "Sandbox code blocks PIL.ImageMath; Pillow 13.1.0 is scheduled for release on 2027-01-02."
+  },
+  "exit_code": 0
+}

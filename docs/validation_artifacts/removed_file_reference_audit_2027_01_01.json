@@ -1,0 +1,37 @@
+{
+  "timestamp_utc": "2027-01-01T18:01:46Z",
+  "source_revision": "3cfa233",
+  "baseline_diff": "origin/main...HEAD",
+  "deleted_asset_paths_examined": 38,
+  "asset_scan_scope": "Current tracked source/config/UI text files, excluding docs, tests, and services/gas; direct path forms and basenames longer than 12 characters.",
+  "asset_reference_matches": [],
+  "deleted_code_paths_examined": 55,
+  "code_scan_scope": "Current tracked source/config text files, excluding docs and services/gas; deleted core/backend/ui/api/web_portal code basename tokens longer than 9 characters.",
+  "code_basename_matches": [
+    {
+      "source": "core/agent_orchestrator.py",
+      "deleted_path": "core/openrouter_client.py",
+      "token": "openrouter_client",
+      "classification": "optional constructor argument name; no import/reference to deleted module"
+    },
+    {
+      "source": "tests/test_no_hardcoded_behavior.py",
+      "deleted_path": "core/agents/prompt_to_flow.py",
+      "token": "prompt_to_flow",
+      "classification": "assertion that removed path does not exist"
+    },
+    {
+      "source": "tests/test_no_hardcoded_behavior.py",
+      "deleted_path": "core/ndvi_processing.py",
+      "token": "ndvi_processing",
+      "classification": "negative assertion for removed hardcoded module"
+    },
+    {
+      "source": "tests/test_no_hardcoded_behavior.py",
+      "deleted_path": "core/scientific_burn_severity.py",
+      "token": "scientific_burn_severity",
+      "classification": "assertion that removed path does not exist"
+    }
+  ],
+  "limitations": "This is a bounded textual-reference scan, not proof every deleted path is unused or that dynamic imports, runtime paths, licenses, or operator workflows are unaffected."
+}

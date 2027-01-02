@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import struct
+import sys
+import types
 import urllib.error
 from pathlib import Path
 
@@ -24,7 +25,92 @@ from core.data_source_registry import (
 )
 from core.nodes.base import ExecutionContext, NodeRegistry
 from core.nodes.pipeline_nodes import DataNode
-from core.universal_data_engine import UniversalDataEngine, select_bands_dynamically
+from core.universal_data_engine import UniversalDataEngine, _validate_read_only_sql, run_extended_database, select_bands_dynamically
+
+
+@pytest.mark.parametrize("sql", ["UPDATE samples SET x=1", "DELETE FROM samples", "SELECT 1; DROP TABLE samples", "SELECT 1; -- stacked\nUPDATE samples SET x=1"])
+def test_data_node_sql_guard_rejects_writes_and_stacked_statements(sql, monkeypatch, tmp_path):
+    from core import universal_data_engine as ude
+
+    def credential_must_not_be_read(*args):
+        pytest.fail("credential lookup must happen only after SQL validation")
+
+    monkeypatch.setattr(ude, "_resolve_credential", credential_must_not_be_read)
+    result = run_extended_database({"db_provider": "postgresql", "sql": sql}, ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)))
+    assert result.status == "failed"
+
+
+def test_read_only_sql_guard_allows_query_semicolons_in_literals_and_comments():
+    assert _validate_read_only_sql("SELECT ';' AS value; -- trailing comment") == "SELECT ';' AS value; -- trailing comment"
+    assert _validate_read_only_sql("WITH rows AS (SELECT 1) SELECT * FROM rows")
+
+
+def test_postgresql_data_query_uses_read_only_transaction(monkeypatch, tmp_path):
+    calls = []
+
+    class Cursor:
+        description = [("value",)]
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql): calls.append(("sql", sql))
+        def fetchmany(self, limit): calls.append(("fetchmany", limit)); return [{"value": 3}]
+
+    class Connection:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def set_session(self, **kwargs): calls.append(("session", kwargs))
+        def cursor(self, **kwargs): calls.append(("cursor", kwargs)); return Cursor()
+        def rollback(self): calls.append(("rollback",))
+
+    pg = types.ModuleType("psycopg2")
+    pg.connect = lambda *args, **kwargs: (calls.append(("connect", args, kwargs)) or Connection())
+    pg.extras = types.SimpleNamespace(RealDictCursor=object())
+    monkeypatch.setitem(sys.modules, "psycopg2", pg)
+    monkeypatch.setitem(sys.modules, "psycopg2.extras", pg.extras)
+    result = run_extended_database(
+        {"db_provider": "postgresql", "POSTGRES_URL": "postgres://example/db", "sql": "SELECT 3"},
+        ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)),
+    )
+
+    assert result.status == "success"
+    assert calls[0][2]["options"] == "-c statement_timeout=30000"
+    assert ("session", {"readonly": True, "autocommit": False}) in calls
+    assert ("fetchmany", 2000) in calls
+    assert ("rollback",) in calls
+
+
+def test_mysql_data_query_starts_read_only_transaction_and_rolls_back(monkeypatch, tmp_path):
+    calls = []
+
+    class Cursor:
+        description = [("value",)]
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql): calls.append(("sql", sql))
+        def fetchmany(self, limit): calls.append(("fetchmany", limit)); return [{"value": 4}]
+
+    class Connection:
+        def cursor(self): return Cursor()
+        def rollback(self): calls.append(("rollback",))
+        def close(self): calls.append(("close",))
+
+    mysql = types.ModuleType("pymysql")
+    mysql.connect = lambda **kwargs: (calls.append(("connect", kwargs)) or Connection())
+    mysql.cursors = types.SimpleNamespace(DictCursor=object())
+    monkeypatch.setitem(sys.modules, "pymysql", mysql)
+    result = run_extended_database(
+        {"db_provider": "mysql", "MYSQL_URL": "mysql://user:pass@example/db", "sql": "SELECT 4"},
+        ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)),
+    )
+
+    assert result.status == "success"
+    assert ("sql", "START TRANSACTION READ ONLY") in calls
+    assert ("sql", "SELECT 4") in calls
+    assert ("fetchmany", 2000) in calls
+    assert ("rollback",) in calls and ("close",) in calls
+    connection_options = calls[0][1]
+    assert connection_options["connect_timeout"] == 8
+    assert connection_options["read_timeout"] == 30
 
 
 def test_single_universal_data_node_and_full_provider_coverage():
@@ -109,24 +195,89 @@ def test_local_extended_formats_real_files(tmp_path: Path):
     assert r_gpq.status == "success"
     assert r_gpq.metrics["feature_count"] == 2
 
-    # 5. Binary LAS 1.2 LiDAR (.las)
+    # 5. Binary LAS 1.2 LiDAR written by laspy (.las)
+    import laspy
     las_path = tmp_path / "scan.las"
-    header = bytearray(227)
-    header[0:4] = b"LASF"
-    struct.pack_into("<BB", header, 24, 1, 2)  # v1.2
-    struct.pack_into("<IIBBH", header, 94, 227, 0, 227, 0, 20)
-    struct.pack_into("<I", header, 96, 227)  # offset to points
-    struct.pack_into("<BBH", header, 104, 0, 20, 0)
-    header[104] = 0
-    header[105] = 20  # point record len
-    struct.pack_into("<I", header, 107, 2)  # 2 points
-    struct.pack_into("<12d", header, 131, 0.01, 0.01, 0.01, 0.0, 0.0, 0.0, 77.2, 77.1, 28.7, 28.6, 250.0, 210.0)
-    pt1 = struct.pack("<iii", 7710, 2860, 21000) + b"\x00" * 8
-    pt2 = struct.pack("<iii", 7720, 2870, 25000) + b"\x00" * 8
-    las_path.write_bytes(bytes(header) + pt1 + pt2)
+    las_header = laspy.LasHeader(point_format=3, version="1.2")
+    las_header.scales = np.array([0.01, 0.01, 0.01])
+    las_header.offsets = np.array([0.0, 0.0, 0.0])
+    cloud = laspy.LasData(las_header)
+    cloud.x = np.array([77.1, 77.2])
+    cloud.y = np.array([28.6, 28.7])
+    cloud.z = np.array([210.0, 250.0])
+    cloud.write(las_path)
     r_las = node.run({}, {"adapter": "local", "file_path": str(las_path)}, ctx)
     assert r_las.status == "success"
     assert r_las.metrics["point_count"] == 2
+
+
+def test_local_laz_reads_real_lazrs_compressed_points(tmp_path: Path):
+    import laspy
+    import numpy as np
+
+    ctx = ExecutionContext(run_id="laz", job_id="laz", node_id="laz", work_dir=str(tmp_path))
+    node = DataNode()
+    header = laspy.LasHeader(point_format=3, version="1.2")
+    header.scales = np.array([0.01, 0.01, 0.01])
+    header.offsets = np.array([0.0, 0.0, 0.0])
+    cloud = laspy.LasData(header)
+    cloud.x = np.array([77.1, 77.2])
+    cloud.y = np.array([28.5, 28.6])
+    cloud.z = np.array([210.0, 250.0])
+    path = tmp_path / "compressed.laz"
+    cloud.write(path, do_compress=True)
+
+    result = node.run({}, {"adapter": "local", "file_path": str(path)}, ctx)
+
+    assert result.status == "success"
+    assert result.metrics["point_count"] == 2
+    assert result.metrics["z_min"] == pytest.approx(210.0)
+    assert result.metrics["z_max"] == pytest.approx(250.0)
+
+
+def test_local_geoparquet_uses_upstream_aoi_and_refuses_unfiltered_fallback(tmp_path: Path):
+    import geopandas as gpd
+    import pandas as pd
+    from shapely.geometry import Point
+
+    path = tmp_path / "aoi_sites.geoparquet"
+    gdf = gpd.GeoDataFrame(
+        {"name": ["inside", "outside"], "geometry": [Point(77.1, 28.5), Point(78.0, 29.0)]},
+        crs="EPSG:4326",
+    ).to_crs("EPSG:32643")
+    gdf.to_parquet(path, write_covering_bbox=True, schema_version="1.1.0")
+    ctx = ExecutionContext(run_id="aoi", job_id="aoi1", node_id="local", work_dir=str(tmp_path))
+    result = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(path)},
+        ctx,
+    )
+
+    assert result.status == "success", result.error
+    assert result.metrics["feature_count"] == 1
+    assert result.metrics["aoi_bbox"] == [77.0, 28.0, 77.5, 28.8]
+    assert result.metrics["aoi_bbox_source_crs"] != result.metrics["aoi_bbox"]
+    assert [feature["properties"]["name"] for feature in result.outputs["data"]["geojson"]["features"]] == ["inside"]
+
+    unindexed = tmp_path / "unindexed.geoparquet"
+    gdf.to_parquet(unindexed)
+    rejected = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(unindexed)},
+        ctx,
+    )
+    assert rejected.status == "failed"
+    assert "refusing to load the full file" in (rejected.error or "")
+
+    table_path = tmp_path / "ordinary.parquet"
+    pd.DataFrame({"value": [3]}).to_parquet(table_path)
+    tabular = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(table_path)},
+        ctx,
+    )
+    assert tabular.status == "success"
+    assert tabular.outputs["data"]["rows"] == [{"value": 3}]
 
 
 def test_sqlite_and_credential_blocked_reporting(tmp_path: Path):
@@ -148,7 +299,7 @@ def test_sqlite_and_credential_blocked_reporting(tmp_path: Path):
         ("planet", "PLANET_API_KEY"),
         ("maxar", "MAXAR_API_KEY"),
         ("airbus", "AIRBUS_API_KEY"),
-        ("iceye", "ICEYE_API_KEY"),
+        ("iceye", "ICEYE_OAUTH_CREDENTIALS"),
         ("capella_space", "CAPELLA_API_KEY"),
         ("blacksky", "BLACKSKY_API_KEY"),
         ("opentopography", "OPENTOPOGRAPHY_API_KEY"),

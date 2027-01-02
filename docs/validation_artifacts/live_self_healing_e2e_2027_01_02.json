@@ -1,0 +1,21 @@
+{
+  "started_utc": "2027-01-02T10:29:05.655853+00:00",
+  "provider": "freellmapi",
+  "gateway_scope": "loopback only",
+  "model": "auto",
+  "ai_synthesis_calls": 1,
+  "duration_seconds": 13.014,
+  "repair_status": "fixed",
+  "root_causes": [
+    "python_processing_error"
+  ],
+  "processing_execution_status": "success",
+  "actual_rows": 2,
+  "returned_row_count": 2,
+  "alert_threshold_preserved": true,
+  "passed": true,
+  "cost": "Unknown; the local FreeLLMAPI gateway did not expose usage or cost metadata.",
+  "limitations": [
+    "This is one smoke case, not a representative repair success-rate benchmark."
+  ]
+}

@@ -327,14 +327,104 @@ def test_supabase_commercial_provider_fails_closed_without_gateway(monkeypatch):
         run_extended_catalog_provider("planet", "PSScene", [77.0, 28.4, 77.4, 28.8], 4, {"PLANET_API_KEY": "private"}, ctx)
 
 
-def test_unrouted_commercial_provider_cannot_fall_back_to_direct_call(monkeypatch):
+def test_supported_commercial_provider_uses_signed_gateway(monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "supabase")
     ctx = ExecutionContext(
         run_id="run", job_id="job", node_id="data", work_dir=".",
         metadata={"gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True},
     )
+    calls = []
+    monkeypatch.setattr("core.provider_gateway.request_provider", lambda *args, **kwargs: calls.append((args, kwargs)) or {"features": [{"id": "scene-1"}]})
+    result = run_extended_catalog_provider("maxar", "wv03-vnir", [77.0, 28.0, 78.0, 29.0], 2, {"MAXAR_API_KEY": "private"}, ctx)
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0][1:3] == ("maxar", "/discovery/v1/search")
+    assert calls[0][1]["query"] == {"bbox": "77.0,28.0,78.0,29.0", "limit": "2", "collections": "wv03-vnir"}
+
+
+def test_iceye_uses_platform_catalog_via_signed_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={
+        "gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True,
+    })
+    calls = []
+    monkeypatch.setattr("core.provider_gateway.request_provider", lambda *args, **kwargs: calls.append((args, kwargs)) or {"data": [{"id": "scene-iceye"}]})
+    result = run_extended_catalog_provider("iceye", "sar-spot", [77.0, 28.0, 78.0, 29.0], 3, {}, ctx)
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0][1:3] == ("iceye", "/api/catalog/v1/items")
+    assert calls[0][1]["query"] == {"bbox": "77.0,28.0,78.0,29.0", "limit": "3", "collections": "sar-spot"}
+
+
+def test_local_iceye_exchanges_oauth_credentials_before_catalog_request(monkeypatch):
+    calls = []
+    def request(url, **kwargs):
+        calls.append((url, kwargs))
+        if url == "https://auth.iceye.com/oauth/token":
+            return {"data": {"access_token": "temporary-access-token"}}
+        return {"data": {"data": [{"id": "scene-iceye"}]}}
+    monkeypatch.setattr("core.universal_data_engine.request_json", request)
+    credential = json.dumps({
+        "client_id": "iceye-client", "client_secret": "iceye-secret",
+        "token_url": "https://auth.iceye.com/oauth/token",
+    })
+    result = run_extended_catalog_provider(
+        "iceye", "sar-spot", [77.0, 28.0, 78.0, 29.0], 3,
+        {"ICEYE_OAUTH_CREDENTIALS": credential},
+        ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={}),
+    )
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0] == "https://auth.iceye.com/oauth/token"
+    assert calls[0][1]["headers"]["Authorization"].startswith("Basic ")
+    assert calls[1][0] == "https://platform.iceye.com/api/catalog/v1/items"
+    assert calls[1][1]["headers"]["Authorization"] == "Bearer temporary-access-token"
+
+
+def test_airbus_uses_authenticated_gateway_with_bounded_aoi_search(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={
+        "gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True,
+    })
+    calls = []
+    monkeypatch.setattr("core.provider_gateway.request_provider", lambda *args, **kwargs: calls.append((args, kwargs)) or {"features": [{"id": "scene-airbus"}]})
+    result = run_extended_catalog_provider("airbus", "pneo", [77.0, 28.0, 78.0, 29.0], 4, {}, ctx)
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert calls[0][0][1:3] == ("airbus", "/api/v2/opensearch")
+    assert calls[0][1]["query"] == {
+        "bbox": "77.0,28.0,78.0,29.0", "itemsPerPage": "4", "startPage": "1",
+        "workspace": "public", "constellation": "PNEO",
+    }
+
+
+def test_local_airbus_exchanges_api_key_and_requests_only_selected_aoi(monkeypatch):
+    calls = []
+    def request(url, **kwargs):
+        calls.append((url, kwargs))
+        if "authenticate.foundation.api.oneatlas.airbus.com" in url:
+            return {"data": {"access_token": "temporary-airbus-token"}}
+        return {"data": {"features": [{"id": "scene-airbus"}]}}
+    monkeypatch.setattr("core.universal_data_engine.request_json", request)
+    result = run_extended_catalog_provider(
+        "airbus", "pneo", [77.0, 28.0, 78.0, 29.0], 4, {"AIRBUS_API_KEY": "private-airbus-key"},
+        ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={}),
+    )
+    assert result is not None and result.status == "success"
+    assert result.metrics["scene_count"] == 1
+    assert "grant_type=api_key" in calls[0][1]["body"]
+    assert calls[1][0].startswith("https://search.foundation.api.oneatlas.airbus.com/api/v2/opensearch?")
+    assert calls[1][1]["headers"]["Authorization"] == "Bearer temporary-airbus-token"
+    assert "bbox=77.0%2C28.0%2C78.0%2C29.0" in calls[1][0]
+
+
+def test_unverified_commercial_provider_fails_closed_on_gateway(monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "supabase")
+    ctx = ExecutionContext(run_id="run", job_id="job", node_id="data", work_dir=".", metadata={
+        "gateway_owner": "user@example.com", "gateway_session": "v1.ciphertext", "gateway_required": True,
+    })
     with pytest.raises(RuntimeError, match="direct credential use is disabled"):
-        run_extended_catalog_provider("maxar", "", [77.0, 28.0, 78.0, 29.0], 2, {"MAXAR_API_KEY": "private"}, ctx)
+        run_extended_catalog_provider("blacksky", "", [77.0, 28.0, 78.0, 29.0], 2, {"BLACKSKY_API_KEY": "private"}, ctx)
 
 
 def test_pipeline_context_seals_planet_credential_for_gateway(monkeypatch):
@@ -346,23 +436,36 @@ def test_pipeline_context_seals_planet_credential_for_gateway(monkeypatch):
     })
     suffix = hashlib.sha256(b"owner@example.com").hexdigest()[:24].upper()
     node = {"id": "data-planet", "type": "data", "data": {"config": {"source": "planet", "secret_name": "PLANET_API_KEY"}}}
+    maxar_node = {"id": "data-maxar", "type": "data", "data": {"config": {"source": "maxar", "secret_name": "MAXAR_API_KEY"}}}
+    iceye_node = {"id": "data-iceye", "type": "data", "data": {"config": {"source": "iceye", "secret_name": "ICEYE_OAUTH_CREDENTIALS"}}}
+    airbus_node = {"id": "data-airbus", "type": "data", "data": {"config": {"source": "airbus", "secret_name": "AIRBUS_API_KEY"}}}
     with patch.dict(os.environ, {"AUTH_MODE": "supabase"}), \
          patch.object(server, "_desktop_cookie_user", return_value={"email": "owner@example.com"}), \
          patch("core.secrets_vault.get_secret", side_effect=lambda name: {
              f"CALDREXA_SB_ACCESS_{suffix}": "user-access",
              f"CALDREXA_SB_REFRESH_{suffix}": "user-refresh",
              "PLANET_API_KEY": "planet-user-secret",
+             "MAXAR_API_KEY": "maxar-user-secret",
+             "ICEYE_OAUTH_CREDENTIALS": json.dumps({"client_id": "iceye-client", "client_secret": "iceye-secret", "token_url": "https://auth.iceye.com/oauth/token"}),
+             "AIRBUS_API_KEY": "airbus-user-secret",
          }.get(name, "")), \
          patch("core.secrets_vault.resolve_secrets", side_effect=lambda value: value), \
          patch("core.provider_gateway.seal_session", side_effect=lambda owner, access, refresh, credentials: (
              captured.update({"owner": owner, "access": access, "refresh": refresh, "credentials": credentials}) or "v1.sealed"
          )):
-        context = server._bind_workflow_gateway_context([node], {}, request)
+        context = server._bind_workflow_gateway_context([node, maxar_node, iceye_node, airbus_node], {}, request)
 
     assert context["gateway_required"] is True
     assert context["gateway_session"] == "v1.sealed"
-    assert captured["credentials"] == {"planet": "planet-user-secret"}
+    assert captured["credentials"] == {
+        "planet": "planet-user-secret", "maxar": "maxar-user-secret",
+        "iceye": '{"client_id": "iceye-client", "client_secret": "iceye-secret", "token_url": "https://auth.iceye.com/oauth/token"}',
+        "airbus": "airbus-user-secret",
+    }
     assert "planet-user-secret" not in json.dumps(context)
+    assert "maxar-user-secret" not in json.dumps(context)
+    assert "iceye-secret" not in json.dumps(context)
+    assert "airbus-user-secret" not in json.dumps(context)
 
 
 def test_pipeline_context_seals_optional_earthdata_credential(monkeypatch):
@@ -578,6 +681,7 @@ def test_chat_gateway_context_is_bound_to_signed_user(monkeypatch):
         "gateway_required": True,
         "gateway_owner": "owner@example.com",
         "gateway_session": "v1.sealed-user-context",
+        "run_owner": "owner@example.com",
     }
     seal.assert_called_once_with("owner@example.com", "stored-user-access", "stored-user-refresh", {})
 

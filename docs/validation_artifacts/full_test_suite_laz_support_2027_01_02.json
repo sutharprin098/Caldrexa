@@ -1,0 +1,10 @@
+{
+  "date": "2027-01-02",
+  "command": ".venv\\Scripts\\python.exe -m pytest -q",
+  "result": "411 passed, 17 subtests passed, 34 warnings, zero failures in 267.82 seconds",
+  "python_environment": "D:\\CaldrexaGoalWorktree20270101\\.venv",
+  "pillow_version": "13.1.0",
+  "laspy_version": "2.7.0",
+  "lazrs_version": "0.8.2",
+  "scope": "Complete repository suite with standards-compliant LAS fixtures and real compressed-LAZ integration coverage"
+}

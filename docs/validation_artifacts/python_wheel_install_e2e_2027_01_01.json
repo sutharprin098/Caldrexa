@@ -1,0 +1,18 @@
+{
+  "timestamp_utc": "2027-01-01T15:54:25Z",
+  "source_commit": "40c4f6dcdf19d1a7188f3ec55213e6bb8f8effff",
+  "wheel": "caldrexa-1.0.0-py3-none-any.whl",
+  "runtime_dependency_count": 22,
+  "installed_from_isolated_target": true,
+  "cwd_outside_source_tree": true,
+  "route_checks": {
+    "health": 200,
+    "api_root": 200,
+    "api_root_html": true,
+    "manual": 200,
+    "portal_root": 200,
+    "portal_logo": 200,
+    "ui_file_exists": true
+  },
+  "scope": "Build wheel, install it to an isolated target, then start API and portal TestClients from a clean working directory to verify packaged runtime modules and static assets."
+}

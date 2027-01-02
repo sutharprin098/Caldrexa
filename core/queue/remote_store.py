@@ -70,6 +70,17 @@ class RemoteQueue:
             return None
         return {"run_id": run_id, "status": self.redis.hget(self._key(run_id), "status") or "queued", "jobs": []}
 
+    def get_run_context(self, run_id: str) -> Dict[str, Any]:
+        raw = self.redis.hget(self._key(run_id), "payload")
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw)
+            context = payload.get("context") if isinstance(payload, dict) else None
+            return context if isinstance(context, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
     def update_run_context(self, run_id: str, context: Dict[str, Any]) -> bool:
         """Persist worker-refreshed context; gateway sessions are ciphertext only."""
         key = self._key(run_id)

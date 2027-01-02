@@ -1,0 +1,22 @@
+{
+  "timestamp_utc": "2027-01-01T15:40:53Z",
+  "git_commit": "451ccea55c3ee779cf69adfbafb4f32cfd403fcd",
+  "scope": "Live Microsoft Planetary Computer Copernicus DEM COG AOI window read; repeated read checks local cache.",
+  "benchmark": {
+    "ok": true,
+    "collection": "cop-dem-glo-30",
+    "item_id": "Copernicus_DSM_COG_10_N28_00_E077_00_DEM",
+    "window_shape": [
+      180,
+      180
+    ],
+    "bytes_estimated_window": 129600,
+    "bytes_native_window": 129600,
+    "source_size_bytes": 41679883,
+    "bytes_avoided_pct": 99.69,
+    "first_read_s": 6.443,
+    "cached_read_s": 0.035,
+    "cache_hit_on_repeat": true,
+    "peak_rss_mb": 94.54
+  }
+}

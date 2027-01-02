@@ -167,7 +167,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
                 "node": {
                     "id": "py1",
                     "type": "python_process",
-                    "data": {"node_type": "python_process", "config": {"code": bad_code, "strict_verigeo": True}},
+                    "data": {"node_type": "python_process", "config": {"code": bad_code}},
                 },
                 "input_data": {},
             },
@@ -177,11 +177,12 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertIn("verigeo_verification", step_body)
         self.assertFalse(step_body["verigeo_verification"]["ok"])
         self.assertEqual(step_body["status"], "failed")
+        self.assertEqual(step_body["output"], {})
         joined_logs = "\n".join(step_body.get("logs") or [])
         self.assertNotIn("super_secret_token_999", joined_logs)
         self.assertIn("[REDACTED]", joined_logs)
 
-        # 2. /api/execute/dynamic attaches VeriGeo verification and enforces strict_verigeo
+        # 2. /api/execute/dynamic attaches VeriGeo verification and rejects invalid output by default.
         dyn_resp = client.post(
             "/api/execute/dynamic",
             json={
@@ -190,7 +191,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     "    return {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
                 ),
                 "inputs": {},
-                "config": {"strict_verigeo": True},
+                "config": {},
             },
         )
         self.assertEqual(dyn_resp.status_code, 200)
@@ -198,6 +199,7 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertIn("verigeo_verification", dyn_body)
         self.assertFalse(dyn_body["verigeo_verification"]["ok"])
         self.assertEqual(dyn_body["status"], "error")
+        self.assertNotIn("result", dyn_body)
 
         # 3. /api/gas/invoke connects cleanly via CaldrexaGasBridge.dispatch_to_agent
         gas_list = client.get("/api/gas/agents").json()
@@ -571,6 +573,9 @@ class TestFullConnectivityAudit(unittest.TestCase):
                         '        "summary": "Computed 2 verified NDVI station points"\n'
                         "    }\n"
                     )
+                    self.assertEqual(page.get_by_role("button", name="AI Write Code").count(), 1)
+                    self.assertEqual(page.locator('#inspectorBodyConfig select option:has-text("Starter Python")').count(), 0)
+                    self.assertEqual(page.locator('#inspectorBodyConfig select option[value="risk_scorer"]').count(), 0)
                     page.fill('#inspectorBodyConfig textarea[data-cfg-key="code"]', custom_py)
                     page.click("#nodeInspectorDrawer button:has-text('Save')")
                     page.wait_for_timeout(300)
@@ -598,6 +603,25 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     )
                     self.assertEqual(len(test_step_posts), 1)
                     self.assertIn("mean_ndvi", test_step_posts[0]["node"]["data"]["generated_code"])
+
+                    # An authorization or validation failure is displayed as a
+                    # failed test, never as a successful zero millisecond run.
+                    page.route(
+                        "**/api/execute/test-step",
+                        lambda route: route.fulfill(
+                            status=403,
+                            content_type="application/json",
+                            body=json.dumps({"detail": "Project access denied"}),
+                        ),
+                    )
+                    page.click("#nodeInspectorDrawer button:has-text('Test')")
+                    page.wait_for_function(
+                        "() => (document.getElementById('inspectorBodyLogs')?.innerText || '').includes('Project access denied')",
+                        timeout=10000,
+                    )
+                    inspector_text = page.locator("#inspectorBodyLogs").inner_text()
+                    self.assertIn("Status: error", inspector_text)
+                    self.assertNotIn("Node tested in", inspector_text)
 
                     # Add 3rd node (Live Dashboard), persist, then test Undo & Redo buttons in UI!
                     page.evaluate(
@@ -634,6 +658,52 @@ class TestFullConnectivityAudit(unittest.TestCase):
                     redo_state = page.evaluate("async () => { const response = await projectRedo(); return { nodes: nodes.length, edges: edges.length, response }; }")
                     self.assertEqual(redo_state["response"].get("status"), "success", f"Second redo had no stored revision: {redo_state}")
                     self.assertEqual({"nodes": redo_state["nodes"], "edges": redo_state["edges"]}, {"nodes": 3, "edges": 2})
+
+                    # A real Studio user must approve an over-budget cloud
+                    # download before the durable worker run resumes.
+                    budget_state = {"resumed": False, "resume_posts": [], "dialogs": []}
+                    budget_node_id = page.evaluate("() => nodes[0].id")
+                    page.route(
+                        "**/api/jobs/run-pipeline",
+                        lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"run_id": "run_approval_e2e"})),
+                    )
+                    def _budget_run(route):
+                        if route.request.method == "POST":
+                            payload = json.loads(route.request.post_data or "{}")
+                            budget_state["resume_posts"].append(payload)
+                            budget_state["resumed"] = True
+                            route.fulfill(status=200, content_type="application/json", body=json.dumps({"status": "running", "run_id": "run_approval_e2e"}))
+                            return
+                        if budget_state["resumed"]:
+                            job = {
+                                "node_id": budget_node_id, "status": "completed", "attempt": 2,
+                                "result": {"outputs": {"data": {"metrics": {"transferred_bytes": 2 * 1024 * 1024}}}},
+                                "logs": [],
+                            }
+                            status = "completed"
+                        else:
+                            job = {
+                                "node_id": budget_node_id, "status": "waiting", "attempt": 1,
+                                "resume_token": "opaque_budget_resume_token",
+                                "result": {"outputs": {"wait": {"mode": "approval", "budget_details": {
+                                    "project_id": "e2e_browser_proj", "provider": "aws_s3", "bucket": "science-data",
+                                    "object_key": "dem/elevation.tif", "budget": "download_size", "requested_bytes": 2 * 1024 * 1024,
+                                }}}},
+                                "logs": [],
+                            }
+                            status = "waiting"
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"run_id": "run_approval_e2e", "status": status, "jobs": [job]}))
+                    page.route("**/api/jobs/run/run_approval_e2e", _budget_run)
+                    page.route("**/api/jobs/run/run_approval_e2e/resume", _budget_run)
+                    page.on("dialog", lambda dialog: (budget_state["dialogs"].append(dialog.message), dialog.accept()))
+                    page.evaluate("() => { window.__budgetRunPromise = executeWorkflow(true); }")
+                    budget_button = page.get_by_role("button", name="Approve this download")
+                    budget_button.wait_for(timeout=10000)
+                    budget_button.click()
+                    page.evaluate("() => window.__budgetRunPromise")
+                    self.assertEqual(budget_state["resume_posts"], [{"token": "opaque_budget_resume_token"}])
+                    self.assertIn("elevation.tif", budget_state["dialogs"][0])
+                    self.assertIn("2.00 MiB", budget_state["dialogs"][0])
 
                     # Execute full 3-node pipeline so OutputDashboardNode renders live dashboard
                     exec_res = page.evaluate(
@@ -698,8 +768,8 @@ class TestFullConnectivityAudit(unittest.TestCase):
             "    bad_fc = {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
             "    return {'outputs': {'result': {'geojson': bad_fc}}}\n"
         )
-        nodes = [{"id": "p1", "type": "python_process", "data": {"node_type": "python_process", "config": {"code": bad_code, "strict_verigeo": True}}}]
-        # Even if caller passes verify_verigeo=False, VeriGeo must still run and block strict invalid geometry
+        nodes = [{"id": "p1", "type": "python_process", "data": {"node_type": "python_process", "config": {"code": bad_code}}}]
+        # Even if caller passes verify_verigeo=False, VeriGeo must still run and reject invalid geometry.
         res = CaldrexaPipelineExecutor().execute_graph(nodes, [], context={"verify_verigeo": False})
         self.assertEqual(res["status"], "failed")
         self.assertIn("p1", res.get("verigeo_reports", {}))
@@ -708,15 +778,16 @@ class TestFullConnectivityAudit(unittest.TestCase):
         self.assertNotIn("secret_leak_abc", log_blob)
         self.assertIn("[REDACTED]", log_blob)
 
-        # MCP caldrexa_execute_code enforces VeriGeo and strict_verigeo
+        # MCP caldrexa_execute_code enforces VeriGeo and rejects invalid output by default.
         mcp_code = (
             "def execute_node(inputs=None, user_files=None, config=None):\n"
             "    return {'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'malformed': True}}]}\n"
         )
-        mcp_res = json.loads(mcp_server.caldrexa_execute_code(mcp_code, json.dumps({"strict_verigeo": True})))
+        mcp_res = json.loads(mcp_server.caldrexa_execute_code(mcp_code, "{}"))
         self.assertEqual(mcp_res["status"], "error")
         self.assertIn("verigeo_verification", mcp_res)
         self.assertFalse(mcp_res["verigeo_verification"]["ok"])
+        self.assertNotIn("result", mcp_res)
 
         # MCP caldrexa_train_model never returns fabricated training metrics
         train_res = json.loads(mcp_server.caldrexa_train_model("n1"))
