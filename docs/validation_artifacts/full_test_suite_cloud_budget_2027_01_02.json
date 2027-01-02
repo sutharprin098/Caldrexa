@@ -1,0 +1,36 @@
+{
+  "recorded_on": "2027-01-02",
+  "source_commit": "dba89ba",
+  "full_suite": {
+    "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102I",
+    "passed": 389,
+    "subtests_passed": 17,
+    "failed": 0,
+    "warnings": 34,
+    "duration_seconds": 329.88
+  },
+  "focused_cloud_budget_suite_after_final_worker_normalization": {
+    "command": "python -m pytest -q tests\\test_cloud_storage_budgets.py",
+    "passed": 3,
+    "failed": 0,
+    "duration_seconds": 11.12
+  },
+  "real_studio_browser_approval_e2e": {
+    "test": "tests/test_full_connectivity_audit.py::TestFullConnectivityAudit::test_real_playwright_browser_studio_e2e",
+    "passed": 1,
+    "failed": 0,
+    "duration_seconds": 72.70
+  },
+  "verified_behaviors": [
+    "Known oversized objects pause before transfer; unknown-size object streams stop at configured byte or disk caps and remove partial files.",
+    "Approval resumes only the exact paused project/provider/bucket/object and caps transfer to the approved byte count.",
+    "Untrusted workflow context cannot grant an approval override.",
+    "Cloud objects stream to project-scoped storage and partial files are removed on budget interruption.",
+    "Azure object listing consumes only the configured page instead of materializing the full listing.",
+    "The actual Studio presents the exact object and requested transfer size before authenticated run resume."
+  ],
+  "limits": [
+    "Cloud provider tests use deterministic SDK fakes; no customer credentials were available for live object downloads.",
+    "The full-suite run preceded a final three-line normalization of provider, bucket, and object-key values; all three cloud-budget tests passed after that normalization."
+  ]
+}
