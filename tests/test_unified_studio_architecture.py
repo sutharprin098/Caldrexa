@@ -210,6 +210,95 @@ def test_autonomous_self_healer_repairs_root_cause_preserves_thresholds_and_prev
         assert violation is not None and "threshold" in violation.lower()
 
 
+def test_self_healer_stops_for_budget_and_credential_setup_without_mutating_workflow():
+    node = {
+        "id": "p1",
+        "type": "processing",
+        "data": {"title": "Compute", "config": {"engine": "python", "code": "def run(inputs, config, ctx): return {}"}},
+    }
+    edges = []
+    healer = AutonomousSelfHealer()
+    normalized_node = normalize_workflow([node], edges)[0]
+
+    for project_id, error, category, guidance_fragment in (
+        ("heal_budget_gate", "ResourceBudgetExceeded: exceeds pixel budget", "resource_budget_exceeded", "approve"),
+        ("heal_credential_gate", "REPLICATE_API_TOKEN returned HTTP 401", "missing_credentials", "Secrets Vault"),
+    ):
+        reset_healing_fingerprints(project_id)
+        result = healer.diagnose_and_repair(
+            project_id=project_id,
+            nodes=[node],
+            edges=edges,
+            failed_jobs=[{"node_id": "p1", "error": error}],
+        )
+        assert result["status"] == "needs_setup"
+        assert result["can_retry"] is False
+        assert result["nodes"] == normalized_node
+        assert result["edges"] == edges
+        assert result["root_causes"][0]["category"] == category
+        assert guidance_fragment.lower() in result["guidance"].lower()
+
+
+def test_self_healer_applies_verified_minimal_repair_then_stops_repeating_failed_candidate():
+    project_id = "heal_repeated_candidate"
+    reset_healing_fingerprints(project_id)
+    nodes = [
+        {"id": "d1", "type": "data", "data": {"title": "USGS Feed", "config": {"adapter": "catalog", "source": "usgs_feeds", "collection": "all_day"}}},
+        {"id": "p1", "type": "processing", "data": {"title": "Compute", "config": {"engine": "python", "scientific_mode": False, "code": "def run(inputs, config, ctx):\n    return None\n"}}},
+        {"id": "a1", "type": "alert", "data": {"title": "Alert", "config": {"condition": "gte", "metric_key": "count", "threshold": 4.5}}},
+    ]
+    edges = [
+        {"source": "d1", "target": "p1", "sourceHandle": "data", "targetHandle": "data"},
+        {"source": "p1", "target": "a1", "sourceHandle": "result", "targetHandle": "data"},
+    ]
+    normalized_nodes, normalized_edges = normalize_workflow(nodes, edges)
+    fixed_code = (
+        "def run(inputs, config, ctx):\n"
+        "    metrics = {'count': 5}\n"
+        "    return {'outputs': {'result': {'metrics': metrics}}, 'metrics': metrics, 'summary': 'computed'}\n"
+    )
+
+    class RepairAI:
+        calls = 0
+        def is_configured(self):
+            return True
+        def chat_completion(self, *args, **kwargs):
+            self.calls += 1
+            return fixed_code
+
+    ai = RepairAI()
+    healer = AutonomousSelfHealer(ai_router=ai)
+    failure = [{"node_id": "p1", "error": "NameError: name 'metrics' is not defined", "logs": []}]
+
+    repaired = healer.diagnose_and_repair(project_id, nodes, edges, failure)
+
+    assert repaired["status"] == "fixed"
+    assert repaired["can_retry"] is True
+    assert next(n for n in repaired["nodes"] if n["id"] == "p1")["data"]["config"]["code"] == fixed_code.strip()
+    assert next(n for n in repaired["nodes"] if n["id"] == "d1") == normalized_nodes[0]
+    repaired_alert = next(n for n in repaired["nodes"] if n["id"] == "a1")
+    assert repaired_alert == normalized_nodes[2]
+    assert repaired["edges"] == normalized_edges
+    from core.nodes.base import ExecutionContext
+    from core.nodes.pipeline_nodes import ProcessingNode
+    with tempfile.TemporaryDirectory() as work_dir:
+        execution = ProcessingNode().run(
+            {"data": {"rows": [{"id": 1}]}},
+            next(n for n in repaired["nodes"] if n["id"] == "p1")["data"]["config"],
+            ExecutionContext(run_id="repair", job_id="repair", node_id="p1", work_dir=work_dir),
+        )
+    assert execution.status == "success"
+    assert execution.metrics == {"count": 5}
+
+    repeated = healer.diagnose_and_repair(project_id, repaired["nodes"], edges, failure)
+
+    assert repeated["status"] == "needs_setup"
+    assert repeated["can_retry"] is False
+    assert repeated["root_causes"][0]["category"] == "processing_configuration_repeated_after_failure"
+    assert "no unchanged ai repair was requested" in repeated["guidance"].lower()
+    assert ai.calls == 1
+
+
 def test_unified_chat_answers_questions_on_empty_canvas_without_manual_mode():
     client = TestClient(backend_server.app)
     with patch.object(backend_server.openrouter, "is_configured", return_value=True), \

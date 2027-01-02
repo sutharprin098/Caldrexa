@@ -1,0 +1,18 @@
+{
+  "date": "2027-01-02",
+  "focused_command": ".venv\\Scripts\\python.exe -m pytest -q tests/test_unified_studio_architecture.py -k self_healer",
+  "focused_result": "3 passed, 4 deselected, zero failures in 4.19 seconds",
+  "full_suite_command": ".venv\\Scripts\\python.exe -m pytest -q",
+  "full_suite_result": "410 passed, 17 subtests passed, 34 warnings, zero failures in 267.47 seconds",
+  "verified_behaviors": [
+    "synthesized repair passes the Python sandbox validator",
+    "repaired Processing code executes in the isolated Processing node and returns the expected metric",
+    "unaffected nodes, connections, and alert threshold/operator remain unchanged",
+    "a repeated failed Processing fingerprint stops before another AI synthesis call",
+    "resource-budget and missing-credential failures require setup and cannot retry silently"
+  ],
+  "limitations": [
+    "AI synthesis is deterministic and mocked; this is not live-LLM end-to-end evidence",
+    "representative production repair success rate remains unmeasured"
+  ]
+}
