@@ -438,110 +438,61 @@ def execute_pipeline(req: PipelineExecutionRequest):
 @app.post("/api/execute/test-step")
 def execute_test_step(req: TestStepRequest):
     from core.log_redaction import redact_log_message
-    from core.verigeo.runtime import VeriGeoRuntimeMiddleware
-    node = req.node
-    node_data = node.get("data", {})
-    py_code = node_data.get("generated_code")
-    config = node_data.get("config", {})
     start = time.time()
-    logs: List[str] = []
+    node = dict(req.node or {})
     node_id = str(node.get("id") or "test")
     try:
-        gas_agent_id = node_data.get('gas_agent') or node.get('gas_agent')
-        if gas_agent_id or node.get('type') == 'gas_agent' or node_data.get('category') == 'GAS':
-            from core.gas_bridge import CaldrexaGasBridge
-            bridge = CaldrexaGasBridge()
-            aid = gas_agent_id or node_data.get('agent_id') or "spatial_analysis_agent"
-            instructions = node_data.get('instructions') or node_data.get('title') or "Execute spatial task"
-            gas_res = bridge.execute_gas_task(aid, instructions, config)
-            gas_res, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(node_id, gas_res)
-            duration_ms = round((time.time() - start) * 1000, 1)
-            invalid_output = not vr.ok
-            return {
-                "status": "failed" if invalid_output else "success",
-                "duration_ms": duration_ms,
-                "output": {} if invalid_output else gas_res,
-                "verigeo_verification": vr.to_dict(),
-                "error": ("; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed.") if invalid_output else None,
-            }
-
-        node_type = node_data.get("node_type") or node.get("type")
-        from core.nodes.base import ExecutionContext, NodeRegistry
-        import core.nodes.pipeline_nodes  # ensure nodes are registered
-        # Resolve legacy node identifiers through the canonical migration map.
-        # The UI catalog stays limited to six nodes while old projects and
-        # one-node test runs still execute through the universal implementation.
-        base_node_cls = NodeRegistry.get(node_type) if node_type else None
-        if base_node_cls is not None:
-            base_node = base_node_cls()
-            ctx = ExecutionContext(
-                job_id="test_step",
-                run_id=f"test_{int(time.time())}",
-                node_id=node_id,
-                work_dir=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tmp_test"),
-                log_fn=lambda lvl, msg: logs.append(redact_log_message(f"[{lvl}] {msg}")),
-            )
-            node_res = base_node.run(req.input_data or {}, config, ctx)
-            verified_outputs, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(
-                node_id, node_res.outputs
-            )
-            duration_ms = round((time.time() - start) * 1000, 1)
-            status_val = node_res.status
-            err_val = node_res.error
-            if not vr.ok and status_val in {"success", "completed"}:
-                status_val = "failed"
-                err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
-            return {
-                "status": status_val,
-                "duration_ms": duration_ms,
-                "output": {} if not vr.ok else verified_outputs,
-                "preview": node_res.preview,
-                "metrics": node_res.metrics,
-                "summary": node_res.summary,
-                "verigeo_verification": vr.to_dict(),
-                "logs": logs,
-                "error": redact_log_message(err_val) if err_val else None,
-            }
-
-        if py_code:
-            res = compiler.execute_custom_code(
-                python_code=py_code,
-                runtime_inputs=req.input_data or {},
-                config=config
-            )
-        else:
-            title = node_data.get("title") or node.get("id", "Node")
-            synth = compiler.synthesize_autonomous_node(title)
-            res = compiler.execute_custom_code(
-                python_code=synth["generated_code"],
-                runtime_inputs=req.input_data or {},
-                config=config
-            )
-        verified_out, vr = VeriGeoRuntimeMiddleware(repair_policy="safe").verify_and_repair_node_output(
-            node_id, res.get("result", {})
+        # Studio node tests use the same DAG executor, code sandbox, budgets,
+        # and mandatory VeriGeo path as full workflow runs.
+        node_data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        node.setdefault("type", node_data.get("node_type") or "")
+        execution = pipeline_executor.execute_graph(
+            [node],
+            [],
+            context={
+                "initial_inputs": req.input_data or {},
+                "work_dir": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "runs"),
+                "max_retries": 0,
+                "max_parallel_workers": 1,
+                "mode": "agent",
+                "include_previews": True,
+            },
         )
         duration_ms = round((time.time() - start) * 1000, 1)
-        status_val = res.get("status", "success")
-        err_val = res.get("error")
-        if not vr.ok and status_val in {"success", "completed"}:
-            status_val = "error"
-            err_val = "; ".join(f.message for f in vr.errors) or "VeriGeo scientific verification failed."
+        log_entry = next((item for item in execution.get("logs", []) if item.get("node_id") == node_id), {})
+        verification = (execution.get("verigeo_reports") or {}).get(node_id)
+        output = (execution.get("results") or {}).get(node_id, {})
+        verified = verification.get("ok", True) if isinstance(verification, dict) else True
+        execution_status = execution.get("status")
+        status_val = "success" if execution_status == "success" else ("waiting" if execution_status == "waiting" else ("failed" if not verified else "error"))
+        err_val = log_entry.get("error") or execution.get("error")
+        if not verified and not err_val:
+            errors = verification.get("errors", []) if isinstance(verification, dict) else []
+            err_val = "; ".join(str(item.get("message") or item) for item in errors) or "VeriGeo scientific verification failed."
+        safe_logs = []
+        for item in log_entry.get("logs", []) or []:
+            if isinstance(item, dict):
+                safe_logs.append(redact_log_message(f"[{item.get('level', 'info')}] {item.get('message', '')}"))
+            else:
+                safe_logs.append(redact_log_message(item))
         return {
             "status": status_val,
             "duration_ms": duration_ms,
-            "output": {} if not vr.ok else verified_out,
-            "verigeo_verification": vr.to_dict(),
+            "output": output if verified and status_val == "success" else {},
+            "preview": log_entry.get("preview"),
+            "metrics": log_entry.get("metrics", {}),
+            "summary": log_entry.get("summary", ""),
+            "logs": safe_logs,
+            "verigeo_verification": verification,
             "error": redact_log_message(err_val) if err_val else None,
         }
     except Exception as e:
-        import traceback
-        logs.extend(redact_log_message(line) for line in traceback.format_exc().rstrip().splitlines())
         return {
             "status": "error",
             "duration_ms": round((time.time() - start) * 1000, 1),
             "error": redact_log_message(str(e)),
             "output": {},
-            "logs": logs,
+            "logs": [],
         }
 
 

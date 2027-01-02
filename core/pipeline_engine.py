@@ -101,7 +101,7 @@ class CaldrexaPipelineExecutor:
                 return node_id, {"node_id": node_id, "node_title": node_title, "status": "skipped", "summary": "Node disabled", "timestamp": time.strftime("%H:%M:%S")}, None, False, False, None
 
             incoming = [e for e in edges if e.get("target") == node_id]
-            input_data, has_active_binding = self._gather_inputs(node_id, incoming, results, skipped_nodes)
+            input_data, has_active_binding = self._gather_inputs(node_id, incoming, results, skipped_nodes, context)
             if incoming and not has_active_binding:
                 skipped_nodes.add(node_id)
                 return node_id, {"node_id": node_id, "node_title": node_title, "status": "skipped", "summary": "Skipped inactive conditional branch", "timestamp": time.strftime("%H:%M:%S")}, None, False, False, None
@@ -310,6 +310,8 @@ class CaldrexaPipelineExecutor:
             if node_res.status != "success":
                 raise RuntimeError(node_res.error or f"Node '{node_title}' failed")
             log_entry.update({"summary": node_res.summary, "metrics": node_res.metrics})
+            if context.get("include_previews"):
+                log_entry["preview"] = node_res.preview
             return node_res.outputs
         gas_agent_id = node_data.get("gas_agent") or node.get("gas_agent")
         if gas_agent_id or node.get("type") == "gas_agent":
@@ -380,12 +382,20 @@ class CaldrexaPipelineExecutor:
         incoming_edges: List[Dict[str, Any]],
         results: Dict[str, Any],
         skipped_nodes: Set[str],
+        context: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Dict[str, Any], bool]:
         from core.nodes.base import merge_input_values
 
+        # A one-node Studio test can supply explicit input values without
+        # inventing a synthetic upstream node. Seed values apply only to graph
+        # roots; connected nodes continue to receive data from their edges.
         inputs: Dict[str, Any] = {}
+        if not incoming_edges:
+            seed_inputs = (context or {}).get("initial_inputs")
+            if isinstance(seed_inputs, dict):
+                inputs.update(seed_inputs)
         upstream: Dict[str, Any] = {}
-        has_active_binding = False
+        has_active_binding = bool(inputs)
         for edge in incoming_edges:
             src_id = edge.get("source")
             if src_id in skipped_nodes or src_id not in results:
