@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 03:24 UTC**.
+Last updated: **2027-01-02 03:36 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -12,7 +12,8 @@ Last updated: **2027-01-02 03:24 UTC**.
 - Studio defines the six user-facing universal classes: Trigger, Data, Processing, Logic, Storage, and Output. A local 50-node/72-edge DAG completed successfully: 45 nodes executed, 5 conditional branches skipped, 9.968 seconds. Evidence: [`production_validation_summary.json`](validation_artifacts/production_validation_summary.json).
 - The full repository suite passed **377 tests, 17 subtests, 34 warnings, 0 failures** in 242.90 seconds. Evidence: [`full_test_suite_final_2027_01_01.json`](validation_artifacts/full_test_suite_final_2027_01_01.json).
 - Local API and browser validation passed the recorded routes and scenarios. This does **not** prove every backend endpoint or every provider path has exhaustive end-to-end coverage. The deployed public API requirement is currently unmet (see Deployment and CI).
-- Follow-up audits fixed four concrete gaps on the development branch: the background worker now fails closed if mandatory VeriGeo raises (81bcb44; focused fail-closed test and existing worker-path connectivity test passed); COG manifests now report measured HTTP range bytes (dfaa3b0; 12 focused tests passed); Crossref JATS abstracts now feed literature relevance ranking (1650031; 17 literature tests passed); and the Studio guided tour now reflects six universal nodes and unified chat (311ac8; 5 architecture tests passed). These targeted checks do not establish full requirement coverage.
+- Follow-up audits fixed four concrete gaps on the development branch: the background worker now fails closed if mandatory VeriGeo raises (81bcb44; focused fail-closed test and existing worker-path connectivity test passed); COG manifests now report measured HTTP range bytes (dfaa3b0; 12 focused tests passed); Crossref JATS abstracts now feed literature relevance ranking (1650031; 17 literature tests passed); and the Studio guided tour now reflects six universal nodes and unified chat (b311ac8; 5 architecture tests passed). These targeted checks do not establish full requirement coverage.
+- The complete repository suite was rerun at commit cfd2ddc after those changes: 379 passed, 17 subtests, 34 warnings, zero failures in 286.87 seconds. Evidence: [full_test_suite_followup_2027_01_02.json](validation_artifacts/full_test_suite_followup_2027_01_02.json).
 
 ## Browser, conversational editing, and execution
 

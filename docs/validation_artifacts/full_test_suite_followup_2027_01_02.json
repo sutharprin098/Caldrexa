@@ -1,0 +1,13 @@
+{
+  "timestamp_utc": "2027-01-02T03:34:05Z",
+  "git_commit": "cfd2ddc",
+  "command": "python -m pytest -q",
+  "python": "3.11.15 project venv",
+  "exit_code": 0,
+  "passed": 379,
+  "failed": 0,
+  "subtests": 17,
+  "warnings": 34,
+  "duration_s": 286.87,
+  "scope": "Entire repository suite after measured COG range transfer accounting, Crossref abstract ranking, Studio onboarding alignment, and fail-closed handling for worker VeriGeo exceptions."
+}
