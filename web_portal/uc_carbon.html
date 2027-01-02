@@ -7,181 +7,233 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Climate &amp; Carbon MRV — Caldrexa AI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Climate & Carbon — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; overflow-x: hidden; }
-    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
-    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+    html, body { scroll-behavior: smooth; overflow-x: hidden; }
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
+    .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.025em; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
     .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
     .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
+    .nav-link-anim { position: relative; }
+    .nav-link-anim::after {
+      content: ''; position: absolute; left: 0; bottom: -3px; width: 100%; height: 1.5px;
+      background: #0f172a; transform: scaleX(0); transform-origin: left;
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .nav-link-anim:hover::after { transform: scaleX(1); }
+    .reveal {
+      opacity: 0; transform: translate3d(0, 18px, 0);
+      transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: opacity, transform;
+    }
+    .reveal.in { opacity: 1; transform: translate3d(0, 0, 0); }
+    @keyframes flowDash { to { stroke-dashoffset: -24; } }
+    .anim-flow { stroke-dasharray: 4 6; animation: flowDash 1.8s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+      .reveal { opacity: 1 !important; transform: none !important; }
+    }
   </style>
-  <!-- Vercel Web Analytics -->
-  <script>
-    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-  </script>
+  <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
-  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+<body class="antialiased min-h-screen flex flex-col bg-white text-slate-900 selection:bg-slate-900 selection:text-white">
+
+  <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
-        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA AI</span>
+        <img src="/logo.png" alt="Caldrexa AI" class="w-8 h-8 object-cover border border-slate-200" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
-      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
-        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-slate-600">
         <div class="relative nav-dropdown py-3">
-          <button type="button" class="text-white font-bold flex items-center gap-1.5 uppercase cursor-pointer"><span>Solutions</span><span class="text-[10px]">&#9662;</span></button>
-          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
-            <a href="/carbon" class="block px-3 py-2 text-xs font-bold bg-white text-black">Climate &amp; Carbon</a>
-            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
-            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
-            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
-            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
-            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
-            <div class="border-t border-white/15 my-1"></div>
-            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          <button type="button" class="text-slate-900 font-bold flex items-center gap-1.5 uppercase cursor-pointer">
+            <span>Solutions</span><span class="text-[10px]">&#9662;</span>
+          </button>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-white shadow-lg border border-slate-200 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs font-bold bg-slate-900 text-white">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Custom GIS Automation</a>
+            <div class="border-t border-slate-200 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-slate-900 hover:bg-slate-900 hover:text-white transition">All Solutions &rarr;</a>
           </div>
         </div>
-        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
-        <a href="/download" class="hover:text-white transition">Download</a>
-        <a href="/pricing" class="hover:text-white transition">Pricing</a>
-        <a href="/contact" class="hover:text-white transition">Contact</a>
+        <a href="/docs" class="nav-link-anim hover:text-slate-900 transition">Docs</a>
+        <a href="/download" class="nav-link-anim hover:text-slate-900 transition">Download</a>
+        <a href="/pricing" class="nav-link-anim hover:text-slate-900 transition">Pricing</a>
+        <a href="/about" class="nav-link-anim hover:text-slate-900 transition">About</a>
       </nav>
-      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+      <a href="/download" class="mono text-[11px] uppercase tracking-wider border border-slate-900 rounded-lg px-4 py-2 text-slate-900 hover:bg-slate-900 hover:text-white transition whitespace-nowrap">Download</a>
     </div>
   </header>
 
-  <main class="max-w-5xl w-full mx-auto px-5 md:px-10 py-14 space-y-12 flex-1">
-    <div class="flex items-center justify-between border-b border-white/20 pb-4">
-      <a href="/" class="mono text-xs uppercase tracking-wider text-white/70 hover:text-white">&larr; Back to Home</a>
-      <span class="mono text-xs uppercase tracking-widest text-white/50">CASE STUDY 01 // CLIMATE &amp; CARBON MRV</span>
-    </div>
+  <main class="max-w-[1280px] w-full mx-auto px-5 md:px-10 py-14 md:py-20 space-y-20 md:space-y-24 flex-1">
 
-    <!-- Article Header -->
-    <article class="space-y-10">
-      <header class="space-y-5">
-        <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase inline-block">CLIMATE &amp; METHANE (CH4) MRV</span>
-        <h1 class="font-display text-3xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight leading-[1.02]">
-          Facility Emissions &amp; Sentinel-2 Methane Plume Tracking
+    <!-- 1. SOLUTION HERO -->
+    <section class="space-y-10 reveal">
+      <div class="max-w-4xl space-y-5">
+        <div class="mono text-xs uppercase tracking-widest text-slate-500">Solutions / Climate & Carbon</div>
+        <h1 class="font-display text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.02] text-slate-900">
+          Automate emissions tracking and carbon monitoring.
         </h1>
-        <p class="text-base md:text-lg text-white/75 leading-relaxed max-w-3xl">
-          Industrial methane leaks, fugitive refinery emissions, and biomass carbon shifts often go unverified between annual self-reported audits. Caldrexa automates end-to-end Measurement, Reporting, and Verification (MRV) by pairing verified facility inventories with multi-temporal Short-Wave Infrared (SWIR) satellite inversion inside a single reproducible workflow.
+        <p class="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
+          Caldrexa AI enables environmental teams to build automated workflows that combine satellite spectral imagery with facility inventories to monitor methane plumes and land carbon shifts.
         </p>
-        <div class="grid grid-cols-2 sm:grid-cols-4 border-t border-l border-white/25 text-xs mono">
-          <div class="p-4 border-r border-b border-white/25 bg-[#0a0a0a]"><div class="text-white/50 text-[10px]">SENSORS</div><div class="font-bold mt-1">Sentinel-2 L2A (B11/B12)</div></div>
-          <div class="p-4 border-r border-b border-white/25 bg-[#0a0a0a]"><div class="text-white/50 text-[10px]">INVENTORY</div><div class="font-bold mt-1">Climate TRACE v6 API</div></div>
-          <div class="p-4 border-r border-b border-white/25 bg-[#0a0a0a]"><div class="text-white/50 text-[10px]">MONITORING ZONE</div><div class="font-bold mt-1">15 km Facility Buffer</div></div>
-          <div class="p-4 border-r border-b border-white/25 bg-[#0a0a0a]"><div class="text-white/50 text-[10px]">METHODOLOGY</div><div class="font-bold mt-1">Ehret et al. (IGARSS)</div></div>
-        </div>
-      </header>
+      </div>
 
-      <div class="border border-white/25 bg-black">
-        <img src="/media/uc_carbon.jpg" alt="Sentinel-2 Methane Plume Monitoring" class="w-full h-72 md:h-[420px] object-cover" />
-        <div class="px-5 py-3 border-t border-white/20 flex flex-wrap justify-between gap-2 mono text-[11px] text-white/60">
-          <span>FIG 01 // SWIR METHANE PLUME OVERLAY ON INDUSTRIAL CORRIDOR</span>
-          <span>BANDS: 1610 NM (B11) / 2190 NM (B12)</span>
+      <div class="w-full aspect-[16/8] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+        <img data-scroll-zoom="1.08" src="/media/uc_carbon.jpg" alt="Satellite Methane & Carbon Monitoring" class="w-full h-full object-cover will-change-transform" />
+      </div>
+    </section>
+
+    <!-- 2. CHALLENGE & WORKFLOW AUTOMATION -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center border-t border-slate-200 pt-14 md:pt-18 reveal">
+      <div class="lg:col-span-6 space-y-8">
+        <div class="space-y-3">
+          <div class="mono text-xs uppercase tracking-widest text-slate-500">The Challenge</div>
+          <p class="text-sm sm:text-base text-slate-700 leading-relaxed">Industrial methane leaks and land-use carbon changes often go undetected between periodic manual audits. Gathering multi-temporal satellite scenes, aligning facility boundaries, and running spectral calculations manually slows down reporting.</p>
+        </div>
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="mono text-xs uppercase tracking-widest text-slate-500">Automated Workflow</div>
+          <p class="text-sm sm:text-base text-slate-700 leading-relaxed">Within Caldrexa AI's visual development environment, teams connect satellite imagery feeds, facility boundary files, and spectral processing scripts into a single scheduled workflow that updates automatically.</p>
         </div>
       </div>
 
-      <!-- Section 1: The Challenge -->
-      <section class="space-y-4 border-t border-white/20 pt-8">
-        <div class="mono text-xs uppercase tracking-widest text-white/50">01 // THE OPERATIONAL CHALLENGE</div>
-        <h2 class="font-display text-2xl md:text-3xl font-bold uppercase">Why Annual Carbon Audits Miss Real-Time Plumes</h2>
-        <p class="text-sm md:text-base text-white/75 leading-relaxed">
-          Methane (<span class="mono text-white">CH4</span>) has over 80 times the warming potential of carbon dioxide over a 20-year horizon, yet most facility inventories rely on static emission factors rather than direct atmospheric observation. Traditional remote-sensing workflows require downloading gigabytes of raw satellite scenes, manually selecting cloud-free reference dates, writing custom raster regression scripts, and stitching separate web maps just to inspect a single plant.
-        </p>
-        <p class="text-sm md:text-base text-white/75 leading-relaxed">
-          Caldrexa eliminates that fragmentation. Every data fetch, spectral ratio calculation, and plume inversion step lives as an inspectable node in one visual graph—executing on-prem on your workstation or deploying as an automated cloud observatory.
-        </p>
-      </section>
+      <!-- Solution-Specific Animated Monochrome Workflow -->
+      <div class="lg:col-span-6">
+        <div class="border border-slate-200 rounded-2xl bg-slate-50 p-6 sm:p-8">
+          <svg class="w-full h-auto" viewBox="0 0 560 220" fill="none">
+            <path d="M 156 62 C 210 62, 210 110, 260 110" stroke="#64748b" stroke-width="1.5" class="anim-flow" />
+            <path d="M 156 158 C 210 158, 210 110, 260 110" stroke="#64748b" stroke-width="1.5" class="anim-flow" />
+            <path d="M 384 110 L 424 110" stroke="#0f172a" stroke-width="1.8" class="anim-flow" />
 
-      <!-- Section 2: 4-Stage Pipeline -->
-      <section class="space-y-6 border-t border-white/20 pt-8">
-        <div class="mono text-xs uppercase tracking-widest text-white/50">02 // END-TO-END PIPELINE ARCHITECTURE</div>
-        <h2 class="font-display text-2xl md:text-3xl font-bold uppercase">How Caldrexa Executes Carbon &amp; CH4 Inversion</h2>
+            <rect x="16" y="34" width="140" height="56" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" />
+            <text x="86" y="66" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="600" fill="#0f172a">Satellite SWIR</text>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 border-t border-l border-white/25">
-          <div class="p-6 border-r border-b border-white/25 bg-[#0a0a0a] space-y-2.5">
-            <div class="mono text-xs font-bold uppercase text-white">STEP 01 // FACILITY BASELINE &amp; BUFFERING</div>
-            <p class="text-xs md:text-sm text-white/70 leading-relaxed">
-              The workflow queries the Climate TRACE v6 API for target industrial assets—steel plants, refineries, coal mines, and power stations—extracting historical <span class="mono text-white">CO2e</span> and <span class="mono text-white">CH4</span> baselines and generating a georeferenced 15 km monitoring perimeter.
-            </p>
-          </div>
-          <div class="p-6 border-r border-b border-white/25 bg-[#0a0a0a] space-y-2.5">
-            <div class="mono text-xs font-bold uppercase text-white">STEP 02 // MULTI-TEMPORAL SWIR INGEST</div>
-            <p class="text-xs md:text-sm text-white/70 leading-relaxed">
-              A STAC Data node automatically filters Sentinel-2 L2A scenes (&lt;15% cloud cover) from Planetary Computer, pulling aligned <span class="mono text-white">B11</span> (1610 nm reference band) and <span class="mono text-white">B12</span> (2190 nm strong methane absorption band) rasters across multiple dates.
-            </p>
-          </div>
-          <div class="p-6 border-r border-b border-white/25 bg-[#0a0a0a] space-y-2.5">
-            <div class="mono text-xs font-bold uppercase text-white">STEP 03 // LEAST-SQUARES SURFACE REGRESSION</div>
-            <p class="text-xs md:text-sm text-white/70 leading-relaxed">
-              Inside the Python node, Caldrexa computes the log reflectance ratio <span class="mono text-white">I_t = log(B12 / B11)</span> and solves a multi-date least-squares regression over prior clean acquisitions to reconstruct a methane-free surface background without manual tuning.
-            </p>
-          </div>
-          <div class="p-6 border-r border-b border-white/25 bg-[#0a0a0a] space-y-2.5">
-            <div class="mono text-xs font-bold uppercase text-white">STEP 04 // BEER-LAMBERT PLUME TIMELINE</div>
-            <p class="text-xs md:text-sm text-white/70 leading-relaxed">
-              Attenuation residuals are inverted via solar and viewing airmass factor (&gamma;) into excess <span class="mono text-white">CH4 (ppb)</span> and plume footprint (<span class="mono text-white">km&sup2;</span>), publishing an interactive date-scrubber map and automated threshold alerts.
-            </p>
-          </div>
-        </div>
-      </section>
+            <rect x="16" y="130" width="140" height="56" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" />
+            <text x="86" y="162" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="600" fill="#0f172a">Facility Polygons</text>
 
-      <!-- Section 3: Technical Specs & Outputs -->
-      <section class="space-y-6 border-t border-white/20 pt-8">
-        <div class="mono text-xs uppercase tracking-widest text-white/50">03 // DELIVERABLES &amp; VERIFICATION</div>
-        <h2 class="font-display text-2xl md:text-3xl font-bold uppercase">Audit-Ready Outputs &amp; Vegetation MRV</h2>
-        <p class="text-sm md:text-base text-white/75 leading-relaxed">
-          Beyond industrial methane, the same Caldrexa pipeline pattern supports forestry and blue-carbon mangrove MRV—combining Sentinel-2 NDVI/NDWI indices, canopy height rasters, and multi-year deforestation deltas into verifiable GeoJSON polygons and KPI dossiers for compliance reporting.
-        </p>
-        <div class="border border-white/25 bg-[#0a0a0a] divide-y divide-white/15 text-xs mono">
-          <div class="p-4 flex flex-col sm:flex-row sm:justify-between gap-2"><span class="text-white/50 uppercase">Spatial Outputs</span><span class="text-white font-bold">GeoJSON Plume Masks, GeoTIFF Flux Rasters, Operational Observatory</span></div>
-          <div class="p-4 flex flex-col sm:flex-row sm:justify-between gap-2"><span class="text-white/50 uppercase">Alert Triggers</span><span class="text-white font-bold">Excess CH4 (ppb) &amp; Plume Area (km&sup2;) Webhook / Email Alerts</span></div>
-          <div class="p-4 flex flex-col sm:flex-row sm:justify-between gap-2"><span class="text-white/50 uppercase">Execution Mode</span><span class="text-white font-bold">On-Prem Workstation Python + Optional 24&times;7 Render Cloud Twin</span></div>
-        </div>
-      </section>
+            <rect x="252" y="78" width="132" height="64" rx="12" fill="#ffffff" stroke="#0f172a" stroke-width="1.8" />
+            <text x="318" y="114" text-anchor="middle" font-family="'Outfit', sans-serif" font-size="12" font-weight="700" fill="#0f172a">Spectral Model</text>
 
-      <!-- CTA -->
-      <div class="border border-white/25 bg-white text-black p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div class="space-y-1.5">
-          <div class="mono text-xs uppercase font-bold text-black/60">BUILD THIS PIPELINE IN CALDREXA</div>
-          <div class="font-display text-2xl font-bold uppercase">Run Carbon &amp; Methane MRV On-Prem</div>
-        </div>
-        <div class="flex flex-wrap gap-3 shrink-0">
-          <a href="/download" class="mono text-xs uppercase tracking-wider font-bold px-6 py-3.5 bg-black text-white hover:bg-black/85 transition">Download Studio &rarr;</a>
-          <a href="/ews" class="mono text-xs uppercase tracking-wider font-bold px-6 py-3.5 border border-black text-black hover:bg-black hover:text-white transition">Next: Early Warning &rarr;</a>
+            <rect x="424" y="78" width="120" height="64" rx="12" fill="#0f172a" />
+            <text x="484" y="114" text-anchor="middle" font-family="'Outfit', sans-serif" font-size="12" font-weight="700" fill="#ffffff">Emissions Layer</text>
+          </svg>
         </div>
       </div>
-    </article>
+    </section>
+
+    <!-- 3. DATA TO VISUALIZATION -->
+    <section class="space-y-8 border-t border-slate-200 pt-14 md:pt-18 reveal">
+      <div class="space-y-2">
+        <div class="mono text-xs uppercase tracking-widest text-slate-500">How It Works</div>
+        <h2 class="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">From raw spatial data to visual insight.</h2>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div class="p-6 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2">
+          <div class="font-display text-base font-bold text-slate-900">Collect</div>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">Ingest multispectral satellite imagery and facility location polygons on a recurring schedule.</p>
+        </div>
+        <div class="p-6 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2">
+          <div class="font-display text-base font-bold text-slate-900">Process</div>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">Clip imagery to monitoring zones, mask cloud cover, and align spatial coordinate systems.</p>
+        </div>
+        <div class="p-6 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2">
+          <div class="font-display text-base font-bold text-slate-900">Analyze</div>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">Compute short-wave infrared ratios and temporal baselines to isolate anomalous plumes.</p>
+        </div>
+        <div class="p-6 border border-slate-200 rounded-2xl bg-slate-50/70 space-y-2">
+          <div class="font-display text-base font-bold text-slate-900">Visualize</div>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">Publish interactive spatial layers, time-series charts, and structured GeoJSON reports.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. APPLICATIONS & EXPECTED OUTPUTS -->
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-10 border-t border-slate-200 pt-14 md:pt-18 reveal">
+      <div class="space-y-4">
+        <div class="mono text-xs uppercase tracking-widest text-slate-500">Practical Applications</div>
+        <ul class="space-y-3 text-sm text-slate-700">
+          <li class="pb-3 border-b border-slate-200">Routine monitoring of industrial corridors and energy infrastructure</li>
+          <li class="pb-3 border-b border-slate-200">Forestry and land-cover carbon stock change tracking</li>
+          <li class="pb-3 border-b border-slate-200">Automated anomaly alerts for environmental compliance teams</li>
+        </ul>
+      </div>
+      <div class="space-y-4">
+        <div class="mono text-xs uppercase tracking-widest text-slate-500">Expected Outputs</div>
+        <ul class="space-y-3 text-sm text-slate-700">
+          <li class="pb-3 border-b border-slate-200">Georeferenced plume and change-detection masks</li>
+          <li class="pb-3 border-b border-slate-200">Interactive map views with facility-level time series</li>
+          <li class="pb-3 border-b border-slate-200">Exportable GeoJSON, GeoTIFF, and tabular summaries</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 5. NEXT STEP -->
+    <section class="border-t border-slate-200 pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-6 reveal">
+      <div class="space-y-1">
+        <h3 class="font-display text-xl sm:text-2xl font-bold text-slate-900">Build this workflow in Caldrexa AI</h3>
+        <p class="text-sm text-slate-600">Explore documentation or download the studio to get started.</p>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <a href="/docs" class="px-5 py-2.5 border border-slate-300 rounded-lg mono text-xs uppercase tracking-wider text-slate-900 hover:border-slate-900 transition">Documentation</a>
+        <a href="/download" class="px-5 py-2.5 bg-slate-900 text-white rounded-lg mono text-xs uppercase font-bold tracking-wider hover:bg-slate-800 transition">Download Studio &rarr;</a>
+      </div>
+    </section>
+
   </main>
 
-  <footer class="bg-white text-black border-t border-black/15">
-    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
-        <div class="lg:col-span-5 space-y-4">
-          <div class="flex items-center gap-3"><img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" /><span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA AI</span></div>
-          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">ENTERPRISE GIS STUDIO &bull; CLOUD-READY TWINS</div>
-          <p class="text-xs text-black/65 max-w-sm leading-relaxed">On-Prem-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
-        </div>
-        <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
-          <div class="space-y-3"><div class="mono font-bold uppercase tracking-wider text-black">Platform</div><ul class="space-y-2 text-black/70"><li><a href="/#workspace" class="hover:text-black transition">Studio</a></li><li><a href="/download" class="hover:text-black transition">Download</a></li><li><a href="/pricing" class="hover:text-black transition">Pricing</a></li></ul></div>
-          <div class="space-y-3"><div class="mono font-bold uppercase tracking-wider text-black">Solutions</div><ul class="space-y-2 text-black/70"><li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li><li><a href="/ews" class="hover:text-black transition">Early Warning</a></li><li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li><li><a href="/environment" class="hover:text-black transition">Environment</a></li><li><a href="/energy" class="hover:text-black transition">Energy</a></li><li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li></ul></div>
-          <div class="space-y-3"><div class="mono font-bold uppercase tracking-wider text-black">Resources</div><ul class="space-y-2 text-black/70"><li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
-              <li><a href="/contact" class="hover:text-black transition">Contact Us</a></li><li><a href="/account" class="hover:text-black transition">Account</a></li><li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li></ul></div>
-          <div class="space-y-3"><div class="mono font-bold uppercase tracking-wider text-black">Legal</div><ul class="space-y-2 text-black/70"><li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li><li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li><li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li></ul></div>
-        </div>
-      </div>
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
-        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
-        <div class="flex items-center gap-6"><a href="/privacy" class="hover:text-black transition">PRIVACY</a><a href="/terms" class="hover:text-black transition">TERMS</a><a href="/cookies" class="hover:text-black transition">COOKIES</a></div>
+  <footer class="bg-slate-50 text-slate-900 border-t border-slate-200">
+    <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-slate-600">
+      <div>&copy; 2027 CALDREXA AI. ALL RIGHTS RESERVED.</div>
+      <div class="flex flex-wrap items-center gap-6">
+        <a href="/" class="hover:text-slate-900 transition">HOME</a>
+        <a href="/use-cases" class="hover:text-slate-900 transition">SOLUTIONS</a>
+        <a href="/docs" class="hover:text-slate-900 transition">DOCS</a>
+        <a href="/privacy" class="hover:text-slate-900 transition">PRIVACY</a>
+        <a href="/terms" class="hover:text-slate-900 transition">TERMS</a>
       </div>
     </div>
   </footer>
+
+  <script>
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+    }, { threshold: 0.08 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+    (function initSolutionScrollZoom() {
+      const zoomEls = Array.from(document.querySelectorAll('[data-scroll-zoom]'));
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion || !zoomEls.length) return;
+      let ticking = false;
+      function update() {
+        const vh = window.innerHeight || 800;
+        for (const img of zoomEls) {
+          const rect = img.getBoundingClientRect();
+          if (rect.bottom < -100 || rect.top > vh + 100) continue;
+          const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh + rect.height)));
+          const maxZ = parseFloat(img.dataset.scrollZoom || '1.08');
+          img.style.transform = `scale(${(1.0 + progress * (maxZ - 1.0)).toFixed(4)})`;
+        }
+        ticking = false;
+      }
+      window.addEventListener('scroll', () => {
+        if (!ticking) { ticking = true; requestAnimationFrame(update); }
+      }, { passive: true });
+      update();
+    })();
+  </script>
+  <script src="/cursor.js" defer></script>
 </body>
 </html>

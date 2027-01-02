@@ -269,6 +269,11 @@ def health():
     return {"status": "ok", "service": "caldrexa-web-auth", "supabase_configured": bool(url and key)}
 
 
+@app.get("/cursor.js")
+def cursor_js():
+    return _serve_static_asset(BASE_DIR / "cursor.js", media_type="application/javascript")
+
+
 @app.get("/logo.png")
 def logo_png():
     return _serve_static_asset(BASE_DIR / "logo.png")
