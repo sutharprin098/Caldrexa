@@ -1,0 +1,33 @@
+{
+  "recorded_on": "2027-01-02",
+  "source_commit": "f0b9c8f",
+  "environment": "Fresh CPython 3.11.15 environment installed from requirements.txt, with pip-audit 2.10.1 added for validation.",
+  "tracked_file_secret_scan": {
+    "command": "python scripts/security_audit.py",
+    "result": "passed"
+  },
+  "requirements_dependency_scan": {
+    "command": "python scripts/security_audit.py",
+    "result": "No known vulnerabilities found, 1 ignored",
+    "ignored_advisory": "CVE-2026-137940",
+    "policy": "Temporary ImageMath-only mitigation; not a fixed dependency."
+  },
+  "installed_environment_scan": {
+    "command": "pip-audit --local",
+    "exit_code": 1,
+    "findings": [
+      {
+        "package": "Pillow",
+        "version": "13.0.0",
+        "id": "CVE-2026-137940",
+        "aliases": ["GHSA-rr9w-vmjp-9cg9"],
+        "fix_versions": []
+      }
+    ]
+  },
+  "references": [
+    "https://pypi.org/project/pillow/",
+    "https://github.com/advisories/GHSA-rr9w-vmjp-9cg9"
+  ],
+  "release_gate": "open"
+}
