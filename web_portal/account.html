@@ -388,9 +388,6 @@
       btn.textContent = 'Copied!';
       if (statusEl) { statusEl.textContent = 'Copied to clipboard.'; statusEl.className = 'mono text-[11px] text-emerald-700 min-h-[16px]'; }
       setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
-    });
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
     }
 
     async function saveProfile(btn) {
@@ -442,25 +439,6 @@
       } catch (e) {
         alert('Network error. Please try again.');
         if (btn) { btn.dataset.busy = '0'; btn.disabled = false; btn.textContent = 'Delete My Account'; }
-      }
-    }
-
-    loadAccount();
-    }
-
-    async function logout() {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      window.location.href = '/';
-    }
-
-    async function deleteOwnAccount() {
-      if (!confirm('Are you sure you want to permanently delete your Caldrexa account? This cannot be undone.')) return;
-      const r = await fetch('/api/account', { method: 'DELETE' });
-      if (r.ok) {
-        localStorage.removeItem('caldrexa_cookie_consent');
-        window.location.href = '/';
-      } else {
-        alert('Could not delete account. Please try again.');
       }
     }
 
