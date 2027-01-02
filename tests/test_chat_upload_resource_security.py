@@ -70,3 +70,36 @@ def test_chat_attachment_paths_cannot_cross_project_or_exceed_image_budget(tmp_p
     with pytest.raises(HTTPException) as count_limited:
         server._validate_chat_attachments(too_many)
     assert count_limited.value.status_code == 413
+
+
+def test_substudio_upload_is_atomic_bounded_and_uses_unique_names(tmp_path: Path, monkeypatch):
+    upload_dir = tmp_path / "substudio_uploads"
+    monkeypatch.setattr(server, "UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("CALDREXA_MAX_UPLOAD_BYTES", "1024")
+    monkeypatch.delenv("CALDREXA_API_TOKEN", raising=False)
+    client = TestClient(server.app)
+
+    rejected = client.post(
+        "/api/substudio/upload-image",
+        data={"node_id": "node-1"},
+        files={"file": ("image.png", b"x" * 1025, "image/png")},
+    )
+    assert rejected.status_code == 413
+    assert list(upload_dir.iterdir()) == []
+
+    first = client.post(
+        "/api/substudio/upload-image",
+        data={"node_id": "node-1"},
+        files={"file": ("image.png", b"first", "image/png")},
+    )
+    second = client.post(
+        "/api/substudio/upload-image",
+        data={"node_id": "node-2"},
+        files={"file": ("image.png", b"second", "image/png")},
+    )
+    assert first.status_code == second.status_code == 200
+    first_payload, second_payload = first.json(), second.json()
+    assert first_payload["filename"] != second_payload["filename"]
+    assert Path(first_payload["file_path"]).read_bytes() == b"first"
+    assert Path(second_payload["file_path"]).read_bytes() == b"second"
+    assert len(list(upload_dir.iterdir())) == 2

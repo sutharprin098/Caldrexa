@@ -592,24 +592,41 @@ async def upload_custom_image(request: Request, file: UploadFile = File(...), no
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename")
     upload_root = os.path.realpath(UPLOAD_DIR)
-    file_path = os.path.realpath(os.path.join(upload_root, safe_name))
+    os.makedirs(upload_root, exist_ok=True)
+    file_name = f"{uuid.uuid4().hex}_{safe_name}"
+    file_path = os.path.realpath(os.path.join(upload_root, file_name))
     if os.path.commonpath([file_path, upload_root]) != upload_root:
         raise HTTPException(status_code=400, detail="Invalid upload path")
-    max_bytes = int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+    try:
+        max_bytes = min(max(int(os.environ.get("CALDREXA_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024))), 1024), 2 * 1024 * 1024 * 1024)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail="Upload size limit is misconfigured") from exc
     total_size = 0
-    with open(file_path, "wb") as f:
-        while True:
-            chunk = await file.read(1024 * 1024)
-            if not chunk:
-                break
-            total_size += len(chunk)
-            if total_size > max_bytes:
-                raise HTTPException(status_code=413, detail="Uploaded file exceeds size limit")
-            f.write(chunk)
+    temp_path = None
+    try:
+        fd, temp_path = tempfile.mkstemp(prefix=".substudio-upload-", suffix=".part", dir=upload_root)
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_size += len(chunk)
+                if total_size > max_bytes:
+                    raise HTTPException(status_code=413, detail="Uploaded file exceeds size limit")
+                f.write(chunk)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, file_path)
+    except Exception:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+        raise
+    finally:
+        await file.close()
 
     return {
         "status": "uploaded",
-        "filename": safe_name,
+        "filename": file_name,
         "size_bytes": total_size,
         "node_id": node_id,
         "file_path": file_path,
