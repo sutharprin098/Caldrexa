@@ -61,7 +61,7 @@ def test_window_range_origin(tmp_path, monkeypatch, ranges):
     process = ctx.Process(target=_serve_raster, args=(path, ranges, writer))
     process.start()
     try:
-        assert reader.poll(20)
+        assert reader.poll(60), f"HTTP fixture subprocess did not start (exit code {process.exitcode})"
         url = f"http://127.0.0.1:{reader.recv()}/source.tif?token=test"
         if not ranges:
             with pytest.raises(rasterio.errors.RasterioIOError):
