@@ -89,6 +89,13 @@ def test_studio_palette_and_manual_expose_only_six_universal_nodes():
         "Trigger", "Data", "Processing", "Logic", "Storage", "Output"
     ))
 
+    # The first-run tour must teach the current universal-node and unified-chat UI.
+    assert "chhe universal building blocks" in studio
+    assert "Unified Caldrexa AI Chat" in studio
+    assert "Action & Ask" not in studio
+    assert "Action mode" not in studio
+    assert "Ask mode" not in studio
+
 
 def test_capability_driven_global_feeds_never_require_spurious_bbox():
     reg = DataSourceRegistry()
