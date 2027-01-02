@@ -14,14 +14,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://cdn.tailwindcss.com" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
-    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
-    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
+    .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
     .countdown-cell { min-width: 74px; }
       .nav-dropdown:hover .nav-dropdown-menu, .nav-dropdown:focus-within .nav-dropdown-menu { opacity: 1; pointer-events: auto; transform: translateY(0); }
     .nav-dropdown-menu { opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.18s ease, transform 0.18s ease; }
+      button { border-radius: 8px; }
   </style>
   <!-- Vercel Web Analytics -->
   <script>
@@ -29,172 +30,172 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body class="antialiased min-h-screen flex flex-col bg-black text-white selection:bg-white selection:text-black">
-  <header class="sticky top-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+<body class="antialiased min-h-screen flex flex-col bg-white text-slate-900 selection:bg-slate-900 selection:text-white">
+  <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
-        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA AI</span>
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-300" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
-      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
-        <a href="/#workspace" class="hover:text-white transition">Platform</a>
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-slate-700">
+        <a href="/#workspace" class="hover:text-slate-900 transition">Platform</a>
         <div class="relative nav-dropdown py-3">
-          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+          <button type="button" class="hover:text-slate-900 transition flex items-center gap-1.5 uppercase cursor-pointer">
             <span>Solutions</span>
             <span class="text-[10px]">&#9662;</span>
           </button>
-          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
-            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
-            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
-            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
-            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
-            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
-            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
-            <div class="border-t border-white/15 my-1"></div>
-            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-white shadow-lg border border-slate-200 p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Custom GIS Automation</a>
+            <div class="border-t border-slate-200 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-slate-900 hover:bg-slate-900 hover:text-white transition">All Use Cases &rarr;</a>
           </div>
         </div>
-        <a href="/#capabilities" class="hover:text-white transition">Capabilities</a>
-        <a href="/download" class="hover:text-white transition">Download</a>
-        <a href="/pricing" class="hover:text-white transition">Pricing</a>
-        <a href="/contact" class="hover:text-white transition">Contact</a>
+        <a href="/#capabilities" class="hover:text-slate-900 transition">Capabilities</a>
+        <a href="/download" class="hover:text-slate-900 transition">Download</a>
+        <a href="/pricing" class="hover:text-slate-900 transition">Pricing</a>
+        <a href="/contact" class="hover:text-slate-900 transition">Contact</a>
       </nav>
-      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-white px-4 py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">Account</a>
+      <a href="/account" class="mono text-[11px] uppercase tracking-wider border border-slate-900 px-4 py-2 text-slate-900 hover:bg-slate-900 hover:text-white transition whitespace-nowrap">Account</a>
     </div>
   </header>
 
   <main class="max-w-5xl w-full mx-auto px-5 md:px-10 py-14 space-y-10 flex-1">
     <div class="space-y-3 text-center max-w-2xl mx-auto">
-      <span class="mono text-xs font-bold px-3 py-1 bg-white text-black uppercase inline-block">WINDOWS 10/11 &bull; 64-BIT</span>
+      <span class="mono text-xs font-bold px-3 py-1 bg-slate-900 text-white uppercase inline-block">WINDOWS 10/11 &bull; 64-BIT</span>
       <h1 class="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight">Download Caldrexa AI Studio 1.0.0</h1>
-      <p class="text-sm md:text-base text-white/70">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
+      <p class="text-sm md:text-base text-slate-600">Choose the installer, standalone application, or portable ZIP bundle. All downloads come from the official Caldrexa release.</p>
     </div>
 
-    <section id="launchCountdownSection" class="hidden max-w-2xl mx-auto border border-white/25 bg-[#0a0a0a] px-6 py-6 text-center" aria-label="Launch countdown">
-      <p class="mono text-[11px] uppercase tracking-[0.2em] text-white/60">LAUNCH COUNTDOWN &bull; 10 JAN</p>
+    <section id="launchCountdownSection" class="hidden max-w-2xl mx-auto border border-slate-200 bg-slate-50 px-6 py-6 text-center" aria-label="Launch countdown">
+      <p class="mono text-[11px] uppercase tracking-[0.2em] text-slate-500">LAUNCH COUNTDOWN &bull; 10 JAN</p>
       <div id="launchCountdown" class="mt-4 flex justify-center gap-3" role="timer" aria-live="polite">
-        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countDays" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Days</div></div>
-        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countHours" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Hours</div></div>
-        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countMinutes" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Minutes</div></div>
-        <div class="countdown-cell border border-white/20 bg-black px-3 py-3"><div id="countSeconds" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-white/60">Seconds</div></div>
+        <div class="countdown-cell border border-slate-200 bg-white px-3 py-3"><div id="countDays" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-slate-500">Days</div></div>
+        <div class="countdown-cell border border-slate-200 bg-white px-3 py-3"><div id="countHours" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-slate-500">Hours</div></div>
+        <div class="countdown-cell border border-slate-200 bg-white px-3 py-3"><div id="countMinutes" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-slate-500">Minutes</div></div>
+        <div class="countdown-cell border border-slate-200 bg-white px-3 py-3"><div id="countSeconds" class="font-display text-2xl font-bold">--</div><div class="mono text-[10px] uppercase text-slate-500">Seconds</div></div>
       </div>
     </section>
 
-    <section id="downloadAuthGate" class="hidden max-w-xl mx-auto border border-white/25 bg-[#0a0a0a] px-6 py-6 text-center space-y-4">
-      <div class="mono text-[11px] uppercase tracking-[0.2em] text-amber-400">SIGN IN REQUIRED</div>
+    <section id="downloadAuthGate" class="hidden max-w-xl mx-auto border border-slate-200 bg-slate-50 px-6 py-6 text-center space-y-4">
+      <div class="mono text-[11px] uppercase tracking-[0.2em] text-amber-700">SIGN IN REQUIRED</div>
       <h2 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to download Caldrexa</h2>
-      <p class="text-xs md:text-sm text-white/70">Downloads are restricted to signed-in users. Sign in once with your Google account to unlock the official installers.</p>
-      <label class="max-w-md mx-auto flex items-start gap-2.5 p-3 bg-black border border-white/20 text-left text-[11px] text-white/80 cursor-pointer">
-        <input id="dlPolicyCheck" type="checkbox" class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="const b=document.getElementById('dlGoogleBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
-        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-white">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-white">Refund Policy</a>.</span>
+      <p class="text-xs md:text-sm text-slate-600">Downloads are restricted to signed-in users. Sign in once with your Google account to unlock the official installers.</p>
+      <label class="max-w-md mx-auto flex items-start gap-2.5 p-3 bg-white border border-slate-200 text-left text-[11px] text-slate-700 cursor-pointer">
+        <input id="dlPolicyCheck" type="checkbox" class="mt-0.5 accent-slate-900 cursor-pointer" onchange="const b=document.getElementById('dlGoogleBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
+        <span>I accept the <a href="/privacy" target="_blank" class="underline text-slate-900">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-slate-900">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-slate-900">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-slate-900">Refund Policy</a>.</span>
       </label>
       <div class="pt-1">
         <a id="dlGoogleBtn" href="/api/auth/google/login?next=/download" aria-disabled="true"
            onclick="if(!document.getElementById('dlPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
-           class="inline-block px-6 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 transition opacity-40 pointer-events-none">Sign In with Google to Download &rarr;</a>
+           class="inline-block px-6 py-3 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 transition opacity-40 pointer-events-none">Sign In with Google to Download &rarr;</a>
       </div>
     </section>
 
-    <div id="downloadAuthChecking" class="max-w-xl mx-auto border border-white/20 bg-[#0a0a0a] px-5 py-4 text-center text-xs mono text-white/60 uppercase tracking-wider">
+    <div id="downloadAuthChecking" class="max-w-xl mx-auto border border-slate-200 bg-slate-50 px-5 py-4 text-center text-xs mono text-slate-500 uppercase tracking-wider">
       Checking account session...
     </div>
 
     <div id="downloadAuthBadge" class="hidden max-w-xl mx-auto border border-emerald-500/40 bg-emerald-950/20 px-5 py-3 text-center text-xs mono text-emerald-300 uppercase tracking-wider">
-      Signed in as <span id="downloadUserEmail" class="font-bold text-white"></span> &bull; <a href="/account" class="underline hover:text-white">Account</a>
+      Signed in as <span id="downloadUserEmail" class="font-bold text-slate-900"></span> &bull; <a href="/account" class="underline hover:text-slate-900">Account</a>
     </div>
 
-    <div id="downloadLockedNotice" class="hidden max-w-xl mx-auto border border-white/20 bg-[#0a0a0a] px-5 py-4 text-center text-xs mono text-white/75 uppercase tracking-wider">
+    <div id="downloadLockedNotice" class="hidden max-w-xl mx-auto border border-slate-200 bg-slate-50 px-5 py-4 text-center text-xs mono text-slate-600 uppercase tracking-wider">
       Downloads will unlock automatically on 10 Jan when the launch countdown reaches zero.
     </div>
 
-    <section id="downloadOptions" class="hidden grid grid-cols-1 md:grid-cols-3 border-t border-l border-white/25" aria-label="Caldrexa downloads">
-      <article class="bg-[#0a0a0a] border-r border-b border-white/25 p-6 flex flex-col gap-4">
+    <section id="downloadOptions" class="hidden grid grid-cols-1 md:grid-cols-3 border-t border-l border-slate-200" aria-label="Caldrexa downloads">
+      <article class="bg-slate-50 border-r border-b border-slate-200 p-6 flex flex-col gap-4">
         <div>
-          <div class="mono text-[10px] text-emerald-400 uppercase mb-1">01 // RECOMMENDED</div>
+          <div class="mono text-[10px] text-emerald-700 uppercase mb-1">01 // RECOMMENDED</div>
           <h2 class="font-display text-xl font-bold uppercase">Setup Installer</h2>
-          <p class="text-xs text-white/70 mt-2 leading-relaxed">Downloads the app bundle, installs it, and adds desktop and Start Menu shortcuts.</p>
+          <p class="text-xs text-slate-600 mt-2 leading-relaxed">Downloads the app bundle, installs it, and adds desktop and Start Menu shortcuts.</p>
         </div>
-        <a href="/api/download/setup" class="mt-auto text-center px-4 py-3 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85">Download Setup (.exe) &rarr;</a>
+        <a href="/api/download/setup" class="mt-auto text-center px-4 py-3 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800">Download Setup (.exe) &rarr;</a>
       </article>
 
-      <article class="bg-black border-r border-b border-white/25 p-6 flex flex-col gap-4">
+      <article class="bg-white border-r border-b border-slate-200 p-6 flex flex-col gap-4">
         <div>
-          <div class="mono text-[10px] text-white/50 uppercase mb-1">02 // STANDALONE</div>
+          <div class="mono text-[10px] text-slate-500 uppercase mb-1">02 // STANDALONE</div>
           <h2 class="font-display text-xl font-bold uppercase">Standalone App</h2>
-          <p class="text-xs text-white/70 mt-2 leading-relaxed">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
+          <p class="text-xs text-slate-600 mt-2 leading-relaxed">Run the single EXE directly. No installer is needed; first launch may take longer while files initialize.</p>
         </div>
-        <a href="/api/download/standalone" class="mt-auto text-center px-4 py-3 border border-white text-white mono text-xs uppercase font-bold hover:bg-white hover:text-black transition">Download EXE &rarr;</a>
+        <a href="/api/download/standalone" class="mt-auto text-center px-4 py-3 border border-slate-900 text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-900 hover:text-white transition">Download EXE &rarr;</a>
       </article>
 
-      <article class="bg-black border-r border-b border-white/25 p-6 flex flex-col gap-4">
+      <article class="bg-white border-r border-b border-slate-200 p-6 flex flex-col gap-4">
         <div>
-          <div class="mono text-[10px] text-white/50 uppercase mb-1">03 // PORTABLE</div>
+          <div class="mono text-[10px] text-slate-500 uppercase mb-1">03 // PORTABLE</div>
           <h2 class="font-display text-xl font-bold uppercase">Portable ZIP</h2>
-          <p class="text-xs text-white/70 mt-2 leading-relaxed">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
+          <p class="text-xs text-slate-600 mt-2 leading-relaxed">Download and extract the app folder, then run CaldrexaStudio.exe from the extracted folder.</p>
         </div>
-        <a href="/api/download/portable" class="mt-auto text-center px-4 py-3 border border-white text-white mono text-xs uppercase font-bold hover:bg-white hover:text-black transition">Download ZIP &rarr;</a>
+        <a href="/api/download/portable" class="mt-auto text-center px-4 py-3 border border-slate-900 text-slate-900 mono text-xs uppercase font-bold hover:bg-slate-900 hover:text-white transition">Download ZIP &rarr;</a>
       </article>
     </section>
 
-    <p class="text-center text-xs mono text-white/55">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
+    <p class="text-center text-xs mono text-slate-500">Windows SmartScreen may show a warning for unsigned downloads. Only download Caldrexa from this official release page.</p>
   </main>
 
-  <footer class="bg-white text-black border-t border-black/15">
+  <footer class="bg-slate-50 text-slate-900 border-t border-slate-200 border-t border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-14 space-y-10">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-black/15">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-slate-200">
         <div class="lg:col-span-5 space-y-4">
           <div class="flex items-center gap-3">
-            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-slate-200" />
             <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA AI</span>
           </div>
-          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">ENTERPRISE GIS STUDIO &bull; CLOUD-READY TWINS</div>
-          <p class="text-xs text-black/65 max-w-sm leading-relaxed">On-Prem-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
+          <div class="mono text-xs uppercase tracking-widest font-bold text-slate-600">ENTERPRISE GIS STUDIO &bull; CLOUD-READY TWINS</div>
+          <p class="text-xs text-slate-600 max-w-sm leading-relaxed">On-Prem-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.</p>
         </div>
         <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/#workspace" class="hover:text-black transition">Studio</a></li>
-              <li><a href="/download" class="hover:text-black transition">Download</a></li>
-              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Platform</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/#workspace" class="hover:text-slate-900 transition">Studio</a></li>
+              <li><a href="/download" class="hover:text-slate-900 transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-slate-900 transition">Pricing</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
-              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
-              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
-              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
-              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
-              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Solutions</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/carbon" class="hover:text-slate-900 transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-slate-900 transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-slate-900 transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-slate-900 transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-slate-900 transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-slate-900 transition">Custom GIS</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Resources</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
-              <li><a href="/contact" class="hover:text-black transition">Contact Us</a></li>
-              <li><a href="/account" class="hover:text-black transition">Account</a></li>
-              <li><a href="/api/auth/google/login" class="hover:text-black transition">Sign In</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Resources</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/use-cases" class="hover:text-slate-900 transition">Use Cases</a></li>
+              <li><a href="/contact" class="hover:text-slate-900 transition">Contact Us</a></li>
+              <li><a href="/account" class="hover:text-slate-900 transition">Account</a></li>
+              <li><a href="/api/auth/google/login" class="hover:text-slate-900 transition">Sign In</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Legal</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
-              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
-              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Legal</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/privacy" class="hover:text-slate-900 transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-slate-900 transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-slate-900 transition">Cookie Policy</a></li>
             </ul>
           </div>
         </div>
       </div>
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
-        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED.</div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-slate-500">
+        <div>&copy; 2027 CALDREXA AI. ALL RIGHTS RESERVED.</div>
         <div class="flex items-center gap-6">
-          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
-          <a href="/terms" class="hover:text-black transition">TERMS</a>
-          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+          <a href="/privacy" class="hover:text-slate-900 transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-slate-900 transition">TERMS</a>
+          <a href="/cookies" class="hover:text-slate-900 transition">COOKIES</a>
         </div>
       </div>
     </div>
@@ -226,7 +227,7 @@
     const remaining = Math.max(0, launchTarget.getTime() - Date.now());
     if (!remaining) {
       isCountdownDone = true;
-      document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold mono text-emerald-400">CALDREXA STUDIO 1.0.0 IS LIVE</div>';
+      document.getElementById('launchCountdown').innerHTML = '<div class="py-2 text-lg font-bold mono text-emerald-700">CALDREXA AI STUDIO 1.0.0 IS LIVE</div>';
       renderDownloadVisibility();
       return;
     }
@@ -259,5 +260,6 @@
   setInterval(updateLaunchCountdown, 1000);
   checkDownloadAuth();
 </script>
+  <script src="/cursor.js" defer></script>
 </body>
 </html>

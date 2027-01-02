@@ -11,11 +11,12 @@
   <title>Desktop Sign-In — Caldrexa AI</title>
   <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', system-ui, sans-serif; background: #000000; color: #ffffff; }
-    .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.03em; }
-    .mono { font-family: 'Space Mono', ui-monospace, monospace; }
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #ffffff; color: #0f172a; }
+    .font-display { font-family: 'Outfit', system-ui, sans-serif; letter-spacing: -0.03em; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+      button { border-radius: 8px; }
   </style>
   <!-- Vercel Web Analytics -->
   <script>
@@ -23,31 +24,31 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body class="antialiased min-h-screen flex items-center justify-center p-4 bg-black text-white selection:bg-white selection:text-black">
-  <div class="w-full max-w-md bg-[#0a0a0a] border border-white/25 p-8 space-y-6">
-    <div class="flex items-center justify-between border-b border-white/15 pb-4">
+<body class="antialiased min-h-screen flex items-center justify-center p-4 bg-white text-slate-900 selection:bg-slate-900 selection:text-white">
+  <div class="w-full max-w-md bg-slate-50 border border-slate-200 p-8 space-y-6">
+    <div class="flex items-center justify-between border-b border-slate-200 pb-4">
       <a href="/" class="flex items-center gap-3">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-300" />
         <span class="font-display text-xl font-bold uppercase tracking-tight">CALDREXA AI</span>
       </a>
-      <span class="mono text-[10px] px-2.5 py-1 bg-white text-black font-bold uppercase">DESKTOP AUTH</span>
+      <span class="mono text-[10px] px-2.5 py-1 bg-slate-900 text-white font-bold uppercase">DESKTOP AUTH</span>
     </div>
 
     <!-- Signed Out -->
     <div id="authSignedOut" class="hidden space-y-5">
       <div class="space-y-2">
         <h1 class="font-display text-2xl font-bold uppercase tracking-tight">Sign in to Link Caldrexa AI Studio</h1>
-        <p class="text-xs text-white/70 leading-relaxed">
+        <p class="text-xs text-slate-600 leading-relaxed">
           Sign in or create your Caldrexa account with Google to receive a one-time desktop activation code.
         </p>
       </div>
-      <label class="flex items-start gap-2.5 p-3 bg-black border border-white/20 text-[11px] text-white/80 cursor-pointer">
-        <input id="signupPolicyCheck" type="checkbox" class="mt-0.5 accent-emerald-400 cursor-pointer" onchange="const b=document.getElementById('googleSignupBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
-        <span>I accept the <a href="/privacy" target="_blank" class="underline text-white">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-white">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-white">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-white">Refund Policy</a>.</span>
+      <label class="flex items-start gap-2.5 p-3 bg-white border border-slate-200 text-[11px] text-slate-700 cursor-pointer">
+        <input id="signupPolicyCheck" type="checkbox" class="mt-0.5 accent-slate-900 cursor-pointer" onchange="const b=document.getElementById('googleSignupBtn'); b.classList.toggle('opacity-40', !this.checked); b.classList.toggle('pointer-events-none', !this.checked); b.setAttribute('aria-disabled', String(!this.checked));" />
+        <span>I accept the <a href="/privacy" target="_blank" class="underline text-slate-900">Privacy Policy</a>, <a href="/terms" target="_blank" class="underline text-slate-900">Terms of Use</a>, <a href="/cookies" target="_blank" class="underline text-slate-900">Cookie Policy</a>, and <a href="/refund" target="_blank" class="underline text-slate-900">Refund Policy</a>.</span>
       </label>
       <a id="googleSignupBtn" href="/api/auth/google/login?next=/auth" aria-disabled="true"
          onclick="if(!document.getElementById('signupPolicyCheck').checked){ return false; } fetch('/api/consent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({consent_type:'account_signup',accept_terms:true,policy_version:'2026-01'})}).catch(()=>{});"
-         class="w-full py-3.5 bg-white text-black mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-white/85 transition opacity-40 pointer-events-none">
+         class="w-full py-3.5 bg-slate-900 text-white mono text-xs uppercase font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition opacity-40 pointer-events-none">
         <span>Continue with Google</span>
         <span>&rarr;</span>
       </a>
@@ -55,28 +56,28 @@
 
     <!-- Signed In -->
     <div id="authSignedIn" class="hidden space-y-5">
-      <div class="flex items-center gap-3 p-3 bg-black border border-white/20">
-        <img id="authAvatar" src="/logo.png" class="w-10 h-10 object-cover border border-white/30" />
+      <div class="flex items-center gap-3 p-3 bg-white border border-slate-200">
+        <img id="authAvatar" src="/logo.png" class="w-10 h-10 object-cover border border-slate-300" />
         <div class="min-w-0 flex-1">
           <div id="authName" class="text-sm font-bold uppercase truncate"></div>
-          <div id="authEmail" class="text-xs mono text-emerald-400 truncate"></div>
+          <div id="authEmail" class="text-xs mono text-emerald-700 truncate"></div>
         </div>
-        <a href="/account" class="mono text-[11px] uppercase text-white/70 hover:text-white">Account</a>
+        <a href="/account" class="mono text-[11px] uppercase text-slate-600 hover:text-slate-900">Account</a>
       </div>
 
-      <div id="codeReadyBox" class="hidden p-5 bg-black border border-emerald-400/50 space-y-3 text-center">
-        <div class="mono text-[10px] text-emerald-400 uppercase font-bold">One-Time Activation Code (Shown Once)</div>
-        <div id="oneTimeCode" class="mono text-2xl font-bold tracking-widest text-white py-1">CLX-....-....</div>
-        <p class="text-[11px] text-white/65">Copy this code and paste it into Caldrexa AI Studio. It can only be viewed and used once.</p>
-        <button onclick="copyCode(this)" class="w-full py-2.5 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 cursor-pointer">
+      <div id="codeReadyBox" class="hidden p-5 bg-white border border-emerald-300 space-y-3 text-center">
+        <div class="mono text-[10px] text-emerald-700 uppercase font-bold">One-Time Activation Code (Shown Once)</div>
+        <div id="oneTimeCode" class="mono text-2xl font-bold tracking-widest text-slate-900 py-1">CLX-....-....</div>
+        <p class="text-[11px] text-slate-500">Copy this code and paste it into Caldrexa AI Studio. It can only be viewed and used once.</p>
+        <button onclick="copyCode(this)" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
           Copy Code
         </button>
       </div>
 
-      <div id="codeUsedBox" class="hidden p-5 bg-black border border-white/20 space-y-3 text-center">
+      <div id="codeUsedBox" class="hidden p-5 bg-white border border-slate-200 space-y-3 text-center">
         <div class="font-display text-sm font-bold uppercase">Previous code already shown or used</div>
-        <p class="text-xs text-white/65">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
-        <button onclick="generateFreshCode()" class="w-full py-2.5 bg-white text-black mono text-xs uppercase font-bold hover:bg-white/85 cursor-pointer">
+        <p class="text-xs text-slate-500">For security, each desktop code is displayed only once. Generate a fresh code below.</p>
+        <button onclick="generateFreshCode()" class="w-full py-2.5 bg-slate-900 text-white mono text-xs uppercase font-bold hover:bg-slate-800 cursor-pointer">
           Generate New One-Time Code
         </button>
       </div>
@@ -124,5 +125,6 @@
 
     initAuthPage();
   </script>
+  <script src="/cursor.js" defer></script>
 </body>
 </html>

@@ -12,16 +12,16 @@
   <link rel="icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
-      --bg: #000000;
-      --surface: #0a0a0a;
-      --surface-elevated: #141414;
-      --ink: #ffffff;
-      --muted: #9ca3af;
-      --grid-line: rgba(255, 255, 255, 0.24);
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --surface-elevated: #f1f5f9;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --grid-line: rgba(15, 23, 42, 0.12);
     }
     html, body {
       scroll-behavior: smooth;
@@ -29,7 +29,7 @@
       max-width: 100%;
     }
     body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--ink);
     }
@@ -38,11 +38,11 @@
       .scan-line { display: none; }
     }
     .font-display {
-      font-family: 'Space Grotesk', system-ui, sans-serif;
-      letter-spacing: -0.03em;
+      font-family: 'Outfit', system-ui, sans-serif;
+      letter-spacing: -0.025em;
     }
     .mono {
-      font-family: 'Space Mono', ui-monospace, monospace;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
     }
 
     /* Cinematic Orbital Motion for Photorealistic Hero */
@@ -63,25 +63,46 @@
     }
     .scan-line {
       height: 2px;
-      background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.35), transparent);
+      background: linear-gradient(90deg, transparent, rgba(2, 132, 199, 0.35), transparent);
       animation: scanSweep 9s linear infinite;
     }
 
     /* Halftone dot-matrix sensor overlay */
     .halftone-overlay {
-      background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+      background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
       background-size: 4px 4px;
     }
 
-    /* Scroll reveal */
+    /* Scroll reveal (GPU accelerated) */
     .reveal {
       opacity: 0;
-      transform: translateY(20px);
-      transition: opacity 0.7s ease, transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+      transform: translate3d(0, 18px, 0);
+      transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: opacity, transform;
     }
     .reveal.in {
       opacity: 1;
-      transform: translateY(0);
+      transform: translate3d(0, 0, 0);
+    }
+
+    /* Refined monochrome nav link underline */
+    .nav-link-anim {
+      position: relative;
+    }
+    .nav-link-anim::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      bottom: -3px;
+      width: 100%;
+      height: 1.5px;
+      background: #0f172a;
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .nav-link-anim:hover::after {
+      transform: scaleX(1);
     }
 
     /* Black PC Studio Display tilt */
@@ -136,6 +157,70 @@
     .marquee-wrap:hover .marquee-track-ltr {
       animation-play-state: paused;
     }
+
+    /* Feature Card & Workspace Monochrome Micro-Animations (60 FPS GPU) */
+    @keyframes flowDash {
+      to { stroke-dashoffset: -24; }
+    }
+    .anim-flow {
+      stroke-dasharray: 4 6;
+      animation: flowDash 1.8s linear infinite;
+    }
+    @keyframes monoSweep {
+      0% { transform: translate3d(-100%, 0, 0); }
+      100% { transform: translate3d(220%, 0, 0); }
+    }
+    .anim-sweep {
+      animation: monoSweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      will-change: transform;
+    }
+    @keyframes geoaiPulse {
+      0%, 100% { opacity: 0.25; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+    .anim-geoai-ring {
+      transform-origin: center;
+      transform-box: fill-box;
+      animation: geoaiPulse 3.6s ease-in-out infinite;
+    }
+    @keyframes sciDraw {
+      0% { stroke-dashoffset: 240; opacity: 0.35; }
+      55%, 85% { stroke-dashoffset: 0; opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0.35; }
+    }
+    .anim-sci-curve {
+      stroke-dasharray: 240;
+      animation: sciDraw 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes contourFloat {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -3px, 0); }
+    }
+    .anim-contour {
+      animation: contourFloat 4.5s ease-in-out infinite;
+      will-change: transform;
+    }
+    @keyframes layerDriftA {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -5px, 0); }
+    }
+    @keyframes layerDriftB {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, 5px, 0); }
+    }
+    .anim-layer-a { animation: layerDriftA 6s ease-in-out infinite; will-change: transform; }
+    .anim-layer-b { animation: layerDriftB 6.5s ease-in-out infinite; will-change: transform; }
+
+    /* Respect user reduced-motion preference */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+      .reveal { opacity: 1 !important; transform: none !important; }
+    }
   </style>
   <!-- Vercel Web Analytics -->
   <script>
@@ -143,112 +228,110 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body class="antialiased bg-black text-white selection:bg-white selection:text-black">
+<body class="antialiased bg-white text-slate-900 selection:bg-slate-900 selection:text-white">
 
   <!-- 1. TOP NAVIGATION -->
-  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 bg-black/85 backdrop-blur-md border-b border-white/20">
+  <header id="topNav" class="fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-4">
       <a href="/" class="flex items-center gap-3 shrink-0">
-        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-white/30" />
-        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-white">CALDREXA AI</span>
+        <img src="/logo.png" alt="Caldrexa" class="w-8 h-8 object-cover border border-slate-200" />
+        <span class="font-display text-xl md:text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
       </a>
 
-      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-white/80">
+      <nav class="hidden md:flex items-center gap-8 text-xs mono uppercase tracking-wider text-slate-600">
         <div class="relative nav-dropdown py-3">
-          <button type="button" class="hover:text-white transition flex items-center gap-1.5 uppercase cursor-pointer">
+          <button type="button" class="hover:text-slate-900 transition flex items-center gap-1.5 uppercase cursor-pointer">
             <span>Solutions</span>
             <span class="text-[10px]">&#9662;</span>
           </button>
-          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-[#141414] border border-white/25 p-2 space-y-0.5 z-50">
-            <a href="/carbon" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Climate &amp; Carbon</a>
-            <a href="/ews" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Early Warning Systems</a>
-            <a href="/defense" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Defense &amp; ISR</a>
-            <a href="/environment" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Environmental Modeling</a>
-            <a href="/energy" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Energy &amp; Infrastructure</a>
-            <a href="/custom" class="block px-3 py-2 text-xs text-white/85 hover:bg-white hover:text-black transition">Custom GIS Automation</a>
-            <div class="border-t border-white/15 my-1"></div>
-            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-white hover:bg-white hover:text-black transition">All Use Cases &rarr;</a>
+          <div class="nav-dropdown-menu absolute left-0 top-full w-64 bg-white border border-slate-200 shadow-lg p-2 space-y-0.5 z-50">
+            <a href="/carbon" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Climate &amp; Carbon</a>
+            <a href="/ews" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Early Warning Systems</a>
+            <a href="/defense" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Defense &amp; ISR</a>
+            <a href="/environment" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Environmental Modeling</a>
+            <a href="/energy" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Energy &amp; Infrastructure</a>
+            <a href="/custom" class="block px-3 py-2 text-xs text-slate-700 hover:bg-slate-900 hover:text-white transition">Custom GIS Automation</a>
+            <div class="border-t border-slate-200 my-1"></div>
+            <a href="/use-cases" class="block px-3 py-2 text-xs font-bold text-slate-900 hover:bg-slate-900 hover:text-white transition">All Use Cases &rarr;</a>
           </div>
         </div>
-        <a href="/docs" class="hover:text-white transition">Docs</a>
-        <a href="/download" class="hover:text-white transition">Download</a>
-        <a href="/pricing" class="hover:text-white transition">Pricing</a>
-        <a href="/about" class="hover:text-white transition">About</a>
+        <a href="/docs" class="nav-link-anim hover:text-slate-900 transition">Docs</a>
+        <a href="/download" class="nav-link-anim hover:text-slate-900 transition">Download</a>
+        <a href="/pricing" class="nav-link-anim hover:text-slate-900 transition">Pricing</a>
+        <a href="/about" class="nav-link-anim hover:text-slate-900 transition">About</a>
       </nav>
 
       <div class="flex items-center gap-2 sm:gap-3 shrink-0">
         <a id="navAuthBtn" href="/api/auth/google/login"
-           class="mono text-[10px] sm:text-[11px] uppercase tracking-wider border border-white px-2.5 py-1.5 sm:px-4 sm:py-2 text-white hover:bg-white hover:text-black transition whitespace-nowrap">
+           class="mono text-[10px] sm:text-[11px] uppercase tracking-wider border border-slate-900 rounded-lg px-2.5 py-1.5 sm:px-4 sm:py-2 text-slate-900 hover:bg-slate-900 hover:text-white transition whitespace-nowrap">
           <span class="sm:hidden">Sign in</span><span class="hidden sm:inline">Sign in with Google</span>
         </a>
-        <button type="button" onclick="document.getElementById('mobileNavDrawer').classList.toggle('hidden')" class="md:hidden p-2 border border-white/30 text-white mono text-xs cursor-pointer" aria-label="Menu">&#9776;</button>
+        <button type="button" onclick="document.getElementById('mobileNavDrawer').classList.toggle('hidden')" class="md:hidden p-2 border border-slate-300 rounded-lg text-slate-900 mono text-xs cursor-pointer" aria-label="Menu">&#9776;</button>
       </div>
     </div>
-    <div id="mobileNavDrawer" class="hidden md:hidden bg-black border-t border-white/20 px-5 py-4 space-y-2.5 text-xs mono uppercase tracking-wider">
-      <a href="#workspace" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-white/85">Platform</a>
-      <a href="/use-cases" class="block py-1.5 text-white/85">Solutions &amp; Use Cases</a>
-      <a href="#capabilities" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-white/85">Capabilities</a>
-      <a href="/docs" class="block py-1.5 text-white/85">Documentation</a>
-      <a href="/about" class="block py-1.5 text-white/85">About &amp; Founder</a>
-      <a href="/security" class="block py-1.5 text-white/85">Support &amp; Security</a>
-      <a href="/download" class="block py-1.5 text-white/85">Download</a>
-      <a href="/pricing" class="block py-1.5 text-white/85">Pricing</a>
-      <a href="/contact" class="block py-1.5 text-white/85">Contact</a>
+    <div id="mobileNavDrawer" class="hidden md:hidden bg-white border-t border-slate-200 px-5 py-4 space-y-2.5 text-xs mono uppercase tracking-wider">
+      <a href="#workspace" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-slate-700 hover:text-slate-900">Platform</a>
+      <a href="/use-cases" class="block py-1.5 text-slate-700 hover:text-slate-900">Solutions &amp; Use Cases</a>
+      <a href="#capabilities" onclick="document.getElementById('mobileNavDrawer').classList.add('hidden')" class="block py-1.5 text-slate-700 hover:text-slate-900">Capabilities</a>
+      <a href="/docs" class="block py-1.5 text-slate-700 hover:text-slate-900">Documentation</a>
+      <a href="/about" class="block py-1.5 text-slate-700 hover:text-slate-900">About &amp; Founder</a>
+      <a href="/security" class="block py-1.5 text-slate-700 hover:text-slate-900">Support &amp; Security</a>
+      <a href="/download" class="block py-1.5 text-slate-700 hover:text-slate-900">Download</a>
+      <a href="/pricing" class="block py-1.5 text-slate-700 hover:text-slate-900">Pricing</a>
+      <a href="/contact" class="block py-1.5 text-slate-700 hover:text-slate-900">Contact</a>
     </div>
   </header>
 
-  <!-- 2. PHOTOREALISTIC ORBITAL HERO WITH CINEMATIC DRIFT & HALFTONE OVERLAY -->
-  <section id="site-hero" class="relative min-h-[85vh] md:min-h-screen flex flex-col justify-between pt-20 pb-14 md:pt-24 md:pb-36 px-4 sm:px-6 md:px-10 border-b border-white/25 overflow-hidden bg-black">
-    <img src="/hero_bg.jpg?v=2" alt="Low Earth Orbit Satellite Horizon" fetchpriority="high" loading="eager"
-         class="absolute inset-0 w-full h-full object-cover z-0 orbital-motion" />
-    <!-- Halftone dot-matrix sensor texture + subtle orbital scanline + editorial scrim -->
+  <!-- 2. FULL-PAGE ORBITAL HERO VIDEO WITH SMOOTH LIGHT SCRIM -->
+  <section id="site-hero" class="relative min-h-[85vh] md:min-h-screen flex flex-col justify-between pt-20 pb-14 md:pt-24 md:pb-24 px-4 sm:px-6 md:px-10 border-b border-slate-200 overflow-hidden bg-slate-100">
+    <video id="heroVideo" autoplay loop muted playsinline preload="auto"
+           class="absolute inset-0 w-full h-full object-cover z-0">
+      <source src="/hero_loop.mp4?v=6" type="video/mp4" />
+      <source src="/hero_loop.webm?v=6" type="video/webm" />
+    </video>
+    <!-- Halftone dot-matrix sensor texture + subtle orbital scanline + smooth left-to-right light gradient -->
     <div class="absolute inset-0 z-0 halftone-overlay pointer-events-none"></div>
     <div class="absolute inset-x-0 top-0 z-0 scan-line pointer-events-none"></div>
-    <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(180deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.22) 45%, rgba(0,0,0,0.88) 100%);"></div>
+    <div class="absolute inset-0 z-0 pointer-events-none" style="background: linear-gradient(90deg, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0.45) 42%, rgba(255,255,255,0.04) 100%), linear-gradient(180deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.0) 35%, rgba(255,255,255,0.35) 100%);"></div>
 
-    <!-- Top telemetry bar -->
+    <!-- Top product bar -->
     <div class="max-w-[1440px] w-full mx-auto relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4">
-      <div class="inline-flex items-center gap-2.5 border border-white/30 bg-black/65 backdrop-blur-sm px-3.5 py-1.5 mono text-[11px] uppercase tracking-widest text-white">
-        <span class="w-2 h-2 bg-emerald-400 animate-pulse"></span>
-        <span>CALDREXA v1.0 // ENTERPRISE GEOSPATIAL AI STUDIO</span>
-      </div>
-      <div class="hidden sm:flex items-center gap-6 mono text-[11px] uppercase tracking-widest text-white/80">
-        <span>26+ GIS &amp; AI NODES</span>
-        <span>PYTHON + STAC + SAR</span>
-        <span>OPERATIONAL OBSERVATORY</span>
+      <div class="inline-flex items-center gap-2.5 border border-slate-200 bg-white/85 backdrop-blur-md rounded-xl px-3.5 py-1.5 mono text-[11px] uppercase tracking-widest text-slate-900 shadow-xs">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span>CALDREXA AI // VISUAL GEOSPATIAL STUDIO</span>
       </div>
     </div>
 
-    <!-- Left-aligned unified hero block -->
+    <!-- Left-aligned unified hero block (directly on smooth gradient, no separate box) -->
     <div class="max-w-[1440px] w-full mx-auto relative z-10 pt-20">
       <div class="max-w-3xl space-y-6">
-        <h1 class="font-display text-4xl sm:text-5xl md:text-6xl xl:text-[68px] font-bold uppercase leading-[0.98] tracking-tight text-white">
-          Turn Satellite Feeds Into Live Digital Twins.
+        <h1 class="font-display text-4xl sm:text-5xl md:text-6xl xl:text-[68px] font-bold uppercase leading-[0.98] tracking-tight text-slate-900">
+          Build, Automate &amp; Execute Geospatial Workflows.
         </h1>
 
-        <p class="text-sm md:text-base text-white/85 leading-relaxed max-w-2xl">
-          Caldrexa is an enterprise visual GIS studio. Connect STAC imagery, DEM terrain, weather, and seismic streams to Python and AI nodes—and publish visual spatial dashboards without boilerplate.
+        <p class="text-sm md:text-base text-slate-700 leading-relaxed max-w-2xl">
+          Caldrexa is a visual geospatial development environment. Connect satellite imagery, spatial databases, and custom scripts to build automated pipelines and interactive dashboards in one unified studio.
         </p>
 
         <!-- Signed-in Google Profile Card -->
-        <div id="heroUserCard" class="hidden max-w-xl border border-white/30 bg-black/80 backdrop-blur-md p-3 flex items-center gap-3">
-          <img id="heroAvatar" src="/logo.png" alt="User" class="w-9 h-9 object-cover border border-white/30" />
+        <div id="heroUserCard" class="hidden max-w-xl border border-slate-300 bg-white/90 backdrop-blur-md p-3 flex items-center gap-3 shadow-sm">
+          <img id="heroAvatar" src="/logo.png" alt="User" class="w-9 h-9 object-cover border border-slate-200" />
           <div class="min-w-0 flex-1">
-            <div id="heroName" class="text-xs font-bold uppercase truncate text-white"></div>
-            <div id="heroEmail" class="text-[11px] mono text-white/70 truncate"></div>
+            <div id="heroName" class="text-xs font-bold uppercase truncate text-slate-900"></div>
+            <div id="heroEmail" class="text-[11px] mono text-slate-500 truncate"></div>
           </div>
-          <a href="/account" class="mono text-[11px] uppercase border border-white/40 px-2.5 py-1 text-white hover:bg-white hover:text-black transition">Account</a>
-          <button onclick="logoutGoogle()" class="mono text-[11px] uppercase bg-white text-black px-2.5 py-1 font-bold cursor-pointer hover:bg-white/85">Logout</button>
+          <a href="/account" class="mono text-[11px] uppercase border border-slate-300 px-2.5 py-1 text-slate-800 hover:bg-slate-900 hover:text-white transition">Account</a>
+          <button onclick="logoutGoogle()" class="mono text-[11px] uppercase bg-slate-900 text-white px-2.5 py-1 font-bold cursor-pointer hover:bg-slate-800">Logout</button>
         </div>
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
           <a id="primaryDownloadBtn" href="/download"
-             class="mono text-xs uppercase tracking-wider font-bold bg-white text-black px-6 py-3.5 hover:bg-white/85 transition inline-flex items-center gap-2">
+             class="mono text-xs uppercase tracking-wider font-bold bg-slate-900 text-white rounded-lg px-6 py-3.5 hover:bg-slate-800 transition inline-flex items-center gap-2 shadow-sm">
             <span id="osDownloadLabel">Download Caldrexa</span>
             <span>&rarr;</span>
           </a>
           <a id="heroGoogleBtn" href="/api/auth/google/login"
-             class="mono text-xs uppercase tracking-wider border border-white text-white px-6 py-3.5 hover:bg-white hover:text-black transition inline-flex items-center gap-2">
+             class="mono text-xs uppercase tracking-wider border border-slate-900 bg-white/80 text-slate-900 rounded-lg px-6 py-3.5 hover:bg-slate-900 hover:text-white transition inline-flex items-center gap-2">
             <span>Continue with Google</span>
           </a>
         </div>
@@ -256,244 +339,272 @@
     </div>
   </section>
 
-  <!-- 3. BLACK WORKSTATION PC STUDIO SHOWCASE -->
-  <section id="workspace" class="scroll-mt-20 border-b border-white/25 bg-black">
+  <!-- 3. WORKSTATION PC STUDIO SHOWCASE -->
+  <section id="workspace" class="scroll-mt-20 border-b border-slate-200 bg-white">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
       <div class="max-w-3xl space-y-5 reveal">
         <div class="space-y-2">
-          <div class="mono text-xs uppercase tracking-widest text-white/60">01 // PLATFORM ARCHITECTURE</div>
-          <h2 class="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight leading-none">
+          <div class="mono text-xs uppercase tracking-widest text-slate-500 font-semibold">01 // PLATFORM ARCHITECTURE</div>
+          <h2 class="font-display text-3xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight leading-none text-slate-900">
             STUDIO
           </h2>
         </div>
         <div class="space-y-3">
-          <div class="text-lg font-semibold text-white">Caldrexa Visual Node &amp; Observatory Engine</div>
-          <p class="text-sm text-white/70 leading-relaxed max-w-2xl">
-            Switch between the visual 26-node pipeline canvas, the live operational observatory, and the visual dashboard designer.
+          <div class="text-lg font-semibold text-slate-900">Caldrexa Visual Geospatial Studio</div>
+          <p class="text-sm text-slate-600 leading-relaxed max-w-2xl">
+            Author visual geospatial pipelines, connect satellite and spatial data sources, and inspect execution outputs in one unified studio.
           </p>
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button onclick="showMedia('pc', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 bg-white text-black font-bold cursor-pointer">01 / Studio</button>
-            <button onclick="showMedia('live_dash', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer">02 / Observatory</button>
-            <button onclick="showMedia('live_designer', this)" class="media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer">03 / Designer</button>
-          </div>
         </div>
       </div>
 
-      <!-- Matte Black Workstation Display Frame (PC in Black) -->
+      <!-- Anodized Silver Workstation Display Frame -->
       <div id="pcTiltWrap" class="w-full pc-tilt-wrap reveal">
-        <div class="p-3 md:p-4 bg-gradient-to-b from-[#1e1e22] to-[#0a0a0c] border border-white/30 shadow-[0_36px_90px_rgba(0,0,0,0.9)]">
+        <div class="p-3 md:p-4 bg-gradient-to-b from-slate-100 to-slate-200 border border-slate-300 rounded-2xl shadow-[0_32px_80px_rgba(15,23,42,0.12)]">
           <!-- Display Top Bezel Bar -->
           <div class="flex items-center justify-between px-3 pb-2.5">
             <div class="flex items-center gap-1.5">
-              <span class="w-2.5 h-2.5 bg-white/25"></span>
-              <span class="w-2.5 h-2.5 bg-white/25"></span>
-              <span class="w-2.5 h-2.5 bg-white/25"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-400/80"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80"></span>
             </div>
-            <span class="w-2 h-2 bg-[#27272a] border border-white/20"></span>
-            <span class="mono text-[10px] uppercase tracking-widest text-white/50">CALDREXA STUDIO</span>
+            <span class="w-2 h-2 rounded-full bg-slate-300 border border-slate-400"></span>
+            <span class="mono text-[10px] uppercase tracking-widest text-slate-500">CALDREXA AI STUDIO</span>
           </div>
           <!-- Screen Viewport -->
-          <div id="mediaStage" class="border border-white/15 overflow-hidden bg-black aspect-[4/3] sm:aspect-[16/9] max-h-[650px] w-full"></div>
+          <div id="mediaStage" class="border border-slate-300 rounded-xl overflow-hidden bg-white aspect-[4/3] sm:aspect-[16/9] max-h-[650px] w-full"></div>
         </div>
-        <!-- Matte Black Aluminum Stand -->
-        <div class="mx-auto w-32 md:w-40 h-7 bg-gradient-to-b from-[#27272a] via-[#18181b] to-[#09090b] border-x border-white/15"></div>
-        <div class="mx-auto w-56 md:w-72 h-2.5 bg-gradient-to-b from-[#27272a] to-[#09090b] border border-white/20"></div>
+        <!-- Brushed Aluminum Stand -->
+        <div class="mx-auto w-32 md:w-40 h-7 bg-gradient-to-b from-slate-300 via-slate-200 to-slate-300 border-x border-slate-300"></div>
+        <div class="mx-auto w-56 md:w-72 h-2.5 bg-gradient-to-b from-slate-200 to-slate-300 border border-slate-300 rounded-b-lg"></div>
       </div>
 
-      <!-- 3x2 Hairline Feature Grid -->
-      <div class="grid grid-cols-1 md:grid-cols-3 border border-white/25 reveal">
-        <div class="p-6 md:p-8 border-b md:border-r border-white/25 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">01 // INGESTION</div>
-          <h3 class="font-display text-lg font-bold uppercase">Live Earth &amp; API Streams</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Connect satellite STAC catalogs, GLO-30 DEM, Open-Meteo forecasts, USGS seismic feeds, OpenStreetMap, and custom REST APIs directly onto the canvas.</p>
-        </div>
-        <div class="p-6 md:p-8 border-b md:border-r border-white/25 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">02 // AUTHORING</div>
-          <h3 class="font-display text-lg font-bold uppercase">Visual DAG Canvas &amp; Python</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Author spatial pipelines visually with drag-and-drop triggers, routers, and custom Python/GIS nodes—inspect execution plans before running.</p>
-        </div>
-        <div class="p-6 md:p-8 border-b border-white/25 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">03 // AI &amp; AGENTS</div>
-          <h3 class="font-display text-lg font-bold uppercase">Autonomous Planner &amp; MCP</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Synthesize multi-source workflows from natural language, invoke specialist GAS agents, and connect external AI clients via the built-in MCP server.</p>
-        </div>
-        <div class="p-6 md:p-8 border-b md:border-b-0 md:border-r border-white/25 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">04 // COMPUTATION</div>
-          <h3 class="font-display text-lg font-bold uppercase">Local-First Worker Queue</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Execute long-running spatial jobs with SQLite-backed worker queues, isolated Docker package environments, automatic retries, and live logs.</p>
-        </div>
-        <div class="p-6 md:p-8 border-b md:border-b-0 md:border-r border-white/25 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">05 // VISUALIZATION</div>
-          <h3 class="font-display text-lg font-bold uppercase">Interactive Spatial Dashboards</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Auto-generate interactive maps, terrain observatories, GeoJSON overlays, and time-series charts directly from your pipeline outputs.</p>
-        </div>
-        <div class="p-6 md:p-8 space-y-2">
-          <div class="mono text-[11px] text-white/50 uppercase tracking-widest">06 // DEPLOYMENT</div>
-          <h3 class="font-display text-lg font-bold uppercase">One-Click Publish &amp; Vault</h3>
-          <p class="text-xs md:text-sm text-white/70 leading-relaxed">Manage API credentials in an encrypted local secrets vault and publish dashboards or endpoints via Docker, Render, and Supabase in one click.</p>
-        </div>
-      </div>
-
-      <!-- Verified Output: Clean 2-Card Showcase (No broken video box) -->
-      <div id="verified-output" class="space-y-6 pt-4 reveal">
-        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/20 pb-4">
+      <!-- 3x2 Monochrome Geospatial Feature Grid -->
+      <div class="space-y-6 pt-4 reveal">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
           <div class="space-y-1">
-            <div class="mono text-[11px] uppercase tracking-widest text-emerald-400">VERIFIED OUTPUT // REAL STUDIO CAPTURES</div>
-            <h3 class="font-display text-2xl md:text-3xl font-bold uppercase tracking-tight">Spatial Pipelines &amp; Live Observatories</h3>
+            <div class="mono text-[11px] uppercase tracking-widest text-slate-500 font-semibold">CORE CAPABILITIES</div>
+            <h3 class="font-display text-2xl md:text-3xl font-bold uppercase tracking-tight text-slate-900">Built for Modern Geospatial Workflows</h3>
+          </div>
+          <span class="mono text-[11px] text-slate-500">Visual Development Environment</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <!-- 1. Autonomous GeoAI -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <svg class="w-full h-full max-w-[240px] anim-contour" viewBox="0 0 240 112" fill="none">
+                <circle cx="120" cy="56" r="42" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 4" />
+                <circle cx="120" cy="56" r="26" stroke="#94a3b8" stroke-width="1.2" />
+                <path d="M 36 56 L 86 56" stroke="#64748b" stroke-width="1.4" class="anim-flow" />
+                <path d="M 154 56 L 204 56" stroke="#0f172a" stroke-width="1.4" class="anim-flow" />
+                <circle cx="120" cy="56" r="7" fill="#0f172a" />
+                <circle cx="120" cy="56" r="14" stroke="#0f172a" stroke-opacity="0.25" stroke-width="1" class="anim-geoai-ring" />
+                <rect x="24" y="50" width="12" height="12" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="1.2" />
+                <rect x="204" y="50" width="12" height="12" rx="3" fill="#0f172a" />
+              </svg>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Autonomous GeoAI</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Transform natural language into executable geospatial workflows with intelligent planning, editing, and execution.</p>
+            </div>
+          </div>
+
+          <!-- 2. Universal Data Integration -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <svg class="w-full h-full max-w-[240px] anim-contour" viewBox="0 0 240 112" fill="none">
+                <path d="M 52 24 C 105 24, 115 56, 168 56" stroke="#64748b" stroke-width="1.3" class="anim-flow" />
+                <path d="M 52 56 L 168 56" stroke="#0f172a" stroke-width="1.4" class="anim-flow" />
+                <path d="M 52 88 C 105 88, 115 56, 168 56" stroke="#64748b" stroke-width="1.3" class="anim-flow" />
+                <rect x="34" y="16" width="18" height="16" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="1.3" />
+                <rect x="34" y="48" width="18" height="16" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="1.3" />
+                <rect x="34" y="80" width="18" height="16" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="1.3" />
+                <rect x="168" y="38" width="36" height="36" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.6" />
+                <circle cx="186" cy="56" r="5" fill="#0f172a" />
+              </svg>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Universal Data Integration</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Connect satellite imagery, spatial databases, APIs, local files, and cloud data sources.</p>
+            </div>
+          </div>
+
+          <!-- 3. Scientific Intelligence -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <svg class="w-full h-full max-w-[240px] anim-contour" viewBox="0 0 240 112" fill="none">
+                <line x1="24" y1="88" x2="216" y2="88" stroke="#cbd5e1" stroke-width="1.2" />
+                <line x1="24" y1="22" x2="24" y2="88" stroke="#cbd5e1" stroke-width="1.2" />
+                <path d="M 28 80 Q 75 74, 110 48 T 210 26" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="3 3" />
+                <path d="M 28 82 Q 72 70, 116 42 T 210 22" stroke="#0f172a" stroke-width="1.8" class="anim-sci-curve" />
+                <circle cx="116" cy="42" r="14" stroke="#64748b" stroke-width="1.1" />
+                <circle cx="116" cy="42" r="4" fill="#0f172a" />
+                <circle cx="176" cy="28" r="3" fill="#64748b" />
+              </svg>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Scientific Intelligence</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Discover research, select appropriate methodologies, and validate scientific results.</p>
+            </div>
+          </div>
+
+          <!-- 4. Visual Workflow Automation -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <svg class="w-full h-full max-w-[240px] anim-contour" viewBox="0 0 240 112" fill="none">
+                <path d="M 50 56 C 78 56, 78 30, 106 30" stroke="#64748b" stroke-width="1.4" class="anim-flow" />
+                <path d="M 50 56 C 78 56, 78 82, 106 82" stroke="#64748b" stroke-width="1.4" class="anim-flow" />
+                <path d="M 134 30 C 162 30, 162 56, 190 56" stroke="#0f172a" stroke-width="1.4" class="anim-flow" />
+                <path d="M 134 82 C 162 82, 162 56, 190 56" stroke="#0f172a" stroke-width="1.4" class="anim-flow" />
+                <rect x="26" y="44" width="24" height="24" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.5" />
+                <rect x="106" y="18" width="28" height="24" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.4" />
+                <rect x="106" y="70" width="28" height="24" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.4" />
+                <rect x="190" y="44" width="24" height="24" rx="6" fill="#0f172a" />
+                <circle cx="38" cy="56" r="3" fill="#0f172a" />
+                <circle cx="202" cy="56" r="3" fill="#ffffff" />
+              </svg>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Visual Workflow Automation</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Build, modify, schedule, and execute complex geospatial pipelines without extensive coding.</p>
+            </div>
+          </div>
+
+          <!-- 5. Dynamic Geospatial Dashboards -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <svg class="w-full h-full max-w-[240px] anim-contour" viewBox="0 0 240 112" fill="none">
+                <path d="M 24 84 C 60 60, 95 92, 136 66 C 168 46, 194 64, 216 42" stroke="#cbd5e1" stroke-width="1.3" />
+                <path d="M 24 64 C 68 40, 102 72, 142 46 C 174 26, 196 44, 216 24" stroke="#94a3b8" stroke-width="1.4" />
+                <path d="M 24 44 C 72 22, 106 50, 146 28 C 176 12, 198 26, 216 14" stroke="#0f172a" stroke-width="1.5" />
+                <circle cx="142" cy="46" r="10" stroke="#0f172a" stroke-opacity="0.25" stroke-width="1" />
+                <circle cx="142" cy="46" r="4" fill="#0f172a" />
+                <circle cx="76" cy="62" r="3" fill="#64748b" />
+              </svg>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Dynamic Geospatial Dashboards</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Generate interactive maps, real-time charts, analytics, and monitoring dashboards.</p>
+            </div>
+          </div>
+
+          <!-- 6. Intelligent Execution -->
+          <div class="group border border-slate-200 rounded-2xl bg-white overflow-hidden hover:border-slate-400 hover:shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-300 flex flex-col">
+            <div class="h-40 bg-slate-50 border-b border-slate-200 flex items-center justify-center p-6">
+              <div class="w-full max-w-[216px] space-y-4">
+                <div class="flex items-center justify-between">
+                  <span class="w-3 h-3 rounded-full border-2 border-slate-900 bg-white"></span>
+                  <span class="flex-1 h-px bg-slate-300 mx-2"></span>
+                  <span class="w-3 h-3 rounded-full border-2 border-slate-400 bg-white"></span>
+                  <span class="flex-1 h-px bg-slate-300 mx-2"></span>
+                  <span class="w-3 h-3 rounded-full bg-slate-900"></span>
+                </div>
+                <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden relative">
+                  <div class="anim-sweep h-full w-1/2 bg-slate-900 rounded-full"></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="w-12 h-1.5 rounded-full bg-slate-300"></span>
+                  <span class="w-16 h-1.5 rounded-full bg-slate-400"></span>
+                  <span class="w-10 h-1.5 rounded-full bg-slate-900"></span>
+                </div>
+              </div>
+            </div>
+            <div class="p-6 space-y-2 flex-1">
+              <h4 class="font-display text-lg font-bold text-slate-900">Intelligent Execution</h4>
+              <p class="text-xs md:text-sm text-slate-600 leading-relaxed">Optimize resource consumption, process relevant data windows, detect errors, and automatically recover from failures.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Studio Captures: Clean 2-Card Showcase -->
+      <div id="verified-output" class="space-y-6 pt-4 reveal">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
+          <div class="space-y-1">
+            <div class="mono text-[11px] uppercase tracking-widest text-slate-500 font-semibold">PRODUCT SHOWCASE // VISUAL STUDIO</div>
+            <h3 class="font-display text-2xl md:text-3xl font-bold uppercase tracking-tight text-slate-900">Visual Pipelines &amp; Spatial Analytics</h3>
           </div>
           <div class="flex flex-wrap items-center gap-4">
-            <span class="mono text-[10px] uppercase tracking-widest px-2.5 py-1 border border-white/15 bg-[#0a0a0a] text-white/55">Encrypted Secrets Vault</span>
-            <a href="/docs" class="mono text-[11px] uppercase tracking-wider px-4 py-1.5 border border-white/40 bg-white text-black font-bold hover:bg-white/85 transition">Read Docs &rarr;</a>
+            <a href="/docs" class="mono text-[11px] uppercase tracking-wider rounded-lg px-4 py-1.5 bg-slate-900 text-white font-bold hover:bg-slate-800 transition">Read Docs &rarr;</a>
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="border border-white/25 bg-[#0a0a0a] flex flex-col">
-            <div class="px-4 py-2.5 border-b border-white/15 flex items-center justify-between mono text-[10px] uppercase tracking-wider">
-              <span class="flex items-center gap-2 text-emerald-400 font-bold">
-                <span class="w-1.5 h-1.5 bg-emerald-400"></span>
+          <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 flex flex-col shadow-xs">
+            <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between mono text-[10px] uppercase tracking-wider bg-white">
+              <span class="flex items-center gap-2 text-emerald-700 font-bold">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
                 Studio Showcase
               </span>
-              <span class="text-white/50">Multi-Node Pipeline</span>
+              <span class="text-slate-500">Multi-Node Pipeline</span>
             </div>
-            <div class="aspect-[16/9] bg-black overflow-hidden">
-              <img src="/media/showcase_pipeline.jpg" alt="Caldrexa AI Studio Multi-Node Spatial Pipeline" loading="lazy" decoding="async" class="w-full h-full object-cover object-top" />
+            <div class="aspect-[16/9] bg-slate-50 overflow-hidden">
+              <img src="/media/showcase_pipeline.jpg?v=2" alt="Caldrexa AI Studio Multi-Node Spatial Pipeline" loading="lazy" decoding="async" class="w-full h-full object-cover object-top" />
             </div>
-            <div class="px-4 py-3.5 border-t border-white/15 text-xs text-white/75 leading-relaxed">
-              <strong class="text-white">Spatial AI Pipeline Graph:</strong> Connect Satellite STAC feeds, GLO-30 DEM, and Python compute nodes with per-step timing &amp; live JSON inspection.
+            <div class="px-4 py-3.5 border-t border-slate-200 text-xs text-slate-600 leading-relaxed bg-slate-50">
+              <strong class="text-slate-900">Spatial AI Pipeline Graph:</strong> Connect Satellite STAC feeds, GLO-30 DEM, and Python compute nodes with per-step timing &amp; live JSON inspection.
             </div>
           </div>
 
-          <div class="border border-white/25 bg-[#0a0a0a] flex flex-col">
-            <div class="px-4 py-2.5 border-b border-white/15 flex items-center justify-between mono text-[10px] uppercase tracking-wider">
-              <span class="flex items-center gap-2 text-emerald-400 font-bold">
-                <span class="w-1.5 h-1.5 bg-emerald-400"></span>
-                Verified Output
+          <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 flex flex-col shadow-xs">
+            <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between mono text-[10px] uppercase tracking-wider bg-white">
+              <span class="flex items-center gap-2 text-slate-900 font-bold">
+                <span class="w-1.5 h-1.5 rounded-full bg-slate-900"></span>
+                Airfield Vision
               </span>
-              <span class="text-white/50">SAR Vessel Detection</span>
+              <span class="text-slate-500">Plane Segmentation</span>
             </div>
-            <div class="aspect-[16/9] bg-black overflow-hidden">
-              <img src="/media/uc_naval_sar.jpg" alt="Verified Output — Sentinel-1 SAR Maritime Vessel Detection" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+            <div class="aspect-[16/9] bg-slate-50 overflow-hidden">
+              <img src="/media/uc_defense.jpg?v=2" alt="Tactical Airfield &amp; Plane Segmentation" loading="lazy" decoding="async" class="w-full h-full object-cover" />
             </div>
-            <div class="px-4 py-3.5 border-t border-white/15 text-xs text-white/75 leading-relaxed">
-              <strong class="text-white">Maritime Vessel Detection (SAR):</strong> Automated Sentinel-1 SAR ocean masking, CFAR vessel detection, and harbor surveillance telemetry.
+            <div class="px-4 py-3.5 border-t border-slate-200 text-xs text-slate-600 leading-relaxed bg-slate-50">
+              <strong class="text-slate-900">Tactical Airfield &amp; Plane Vision:</strong> Automated aircraft detection, wingspan classification, and apron fleet analytics from high-resolution imagery.
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Left-to-Right Scrolling Logos: Technologies & Data Sources -->
-      <div id="data-sources" class="space-y-5 py-8 md:py-10 reveal">
-        <div class="space-y-1">
-          <div class="mono text-[11px] uppercase tracking-widest text-white/75">POWERED BY OPEN GEOSPATIAL STANDARDS &amp; DATA STREAMS</div>
-          <div class="mono text-[10px] text-white/50">Proper Attribution &bull; Zero-Fabrication Error Policy</div>
-        </div>
+      <!-- Unified Data Workspace (Open, Borderless Layout with Real Geospatial Layers) -->
+      <div id="data-sources" class="pt-6 pb-2 reveal">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <!-- Left: Strong Editorial Headline & Concise Copy -->
+          <div class="lg:col-span-5 space-y-5">
+            <h3 class="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-[1.05] text-slate-900">
+              Your data.<br />One unified workspace.
+            </h3>
+            <p class="text-sm md:text-base text-slate-600 leading-relaxed max-w-md">
+              Combine satellite imagery, elevation terrain, spatial databases, and live APIs into a single reproducible geospatial environment.
+            </p>
+            <div class="pt-2 border-t border-slate-200 grid grid-cols-2 gap-y-2.5 gap-x-6 text-xs mono text-slate-700">
+              <div>Satellite Imagery</div>
+              <div>Terrain &amp; Elevation</div>
+              <div>Spatial Databases</div>
+              <div>APIs &amp; Cloud Storage</div>
+            </div>
+          </div>
 
-        <div class="marquee-wrap relative overflow-hidden border border-white/25 bg-[#0a0a0a] py-4">
-          <div class="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-[#0a0a0a] to-transparent z-10"></div>
-          <div class="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-[#0a0a0a] to-transparent z-10"></div>
-          <div class="marquee-track-ltr flex items-center gap-6 px-4">
-            <!-- Set 1: Official Brand Marks -->
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- OpenStreetMap Official Style Emblem -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7.5" fill="#7EBC6F" fill-opacity="0.2" stroke="#7EBC6F" stroke-width="1.8"/><path d="M7 11c0-2.5 2-4.5 4-4.5s4 2 4 4.5-4 6-4 6-4-3.5-4-6z" fill="#7EBC6F"/><circle cx="11" cy="10.5" r="1.4" fill="#000"/><path d="M16.5 16.5L21 21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">OpenStreetMap</div><div class="mono text-[9px] text-white/50">&copy; OSM Contributors</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Google Earth Engine Globe -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" fill="#1A73E8" fill-opacity="0.25" stroke="#4285F4" stroke-width="1.6"/><path d="M4.5 9.5C7 8 10 9 12 7.5s4-2 6.5-1M3.5 14c3-1 5.5 1 8.5.5s5.5-2 8.5-1M12 2.5c-2 3-2 16 0 19" stroke="#34A853" stroke-width="1.6"/><circle cx="16.5" cy="8.5" r="1.6" fill="#FBBC05"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Google Earth Engine</div><div class="mono text-[9px] text-white/50">Satellite &amp; STAC</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- USGS Official Green Wave Mark -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" fill="#006F41"/><path d="M4 13c2.5-3 4.5-3 7 0s4.5 3 7 0l2-2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M4 16.5c2.5-2.5 4.5-2.5 7 0s4.5 2.5 7 0" stroke="#A7F3D0" stroke-width="1.3" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">USGS</div><div class="mono text-[9px] text-white/50">Seismic &amp; Water</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- ECMWF / Copernicus Swirl -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" stroke="#00A3E0" stroke-width="1.6"/><path d="M6 13c2-4 7-6 11-3-3 0-6 2-7 5 2-1 5-1 7 1" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">ECMWF ERA5</div><div class="mono text-[9px] text-white/50">Copernicus Climate</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- GeoPandas Brand Mark -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" fill="#139C5A" fill-opacity="0.2" stroke="#139C5A" stroke-width="1.6"/><circle cx="9" cy="11" r="2.2" fill="#fff"/><circle cx="15" cy="11" r="2.2" fill="#fff"/><circle cx="9" cy="11" r="1" fill="#139C5A"/><circle cx="15" cy="11" r="1" fill="#139C5A"/><path d="M10.5 14.5h3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">GeoPandas</div><div class="mono text-[9px] text-white/50">Vector Spatial</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Rasterio / GDAL Grid -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="8" height="8" fill="#5CB85C"/><rect x="13" y="3" width="8" height="8" fill="#3B82F6" fill-opacity="0.75"/><rect x="3" y="13" width="8" height="8" fill="#F59E0B" fill-opacity="0.8"/><rect x="13" y="13" width="8" height="8" fill="#EF4444" fill-opacity="0.75"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Rasterio / GDAL</div><div class="mono text-[9px] text-white/50">OGC Raster Stack</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- FastAPI Official Teal Bolt Circle -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#009688"/><path d="M13 5L7.5 13h4.2l-.7 6L16.5 11h-4.2L13 5z" fill="#fff"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">FastAPI</div><div class="mono text-[9px] text-white/50">Async Runtime</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Python Official Two-Snakes Logo -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M11.9 2.5C7.6 2.5 8 4.4 8 4.4V7h4v1H6.2S3 7.6 3 11.9s2.8 4.1 2.8 4.1H7.5v-2s-.1-2.8 2.8-2.8h4.5s2.6 0 2.6-2.5V4.9s.4-2.4-5.5-2.4zm-2.3 1.4a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6z" fill="#3776AB"/><path d="M12.1 21.5c4.3 0 3.9-1.9 3.9-1.9V17h-4v-1h5.8s3.2.4 3.2-3.9-2.8-4.1-2.8-4.1h-1.7v2s.1 2.8-2.8 2.8H9.2s-2.6 0-2.6 2.5v3.8s-.4 2.4 5.5 2.4zm2.3-1.4a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6z" fill="#FFD43B"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Python 3.11</div><div class="mono text-[9px] text-white/50">Isolated Compute</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Docker Official Whale Logo -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M13 6h2.5v2.3H13V6zm-3 0h2.5v2.3H10V6zm-3 0h2.5v2.3H7V6zm0 2.8h2.5v2.3H7V8.8zm3 0h2.5v2.3H10V8.8zm3 0h2.5v2.3H13V8.8zm3 0h2.5v2.3H16V8.8z" fill="#2496ED"/><path d="M21.8 11.4c-.5-.4-1.6-.5-2.4-.3-.1-.9-.7-1.6-1.5-2.1l-.3-.2-.2.3c-.4.6-.5 1.6-.1 2.3.2.4.5.7.9.9-.6.2-1.3.2-2 .2H3.1l-.1.5c-.2 1.4.1 2.8.8 4 .9 1.5 2.4 2.3 4.3 2.5 3.6.3 6.8-.9 8.7-3.4 1.1-1.4 1.9-3 2.3-4.6h.3c.9 0 1.7-.3 2.2-.9.2-.3.4-.7.4-1l-.2-.2z" fill="#2496ED"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Docker</div><div class="mono text-[9px] text-white/50">Sandboxed Workers</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Supabase Official Bolt -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M13.3 21.4c-.5.6-1.5.3-1.5-.5V13h7.1c1.1 0 1.7 1.3.9 2.1l-6.5 6.3z" fill="#3ECF8E"/><path d="M10.7 2.6c.5-.6 1.5-.3 1.5.5V11H5.1c-1.1 0-1.7-1.3-.9-2.1l6.5-6.3z" fill="#3ECF8E" fill-opacity="0.7"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Supabase</div><div class="mono text-[9px] text-white/50">Cloud Twins DB</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0">
-              <!-- Render Official Mark -->
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M4 4h9.5a5.5 5.5 0 0 1 0 11H9v5H4V4zm5 4v3h4.5a1.5 1.5 0 0 0 0-3H9z" fill="#fff"/><circle cx="17.5" cy="17.5" r="2.5" fill="#46E3B7"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Render</div><div class="mono text-[9px] text-white/50">1-Click Deploy</div></div>
-            </div>
+          <!-- Right: Layered Real Geospatial Visuals (Scroll-Driven Zoom & Parallax) -->
+          <div class="lg:col-span-7">
+            <div class="relative h-[300px] sm:h-[340px] w-full group">
+              <!-- Layer 1: Satellite Imagery (Back Left) -->
+              <div data-parallax="-14" class="absolute top-0 left-0 w-[62%] h-[72%] rounded-xl overflow-hidden border border-slate-200 shadow-sm">
+                <img data-scroll-zoom="1.08" src="/media/uc_env.jpg?v=2" alt="Multispectral Satellite Imagery" loading="lazy" decoding="async" class="w-full h-full object-cover will-change-transform" />
+              </div>
 
-            <!-- Set 2 (Seamless LTR Loop) -->
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7.5" fill="#7EBC6F" fill-opacity="0.2" stroke="#7EBC6F" stroke-width="1.8"/><path d="M7 11c0-2.5 2-4.5 4-4.5s4 2 4 4.5-4 6-4 6-4-3.5-4-6z" fill="#7EBC6F"/><circle cx="11" cy="10.5" r="1.4" fill="#000"/><path d="M16.5 16.5L21 21" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">OpenStreetMap</div><div class="mono text-[9px] text-white/50">&copy; OSM Contributors</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" fill="#1A73E8" fill-opacity="0.25" stroke="#4285F4" stroke-width="1.6"/><path d="M4.5 9.5C7 8 10 9 12 7.5s4-2 6.5-1M3.5 14c3-1 5.5 1 8.5.5s5.5-2 8.5-1M12 2.5c-2 3-2 16 0 19" stroke="#34A853" stroke-width="1.6"/><circle cx="16.5" cy="8.5" r="1.6" fill="#FBBC05"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Google Earth Engine</div><div class="mono text-[9px] text-white/50">Satellite &amp; STAC</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="16" rx="2" fill="#006F41"/><path d="M4 13c2.5-3 4.5-3 7 0s4.5 3 7 0l2-2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M4 16.5c2.5-2.5 4.5-2.5 7 0s4.5 2.5 7 0" stroke="#A7F3D0" stroke-width="1.3" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">USGS</div><div class="mono text-[9px] text-white/50">Seismic &amp; Water</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" stroke="#00A3E0" stroke-width="1.6"/><path d="M6 13c2-4 7-6 11-3-3 0-6 2-7 5 2-1 5-1 7 1" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">ECMWF ERA5</div><div class="mono text-[9px] text-white/50">Copernicus Climate</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" fill="#139C5A" fill-opacity="0.2" stroke="#139C5A" stroke-width="1.6"/><circle cx="9" cy="11" r="2.2" fill="#fff"/><circle cx="15" cy="11" r="2.2" fill="#fff"/><circle cx="9" cy="11" r="1" fill="#139C5A"/><circle cx="15" cy="11" r="1" fill="#139C5A"/><path d="M10.5 14.5h3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">GeoPandas</div><div class="mono text-[9px] text-white/50">Vector Spatial</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="8" height="8" fill="#5CB85C"/><rect x="13" y="3" width="8" height="8" fill="#3B82F6" fill-opacity="0.75"/><rect x="3" y="13" width="8" height="8" fill="#F59E0B" fill-opacity="0.8"/><rect x="13" y="13" width="8" height="8" fill="#EF4444" fill-opacity="0.75"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Rasterio / GDAL</div><div class="mono text-[9px] text-white/50">OGC Raster Stack</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#009688"/><path d="M13 5L7.5 13h4.2l-.7 6L16.5 11h-4.2L13 5z" fill="#fff"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">FastAPI</div><div class="mono text-[9px] text-white/50">Async Runtime</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M11.9 2.5C7.6 2.5 8 4.4 8 4.4V7h4v1H6.2S3 7.6 3 11.9s2.8 4.1 2.8 4.1H7.5v-2s-.1-2.8 2.8-2.8h4.5s2.6 0 2.6-2.5V4.9s.4-2.4-5.5-2.4zm-2.3 1.4a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6z" fill="#3776AB"/><path d="M12.1 21.5c4.3 0 3.9-1.9 3.9-1.9V17h-4v-1h5.8s3.2.4 3.2-3.9-2.8-4.1-2.8-4.1h-1.7v2s.1 2.8-2.8 2.8H9.2s-2.6 0-2.6 2.5v3.8s-.4 2.4 5.5 2.4zm2.3-1.4a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6z" fill="#FFD43B"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Python 3.11</div><div class="mono text-[9px] text-white/50">Isolated Compute</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M13 6h2.5v2.3H13V6zm-3 0h2.5v2.3H10V6zm-3 0h2.5v2.3H7V6zm0 2.8h2.5v2.3H7V8.8zm3 0h2.5v2.3H10V8.8zm3 0h2.5v2.3H13V8.8zm3 0h2.5v2.3H16V8.8z" fill="#2496ED"/><path d="M21.8 11.4c-.5-.4-1.6-.5-2.4-.3-.1-.9-.7-1.6-1.5-2.1l-.3-.2-.2.3c-.4.6-.5 1.6-.1 2.3.2.4.5.7.9.9-.6.2-1.3.2-2 .2H3.1l-.1.5c-.2 1.4.1 2.8.8 4 .9 1.5 2.4 2.3 4.3 2.5 3.6.3 6.8-.9 8.7-3.4 1.1-1.4 1.9-3 2.3-4.6h.3c.9 0 1.7-.3 2.2-.9.2-.3.4-.7.4-1l-.2-.2z" fill="#2496ED"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Docker</div><div class="mono text-[9px] text-white/50">Sandboxed Workers</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M13.3 21.4c-.5.6-1.5.3-1.5-.5V13h7.1c1.1 0 1.7 1.3.9 2.1l-6.5 6.3z" fill="#3ECF8E"/><path d="M10.7 2.6c.5-.6 1.5-.3 1.5.5V11H5.1c-1.1 0-1.7-1.3-.9-2.1l6.5-6.3z" fill="#3ECF8E" fill-opacity="0.7"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Supabase</div><div class="mono text-[9px] text-white/50">Cloud Twins DB</div></div>
-            </div>
-            <div class="flex items-center gap-3 px-4 py-2.5 border border-white/15 bg-black shrink-0" aria-hidden="true">
-              <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none"><path d="M4 4h9.5a5.5 5.5 0 0 1 0 11H9v5H4V4zm5 4v3h4.5a1.5 1.5 0 0 0 0-3H9z" fill="#fff"/><circle cx="17.5" cy="17.5" r="2.5" fill="#46E3B7"/></svg>
-              <div><div class="font-display text-xs font-bold uppercase">Render</div><div class="mono text-[9px] text-white/50">1-Click Deploy</div></div>
+              <!-- Layer 2: Elevation & Terrain Model (Middle Right) -->
+              <div data-parallax="16" class="absolute top-8 right-0 w-[56%] h-[68%] rounded-xl overflow-hidden border border-slate-200 shadow-md">
+                <img data-scroll-zoom="1.10" src="/media/real_observatory_terrain.jpg" alt="Terrain &amp; Elevation Model" loading="lazy" decoding="async" class="w-full h-full object-cover will-change-transform" />
+              </div>
+
+              <!-- Layer 3: Unified Spatial View (Front Center-Bottom) -->
+              <div data-parallax="-8" class="absolute bottom-0 left-[14%] w-[64%] h-[58%] rounded-xl overflow-hidden border border-slate-900/15 bg-white shadow-xl">
+                <img data-scroll-zoom="1.06" src="/media/uc_carbon.jpg" alt="Unified Geospatial Vector &amp; Raster Workspace" loading="lazy" decoding="async" class="w-full h-full object-cover will-change-transform" />
+                <div class="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent pointer-events-none"></div>
+                <div class="absolute bottom-3 left-4 right-4 flex items-center justify-between text-white mono text-[10px] uppercase tracking-wider">
+                  <span>Unified Spatial Layer</span>
+                  <span class="opacity-80">Raster + Vector + Terrain</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -502,31 +613,31 @@
   </section>
 
   <!-- 4. CHECKERBOARD CAPABILITIES & PHOTOREALISTIC SATELLITE MATRIX -->
-  <section id="capabilities" class="scroll-mt-20 border-b border-white/25 bg-black">
+  <section id="capabilities" class="scroll-mt-20 border-b border-slate-200 bg-slate-50">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end reveal">
         <div class="lg:col-span-7 space-y-2">
-          <div class="mono text-xs uppercase tracking-widest text-white/60">02 // DOMAIN SOLUTIONS</div>
-          <h2 class="font-display text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight leading-none">
+          <div class="mono text-xs uppercase tracking-widest text-slate-500 font-semibold">02 // DOMAIN SOLUTIONS</div>
+          <h2 class="font-display text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-tight leading-none text-slate-900">
             SPATIAL WORKFLOWS
           </h2>
         </div>
         <div class="lg:col-span-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <p class="text-sm text-white/70">Pre-wired Python, STAC, and AI surrogate templates built for Caldrexa AI Studio.</p>
-          <a href="/use-cases" class="mono text-xs uppercase tracking-wider border border-white px-4 py-2.5 text-white hover:bg-white hover:text-black transition shrink-0 text-center">
+          <p class="text-sm text-slate-600">Pre-wired Python, STAC, and AI surrogate templates built for Caldrexa AI Studio.</p>
+          <a href="/use-cases" class="mono text-xs uppercase tracking-wider border border-slate-900 rounded-lg bg-white px-4 py-2.5 text-slate-900 hover:bg-slate-900 hover:text-white transition shrink-0 text-center">
             All Use Cases &rarr;
           </a>
         </div>
       </div>
 
       <!-- 6-column Checkerboard Grid (100% Photorealistic Satellite/SAR/Terrain Tiles) -->
-      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border-t border-l border-white/25 reveal">
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 border border-slate-200 rounded-2xl overflow-hidden bg-white reveal">
         <!-- Row 1 -->
-        <a href="/carbon" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+        <a href="/carbon" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
           <img src="/media/uc_carbon.jpg" alt="Carbon &amp; Methane Monitoring" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
-        <a href="/carbon" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/carbon" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">01 / EMISSIONS</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">Methane &amp; Carbon MRV</div>
@@ -535,24 +646,24 @@
           <span aria-hidden="true" class="absolute bottom-4 right-4 mono text-xs opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition">&rarr;</span>
         </a>
 
-        <a href="/ews" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+        <a href="/ews" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
           <img src="/media/real_observatory_terrain.jpg" alt="Early Warning Systems" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
-        <a href="/ews" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/ews" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">02 / HYDROLOGY</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">GLOF &amp; Flood Warning</div>
-            <div class="text-[11px] opacity-70 mt-1">GLO-30 DEM + 5.65ms PGNN</div>
+            <div class="text-[11px] opacity-70 mt-1">Terrain elevation &amp; flood modeling</div>
           </div>
           <span aria-hidden="true" class="absolute bottom-4 right-4 mono text-xs opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition">&rarr;</span>
         </a>
 
-        <a href="/defense" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+        <a href="/defense" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
           <img src="/media/uc_defense.jpg" alt="Defense ISR" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
-        <a href="/defense" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/defense" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">03 / AIRFIELDS</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">Tactical Airfield Vision</div>
@@ -562,7 +673,7 @@
         </a>
 
         <!-- Row 2 -->
-        <a href="/environment" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/environment" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">04 / ENVIRONMENT</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">Environmental Modeling</div>
@@ -570,12 +681,12 @@
           </div>
           <span aria-hidden="true" class="absolute bottom-4 right-4 mono text-xs opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition">&rarr;</span>
         </a>
-        <a href="/environment" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+        <a href="/environment" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
           <img src="/media/uc_env.jpg?v=2" alt="Environmental Modeling" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
 
-        <a href="/energy" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/energy" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">05 / ENERGY</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">Energy &amp; Infrastructure</div>
@@ -583,12 +694,12 @@
           </div>
           <span aria-hidden="true" class="absolute bottom-4 right-4 mono text-xs opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition">&rarr;</span>
         </a>
-        <a href="/energy" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
+        <a href="/energy" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
           <img src="/media/uc_mining.png?v=2" alt="Energy &amp; Infrastructure" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
 
-        <a href="/custom" class="aspect-square border-r border-b border-white/25 p-4 flex flex-col justify-between bg-black hover:bg-white hover:text-black transition group relative">
+        <a href="/custom" class="aspect-square border-r border-b border-slate-200 p-4 flex flex-col justify-between bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition group relative">
           <span class="mono text-[10px] uppercase tracking-widest opacity-60">06 / AUTOMATION</span>
           <div class="pr-6">
             <div class="font-display font-bold text-sm uppercase leading-tight">Custom GIS Automation</div>
@@ -596,34 +707,34 @@
           </div>
           <span aria-hidden="true" class="absolute bottom-4 right-4 mono text-xs opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition">&rarr;</span>
         </a>
-        <a href="/custom" class="sat-tile aspect-square border-r border-b border-white/25 overflow-hidden relative group">
-          <img src="/media/uc_naval_sar.jpg" alt="Custom GIS Automation" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-black/80 border border-white/25 text-white group-hover:bg-white group-hover:text-black transition">&rarr;</span>
+        <a href="/custom" class="sat-tile aspect-square border-r border-b border-slate-200 overflow-hidden relative group">
+          <img src="/media/satellite_car_segmentation.jpg" alt="Custom GIS Automation" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+          <span aria-hidden="true" class="absolute bottom-3 right-3 mono text-xs px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 group-hover:bg-slate-900 group-hover:text-white transition">&rarr;</span>
         </a>
       </div>
 
       <!-- Lower Split: 3-Stage Execution Pipeline (Full Width, Clean) -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 border border-white/25 reveal">
-        <div class="lg:col-span-6 p-6 md:p-10 border-b lg:border-b-0 lg:border-r border-white/25 flex flex-col justify-center space-y-3">
-          <div class="mono text-[11px] uppercase tracking-widest text-white/60">EXECUTION ENGINE // N8N-COMPATIBLE GRAPH</div>
-          <h3 class="font-display text-2xl md:text-4xl font-bold uppercase leading-tight">
+      <div class="grid grid-cols-1 lg:grid-cols-12 border border-slate-200 rounded-2xl overflow-hidden bg-white reveal">
+        <div class="lg:col-span-6 p-6 md:p-10 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-center space-y-3">
+          <div class="mono text-[11px] uppercase tracking-widest text-slate-500 font-semibold">VISUAL EXECUTION ENGINE</div>
+          <h3 class="font-display text-2xl md:text-4xl font-bold uppercase leading-tight text-slate-900">
             From Raw Earth Feeds to Live Spatial Intelligence.
           </h3>
-          <p class="text-sm text-white/70 max-w-xl">
+          <p class="text-sm text-slate-600 max-w-xl">
             Select a pipeline stage to inspect how Caldrexa orchestrates telemetry, Python/AI surrogates, and interactive alerts.
           </p>
         </div>
 
         <div class="lg:col-span-6 p-6 md:p-10 flex flex-col justify-center">
           <div class="grid grid-cols-3">
-            <button onclick="selectStage(0)" id="stageBtn0" class="stage-btn mono text-xs uppercase py-3 px-3 border border-white/25 border-b-[#0a0a0a] bg-[#0a0a0a] text-white font-bold cursor-pointer text-left -mb-px relative z-10">1. Connect</button>
-            <button onclick="selectStage(1)" id="stageBtn1" class="stage-btn mono text-xs uppercase py-3 px-3 border border-white/15 border-b-white/25 bg-black text-white/60 hover:text-white cursor-pointer text-left">2. Compute</button>
-            <button onclick="selectStage(2)" id="stageBtn2" class="stage-btn mono text-xs uppercase py-3 px-3 border border-white/15 border-b-white/25 bg-black text-white/60 hover:text-white cursor-pointer text-left">3. Publish</button>
+            <button onclick="selectStage(0)" id="stageBtn0" class="stage-btn mono text-xs uppercase py-3 px-3 border border-slate-200 border-b-slate-50 bg-slate-50 text-slate-900 font-bold cursor-pointer text-left -mb-px relative z-10">1. Connect</button>
+            <button onclick="selectStage(1)" id="stageBtn1" class="stage-btn mono text-xs uppercase py-3 px-3 border border-slate-200 bg-white text-slate-500 hover:text-slate-900 cursor-pointer text-left">2. Compute</button>
+            <button onclick="selectStage(2)" id="stageBtn2" class="stage-btn mono text-xs uppercase py-3 px-3 border border-slate-200 bg-white text-slate-500 hover:text-slate-900 cursor-pointer text-left">3. Publish</button>
           </div>
-          <div id="stageDetail" class="border border-white/25 bg-[#0a0a0a] p-5 space-y-2.5">
-            <div id="stageDetailTitle" class="font-display font-bold text-base uppercase">1. Connect Live Earth &amp; Sensor Feeds</div>
-            <p id="stageDetailDesc" class="text-xs text-white/75 leading-relaxed">Bring satellite imagery, elevation grids, weather forecasts, seismic telemetry, and scheduled triggers onto one visual canvas.</p>
-            <div class="h-0.5 w-full bg-white/15 overflow-hidden"><div id="stageTimerBar" class="timer-fill h-full bg-white"></div></div>
+          <div id="stageDetail" class="border border-slate-200 bg-slate-50 p-5 space-y-2.5">
+            <div id="stageDetailTitle" class="font-display font-bold text-base uppercase text-slate-900">1. Connect Live Earth &amp; Sensor Feeds</div>
+            <p id="stageDetailDesc" class="text-xs text-slate-600 leading-relaxed">Bring satellite imagery, elevation grids, weather forecasts, seismic telemetry, and scheduled triggers onto one visual canvas.</p>
+            <div class="h-0.5 w-full bg-slate-200 overflow-hidden"><div id="stageTimerBar" class="timer-fill h-full bg-slate-900"></div></div>
           </div>
         </div>
       </div>
@@ -631,95 +742,95 @@
   </section>
 
   <!-- 5. PRICING MATRIX -->
-  <section id="pricing" class="scroll-mt-20 border-b border-white/25 bg-black">
+  <section id="pricing" class="scroll-mt-20 border-b border-slate-200 bg-white">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-24 space-y-12">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end reveal">
         <div class="lg:col-span-7 space-y-2">
-          <div class="mono text-xs uppercase tracking-widest text-white/60">03 // DEPLOYMENT TIERS</div>
-          <h2 class="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight">
+          <div class="mono text-xs uppercase tracking-widest text-slate-500 font-semibold">03 // DEPLOYMENT TIERS</div>
+          <h2 class="font-display text-4xl md:text-5xl font-bold uppercase tracking-tight text-slate-900">
             Start Free. Deploy Anywhere.
           </h2>
         </div>
         <div class="lg:col-span-5">
-          <p class="text-sm text-white/70">Build and execute geospatial workflows on your desktop at zero cost. Upgrade when you need 24&times;7 cloud twins or dedicated VPC infrastructure.</p>
+          <p class="text-sm text-slate-600">Build and execute geospatial workflows on your desktop at zero cost. Upgrade when you need 24&times;7 cloud twins or dedicated VPC infrastructure.</p>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-t border-l border-white/25 reveal">
-        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-[#0a0a0a]">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-2xl overflow-hidden reveal">
+        <div class="p-6 md:p-8 border-r border-b border-slate-200 flex flex-col justify-between bg-slate-50">
           <div class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="mono text-xs font-bold uppercase tracking-wider">FREE</span>
-              <span class="mono text-[10px] border border-white px-2 py-0.5 uppercase">ACTIVE</span>
+              <span class="mono text-xs font-bold uppercase tracking-wider text-slate-900">FREE</span>
+              <span class="mono text-[10px] border border-emerald-600 bg-emerald-50 text-emerald-700 px-2 py-0.5 uppercase font-semibold">ACTIVE</span>
             </div>
-            <div class="font-display text-4xl font-bold">$0 <span class="text-xs font-normal text-white/60 mono">/ MO</span></div>
-            <p class="text-xs text-white/70">For individuals building GIS, Python &amp; AI pipelines.</p>
-            <ul class="space-y-2 text-xs text-white/85 pt-2 mono">
-              <li>+ 26-node GIS &amp; Python studio</li>
+            <div class="font-display text-4xl font-bold text-slate-900">$0 <span class="text-xs font-normal text-slate-500 mono">/ MO</span></div>
+            <p class="text-xs text-slate-600">For individuals building GIS, Python &amp; AI pipelines.</p>
+            <ul class="space-y-2 text-xs text-slate-700 pt-2 mono">
+              <li>+ Visual geospatial workflow studio</li>
               <li>+ Live satellite, DEM &amp; weather</li>
-              <li>+ Operational dashboard designer</li>
+              <li>+ Interactive dashboard builder</li>
             </ul>
           </div>
-          <a href="/download" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-white text-black py-3 hover:bg-white/85 transition">
+          <a href="/download" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-slate-900 text-white rounded-lg py-3 hover:bg-slate-800 transition">
             Download Free &rarr;
           </a>
         </div>
 
-        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-black">
+        <div class="p-6 md:p-8 border-r border-b border-slate-200 flex flex-col justify-between bg-white">
           <div class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="mono text-xs font-bold uppercase tracking-wider">PRO</span>
-              <span class="mono text-[10px] border border-white/30 text-white/60 px-2 py-0.5 uppercase">SOON</span>
+              <span class="mono text-xs font-bold uppercase tracking-wider text-slate-900">PRO</span>
+              <span class="mono text-[10px] border border-slate-300 bg-slate-50 text-slate-500 px-2 py-0.5 uppercase">SOON</span>
             </div>
-            <div class="font-display text-4xl font-bold">$19 <span class="text-xs font-normal text-white/60 mono">/ MO</span></div>
-            <p class="text-xs text-white/70">For solo GIS builders running 24&times;7 cloud observatories.</p>
-            <ul class="space-y-2 text-xs text-white/75 pt-2 mono">
+            <div class="font-display text-4xl font-bold text-slate-900">$19 <span class="text-xs font-normal text-slate-500 mono">/ MO</span></div>
+            <p class="text-xs text-slate-600">For solo GIS builders running 24&times;7 cloud observatories.</p>
+            <ul class="space-y-2 text-xs text-slate-700 pt-2 mono">
               <li>+ 50 GB Cloud GIS storage</li>
               <li>+ 3 live *.caldrexa.com twins</li>
               <li>+ 100 compute hrs/mo (8 GB RAM)</li>
               <li>+ Webhook &amp; email alerts</li>
             </ul>
           </div>
-          <button type="button" onclick="openWaitlistModal('Pro')" class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-white/40 text-white py-3 hover:bg-white hover:text-black transition cursor-pointer">
+          <button type="button" onclick="openWaitlistModal('Pro')" class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-slate-900 text-slate-900 rounded-lg py-3 hover:bg-slate-900 hover:text-white transition cursor-pointer">
             Join Waitlist
           </button>
         </div>
 
-        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-black">
+        <div class="p-6 md:p-8 border-r border-b border-slate-200 flex flex-col justify-between bg-white">
           <div class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="mono text-xs font-bold uppercase tracking-wider">TEAM</span>
-              <span class="mono text-[10px] border border-white/30 text-white/60 px-2 py-0.5 uppercase">SOON</span>
+              <span class="mono text-xs font-bold uppercase tracking-wider text-slate-900">TEAM</span>
+              <span class="mono text-[10px] border border-slate-300 bg-slate-50 text-slate-500 px-2 py-0.5 uppercase">SOON</span>
             </div>
-            <div class="font-display text-4xl font-bold">$59 <span class="text-xs font-normal text-white/60 mono">/ MO</span></div>
-            <p class="text-xs text-white/70">For GIS teams &amp; labs (5 seats included).</p>
-            <ul class="space-y-2 text-xs text-white/75 pt-2 mono">
+            <div class="font-display text-4xl font-bold text-slate-900">$59 <span class="text-xs font-normal text-slate-500 mono">/ MO</span></div>
+            <p class="text-xs text-slate-600">For GIS teams &amp; labs (5 seats included).</p>
+            <ul class="space-y-2 text-xs text-slate-700 pt-2 mono">
               <li>+ 250 GB shared GIS storage</li>
               <li>+ 15 live subdomains + custom DNS</li>
               <li>+ 500 compute hrs (16 GB + GPU)</li>
               <li>+ Shared workspaces &amp; RBAC</li>
             </ul>
           </div>
-          <button type="button" onclick="openWaitlistModal('Team')" class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-white/40 text-white py-3 hover:bg-white hover:text-black transition cursor-pointer">
+          <button type="button" onclick="openWaitlistModal('Team')" class="mt-8 block w-full text-center mono text-xs uppercase tracking-wider border border-slate-900 text-slate-900 rounded-lg py-3 hover:bg-slate-900 hover:text-white transition cursor-pointer">
             Join Waitlist
           </button>
         </div>
 
-        <div class="p-6 md:p-8 border-r border-b border-white/25 flex flex-col justify-between bg-white text-black">
+        <div class="p-6 md:p-8 border-r border-b border-slate-200 flex flex-col justify-between bg-slate-100 text-slate-900">
           <div class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="mono text-xs font-bold uppercase tracking-wider">ENTERPRISE</span>
-              <span class="mono text-[10px] bg-black text-white px-2 py-0.5 uppercase">PILOT OPEN</span>
+              <span class="mono text-xs font-bold uppercase tracking-wider text-slate-900">ENTERPRISE</span>
+              <span class="mono text-[10px] bg-slate-900 text-white px-2 py-0.5 uppercase font-semibold">PILOT OPEN</span>
             </div>
-            <div class="font-display text-4xl font-bold uppercase">CUSTOM</div>
-            <p class="text-xs text-black/75">Dedicated deployment, SLA, custom connectors &amp; security reviews.</p>
-            <ul class="space-y-2 text-xs text-black/85 pt-2 mono">
+            <div class="font-display text-4xl font-bold uppercase text-slate-900">CUSTOM</div>
+            <p class="text-xs text-slate-600">Dedicated deployment, SLA, custom connectors &amp; security reviews.</p>
+            <ul class="space-y-2 text-xs text-slate-800 pt-2 mono">
               <li>+ On-prem or private VPC</li>
               <li>+ SSO, compliance &amp; SLA</li>
               <li>+ Solutions engineering</li>
             </ul>
           </div>
-          <a href="/contact?topic=Enterprise%20Pilot" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-black text-white py-3 hover:bg-black/85 transition">
+          <a href="/contact?topic=Enterprise%20Pilot" class="mt-8 block text-center mono text-xs uppercase tracking-wider font-bold bg-slate-900 text-white rounded-lg py-3 hover:bg-slate-800 transition">
             Contact Sales &rarr;
           </a>
         </div>
@@ -727,27 +838,27 @@
     </div>
   </section>
 
-  <!-- 6. INVERTED PURE WHITE FOOTER -->
-  <footer class="bg-white text-black">
+  <!-- 6. SOFT GREY FOOTER -->
+  <footer class="bg-slate-50 text-slate-900">
     <div class="max-w-[1440px] mx-auto px-5 md:px-10 py-16 md:py-20 space-y-12">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-black/15">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-slate-200">
         <div class="lg:col-span-5 space-y-4">
           <div class="flex items-center gap-3">
-            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-black/20" />
-            <span class="font-display text-2xl font-bold uppercase tracking-tight">CALDREXA AI</span>
+            <img src="/logo.png" alt="Caldrexa" class="w-9 h-9 object-cover border border-slate-200" />
+            <span class="font-display text-2xl font-bold uppercase tracking-tight text-slate-900">CALDREXA AI</span>
           </div>
-          <div class="mono text-xs uppercase tracking-widest font-bold text-black/70">
-            ENTERPRISE GIS STUDIO &bull; CLOUD-READY TWINS
+          <div class="mono text-xs uppercase tracking-widest font-bold text-slate-600">
+            VISUAL GEOSPATIAL STUDIO
           </div>
-          <p class="text-xs text-black/65 max-w-sm leading-relaxed">
-            On-Prem-first geospatial workflow studio combining visual pipelines, Python spatial compute, and live interactive observatories.
+          <p class="text-xs text-slate-600 max-w-sm leading-relaxed">
+            A visual geospatial development environment to build, automate, and execute spatial workflows and interactive dashboards.
           </p>
           <div class="flex flex-wrap items-center gap-3 pt-1">
-            <a href="https://www.linkedin.com/company/caldrexa-ai/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-3 py-1.5 border border-black/25 hover:border-black hover:bg-black hover:text-white transition mono text-[11px] font-bold uppercase tracking-wider">
+            <a href="https://www.linkedin.com/company/caldrexa-ai/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-3 py-1.5 border border-slate-300 bg-white hover:border-slate-900 hover:bg-slate-900 hover:text-white transition mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
               <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
               LinkedIn
             </a>
-            <a href="/security" class="inline-flex items-center gap-2 px-3 py-1.5 border border-black/25 hover:border-black transition mono text-[11px] font-bold uppercase tracking-wider">
+            <a href="/security" class="inline-flex items-center gap-2 px-3 py-1.5 border border-slate-300 bg-white hover:border-slate-900 transition mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
               Support &amp; Security &rarr;
             </a>
           </div>
@@ -755,76 +866,76 @@
 
         <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs">
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Platform</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="#workspace" class="hover:text-black transition">Studio</a></li>
-              <li><a href="/docs" class="hover:text-black transition">Documentation</a></li>
-              <li><a href="/download" class="hover:text-black transition">Download</a></li>
-              <li><a href="/pricing" class="hover:text-black transition">Pricing</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Platform</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="#workspace" class="hover:text-slate-900 transition">Studio</a></li>
+              <li><a href="/docs" class="hover:text-slate-900 transition">Documentation</a></li>
+              <li><a href="/download" class="hover:text-slate-900 transition">Download</a></li>
+              <li><a href="/pricing" class="hover:text-slate-900 transition">Pricing</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Solutions</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/carbon" class="hover:text-black transition">Climate &amp; Carbon</a></li>
-              <li><a href="/ews" class="hover:text-black transition">Early Warning</a></li>
-              <li><a href="/defense" class="hover:text-black transition">Defense &amp; ISR</a></li>
-              <li><a href="/environment" class="hover:text-black transition">Environment</a></li>
-              <li><a href="/energy" class="hover:text-black transition">Energy</a></li>
-              <li><a href="/custom" class="hover:text-black transition">Custom GIS</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Solutions</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/carbon" class="hover:text-slate-900 transition">Climate &amp; Carbon</a></li>
+              <li><a href="/ews" class="hover:text-slate-900 transition">Early Warning</a></li>
+              <li><a href="/defense" class="hover:text-slate-900 transition">Defense &amp; ISR</a></li>
+              <li><a href="/environment" class="hover:text-slate-900 transition">Environment</a></li>
+              <li><a href="/energy" class="hover:text-slate-900 transition">Energy</a></li>
+              <li><a href="/custom" class="hover:text-slate-900 transition">Custom GIS</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Company</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/about" class="hover:text-black transition">About &amp; Founder</a></li>
-              <li><a href="/use-cases" class="hover:text-black transition">Use Cases</a></li>
-              <li><a href="/contact" class="hover:text-black transition">Contact Us</a></li>
-              <li><a href="/account" class="hover:text-black transition">Account</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Company</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/about" class="hover:text-slate-900 transition">About &amp; Founder</a></li>
+              <li><a href="/use-cases" class="hover:text-slate-900 transition">Use Cases</a></li>
+              <li><a href="/contact" class="hover:text-slate-900 transition">Contact Us</a></li>
+              <li><a href="/account" class="hover:text-slate-900 transition">Account</a></li>
             </ul>
           </div>
           <div class="space-y-3">
-            <div class="mono font-bold uppercase tracking-wider text-black">Trust &amp; Legal</div>
-            <ul class="space-y-2 text-black/70">
-              <li><a href="/security" class="hover:text-black transition">Support &amp; Security</a></li>
-              <li><a href="/privacy" class="hover:text-black transition">Privacy Policy</a></li>
-              <li><a href="/terms" class="hover:text-black transition">Terms of Use</a></li>
-              <li><a href="/cookies" class="hover:text-black transition">Cookie Policy</a></li>
+            <div class="mono font-bold uppercase tracking-wider text-slate-900">Trust &amp; Legal</div>
+            <ul class="space-y-2 text-slate-600">
+              <li><a href="/security" class="hover:text-slate-900 transition">Support &amp; Security</a></li>
+              <li><a href="/privacy" class="hover:text-slate-900 transition">Privacy Policy</a></li>
+              <li><a href="/terms" class="hover:text-slate-900 transition">Terms of Use</a></li>
+              <li><a href="/cookies" class="hover:text-slate-900 transition">Cookie Policy</a></li>
             </ul>
           </div>
         </div>
       </div>
 
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-black/60">
-        <div>&copy; 2026 CALDREXA. ALL RIGHTS RESERVED. &bull; ENCRYPTED ENTERPRISE EXECUTION</div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs mono text-slate-500">
+        <div>&copy; 2027 CALDREXA AI. ALL RIGHTS RESERVED.</div>
         <div class="flex flex-wrap items-center gap-6">
-          <a href="https://www.linkedin.com/company/caldrexa-ai/" target="_blank" rel="noopener noreferrer" class="hover:text-black transition">LINKEDIN</a>
-          <a href="/contact" class="hover:text-black transition">SUPPORT</a>
-          <a href="/privacy" class="hover:text-black transition">PRIVACY</a>
-          <a href="/terms" class="hover:text-black transition">TERMS</a>
-          <a href="/cookies" class="hover:text-black transition">COOKIES</a>
+          <a href="https://www.linkedin.com/company/caldrexa-ai/" target="_blank" rel="noopener noreferrer" class="hover:text-slate-900 transition">LINKEDIN</a>
+          <a href="/contact" class="hover:text-slate-900 transition">SUPPORT</a>
+          <a href="/privacy" class="hover:text-slate-900 transition">PRIVACY</a>
+          <a href="/terms" class="hover:text-slate-900 transition">TERMS</a>
+          <a href="/cookies" class="hover:text-slate-900 transition">COOKIES</a>
         </div>
       </div>
     </div>
   </footer>
 
   <!-- Waitlist Modal -->
-  <div id="waitlistModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-md border border-white/25 bg-[#0a0a0a] p-6 space-y-5">
+  <div id="waitlistModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md border border-slate-200 rounded-2xl bg-white shadow-2xl p-6 space-y-5">
       <div class="flex items-start justify-between gap-4">
         <div class="space-y-1">
-          <div class="mono text-[10px] uppercase tracking-widest text-white/55">CLOUD DEPLOYMENT WAITLIST</div>
-          <h3 id="waitlistTitle" class="font-display text-2xl font-bold uppercase text-white">Join Waitlist</h3>
+          <div class="mono text-[10px] uppercase tracking-widest text-slate-500">CLOUD DEPLOYMENT WAITLIST</div>
+          <h3 id="waitlistTitle" class="font-display text-2xl font-bold uppercase text-slate-900">Join Waitlist</h3>
         </div>
-        <button type="button" onclick="closeWaitlistModal()" class="mono text-xs border border-white/25 px-2.5 py-1 text-white/70 hover:text-white hover:border-white cursor-pointer">&times;</button>
+        <button type="button" onclick="closeWaitlistModal()" class="mono text-xs border border-slate-300 px-2.5 py-1 text-slate-600 hover:text-slate-900 hover:border-slate-900 cursor-pointer">&times;</button>
       </div>
-      <p class="text-xs text-white/70 leading-relaxed">Enter your email to get early access when <span id="waitlistTierName" class="text-white font-semibold">Pro</span> cloud twins launch.</p>
+      <p class="text-xs text-slate-600 leading-relaxed">Enter your email to get early access when <span id="waitlistTierName" class="text-slate-900 font-semibold">Pro</span> cloud twins launch.</p>
       <form id="waitlistForm" onsubmit="submitWaitlist(event)" class="space-y-4">
-        <input id="waitlistEmail" type="email" required placeholder="you@organization.com" class="w-full bg-black border border-white/25 px-3.5 py-2.5 text-xs text-white mono focus:outline-none focus:border-white" />
+        <input id="waitlistEmail" type="email" required placeholder="you@organization.com" class="w-full bg-slate-50 border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 mono focus:outline-none focus:border-slate-900" />
         <div id="waitlistStatus" class="hidden mono text-[11px]"></div>
         <div class="flex items-center justify-end gap-2">
-          <button type="button" onclick="closeWaitlistModal()" class="mono text-xs uppercase px-4 py-2.5 border border-white/25 text-white/75 hover:border-white hover:text-white cursor-pointer">Cancel</button>
-          <button id="waitlistSubmitBtn" type="submit" class="mono text-xs uppercase px-5 py-2.5 bg-white text-black font-bold hover:bg-white/85 cursor-pointer">Notify Me &rarr;</button>
+          <button type="button" onclick="closeWaitlistModal()" class="mono text-xs uppercase px-4 py-2.5 border border-slate-300 text-slate-700 hover:border-slate-900 hover:text-slate-900 cursor-pointer">Cancel</button>
+          <button id="waitlistSubmitBtn" type="submit" class="mono text-xs uppercase px-5 py-2.5 bg-slate-900 text-white font-bold hover:bg-slate-800 cursor-pointer">Notify Me &rarr;</button>
         </div>
       </form>
     </div>
@@ -859,21 +970,30 @@
         const d = await r.json();
         st.classList.remove('hidden');
         if (r.ok) {
-          st.className = 'mono text-[11px] text-emerald-400';
+          st.className = 'mono text-[11px] text-emerald-600';
           st.textContent = `Added ${d.email} to the ${tier} waitlist.`;
           document.getElementById('waitlistEmail').value = '';
         } else {
-          st.className = 'mono text-[11px] text-rose-400';
+          st.className = 'mono text-[11px] text-rose-600';
           st.textContent = d.detail || 'Could not join waitlist right now.';
         }
       } catch (err) {
         st.classList.remove('hidden');
-        st.className = 'mono text-[11px] text-rose-400';
+        st.className = 'mono text-[11px] text-rose-600';
         st.textContent = 'Network error. Please try again.';
       } finally {
         btn.disabled = false;
       }
     }
+    // Ensure hero video autoplays reliably
+    (function () {
+      const hv = document.getElementById('heroVideo');
+      if (hv) {
+        hv.muted = true;
+        hv.play().catch(() => {});
+      }
+    })();
+
     // OS detection on primary download CTA
     const ua = navigator.userAgent || '';
     const osLbl = document.getElementById('osDownloadLabel');
@@ -882,67 +1002,67 @@
       else if (/Linux/i.test(ua)) osLbl.textContent = 'Download for Windows (.exe) — Linux soon';
     }
 
-    // Original Caldrexa AI Studio Screenshot inside Black Workstation Display
+    // Caldrexa AI Studio Screenshot inside Workstation Display
     const PC_STUDIO_HTML = `
-      <div class="w-full h-full bg-black">
-        <img src="/media/real_studio_nodes.png" alt="Caldrexa AI Studio 26-Node Chandra Basin Pipeline" loading="lazy" decoding="async" class="w-full h-full object-cover object-top block" />
+      <div class="w-full h-full bg-slate-900">
+        <img src="/media/real_studio_nodes.png" alt="Caldrexa AI Visual Geospatial Workflow Studio" loading="lazy" decoding="async" class="w-full h-full object-cover object-top block" />
       </div>`;
 
     const LIVE_DASH_HTML = `
-      <div class="w-full h-full flex flex-col bg-black">
-        <div class="h-9 bg-[#0a0a0a] border-b border-white/20 px-4 flex items-center justify-between text-[11px] mono">
+      <div class="w-full h-full flex flex-col bg-white">
+        <div class="h-9 bg-slate-50 border-b border-slate-200 px-4 flex items-center justify-between text-[11px] mono">
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 bg-emerald-400 animate-pulse"></span>
-            <span class="font-bold text-white uppercase">Chandra Basin GLOF Observatory</span>
-            <span class="text-white/50 hidden sm:inline">chandra-basin-glof-twin.onrender.com</span>
+            <span class="w-2 h-2 bg-emerald-500 animate-pulse"></span>
+            <span class="font-bold text-slate-900 uppercase">Chandra Basin GLOF Observatory</span>
+            <span class="text-slate-500 hidden sm:inline">chandra-basin-glof-twin.onrender.com</span>
           </div>
-          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-white text-black font-bold hover:bg-white/85">OPEN LIVE TWIN &nearr;</a>
+          <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-slate-900 text-white font-bold hover:bg-slate-800">OPEN LIVE TWIN &nearr;</a>
         </div>
         <iframe src="https://chandra-basin-glof-twin.onrender.com/" title="Chandra Basin GLOF Observatory" class="w-full flex-1 border-0 bg-white" loading="lazy"></iframe>
       </div>`;
 
     const LIVE_DESIGNER_HTML = `
-      <div class="w-full h-full flex flex-col bg-[#0a0a0a] text-white">
-        <div class="h-10 bg-black border-b border-white/20 px-4 flex items-center justify-between shrink-0">
-          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 border border-white/30"/><span class="mono font-bold text-xs uppercase">Caldrexa Visual &amp; Code Designer</span></div>
+      <div class="w-full h-full flex flex-col bg-slate-50 text-slate-900">
+        <div class="h-10 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2"><img src="/logo.png" class="w-5 h-5 border border-slate-200"/><span class="mono font-bold text-xs uppercase text-slate-900">Caldrexa Visual &amp; Code Designer</span></div>
           <div class="flex items-center gap-1.5 mono text-[10px]">
-            <span class="px-2.5 py-0.5 bg-white text-black font-bold">VISUAL</span>
-            <span class="px-2.5 py-0.5 border border-white/25">HTML / JS</span>
-            <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-emerald-400 text-black font-bold">PUBLISH &nearr;</a>
+            <span class="px-2.5 py-0.5 bg-slate-900 text-white font-bold">VISUAL</span>
+            <span class="px-2.5 py-0.5 border border-slate-300 text-slate-700">HTML / JS</span>
+            <a href="https://chandra-basin-glof-twin.onrender.com/" target="_blank" class="px-2.5 py-0.5 bg-emerald-600 text-white font-bold">PUBLISH &nearr;</a>
           </div>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-12 flex-1 min-h-0 overflow-y-auto">
-          <div class="hidden md:block md:col-span-3 bg-black border-r border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
-            <div class="text-[9px] text-white/50 uppercase">Observatory Blocks</div>
-            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Satellite Terrain</div>
-            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Lake Dossier KPIs</div>
-            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Decadal Trend Chart</div>
-            <div class="p-2 border border-white/20 bg-[#0a0a0a]">Wave Routing Player</div>
+          <div class="hidden md:block md:col-span-3 bg-white border-r border-slate-200 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+            <div class="text-[9px] text-slate-500 uppercase">Observatory Blocks</div>
+            <div class="p-2 border border-slate-200 bg-slate-50 text-slate-800">Satellite Terrain</div>
+            <div class="p-2 border border-slate-200 bg-slate-50 text-slate-800">Lake Dossier KPIs</div>
+            <div class="p-2 border border-slate-200 bg-slate-50 text-slate-800">Decadal Trend Chart</div>
+            <div class="p-2 border border-slate-200 bg-slate-50 text-slate-800">Wave Routing Player</div>
           </div>
           <div class="col-span-1 md:col-span-6 p-3 sm:p-4 flex flex-col justify-center overflow-hidden">
-            <div class="w-full bg-black border border-white/25 p-3 space-y-3 text-[11px]">
-              <div class="flex items-center justify-between p-2 border border-white/20 mono">
-                <span class="font-bold truncate">CHANDRA BASIN GLOF EWS</span>
-                <span class="text-[10px] text-emerald-400 shrink-0">LIVE GRID</span>
+            <div class="w-full bg-white border border-slate-200 shadow-xs p-3 space-y-3 text-[11px]">
+              <div class="flex items-center justify-between p-2 border border-slate-200 bg-slate-50 mono">
+                <span class="font-bold truncate text-slate-900">CHANDRA BASIN GLOF EWS</span>
+                <span class="text-[10px] text-emerald-700 font-semibold shrink-0">LIVE GRID</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] mono">
-                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">GEPANG P(Y)</div><div class="font-bold text-sky-400">4.0%</div></div>
-                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">AREA</div><div class="font-bold">104.47 ha</div></div>
-                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">VOLUME</div><div class="font-bold">35.94 Mm&sup3;</div></div>
-                <div class="p-2 border border-white/20"><div class="text-[9px] text-white/50">BREACH Qp</div><div class="font-bold text-rose-400">8,518 m&sup3;/s</div></div>
+                <div class="p-2 border border-slate-200 bg-slate-50/50"><div class="text-[9px] text-slate-500">GEPANG P(Y)</div><div class="font-bold text-sky-700">4.0%</div></div>
+                <div class="p-2 border border-slate-200 bg-slate-50/50"><div class="text-[9px] text-slate-500">AREA</div><div class="font-bold text-slate-900">104.47 ha</div></div>
+                <div class="p-2 border border-slate-200 bg-slate-50/50"><div class="text-[9px] text-slate-500">VOLUME</div><div class="font-bold text-slate-900">35.94 Mm&sup3;</div></div>
+                <div class="p-2 border border-slate-200 bg-slate-50/50"><div class="text-[9px] text-slate-500">BREACH Qp</div><div class="font-bold text-rose-600">8,518 m&sup3;/s</div></div>
               </div>
-              <div class="relative h-36 sm:h-44 border border-white/20 overflow-hidden">
+              <div class="relative h-36 sm:h-44 border border-slate-200 overflow-hidden">
                 <img src="/media/real_observatory_terrain.jpg" alt="Terrain Preview" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                <span class="absolute top-2 left-2 px-2 py-0.5 bg-black/80 border border-white/30 mono text-[9px]">TERRAIN // 4069M</span>
+                <span class="absolute top-2 left-2 px-2 py-0.5 bg-white/90 border border-slate-300 text-slate-900 mono text-[9px]">TERRAIN // 4069M</span>
               </div>
             </div>
           </div>
-          <div class="hidden md:block md:col-span-3 bg-black border-l border-white/20 p-3 space-y-2 text-[11px] mono overflow-y-auto">
-            <div class="text-[9px] text-white/50 uppercase">Inspector</div>
-            <div class="p-2 border border-white/20 text-[10px]">Layout: Live Grid</div>
-            <div class="p-2 border border-white/20 text-[10px]">Map: Esri Terrain</div>
-            <div class="p-2 border border-white/20 text-[10px]">Route: /glof_chandra</div>
-            <div class="p-2 border border-emerald-400/50 text-[10px] text-emerald-400">Target: Render Web</div>
+          <div class="hidden md:block md:col-span-3 bg-white border-l border-slate-200 p-3 space-y-2 text-[11px] mono overflow-y-auto">
+            <div class="text-[9px] text-slate-500 uppercase">Inspector</div>
+            <div class="p-2 border border-slate-200 text-[10px] text-slate-700">Layout: Live Grid</div>
+            <div class="p-2 border border-slate-200 text-[10px] text-slate-700">Map: Esri Terrain</div>
+            <div class="p-2 border border-slate-200 text-[10px] text-slate-700">Route: /glof_chandra</div>
+            <div class="p-2 border border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700 font-semibold">Target: Render Web</div>
           </div>
         </div>
       </div>`;
@@ -980,7 +1100,7 @@
       clearInterval(pcAnimTimer);
       requestAnimationFrame(drawPcWires);
       let step = 0;
-      const steps = ['TRIGGERING 180S TELEMETRY...', 'FETCHING 16 HAZARD INPUTS...', 'RUNNING BNN + PGNN (5.65MS)...', 'LIVE 26/26 COMPLETED'];
+      const steps = ['LOADING SPATIAL INPUTS...', 'PROCESSING WORKFLOW...', 'UPDATING DASHBOARD...', 'WORKFLOW COMPLETED'];
       pcAnimTimer = setInterval(() => {
         const el = document.getElementById('pcExecStatus');
         if (!el) return;
@@ -1000,10 +1120,10 @@
       if (k === 'pc') startPcLoop();
       else clearInterval(pcAnimTimer);
       document.querySelectorAll('.media-tab').forEach(b => {
-        b.className = 'media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 border border-white/25 text-white/80 hover:border-white hover:text-white cursor-pointer';
+        b.className = 'media-tab mono text-[11px] uppercase tracking-wider rounded-lg px-4 py-2 border border-slate-300 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900 cursor-pointer';
       });
       if (btn) {
-        btn.className = 'media-tab mono text-[11px] uppercase tracking-wider px-4 py-2 bg-white text-black font-bold cursor-pointer';
+        btn.className = 'media-tab mono text-[11px] uppercase tracking-wider rounded-lg px-4 py-2 bg-slate-900 text-white font-bold cursor-pointer';
       }
     }
     showMedia('pc', document.querySelector('.media-tab'));
@@ -1029,9 +1149,9 @@
       for (let i = 0; i < 3; i++) {
         const b = document.getElementById('stageBtn' + i);
         if (i === idx) {
-          b.className = 'stage-btn mono text-xs uppercase py-3 px-3 border border-white/25 border-b-[#0a0a0a] bg-[#0a0a0a] text-white font-bold cursor-pointer text-left -mb-px relative z-10';
+          b.className = 'stage-btn mono text-xs uppercase py-3 px-3 border border-slate-200 border-b-slate-50 bg-slate-50 text-slate-900 font-bold cursor-pointer text-left -mb-px relative z-10';
         } else {
-          b.className = 'stage-btn mono text-xs uppercase py-3 px-3 border border-white/15 border-b-white/25 bg-black text-white/60 hover:text-white cursor-pointer text-left';
+          b.className = 'stage-btn mono text-xs uppercase py-3 px-3 border border-slate-200 bg-white text-slate-500 hover:text-slate-900 cursor-pointer text-left';
         }
       }
       document.getElementById('stageDetailTitle').textContent = STAGES[idx].title;
@@ -1078,20 +1198,85 @@
     }, { threshold: 0.05 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-    (function initPcScrollTilt() {
+    (function initScrollMotionEngine() {
       const pc = document.getElementById('pcTiltWrap');
-      if (!pc) return;
-      function updateTilt() {
-        const rect = pc.getBoundingClientRect();
+      const hv = document.getElementById('heroVideo');
+      const parallaxEls = Array.from(document.querySelectorAll('[data-parallax]'));
+      const zoomEls = Array.from(document.querySelectorAll('[data-scroll-zoom]'));
+      const satImgs = Array.from(document.querySelectorAll('.sat-tile img'));
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) return;
+
+      let currentY = window.scrollY || 0;
+      let targetY = currentY;
+      let ticking = false;
+
+      function applyScrollTransforms() {
+        currentY += (targetY - currentY) * 0.14;
         const vh = window.innerHeight || 800;
-        const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh * 0.65)));
-        const angle = (1 - progress) * 6.5;
-        const scale = 0.96 + progress * 0.04;
-        pc.style.transform = `perspective(1400px) rotateX(${angle.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+
+        // Hero camera drift & smooth zoom
+        if (hv && currentY < vh * 1.25) {
+          const progress = Math.max(0, Math.min(1, currentY / vh));
+          const drift = progress * 56;
+          const scale = 1.0 + progress * 0.08;
+          hv.style.transform = `translate3d(0, ${drift.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        }
+
+        // Studio display perspective reveal
+        if (pc) {
+          const rect = pc.getBoundingClientRect();
+          const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh * 0.7)));
+          const angle = (1 - progress) * 6.0;
+          const scale = 0.965 + progress * 0.035;
+          pc.style.transform = `perspective(1400px) rotateX(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+        }
+
+        // Interconnected parallax layers
+        for (const el of parallaxEls) {
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom < -120 || rect.top > vh + 120) continue;
+          const norm = ((rect.top + rect.height * 0.5) / vh - 0.5) * 2;
+          const range = parseFloat(el.dataset.parallax || '12');
+          el.style.transform = `translate3d(0, ${(norm * range).toFixed(2)}px, 0)`;
+        }
+
+        // Synchronized satellite & terrain zoom
+        for (const img of zoomEls) {
+          const rect = img.getBoundingClientRect();
+          if (rect.bottom < -100 || rect.top > vh + 100) continue;
+          const vis = 1 - Math.abs((rect.top + rect.height * 0.5) / vh - 0.5);
+          const maxZ = parseFloat(img.dataset.scrollZoom || '1.08');
+          const z = 1.0 + Math.max(0, Math.min(1, vis)) * (maxZ - 1.0);
+          img.style.transform = `scale(${z.toFixed(4)})`;
+        }
+
+        // Subtle continuous zoom on checkerboard satellite tiles
+        for (const simg of satImgs) {
+          const rect = simg.getBoundingClientRect();
+          if (rect.bottom < -80 || rect.top > vh + 80) continue;
+          const p = Math.max(0, Math.min(1, (vh - rect.top) / (vh + rect.height)));
+          const z = 1.0 + p * 0.06;
+          simg.style.transform = `scale(${z.toFixed(4)})`;
+        }
+
+        if (Math.abs(targetY - currentY) > 0.35) {
+          requestAnimationFrame(applyScrollTransforms);
+        } else {
+          ticking = false;
+        }
       }
-      updateTilt();
-      window.addEventListener('scroll', () => requestAnimationFrame(updateTilt), { passive: true });
+
+      window.addEventListener('scroll', () => {
+        targetY = window.scrollY || 0;
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(applyScrollTransforms);
+        }
+      }, { passive: true });
+      applyScrollTransforms();
     })();
   </script>
+  <script src="/cursor.js" defer></script>
 </body>
 </html>
