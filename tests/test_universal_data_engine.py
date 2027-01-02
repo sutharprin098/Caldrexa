@@ -24,7 +24,24 @@ from core.data_source_registry import (
 )
 from core.nodes.base import ExecutionContext, NodeRegistry
 from core.nodes.pipeline_nodes import DataNode
-from core.universal_data_engine import UniversalDataEngine, select_bands_dynamically
+from core.universal_data_engine import UniversalDataEngine, _validate_read_only_sql, run_extended_database, select_bands_dynamically
+
+
+@pytest.mark.parametrize("sql", ["UPDATE samples SET x=1", "DELETE FROM samples", "SELECT 1; DROP TABLE samples", "SELECT 1; -- stacked\nUPDATE samples SET x=1"])
+def test_data_node_sql_guard_rejects_writes_and_stacked_statements(sql, monkeypatch, tmp_path):
+    from core import universal_data_engine as ude
+
+    def credential_must_not_be_read(*args):
+        pytest.fail("credential lookup must happen only after SQL validation")
+
+    monkeypatch.setattr(ude, "_resolve_credential", credential_must_not_be_read)
+    result = run_extended_database({"db_provider": "postgresql", "sql": sql}, ExecutionContext(run_id="r", job_id="j", node_id="n", work_dir=str(tmp_path)))
+    assert result.status == "failed"
+
+
+def test_read_only_sql_guard_allows_query_semicolons_in_literals_and_comments():
+    assert _validate_read_only_sql("SELECT ';' AS value; -- trailing comment") == "SELECT ';' AS value; -- trailing comment"
+    assert _validate_read_only_sql("WITH rows AS (SELECT 1) SELECT * FROM rows")
 
 
 def test_single_universal_data_node_and_full_provider_coverage():

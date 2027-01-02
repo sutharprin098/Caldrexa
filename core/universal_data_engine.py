@@ -445,6 +445,58 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
 # EXTENDED DATABASES & CLOUD OBJECT STORAGE
 # ============================================================
 
+def _validate_read_only_sql(sql: str) -> str:
+    """Reject non-query and stacked statements before opening a Data-node DB connection.
+
+    Database-side read-only transactions remain the enforcement boundary, since SQL
+    grammar (especially WITH clauses) cannot be safely classified with a regex.
+    """
+    query = str(sql or "").strip()
+    if not query:
+        raise ValueError("A read-only SQL query is required.")
+    # Count statement separators outside quoted strings, identifiers, and comments.
+    i = 0
+    state = "normal"
+    separators = 0
+    while i < len(query):
+        ch = query[i]
+        nxt = query[i + 1] if i + 1 < len(query) else ""
+        if state == "line_comment":
+            if ch in "\r\n":
+                state = "normal"
+        elif state == "block_comment":
+            if ch == "*" and nxt == "/":
+                state = "normal"
+                i += 1
+        elif state in {"single", "double", "backtick"}:
+            quote = {"single": "'", "double": '"', "backtick": "`"}[state]
+            if ch == "\\" and state == "single": i += 1
+            elif ch == quote:
+                if nxt == quote: i += 1
+                else: state = "normal"
+        else:
+            if ch == "-" and nxt == "-":
+                state = "line_comment"
+                i += 1
+            elif ch == "/" and nxt == "*":
+                state = "block_comment"
+                i += 1
+            elif ch == "'": state = "single"
+            elif ch == '"': state = "double"
+            elif ch == "`": state = "backtick"
+            elif ch == ";": separators += 1
+        i += 1
+    # A single final semicolon is harmless; comments/whitespace after it are fine.
+    if separators > 1 or (
+        separators == 1
+        and not re.search(r";\s*(?:(?:--[^\r\n]*)|(?:/\*.*?\*/\s*))*$", query, re.S)
+    ):
+        raise ValueError("Only one read-only SQL statement is allowed.")
+    stripped = re.sub(r"(?s)/\*.*?\*/|--[^\r\n]*", " ", query).strip()
+    if not re.match(r"(?is)^(SELECT|WITH|SHOW|DESCRIBE|DESC|EXPLAIN)\b", stripped):
+        raise ValueError("Data-node database queries must be read-only (SELECT/WITH/SHOW/DESCRIBE/EXPLAIN).")
+    return query
+
 def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_port: str = "data") -> NodeResult:
     """Execute queries against PostgreSQL, PostGIS, MySQL, MongoDB (while SQLite/Supabase are handled cleanly)."""
     cfg = resolve_secrets(config)
@@ -452,6 +504,10 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
     sql = str(cfg.get("sql") or "").strip()
 
     if provider in {"postgresql", "postgis"}:
+        try:
+            sql = _validate_read_only_sql(sql)
+        except ValueError as exc:
+            return NodeResult(status="failed", error=str(exc))
         conn_str = _resolve_credential(cfg, "POSTGRES_URL", "DATABASE_URL", "POSTGIS_URL")
         if not conn_str:
             return NodeResult(status="failed", error="PostgreSQL/PostGIS requires POSTGRES_URL or DATABASE_URL in Secrets Vault.")
@@ -460,11 +516,12 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
             import psycopg2.extras
         except ImportError:
             return NodeResult(status="failed", error="Missing driver 'psycopg2'. Install 'psycopg2-binary' in Caldrexa Packages.")
-        with psycopg2.connect(conn_str) as conn:
+        with psycopg2.connect(conn_str, options="-c statement_timeout=30000") as conn:
+            conn.set_session(readonly=True, autocommit=False)
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute(sql)
                 rows = [dict(r) for r in cur.fetchmany(2000)] if cur.description else []
-                conn.commit()
+            conn.rollback()
         feats = []
         for r in rows:
             for gkey in ("geojson", "geom_geojson", "geometry"):
@@ -483,6 +540,10 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
         return NodeResult(status="success", outputs={out_port: out}, preview={"type": "geojson", "geojson": fc} if fc else None, metrics=out["metrics"], summary=f"{provider}: {len(rows)} rows")
 
     if provider == "mysql":
+        try:
+            sql = _validate_read_only_sql(sql)
+        except ValueError as exc:
+            return NodeResult(status="failed", error=str(exc))
         conn_url = _resolve_credential(cfg, "MYSQL_URL", "MYSQL_CONNECTION_STRING")
         if not conn_url:
             return NodeResult(status="failed", error="MySQL requires MYSQL_URL (mysql://user:pass@host:port/db) in Secrets Vault.")
@@ -498,12 +559,16 @@ def run_extended_database(config: Dict[str, Any], ctx: ExecutionContext, out_por
             password=parsed.password or "",
             database=parsed.path.lstrip("/"),
             cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=8,
+            read_timeout=30,
+            write_timeout=8,
         )
         try:
             with conn.cursor() as cur:
+                cur.execute("START TRANSACTION READ ONLY")
                 cur.execute(sql)
                 rows = list(cur.fetchmany(2000)) if cur.description else []
-            conn.commit()
+            conn.rollback()
         finally:
             conn.close()
         out = {"provider": "mysql", "rows": rows, "metrics": {"row_count": len(rows)}}
