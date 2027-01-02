@@ -11,6 +11,7 @@ import time
 import logging
 import secrets as _secrets
 import uuid
+import tempfile
 from typing import Dict, List, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -1038,11 +1039,33 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
     else:
         target_dir = UPLOAD_DIR
     os.makedirs(target_dir, exist_ok=True)
-    safe_name = f"{int(time.time())}_{orig_name.replace(' ', '_')}"
+    safe_name = f"{int(time.time())}_{uuid.uuid4().hex[:12]}_{orig_name.replace(' ', '_')}"
     dest_path = os.path.join(target_dir, safe_name)
-    content = await file.read()
-    with open(dest_path, "wb") as f:
-        f.write(content)
+    default_limit = 50 * 1024 * 1024
+    try:
+        configured_limit = int(os.environ.get("CALDREXA_MAX_CHAT_UPLOAD_BYTES", str(default_limit)))
+    except (TypeError, ValueError):
+        configured_limit = default_limit
+    max_upload_bytes = min(max(configured_limit, 1024), 512 * 1024 * 1024)
+    fd, partial_path = tempfile.mkstemp(prefix=".chat-upload-", suffix=".part", dir=target_dir)
+    total_bytes = 0
+    try:
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_upload_bytes:
+                    raise HTTPException(status_code=413, detail=f"Chat attachment exceeds the {max_upload_bytes} byte limit")
+                f.write(chunk)
+        os.replace(partial_path, dest_path)
+    except Exception:
+        if os.path.exists(partial_path):
+            os.unlink(partial_path)
+        if os.path.exists(dest_path):
+            os.unlink(dest_path)
+        raise
 
     return {
         "status": "uploaded",
@@ -1050,8 +1073,43 @@ async def upload_chat_attachment(file: UploadFile = File(...), project_id: Optio
         "saved_name": safe_name,
         "saved_path": dest_path,
         "file_type": "pdf" if ext == ".pdf" else ("geospatial" if ext in {".kmz", ".kml", ".geojson", ".gpkg"} else ("document" if ext in {".doc", ".docx", ".txt", ".md", ".csv", ".json"} else "image")),
-        "size_bytes": len(content),
+        "size_bytes": total_bytes,
     }
+
+
+def _validate_chat_attachments(req: ChatMessageRequest) -> None:
+    """Bound attachment work and scope every local path to this project."""
+    attachments = req.attachments or []
+    if len(attachments) > 10:
+        raise HTTPException(status_code=413, detail="A chat request may include at most 10 attachments")
+    total_bytes = 0
+    image_bytes = 0
+    max_total_bytes = 100 * 1024 * 1024
+    max_image_bytes = 24 * 1024 * 1024
+    roots = [os.path.realpath(UPLOAD_DIR)]
+    if req.project_id:
+        from core.project_store import get_project_subdir
+        roots.append(os.path.realpath(get_project_subdir(req.project_id, "uploads")))
+    for attachment in attachments:
+        if not isinstance(attachment, dict) or not attachment.get("saved_path"):
+            continue
+        fpath = os.path.realpath(str(attachment["saved_path"]))
+        try:
+            in_scope = any(os.path.commonpath([fpath, root]) == root for root in roots)
+        except ValueError:
+            in_scope = False
+        if not in_scope:
+            raise HTTPException(status_code=403, detail="Chat attachment is outside this project’s upload scope")
+        if not os.path.isfile(fpath):
+            continue
+        size = os.path.getsize(fpath)
+        total_bytes += size
+        if str(attachment.get("file_type") or "").lower() == "image":
+            image_bytes += size
+        if total_bytes > max_total_bytes:
+            raise HTTPException(status_code=413, detail="Chat attachments exceed the 100 MiB total context limit")
+        if image_bytes > max_image_bytes:
+            raise HTTPException(status_code=413, detail="Chat images exceed the 24 MiB total image context limit")
 
 def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: Optional[str], message: str) -> None:
     import datetime as dt
@@ -1101,6 +1159,7 @@ def _log_chat_to_cloud(project_id: Optional[str], role: str, mode: str, model: O
 
 @app.post("/api/chat/message")
 def chat_message_handler(req: ChatMessageRequest, request: Request):
+    _validate_chat_attachments(req)
     _log_chat_to_cloud(req.project_id, "user", req.mode or "auto", req.model, req.message)
     try:
         with openrouter.bind_request(request):
@@ -1117,6 +1176,8 @@ async def chat_message_stream_handler(req: ChatMessageRequest, request: Request)
     from fastapi.responses import StreamingResponse
     import asyncio
     import threading
+
+    _validate_chat_attachments(req)
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()

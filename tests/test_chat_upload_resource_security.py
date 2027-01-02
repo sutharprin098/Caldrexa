@@ -1,0 +1,72 @@
+# Copyright © 2026 Caldrexa. All rights reserved.
+# Proprietary and confidential software.
+# Unauthorized copying, modification, distribution, or commercial use is prohibited without written permission.
+"""Chat attachments must stay within bounded, project-scoped storage."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from backend import server
+from core.project_store import get_project_subdir
+
+
+def test_chat_upload_streams_with_a_configured_limit_and_cleans_rejection(tmp_path: Path, monkeypatch):
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setattr(server, "UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("CALDREXA_MAX_CHAT_UPLOAD_BYTES", "1024")
+    client = TestClient(server.app)
+
+    rejected = client.post(
+        "/api/chat/upload",
+        files={"file": ("oversized.txt", b"x" * 1025, "text/plain")},
+    )
+    assert rejected.status_code == 413
+    assert list(upload_dir.iterdir()) == []
+
+    accepted = client.post(
+        "/api/chat/upload",
+        files={"file": ("small.txt", b"small", "text/plain")},
+    )
+    assert accepted.status_code == 200
+    payload = accepted.json()
+    assert payload["size_bytes"] == 5
+    assert Path(payload["saved_path"]).read_bytes() == b"small"
+
+
+def test_chat_attachment_paths_cannot_cross_project_or_exceed_image_budget(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("CALDREXA_PROJECTS_DIR", str(tmp_path / "projects"))
+    monkeypatch.setattr(server, "UPLOAD_DIR", str(tmp_path / "global_uploads"))
+    project_a_uploads = Path(get_project_subdir("project_a", "uploads"))
+    project_b_uploads = Path(get_project_subdir("project_b", "uploads"))
+    foreign = project_b_uploads / "foreign.md"
+    foreign.write_text("private project B content", encoding="utf-8")
+
+    request = server.ChatMessageRequest(
+        message="summarize this",
+        project_id="project_a",
+        attachments=[{"saved_path": str(foreign), "file_type": "document"}],
+    )
+    with pytest.raises(HTTPException) as denied:
+        server._validate_chat_attachments(request)
+    assert denied.value.status_code == 403
+
+    oversized_image = project_a_uploads / "oversized.png"
+    with oversized_image.open("wb") as handle:
+        handle.truncate(24 * 1024 * 1024 + 1)
+    image_request = server.ChatMessageRequest(
+        message="describe this image",
+        project_id="project_a",
+        attachments=[{"saved_path": str(oversized_image), "file_type": "image"}],
+    )
+    with pytest.raises(HTTPException) as limited:
+        server._validate_chat_attachments(image_request)
+    assert limited.value.status_code == 413
+
+    too_many = server.ChatMessageRequest(message="summarize", attachments=[{}] * 11)
+    with pytest.raises(HTTPException) as count_limited:
+        server._validate_chat_attachments(too_many)
+    assert count_limited.value.status_code == 413
