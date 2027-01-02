@@ -129,6 +129,51 @@ def test_local_extended_formats_real_files(tmp_path: Path):
     assert r_las.metrics["point_count"] == 2
 
 
+def test_local_geoparquet_uses_upstream_aoi_and_refuses_unfiltered_fallback(tmp_path: Path):
+    import geopandas as gpd
+    import pandas as pd
+    from shapely.geometry import Point
+
+    path = tmp_path / "aoi_sites.geoparquet"
+    gdf = gpd.GeoDataFrame(
+        {"name": ["inside", "outside"], "geometry": [Point(77.1, 28.5), Point(78.0, 29.0)]},
+        crs="EPSG:4326",
+    ).to_crs("EPSG:32643")
+    gdf.to_parquet(path, write_covering_bbox=True, schema_version="1.1.0")
+    ctx = ExecutionContext(run_id="aoi", job_id="aoi1", node_id="local", work_dir=str(tmp_path))
+    result = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(path)},
+        ctx,
+    )
+
+    assert result.status == "success", result.error
+    assert result.metrics["feature_count"] == 1
+    assert result.metrics["aoi_bbox"] == [77.0, 28.0, 77.5, 28.8]
+    assert result.metrics["aoi_bbox_source_crs"] != result.metrics["aoi_bbox"]
+    assert [feature["properties"]["name"] for feature in result.outputs["data"]["geojson"]["features"]] == ["inside"]
+
+    unindexed = tmp_path / "unindexed.geoparquet"
+    gdf.to_parquet(unindexed)
+    rejected = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(unindexed)},
+        ctx,
+    )
+    assert rejected.status == "failed"
+    assert "refusing to load the full file" in (rejected.error or "")
+
+    table_path = tmp_path / "ordinary.parquet"
+    pd.DataFrame({"value": [3]}).to_parquet(table_path)
+    tabular = DataNode().run(
+        {"data": {"bbox": [77.0, 28.0, 77.5, 28.8]}},
+        {"adapter": "local", "file_path": str(table_path)},
+        ctx,
+    )
+    assert tabular.status == "success"
+    assert tabular.outputs["data"]["rows"] == [{"value": 3}]
+
+
 def test_sqlite_and_credential_blocked_reporting(tmp_path: Path):
     ctx = ExecutionContext(run_id="t2", job_id="j2", node_id="n2", work_dir=str(tmp_path))
     node = DataNode()

@@ -777,7 +777,14 @@ class DataNode(BaseNode):
         ext = os.path.splitext(fp)[1].lower()
         if ext in (".nc", ".nc4", ".h5", ".hdf5", ".he5", ".parquet", ".geoparquet", ".las", ".laz"):
             from core.universal_data_engine import load_extended_local_file
-            ext_res = load_extended_local_file(fp, ext, config, ctx)
+            local_config = dict(config)
+            if not local_config.get("bbox"):
+                bbox, bbox_error = DataSourceRegistry.resolve_available_bbox(inputs, local_config)
+                if bbox_error:
+                    return NodeResult(status="failed", error=f"Invalid local data AOI: {bbox_error}")
+                if bbox:
+                    local_config["bbox"] = bbox
+            ext_res = load_extended_local_file(fp, ext, local_config, ctx)
             if ext_res is not None:
                 return ext_res
 

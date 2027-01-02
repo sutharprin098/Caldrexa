@@ -19,6 +19,7 @@ import csv
 import io
 import json
 import logging
+import math
 import os
 import re
 import struct
@@ -189,15 +190,63 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
 
     # 1. GeoParquet / Parquet
     if ext in {".geoparquet", ".parquet"}:
+        bbox_filter = None
+        bbox_filter_source = None
+        if config.get("bbox") is not None and str(config.get("bbox")).strip():
+            try:
+                bbox_filter = parse_and_validate_bbox(config.get("bbox"))
+            except ValueError as exc:
+                return NodeResult(status="failed", error=f"Invalid GeoParquet AOI: {exc}")
+        if bbox_filter:
+            try:
+                import pyarrow.parquet as pq
+                parquet_metadata = pq.ParquetFile(fp).metadata.metadata or {}
+            except Exception as exc:
+                return NodeResult(
+                    status="failed",
+                    error=f"Could not inspect GeoParquet metadata for AOI filtering: {type(exc).__name__}",
+                )
+            if b"geo" not in parquet_metadata:
+                if ext != ".geoparquet":
+                    return None
+                return NodeResult(status="failed", error="GeoParquet AOI filtering requires valid geospatial metadata.")
+            try:
+                geo_metadata = json.loads(parquet_metadata[b"geo"].decode("utf-8"))
+                geometry_metadata = geo_metadata["columns"][geo_metadata["primary_column"]]
+                source_crs_value = geometry_metadata.get("crs")
+                from pyproj import CRS, Transformer
+                source_crs = (
+                    CRS.from_json_dict(source_crs_value)
+                    if isinstance(source_crs_value, dict)
+                    else CRS.from_user_input(source_crs_value or "OGC:CRS84")
+                )
+                transformer = Transformer.from_crs("OGC:CRS84", source_crs, always_xy=True)
+                bbox_filter_source = transformer.transform_bounds(*bbox_filter, densify_pts=21)
+                if not all(math.isfinite(float(value)) for value in bbox_filter_source):
+                    raise ValueError("transformed AOI contains non-finite coordinates")
+            except Exception as exc:
+                return NodeResult(
+                    status="failed",
+                    error=f"Could not transform the WGS84 AOI to the GeoParquet CRS: {type(exc).__name__}",
+                )
         try:
             import geopandas as gpd
-            gdf = gpd.read_parquet(fp)
+            if bbox_filter:
+                gdf = gpd.read_parquet(fp, bbox=tuple(bbox_filter_source))
+            else:
+                gdf = gpd.read_parquet(fp)
             if gdf.crs and gdf.crs.to_epsg() != 4326:
                 gdf = gdf.to_crs(epsg=4326)
+            if bbox_filter:
+                from shapely.geometry import box
+                gdf = gdf.clip(box(*bbox_filter))
             total = len(gdf)
             gdf_prev = gdf.head(2500)
             fc = json.loads(gdf_prev.to_json())
             metrics = {"feature_count": int(total), "columns": len(gdf.columns), "format": "geoparquet"}
+            if bbox_filter:
+                metrics["aoi_bbox"] = bbox_filter
+                metrics["aoi_bbox_source_crs"] = [float(value) for value in bbox_filter_source]
             out = {
                 "type": "FeatureCollection",
                 "features": fc.get("features") or [],
@@ -215,7 +264,15 @@ def load_extended_local_file(fp: str, ext: str, config: Dict[str, Any], ctx: Exe
                 metrics=metrics,
                 summary=f"GeoParquet: {os.path.basename(fp)} ({total} features)",
             )
-        except Exception:
+        except Exception as exc:
+            if bbox_filter:
+                return NodeResult(
+                    status="failed",
+                    error=(
+                        "GeoParquet AOI filtering could not be honored; refusing to load the full file. "
+                        f"{type(exc).__name__}"
+                    ),
+                )
             # Non-spatial Parquet -> fallback to pandas tabular loader
             return None
 
