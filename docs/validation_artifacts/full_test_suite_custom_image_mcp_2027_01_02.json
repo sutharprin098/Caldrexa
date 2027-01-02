@@ -1,0 +1,30 @@
+{
+  "recorded_on": "2027-01-02",
+  "source_commit": "f166d58",
+  "full_suite": {
+    "command": "python -m pytest -q --basetemp D:\\CaldrexaGoalFullTestTmp20270102M",
+    "python": "CPython 3.11.15, temporary isolated virtual environment with the repository test dependencies",
+    "passed": 392,
+    "subtests_passed": 17,
+    "failed": 0,
+    "warnings": 34,
+    "duration_seconds": 310.57
+  },
+  "focused_attachment_suite": {
+    "command": "python -m pytest -q tests\\test_chat_upload_resource_security.py",
+    "passed": 3,
+    "failed": 0,
+    "warnings": 2,
+    "duration_seconds": 4.49
+  },
+  "verified_behaviors": [
+    "Sub-Studio image uploads enforce the configured size limit, remove rejected partial uploads, atomically publish accepted files, and give repeated names unique destinations.",
+    "The Windows MCP runtime imports successfully with pywin32 installed.",
+    "The complete repository suite passed after the upload hardening and Windows MCP dependency declaration."
+  ],
+  "environment_notes": [
+    "The pre-existing Python 3.11.9 base installation had no standard-library files, so validation used the bundled CPython 3.11.15 runtime.",
+    "The clean test dependency environment omitted planetary-computer and pywin32; the declared planetary-computer dependency and new Windows pywin32 requirement were supplied in temporary test paths.",
+    "The tracked connectivity screenshot was restored after the suite regenerated it."
+  ]
+}
