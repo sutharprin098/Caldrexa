@@ -2,6 +2,8 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
+Last updated: **2027-01-02 03:06 UTC**.
+
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
 ## Architecture, APIs, and nodes
@@ -26,14 +28,13 @@ Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential so
 
 ## Performance, resilience, and cost
 
-- Recorded local performance includes the 50-node DAG above, windowed COG and cache timings, and a 50-run small-workflow stress loop. The 24-hour soak is still running: the last committed integrity snapshot covers 500 consecutive cycles with all records passing and zero cumulative failures; the active log has since advanced. Evidence: [`soak_24h_integrity_checkpoint_2027_01_01T1752Z.json`](validation_artifacts/soak_24h_integrity_checkpoint_2027_01_01T1752Z.json) and the active `soak_24h_goal_verified_2027_01_01.jsonl`.
-- The uninterrupted 24-hour deadline is not yet met. Until the process finishes naturally and the complete log is re-audited, this gate remains open.
+- Recorded local performance includes the 50-node DAG above, windowed COG and cache timings, and a 50-run small-workflow stress loop. The Jan 1 soak stopped after cycle 519 at 2027-01-01T18:10:45Z, after less than 9 hours; it does **not** satisfy the 24-hour gate. A fresh run started 2027-01-02 at about 03:02:47Z in [`soak_24h_goal_verified_2027_01_02.jsonl`](validation_artifacts/soak_24h_goal_verified_2027_01_02.jsonl). Its first four observed cycles passed with zero failures at the 03:06:31Z checkpoint. The new 24-hour gate remains open until this run ends naturally and its complete log is audited.
 - No paid subscription was activated during these checks. **Actual provider, infrastructure, and LLM dollar costs were not measured**, so production cost is unknown and is not claimed to be $0. The direct live LLM smoke result is [`live_llm_smoke_2027_01_01.json`](validation_artifacts/live_llm_smoke_2027_01_01.json).
 
 ## Security and packaging
 
 - The recorded secret scan passed and `pip-audit` found no known vulnerabilities apart from one ignored advisory, `CVE-2026-137940`. The mitigation blocks generated-code access to `PIL.ImageMath`; Pillow’s upstream advisory lists 13.1.0 as patched, and the audited environment still awaits that release. Evidence: [`security_audit_current_2027_01_01.json`](validation_artifacts/security_audit_current_2027_01_01.json) and [`security_audit_2027_01_01.json`](validation_artifacts/security_audit_2027_01_01.json).
-- Clean Python installation, wheel/API/portal startup, and local Docker API/worker/package-worker builds have recorded passing evidence in [`python_wheel_install_e2e_2027_01_01.json`](validation_artifacts/python_wheel_install_e2e_2027_01_01.json), [`docker_runtime_smoke_2027_01_01.json`](validation_artifacts/docker_runtime_smoke_2027_01_01.json), and [`RELEASE_READINESS.md`](RELEASE_READINESS.md). These do not replace a successful hosted pipeline or deployed core API check.
+- A clean `git archive` of source commit `c6ea1d4` built a wheel without warnings, installed into an isolated target, and ran outside the source tree. Packaged API health and `/api/gas/agents` both returned 200; the wheel exposed 15 local agents and imported the GAS client; `pip check` was clean; `LicenseRef-Proprietary`, `LICENSE`, and `THIRD_PARTY_NOTICES.md` were present. Evidence: [`wheel_packaging_current_head_2027_01_02.json`](validation_artifacts/wheel_packaging_current_head_2027_01_02.json). Local Docker API/worker/package-worker smoke evidence is in [`docker_runtime_smoke_2027_01_01.json`](validation_artifacts/docker_runtime_smoke_2027_01_01.json). These checks do not replace hosted CI or a deployed core API check.
 
 ## Removed files and branch scope
 
