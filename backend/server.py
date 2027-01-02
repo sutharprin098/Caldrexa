@@ -812,7 +812,8 @@ class LocalWriteRequest(BaseModel):
 
 
 @app.get("/api/local/fs/list")
-def local_fs_list(path: str = ""):
+def local_fs_list(request: Request, path: str = ""):
+    _require_local_project_workspace(request)
     target = os.path.abspath(os.path.expanduser(path.strip() or os.path.expanduser("~")))
     if not os.path.exists(target) or not os.path.isdir(target):
         raise HTTPException(status_code=404, detail=f"Directory not found: {target}")
@@ -833,7 +834,8 @@ def local_fs_list(path: str = ""):
 
 
 @app.get("/api/local/fs/read")
-def local_fs_read(path: str):
+def local_fs_read(request: Request, path: str):
+    _require_local_project_workspace(request)
     target = os.path.abspath(os.path.expanduser((path or "").strip()))
     if not target or not os.path.isfile(target):
         raise HTTPException(status_code=404, detail="File not found")
@@ -847,7 +849,8 @@ def local_fs_read(path: str):
 
 
 @app.post("/api/local/fs/write")
-def local_fs_write(req: LocalWriteRequest):
+def local_fs_write(req: LocalWriteRequest, request: Request):
+    _require_local_project_workspace(request)
     target = os.path.abspath(os.path.expanduser((req.path or "").strip()))
     if not target:
         raise HTTPException(status_code=400, detail="Path is required")

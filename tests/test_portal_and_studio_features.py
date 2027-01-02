@@ -127,6 +127,7 @@ def test_supabase_desktop_handoff_keeps_broker_token_out_of_callback_url(monkeyp
 def test_studio_ai_providers_and_local_access(monkeypatch):
     import backend.server as srv
 
+    monkeypatch.setattr(srv, "_require_local_project_workspace", lambda request: None)
     client = TestClient(srv.app)
 
     # AI providers list includes anthropic, openai, gemini, freellmapi

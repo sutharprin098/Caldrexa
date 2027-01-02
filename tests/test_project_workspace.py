@@ -68,8 +68,11 @@ class TestProjectWorkspace(unittest.TestCase):
                     json={"project_dir": "hosted", "rel_path": "secret.txt", "content": "x"},
                 ),
                 client.get("/api/projects/dashboard", params={"project_dir": "hosted"}),
+                client.get("/api/local/fs/list", params={"path": "C:/"}),
+                client.get("/api/local/fs/read", params={"path": "C:/Windows/win.ini"}),
+                client.post("/api/local/fs/write", json={"path": "C:/hosted.txt", "content": "x"}),
             )
-        self.assertEqual([response.status_code for response in calls], [403] * 5)
+        self.assertEqual([response.status_code for response in calls], [403] * 8)
 
     def test_legacy_swarm_and_unsandboxed_project_test_routes_are_removed(self):
         with TestClient(server.app) as client:
