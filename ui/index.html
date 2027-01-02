@@ -699,14 +699,10 @@
           </div>
         </div>
         <div class="flex items-center justify-between gap-1.5 pt-0.5">
-          <button onclick="runProjectTestsFromUI()" id="btnRunProjTests" class="flex-1 py-1 rounded-full border border-[#E4E4E7] dark:border-[#27272A] hover:bg-[#F4F4F5] dark:hover:bg-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
-            Run Tests
-          </button>
           <button onclick="openProjectDashboardWindow()" class="flex-1 py-1 rounded-full bg-[#FBCFE8] hover:bg-[#F9A8D4] text-[#18181B] font-mono text-[10px] uppercase cursor-pointer">
             Dashboard
           </button>
         </div>
-        <div id="projectTestBadge" class="hidden text-[10px] font-mono px-2 py-1 rounded-lg bg-[#F4F4F5] dark:bg-[#18181B] border border-[#E4E4E7] dark:border-[#27272A]"></div>
         <div class="pt-2 mt-1 border-t border-[#E4E4E7] dark:border-[#27272A] space-y-1.5">
           <div class="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">Local Workspace</div>
           <div class="flex gap-1">
@@ -4243,35 +4239,6 @@
       }
     }
 
-    async function runProjectTestsFromUI() {
-      if (!activeProjectDir) {
-        await openOrCreateProjectFromUI();
-      }
-      const badge = document.getElementById('projectTestBadge');
-      if (badge) {
-        badge.classList.remove('hidden');
-        badge.innerText = 'Running automated tests...';
-      }
-      try {
-        const resp = await fetch(`${API_BASE}/api/projects/run-tests`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_dir: activeProjectDir })
-        });
-        const res = await resp.json();
-        if (badge) {
-          badge.innerText = res.passed
-            ? `TESTS PASSED (${res.duration_ms} ms)`
-            : `TESTS FAILED`;
-          badge.className = res.passed
-            ? 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FBCFE8] text-[#18181B]'
-            : 'text-[10px] font-mono px-2 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626]';
-        }
-      } catch (e) {
-        if (badge) badge.innerText = 'Test error: ' + e.message;
-      }
-    }
-
     function openProjectDashboardWindow() {
       if (!activeProjectDir) {
         showToast('Open or create a project first.');
@@ -4279,38 +4246,6 @@
       }
       const url = `${API_BASE}/api/projects/dashboard?project_dir=${encodeURIComponent(activeProjectDir)}`;
       window.open(url, 'caldrexa_project_dashboard', 'width=1180,height=780,resizable=yes,scrollbars=yes');
-    }
-
-    async function runAgentSwarmOnProject(objective) {
-      if (!activeProjectDir) {
-        const slug = (objective.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28) || 'ai-project').replace(/^-|-$/g, '');
-        await openOrCreateProjectFromUI(slug);
-      }
-      try {
-        const resp = await fetch(`${API_BASE}/api/agents/run-swarm`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_dir: activeProjectDir, objective })
-        });
-        const res = await resp.json();
-        if (res && res.files) {
-          renderProjectFiles(res.files);
-          toggleProjectSidebar(true);
-        }
-        const badge = document.getElementById('projectTestBadge');
-        if (badge && res.test_result) {
-          badge.classList.remove('hidden');
-          badge.innerText = res.test_result.passed
-            ? `READY TO DEPLOY • TESTS PASSED (${res.test_result.duration_ms} ms)`
-            : `TESTS FAILED`;
-        }
-        if (res && res.agent_trace) {
-          const traceHtml = res.agent_trace.map(t => `<div class="text-[10px] font-mono"><span class="font-semibold">[${t.agent}]</span> ${t.detail}</div>`).join('');
-          appendChatMessage('bot', `<div class="space-y-1"><div class="font-semibold text-[11px]">Multi-Agent Build &amp; Verification (${res.status.toUpperCase()})</div>${traceHtml}</div>`);
-        }
-      } catch (e) {
-        console.error('Swarm error', e);
-      }
     }
 
     async function openAccountModal() {

@@ -2,7 +2,7 @@
 
 Copyright © 2026 Caldrexa. All rights reserved. Proprietary and confidential software.
 
-Last updated: **2027-01-02 05:44 UTC**.
+Last updated: **2027-01-02 07:48 UTC**.
 
 > **Current verdict: NOT production-ready.** This is the current evidence snapshot, not a release certification. The local implementation and validation are substantial, but the full 24-hour soak, hosted CI, live core API deployment, and several scope-wide measurements remain incomplete or unverified. Do not push this state to `main` as a production release.
 
@@ -18,6 +18,7 @@ Last updated: **2027-01-02 05:44 UTC**.
 - A third full suite at commit 095ed06 passed **380 tests, 17 subtests, 34 warnings, zero failures in 247.75 seconds** after VeriGeo rejection was made mandatory across the API, pipeline, and MCP paths. The run verifies that invalid output payloads are suppressed. Evidence: [full_test_suite_mandatory_verigeo_2027_01_02.json](validation_artifacts/full_test_suite_mandatory_verigeo_2027_01_02.json).
 - The cloud-budget integration was committed as `dba89ba`. The full repository suite immediately before the final worker input-normalization adjustment passed **389 tests, 17 subtests, 34 warnings, zero failures in 329.88 seconds**. The real Studio browser test covers approval and resume for a paused cloud download; focused worker tests cover exact-resource approval, untrusted-context rejection, transfer caps, project isolation, partial-file cleanup, and bounded Azure listing. All three cloud-budget tests passed after the final worker normalization. Evidence: [`full_test_suite_cloud_budget_2027_01_02.json`](validation_artifacts/full_test_suite_cloud_budget_2027_01_02.json).
 - The Studio AI-key manual, first-pipeline tutorial, and empty-response fallback now describe unified chat. The Studio architecture suite passed **5 tests** after these copy/default changes.
+- Removed the legacy `MultiAgentOrchestrator` and placeholder code-generation route, the unused hardcoded swarm coordinator/routes, and `/api/projects/run-tests`, which launched project test code without the unified execution sandbox. Removed their unused UI controls and replaced the project workspace helper with file-only open/list/read/write operations. Focused project workspace, workflow compatibility, and hardcoded-behavior checks passed **45 tests, 10 subtests, zero failures**. The complete suite then passed **392 tests, 17 subtests, 34 warnings, zero failures in 228.38 seconds**. Evidence: [`full_test_suite_legacy_execution_cleanup_2027_01_02.json`](validation_artifacts/full_test_suite_legacy_execution_cleanup_2027_01_02.json). This removes those bypasses but does not establish that every execution path is sandboxed.
 
 ## Browser, conversational editing, and execution
 

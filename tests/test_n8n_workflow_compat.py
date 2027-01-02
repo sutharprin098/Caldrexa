@@ -63,8 +63,7 @@ class TestN8nWorkflowCompatibility(unittest.TestCase):
              patch("core.ai_router.AIRouterClient.is_configured", return_value=False), \
              patch.object(DynamicCompilerEngine, "_research_online_context", return_value=""), \
              patch.object(DynamicCompilerEngine, "_ai_plan_open_request", return_value=mock_plan), \
-             patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages, \
-             patch("backend.server.agent_orchestrator.prebuild_node_sandbox_pages"):
+             patch("core.python_packages.ensure_workflow_packages", return_value=[]) as install_packages:
             response = TestClient(app).post("/api/chat/message", json={
                 "message": "Build a 25-node weather workflow in Delhi", "mode": "action",
             })

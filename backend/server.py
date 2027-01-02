@@ -750,10 +750,8 @@ def update_dashboard_state(state: Dict[str, Any]):
     daemon.save_dashboard_state(state)
     return {"status": "saved"}
 
-from core.agents.multi_agent_swarm import CaldrexaMultiAgentSwarmCoordinator
 from core.api_registry import DynamicApiRegistry
 
-swarm = CaldrexaMultiAgentSwarmCoordinator()
 api_registry = DynamicApiRegistry()
 
 class CustomApiRegisterRequest(BaseModel):
@@ -797,21 +795,6 @@ def delete_custom_api(api_id: str):
 @app.post("/api/apis/custom/probe")
 def probe_api_live(req: CustomApiRegisterRequest):
     return api_registry.probe_endpoint(req.url, req.auth_type, req.api_key, req.header_name)
-
-@app.post("/api/swarm/dispatch")
-def dispatch_swarm_mission(req: SynthesizeRequest):
-    if not req.prompt.strip():
-        raise HTTPException(status_code=400, detail="Prompt cannot be empty")
-    return swarm.dispatch_swarm_mission(req.prompt)
-
-@app.get("/api/swarm/agents")
-def get_swarm_agents():
-    return {"agents": swarm.get_registered_agents()}
-
-@app.get("/api/swarm/logs")
-def get_swarm_logs():
-    from dataclasses import asdict
-    return {"logs": [asdict(m) for m in swarm.collaboration_log]}
 
 from core.ai_router import AIRouterClient
 
@@ -2295,12 +2278,11 @@ async def stream_pipeline_status(run_id: str):
 # ============================================================
 # LOCAL PROJECT WORKSPACE & MULTI-AGENT ORCHESTRATOR
 # ============================================================
-from core.agent_orchestrator import AGENT_ROSTER, ProjectWorkspaceManager, MultiAgentOrchestrator
+from core.project_workspace import ProjectWorkspaceManager
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 PROJECTS_BASE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "projects")
 project_manager = ProjectWorkspaceManager(PROJECTS_BASE_DIR)
-agent_orchestrator = MultiAgentOrchestrator(project_manager, openrouter)
 
 class ProjectOpenRequest(BaseModel):
     project_dir: str
@@ -2313,25 +2295,6 @@ class ProjectFileWriteRequest(BaseModel):
     project_dir: str
     rel_path: str
     content: str
-
-class ProjectTestRequest(BaseModel):
-    project_dir: str
-
-class AgentSwarmRequest(BaseModel):
-    project_dir: str
-    objective: str
-    custom_api_url: Optional[str] = None
-
-@app.get("/api/agents/roster")
-def get_agent_roster():
-    return {"agents": AGENT_ROSTER}
-
-@app.post("/api/agents/run-swarm")
-def run_agent_swarm(req: AgentSwarmRequest):
-    try:
-        return agent_orchestrator.run_swarm(req.project_dir, req.objective, req.custom_api_url)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/projects/open")
 def open_user_project(req: ProjectOpenRequest):
@@ -2358,13 +2321,6 @@ def read_user_project_file(project_dir: str, rel_path: str):
 def write_user_project_file(req: ProjectFileWriteRequest):
     try:
         return project_manager.write_file(req.project_dir, req.rel_path, req.content)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-@app.post("/api/projects/run-tests")
-def run_user_project_tests(req: ProjectTestRequest):
-    try:
-        return project_manager.run_tests(req.project_dir)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

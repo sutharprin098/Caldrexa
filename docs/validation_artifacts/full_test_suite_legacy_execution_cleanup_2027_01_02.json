@@ -1,0 +1,27 @@
+{
+  "recorded_on": "2027-01-02",
+  "source_commit": "aaec585b3f5149d0f4a11bb83adbb14f338cbb90",
+  "full_suite": {
+    "command": "python -m pytest -q --basetemp D:\\CaldrexaPytestTmpProjectCleanup20270102",
+    "python": "CPython 3.11.15, temporary environment installed from requirements.txt plus pytest",
+    "passed": 392,
+    "subtests_passed": 17,
+    "failed": 0,
+    "warnings": 34,
+    "duration_seconds": 228.38
+  },
+  "focused_suite": {
+    "command": "python -m pytest -q tests\\test_project_workspace.py tests\\test_n8n_workflow_compat.py tests\\test_no_hardcoded_behavior.py",
+    "passed": 45,
+    "subtests_passed": 10,
+    "failed": 0,
+    "warnings": 5
+  },
+  "verified_behaviors": [
+    "Legacy placeholder MultiAgentOrchestrator implementation and routes are removed.",
+    "Unused hardcoded swarm implementation and routes are removed.",
+    "Project test endpoint that executed arbitrary project code outside the unified sandbox is removed.",
+    "Project workspace supports file operations without exposing a subprocess test runner.",
+    "Project workspace file routes and removal of legacy routes are covered by tests."
+  ]
+}
