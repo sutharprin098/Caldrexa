@@ -2247,36 +2247,69 @@ class ProjectFileWriteRequest(BaseModel):
     rel_path: str
     content: str
 
+
+def _require_local_project_workspace(request: Request) -> None:
+    """Keep legacy host-filesystem project routes off hosted deployments."""
+    hosted = any(
+        os.environ.get(key, "").strip().lower() in {"1", "true", "yes", "on"}
+        for key in ("RENDER", "VERCEL", "DYNO", "K_SERVICE", "WEBSITE_INSTANCE_ID", "CALDREXA_REMOTE_MODE")
+    ) or os.environ.get("CALDREXA_SITE_MODE", "").strip().lower() == "studio" or os.environ.get(
+        "CALDREXA_WEB_ONLY", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if hosted:
+        raise HTTPException(
+            status_code=403,
+            detail="Host filesystem project access is available only in the local Caldrexa app.",
+        )
+
+    from core.python_packages import validate_local_package_request
+
+    try:
+        validate_local_package_request(
+            request.client.host if request.client else None,
+            request.headers.get("origin"),
+            request.headers.get("referer"),
+            request.url.hostname,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @app.post("/api/projects/open")
-def open_user_project(req: ProjectOpenRequest):
+def open_user_project(req: ProjectOpenRequest, request: Request):
+    _require_local_project_workspace(request)
     try:
         return project_manager.open_or_create_project(req.project_dir, req.name)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/projects/files")
-def list_user_project_files(project_dir: str):
+def list_user_project_files(project_dir: str, request: Request):
+    _require_local_project_workspace(request)
     try:
         return {"files": project_manager.list_files(project_dir)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/projects/file")
-def read_user_project_file(project_dir: str, rel_path: str):
+def read_user_project_file(project_dir: str, rel_path: str, request: Request):
+    _require_local_project_workspace(request)
     try:
         return {"rel_path": rel_path, "content": project_manager.read_file(project_dir, rel_path)}
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
 
 @app.post("/api/projects/file")
-def write_user_project_file(req: ProjectFileWriteRequest):
+def write_user_project_file(req: ProjectFileWriteRequest, request: Request):
+    _require_local_project_workspace(request)
     try:
         return project_manager.write_file(req.project_dir, req.rel_path, req.content)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/projects/dashboard")
-def serve_project_dashboard(project_dir: str):
+def serve_project_dashboard(project_dir: str, request: Request):
+    _require_local_project_workspace(request)
     try:
         html = project_manager.read_file(project_dir, "pages/dashboard.html")
         return HTMLResponse(content=html)

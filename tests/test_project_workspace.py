@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import os
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -37,7 +38,9 @@ class TestProjectWorkspace(unittest.TestCase):
             self.pm.write_file(project_path, "../../outside.txt", "unsafe")
 
     def test_project_file_api_uses_workspace_manager(self):
-        with patch.object(server, "project_manager", self.pm), TestClient(server.app) as client:
+        with patch.object(server, "project_manager", self.pm), patch.object(
+            server, "_require_local_project_workspace"
+        ), TestClient(server.app) as client:
             opened = client.post("/api/projects/open", json={"project_dir": "api-project", "name": "API Project"})
             self.assertEqual(opened.status_code, 200)
             project_path = opened.json()["project"]["path"]
@@ -53,6 +56,20 @@ class TestProjectWorkspace(unittest.TestCase):
             )
             self.assertEqual(read.status_code, 200)
             self.assertEqual(read.json()["content"], "VALUE = 7\n")
+
+    def test_project_files_are_blocked_on_hosted_deployments(self):
+        with patch.dict(os.environ, {"RENDER": "true"}), TestClient(server.app) as client:
+            calls = (
+                client.post("/api/projects/open", json={"project_dir": "hosted"}),
+                client.get("/api/projects/files", params={"project_dir": "hosted"}),
+                client.get("/api/projects/file", params={"project_dir": "hosted", "rel_path": "secret.txt"}),
+                client.post(
+                    "/api/projects/file",
+                    json={"project_dir": "hosted", "rel_path": "secret.txt", "content": "x"},
+                ),
+                client.get("/api/projects/dashboard", params={"project_dir": "hosted"}),
+            )
+        self.assertEqual([response.status_code for response in calls], [403] * 5)
 
     def test_legacy_swarm_and_unsandboxed_project_test_routes_are_removed(self):
         with TestClient(server.app) as client:
